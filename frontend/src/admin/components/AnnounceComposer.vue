@@ -54,7 +54,7 @@ const loading = ref(true);
 const paused = ref(false);
 const instagramOff = ref(false);
 const needsApproval = ref(false);
-/** "Post now" is offered (Instagram test account, staging only). */
+/** "Post now" is offered (staging always; production when no time is left before the show). */
 const postNow = ref(false);
 /** The Book a time popup is open. */
 const picking = ref(false);
@@ -136,7 +136,7 @@ const whenLine = computed(() => {
   if (props.slot === 'onair')
     return 'Goes out when you go live. A pre-recorded show sends it when its file starts playing.';
   if (when.value === NOW)
-    return 'Post now sends it within a minute. For tests on staging: the station limits per day and week still apply, and a new host’s post still waits for an admin.';
+    return 'Post now sends it within a minute. The station limits per day and week still apply, and a new host’s post still waits for an admin.';
   if (!when.value) return 'No time booked yet: it waits until you book one.';
   const at = `Goes out ${postTime(when.value)}.`;
   return props.slot === 'post'

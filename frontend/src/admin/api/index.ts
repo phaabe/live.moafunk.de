@@ -945,7 +945,7 @@ export interface AnnouncementMeta {
   paused: boolean;
   /** This host's posts wait for an admin first. */
   needs_approval: boolean;
-  /** "Post now" is offered (the Instagram test account, staging only). */
+  /** "Post now" is offered (staging always; production when no time is left before the show). */
   post_now?: boolean;
   /** Admin switches; a service that is off is "temporarily not available". */
   services: ServiceSettings;

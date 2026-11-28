@@ -16,7 +16,7 @@ const props = defineProps<{
   show: Pick<ShowDetail, 'date' | 'start_time'>;
   /** The time booked now, picked when it is still offered. */
   picked?: string | null;
-  /** Offer "Post now" (pre slot, Instagram test account only). */
+  /** Offer "Post now" (pre slot; staging always, production when no time is left). */
   postNow?: boolean;
   /** Why the parent could not save the pick. */
   error?: string | null;
@@ -104,7 +104,7 @@ watch(() => [props.showId, props.slot], load, { immediate: true });
     </p>
     <div v-if="postNow && slot === 'pre'" class="bt-now">
       <span class="bt-badge">Staging only</span>
-      <span class="hint">Sends within a minute. For tests, not on the live server.</span>
+      <span class="hint">Sends within a minute.</span>
       <BaseButton variant="secondary" :disabled="busy" @click="emit('pick', NOW)"
         >Post now</BaseButton
       >

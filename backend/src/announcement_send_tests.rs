@@ -470,6 +470,45 @@ async fn post_slots_suggest_three_days_after_the_episode_also_while_private() {
 }
 
 #[tokio::test]
+async fn production_offers_post_now_only_when_no_pre_time_is_left() {
+    let (state, _t, _tg) = telegram_state(json!({ "instagram_account": "prod" })).await;
+    let admin = add_user(&state, "admin", "admin").await;
+    episode(&state, SHOW, admin, 5).await;
+    episode(&state, 2, admin, 6).await;
+    // The 2030 episode has free times ahead: no Post now.
+    let (status, body) = outcome(
+        ann::api_announcement_meta(
+            State(state.clone()),
+            Path(SHOW),
+            headers(&state, admin).await,
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["post_now"], false, "{body}");
+
+    let settings = crate::announcements::get_settings(&state.db).await;
+    let start = berlin(5, 20);
+    let left = |now| {
+        let state = state.clone();
+        let settings = settings.clone();
+        async move {
+            let mut conn = state.db.acquire().await.unwrap();
+            ann::pre_time_left(&mut conn, &settings, SHOW, start, now)
+                .await
+                .unwrap()
+        }
+    };
+    // 17:00: 18:00 is still free. 19:00: no time is left before 20:00.
+    assert!(left(berlin(5, 17)).await);
+    assert!(!left(berlin(5, 19)).await);
+    // Another show's feed post fills that day, so 18:00 is taken too.
+    add(&state, 2, "pre", "scheduled", Some(berlin(5, 12)), admin).await;
+    assert!(!left(berlin(5, 17)).await);
+}
+
+#[tokio::test]
 async fn send_now_is_refused_on_the_production_account() {
     let (r2, endpoint) = FakeR2::serve().await;
     let (state, _t, _tg) = telegram_state(json!({
@@ -490,7 +529,7 @@ async fn send_now_is_refused_on_the_production_account() {
     )
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
-    assert!(body.to_string().contains("only for tests"), "{body}");
+    assert!(body.to_string().contains("no free time is left"), "{body}");
 }
 async fn put_pre(state: &Arc<AppState>, user: i64, show: i64, body: Value) -> (StatusCode, Value) {
     outcome(
@@ -642,6 +681,7 @@ async fn a_failed_send_keeps_the_error_and_an_admin_can_retry() {
     assert_eq!(a.state, "failed");
     let error = a.error.unwrap();
     assert!(error.contains("not an Instagram Business"), "{error}");
+    assert!(error.contains("(code 10)"), "{error}");
     assert!(!error.contains("dev-env-token"), "{error}");
     let notes = tg.of("sendmessage");
     assert_eq!(notes.len(), 1);

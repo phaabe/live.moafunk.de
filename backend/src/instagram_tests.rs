@@ -259,6 +259,12 @@ async fn refresh_failure_alerts_admins_without_the_token() {
     let text = alerts[0].text();
     assert!(text.contains("refresh failed for dev"), "{text}");
     assert!(text.contains("Session has expired"), "{text}");
+    // Code 190 names the dead token, not the call, and no Rust `Some(..)`.
+    assert!(
+        text.contains("Instagram token is invalid or expired"),
+        "{text}"
+    );
+    assert!(!text.contains("Some("), "{text}");
     assert!(!text.contains("dev-env-token"), "{text}");
     tg.assert_all_sends_in_topic();
 }

@@ -81,10 +81,91 @@ fn check_time(
     }
 }
 
-/// "Post now" exists only where posts go to the Instagram test account
-/// (staging, local), for tests.
-fn post_now_allowed(config: &crate::Config) -> bool {
-    config.instagram_account != "prod"
+/// "Post now" for the pre post: always where posts go to the Instagram test
+/// account (staging, local), for tests. On the production account only when
+/// no free feed time is left before the episode start.
+async fn post_now_allowed(
+    config: &crate::Config,
+    conn: &mut sqlx::SqliteConnection,
+    settings: &AnnouncementSettings,
+    show_id: i64,
+    start: Option<DateTime<Utc>>,
+) -> Result<bool> {
+    if config.instagram_account != "prod" {
+        return Ok(true);
+    }
+    let Some(start) = start else {
+        return Ok(false);
+    };
+    Ok(!pre_time_left(conn, settings, show_id, start, Utc::now()).await?)
+}
+
+/// Whether a free pre feed time is left between `now` and `start`.
+pub(crate) async fn pre_time_left(
+    conn: &mut sqlx::SqliteConnection,
+    settings: &AnnouncementSettings,
+    show_id: i64,
+    start: DateTime<Utc>,
+    now: DateTime<Utc>,
+) -> Result<bool> {
+    let slot = AnnouncementSlot::Pre;
+    let (from, to) = booking_window(settings, slot, start);
+    let others = others_near(conn, show_id, slot, from, to).await?;
+    Ok(
+        feed_times(settings, show_id, slot, (from, to), now, &others)
+            .iter()
+            .any(|t| t.check.is_ok()),
+    )
+}
+
+/// A feed time of a slot and whether the limits leave it free.
+struct FeedTime<'a> {
+    at: DateTime<Utc>,
+    /// Berlin day.
+    day: NaiveDate,
+    /// Berlin "HH:MM".
+    hhmm: &'a str,
+    check: std::result::Result<(), String>,
+}
+
+/// The feed times of `slot` after `now` inside its booking window `(from, to)`.
+fn feed_times<'a>(
+    settings: &'a AnnouncementSettings,
+    show_id: i64,
+    slot: AnnouncementSlot,
+    (from, to): (DateTime<Utc>, DateTime<Utc>),
+    now: DateTime<Utc>,
+    others: &[Booked],
+) -> Vec<FeedTime<'a>> {
+    let first_day = from.with_timezone(&Berlin).date_naive();
+    let mut found = Vec::new();
+    for day in first_day
+        .iter_days()
+        .take((to - from).num_days() as usize + 2)
+    {
+        for hhmm in &settings.slots {
+            let Some(at) =
+                series::parse_hhmm(hhmm).and_then(|t| series::berlin_to_utc(day.and_time(t)))
+            else {
+                continue;
+            };
+            if at <= now || at <= from || at >= to {
+                continue;
+            }
+            let candidate = Booked {
+                show_id,
+                slot,
+                scheduled_at: at,
+            };
+            found.push(FeedTime {
+                at,
+                day,
+                hhmm,
+                check: check_limits(settings, &candidate, others),
+            });
+        }
+    }
+    found
 }
 
 fn parse_slot(slot: &str) -> Result<AnnouncementSlot> {
@@ -272,14 +353,16 @@ pub async fn api_announcement_meta(
     Path(id): Path<i64>,
     headers: HeaderMap,
 ) -> Result<impl IntoResponse> {
-    let (user, _show) = require_show_editor(&state, &headers, id).await?;
+    let (user, show) = require_show_editor(&state, &headers, id).await?;
     let settings = announcements::get_settings(&state.db).await;
+    let start = episode_start(&state, &show).await?;
     let mut conn = state.db.acquire().await?;
     let needs_approval = announcements::needs_approval(&mut conn, &settings, Some(&user)).await?;
+    let post_now = post_now_allowed(&state.config, &mut conn, &settings, id, start).await?;
     Ok(Json(AnnouncementMeta {
         paused: settings.paused,
         needs_approval,
-        post_now: post_now_allowed(&state.config),
+        post_now,
         services: crate::handlers::settings::load_services(&state).await,
     }))
 }
@@ -445,14 +528,17 @@ pub async fn api_put_announcement(
             "Only the pre announcement can be posted now".to_string(),
         ));
     }
-    if send_now && !post_now_allowed(&state.config) {
-        return Err(AppError::BadRequest(
-            "Post now is only for tests on staging".to_string(),
-        ));
-    }
-
     let settings = announcements::get_settings(&state.db).await;
     let start = episode_start(&state, &show).await?;
+    if send_now {
+        let mut conn = state.db.acquire().await?;
+        if !post_now_allowed(&state.config, &mut conn, &settings, id, start).await? {
+            return Err(AppError::BadRequest(
+                "Post now is only possible when no free time is left before the episode"
+                    .to_string(),
+            ));
+        }
+    }
     let need_start = || AppError::BadRequest("The episode has no start time".to_string());
     let scheduled_at = match slot {
         AnnouncementSlot::OnAir => Some(start.ok_or_else(need_start)?),
@@ -812,42 +898,19 @@ pub async fn api_announcement_slots(
     let mut conn = state.db.acquire().await?;
     let others = others_near(&mut conn, id, slot, from, to).await?;
 
-    let first_day = from.with_timezone(&Berlin).date_naive();
-    // (time, Berlin day, Berlin "HH:MM", check)
-    let mut found = Vec::new();
-    for day in first_day
-        .iter_days()
-        .take((to - from).num_days() as usize + 2)
-    {
-        for hhmm in &settings.slots {
-            let Some(at) =
-                series::parse_hhmm(hhmm).and_then(|t| series::berlin_to_utc(day.and_time(t)))
-            else {
-                continue;
-            };
-            if at <= now || at <= from || at >= to {
-                continue;
-            }
-            let candidate = Booked {
-                show_id: id,
-                slot,
-                scheduled_at: at,
-            };
-            found.push((at, day, hhmm, check_limits(&settings, &candidate, &others)));
-        }
-    }
+    let found = feed_times(&settings, id, slot, (from, to), now, &others);
 
-    let free = |i: &usize| found[*i].3.is_ok();
+    let free = |i: &usize| found[*i].check.is_ok();
     let default = if slot == AnnouncementSlot::Pre {
         // The pre day and evening, then the pre day, then any.
         let pre_day = pre_day(&settings, start);
         (0..found.len())
             .filter(free)
-            .find(|&i| found[i].1 == pre_day && found[i].2.as_str() >= EVENING)
+            .find(|&i| found[i].day == pre_day && found[i].hhmm >= EVENING)
             .or_else(|| {
                 (0..found.len())
                     .filter(free)
-                    .find(|&i| found[i].1 == pre_day)
+                    .find(|&i| found[i].day == pre_day)
             })
             .or_else(|| (0..found.len()).find(free))
     } else {
@@ -855,18 +918,18 @@ pub async fn api_announcement_slots(
         let post_day = post_day(&settings, Some(start), now);
         (0..found.len())
             .filter(free)
-            .filter(|&i| found[i].1 >= post_day)
-            .min_by_key(|&i| (found[i].1, found[i].2.as_str() < EVENING, found[i].2))
+            .filter(|&i| found[i].day >= post_day)
+            .min_by_key(|&i| (found[i].day, found[i].hhmm < EVENING, found[i].hhmm))
             .or_else(|| (0..found.len()).find(free))
     };
 
     let times: Vec<SlotTime> = found
         .into_iter()
         .enumerate()
-        .map(|(i, (at, _, _, check))| SlotTime {
-            scheduled_at: to_db_time(at),
-            free: check.is_ok(),
-            reason: check.err(),
+        .map(|(i, t)| SlotTime {
+            scheduled_at: to_db_time(t.at),
+            free: t.check.is_ok(),
+            reason: t.check.err(),
             default: default == Some(i),
         })
         .collect();
