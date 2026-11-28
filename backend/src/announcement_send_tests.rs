@@ -642,6 +642,7 @@ async fn a_failed_send_keeps_the_error_and_an_admin_can_retry() {
     assert_eq!(a.state, "failed");
     let error = a.error.unwrap();
     assert!(error.contains("not an Instagram Business"), "{error}");
+    assert!(error.contains("(code 10)"), "{error}");
     assert!(!error.contains("dev-env-token"), "{error}");
     let notes = tg.of("sendmessage");
     assert_eq!(notes.len(), 1);
