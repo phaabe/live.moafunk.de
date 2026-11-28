@@ -37,7 +37,7 @@ test('release gate runs on every PR into main and on label changes', () => {
   });
 });
 
-test('release gate: release/* needs a green chaos-show of its release PR run on the head commit, hotfix/* the label', () => {
+test('release gate: release/* needs a green chaos-show and soundcloud of its release PR run on the head commit, hotfix/* the label', () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'release-gate-'));
   const bin = path.join(dir, 'bin');
   mkdirSync(bin);
@@ -80,22 +80,30 @@ console.log(JSON.stringify({ total_count: runs.length, check_runs: runs }));
     // Release: only the release PR's run (e2e-release.yml, job e2e-staging) counts.
     const releaseRun = `${Object.keys(release.jobs)[0]} / ${Object.keys(chaos.jobs)[0]}`;
     assert.equal(releaseRun, 'e2e-staging / chaos-show');
-    assert.match(gate('release/r1', { runs: { [releaseRun]: [runOf('success')] } }), /passed on c{40}/);
-    const noGreen = /the newest chaos test show on the release commit c{40} is not green/;
+    // The SoundCloud test is its own leg of the same run (e2e-staging.test.cjs).
+    const soundcloudRun = `${Object.keys(release.jobs)[0]} / soundcloud`;
+    const green = { [soundcloudRun]: [runOf('success')] };
+    assert.match(gate('release/r1', { runs: { ...green, [releaseRun]: [runOf('success')] } }), /passed on c{40}/);
+    const noGreen = /the newest "e2e-staging \/ chaos-show" on the release commit c{40} is not green/;
+    const noSoundcloud = /the newest "e2e-staging \/ soundcloud" on the release commit c{40} is not green/;
+    refuses('release/r1', { runs: { [releaseRun]: [runOf('success')] } }, noSoundcloud);
+    refuses('release/r1', { runs: { [releaseRun]: [runOf('success')], [soundcloudRun]: [runOf('failure')] } }, noSoundcloud);
+    refuses('release/r1', { runs: { [releaseRun]: [runOf('success')], soundcloud: [runOf('success')] } }, noSoundcloud);
+    refuses('release/r1', { runs: { ...green } }, noGreen);
     // Only the newest run counts (by start time, then id), in any API order.
     const at = (conclusion, started_at, id) => runOf(conclusion, { started_at, id });
     const t1 = '2026-11-18T10:00:00Z';
     const t2 = '2026-11-18T12:00:00Z';
-    gate('release/r2', { runs: { [releaseRun]: [at('success', t2, 2), at('failure', t1, 1)] } });
-    gate('release/r2', { runs: { [releaseRun]: [at('failure', t1, 1), at('success', t2, 2)] } });
+    gate('release/r2', { runs: { ...green, [releaseRun]: [at('success', t2, 2), at('failure', t1, 1)] } });
+    gate('release/r2', { runs: { ...green, [releaseRun]: [at('failure', t1, 1), at('success', t2, 2)] } });
     refuses('release/r2', { runs: { [releaseRun]: [at('success', t1, 1), at('failure', t2, 2)] } }, noGreen);
     refuses('release/r2', { runs: { [releaseRun]: [at('failure', t2, 2), at('success', t1, 1)] } }, noGreen);
     refuses('release/r2', { runs: { [releaseRun]: [at('success', t1, 1), at(null, t2, 2)] } }, noGreen);
     refuses('release/r2', { runs: { [releaseRun]: [at('failure', t1, 2), at('success', t1, 1)] } }, noGreen);
-    gate('release/r2', { runs: { [releaseRun]: [at('success', t1, 2), at('failure', t1, 1)] } });
+    gate('release/r2', { runs: { ...green, [releaseRun]: [at('success', t1, 2), at('failure', t1, 1)] } });
     // A newer run by another app does not hide the newest github-actions run.
     gate('release/r2', {
-      runs: { [releaseRun]: [at('success', t1, 1), runOf('failure', { started_at: t2, id: 2, app: { slug: 'someone-else' } })] },
+      runs: { ...green, [releaseRun]: [at('success', t1, 1), runOf('failure', { started_at: t2, id: 2, app: { slug: 'someone-else' } })] },
     });
     refuses('release/r1', {}, noGreen);
     refuses('release/r1', { runs: { [releaseRun]: [runOf('failure')] } }, noGreen);
