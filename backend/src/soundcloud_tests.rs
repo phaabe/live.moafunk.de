@@ -801,6 +801,41 @@ async fn staging_upload_makes_room_on_an_account_over_its_upload_time() {
 }
 
 #[test]
+fn track_link_has_the_secret_once_and_no_tracking_query() {
+    let link = |url: &str, sharing: &str, token: Option<&str>| {
+        SoundCloudTrack {
+            id: 1,
+            permalink_url: Some(url.to_string()),
+            sharing: Some(sharing.to_string()),
+            secret_token: token.map(str::to_string),
+        }
+        .link()
+        .unwrap()
+    };
+    let secret = "https://soundcloud.com/moafunk-test/t/s-MbkrQRXrPsN";
+    // As SoundCloud sends it to the owner of a private track.
+    let owner = format!("{secret}?utm_medium=api&utm_campaign=social_sharing&utm_source=id_1");
+    assert_eq!(link(&owner, "private", None), secret);
+    assert_eq!(link(&owner, "private", Some("s-MbkrQRXrPsN")), secret);
+    assert_eq!(
+        link(
+            "https://soundcloud.com/moafunk-test/t/",
+            "private",
+            Some("s-MbkrQRXrPsN")
+        ),
+        secret
+    );
+    assert_eq!(
+        link(
+            "https://soundcloud.com/moafunk-test/t?utm_medium=api",
+            "public",
+            Some("s-MbkrQRXrPsN")
+        ),
+        "https://soundcloud.com/moafunk-test/t"
+    );
+}
+
+#[test]
 fn tracks_to_keep_counts_tracks_and_upload_time() {
     // Newest first, lengths in minutes.
     let tracks = |minutes: &[i64]| -> Vec<TrackSummary> {
