@@ -38,6 +38,22 @@ struct InstagramError {
     code: Option<i32>,
 }
 
+impl InstagramError {
+    /// Error text for hosts and alerts. Code 190 is a dead token, whichever
+    /// call hit it first, so say that. Meta's message stays in the text:
+    /// `is_token_too_young` matches on it.
+    fn describe(&self, what: &str) -> String {
+        match self.code {
+            Some(190) => format!(
+                "Instagram token is invalid or expired. An admin must renew it. ({})",
+                self.message
+            ),
+            Some(code) => format!("{what} error: {} (code {code})", self.message),
+            None => format!("{what} error: {}", self.message),
+        }
+    }
+}
+
 /// Response from creating a media container
 #[derive(Debug, Deserialize)]
 struct CreateContainerResponse {
@@ -179,10 +195,9 @@ impl InstagramClient {
         if !status.is_success() {
             // Try to parse error response
             if let Ok(error_resp) = serde_json::from_str::<InstagramErrorResponse>(&body) {
-                return Err(AppError::External(format!(
-                    "Instagram API error: {} (code: {:?})",
-                    error_resp.error.message, error_resp.error.code
-                )));
+                return Err(AppError::External(
+                    error_resp.error.describe("Instagram API"),
+                ));
             }
             return Err(AppError::External(format!(
                 "Instagram API error: {} - {}",
@@ -314,10 +329,9 @@ impl InstagramClient {
 
         if !status.is_success() {
             if let Ok(error_resp) = serde_json::from_str::<InstagramErrorResponse>(&body) {
-                return Err(AppError::External(format!(
-                    "Instagram publish error: {} (code: {:?})",
-                    error_resp.error.message, error_resp.error.code
-                )));
+                return Err(AppError::External(
+                    error_resp.error.describe("Instagram publish"),
+                ));
             }
             return Err(AppError::External(format!(
                 "Instagram publish error: {} - {}",
@@ -404,10 +418,9 @@ impl InstagramClient {
 
         if !status.is_success() {
             if let Ok(error_resp) = serde_json::from_str::<InstagramErrorResponse>(&body) {
-                return Err(AppError::External(format!(
-                    "Instagram carousel image error: {} (code: {:?})",
-                    error_resp.error.message, error_resp.error.code
-                )));
+                return Err(AppError::External(
+                    error_resp.error.describe("Instagram carousel image"),
+                ));
             }
             return Err(AppError::External(format!(
                 "Instagram carousel image error: {} - {}",
@@ -462,10 +475,9 @@ impl InstagramClient {
 
         if !status.is_success() {
             if let Ok(error_resp) = serde_json::from_str::<InstagramErrorResponse>(&body) {
-                return Err(AppError::External(format!(
-                    "Instagram carousel video error: {} (code: {:?})",
-                    error_resp.error.message, error_resp.error.code
-                )));
+                return Err(AppError::External(
+                    error_resp.error.describe("Instagram carousel video"),
+                ));
             }
             return Err(AppError::External(format!(
                 "Instagram carousel video error: {} - {}",
@@ -526,10 +538,9 @@ impl InstagramClient {
 
         if !status.is_success() {
             if let Ok(error_resp) = serde_json::from_str::<InstagramErrorResponse>(&body) {
-                return Err(AppError::External(format!(
-                    "Instagram carousel container error: {} (code: {:?})",
-                    error_resp.error.message, error_resp.error.code
-                )));
+                return Err(AppError::External(
+                    error_resp.error.describe("Instagram carousel container"),
+                ));
             }
             return Err(AppError::External(format!(
                 "Instagram carousel container error: {} - {}",
@@ -1150,10 +1161,7 @@ async fn graph_send(req: reqwest::RequestBuilder, what: &str) -> Result<String> 
     })?;
     if !status.is_success() {
         if let Ok(err) = serde_json::from_str::<InstagramErrorResponse>(&body) {
-            return Err(AppError::External(format!(
-                "{what} error: {} (code: {:?})",
-                err.error.message, err.error.code
-            )));
+            return Err(AppError::External(err.error.describe(what)));
         }
         return Err(AppError::External(format!(
             "{what} error: {status} - {body}"
