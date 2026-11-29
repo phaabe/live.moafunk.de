@@ -329,6 +329,18 @@ pub async fn photo_srcset(state: &AppState, user_id: i64) -> Result<Option<Strin
         .map(|key| thumbs::srcset(state, &key)))
 }
 
+/// The name others see: the profile's display name, else the username.
+/// Saved display names are trimmed and never empty.
+pub async fn display_name(state: &AppState, user_id: i64, username: &str) -> Result<String> {
+    let name: Option<String> =
+        sqlx::query_scalar("SELECT display_name FROM user_profiles WHERE user_id = ?")
+            .bind(user_id)
+            .fetch_optional(&state.db)
+            .await?
+            .flatten();
+    Ok(name.unwrap_or_else(|| username.to_string()))
+}
+
 async fn load(state: &Arc<AppState>, user: &models::User) -> Result<Profile> {
     let row: Option<(Option<String>, Option<String>, Option<String>)> = sqlx::query_as(
         "SELECT display_name, about, photo_key FROM user_profiles WHERE user_id = ?",
