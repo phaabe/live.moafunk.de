@@ -366,6 +366,149 @@ pub async fn build_title(state: &Arc<AppState>, show: &models::Show) -> Result<S
     }
 }
 
+/// The title the track goes up with: the host's own, else [`build_title`].
+pub async fn track_title(state: &Arc<AppState>, show: &models::Show) -> Result<String> {
+    match &show.soundcloud_title {
+        Some(title) => Ok(title.clone()),
+        None => build_title(state, show).await,
+    }
+}
+
+/// The description the track goes up with: the host's own, else
+/// [`build_description`].
+async fn track_description(state: &Arc<AppState>, show: &models::Show) -> Result<String> {
+    match &show.soundcloud_description {
+        Some(description) => Ok(description.clone()),
+        None => build_description(state, show.id).await,
+    }
+}
+
+/// The track's title and description, for the SoundCloud row of the
+/// Recording tab: what goes up (or is up), and what the show makes of itself.
+#[derive(Debug, Serialize, PartialEq)]
+pub struct TrackText {
+    pub title: String,
+    pub description: String,
+    pub default_title: String,
+    pub default_description: String,
+}
+
+async fn load_show(state: &Arc<AppState>, show_id: i64) -> Result<models::Show> {
+    sqlx::query_as("SELECT * FROM shows WHERE id = ?")
+        .bind(show_id)
+        .fetch_optional(&state.db)
+        .await?
+        .ok_or_else(|| AppError::NotFound("Show not found".to_string()))
+}
+
+async fn text_of(state: &Arc<AppState>, show: &models::Show) -> Result<TrackText> {
+    let default_title = build_title(state, show).await?;
+    let default_description = build_description(state, show.id).await?;
+    Ok(TrackText {
+        title: show
+            .soundcloud_title
+            .clone()
+            .unwrap_or_else(|| default_title.clone()),
+        description: show
+            .soundcloud_description
+            .clone()
+            .unwrap_or_else(|| default_description.clone()),
+        default_title,
+        default_description,
+    })
+}
+
+pub async fn track_text(state: &Arc<AppState>, show_id: i64) -> Result<TrackText> {
+    text_of(state, &load_show(state, show_id).await?).await
+}
+
+#[derive(Debug, Serialize)]
+pub struct TrackTextResult {
+    pub success: bool,
+    pub error: Option<String>,
+    /// The saved text; the old one when SoundCloud refused the change.
+    #[serde(flatten)]
+    pub text: TrackText,
+}
+
+/// Save the host's title and description. A show with a track gets them on
+/// SoundCloud first; only then are they stored, so the app never says what
+/// SoundCloud does not have. Without a track they wait for the upload.
+/// Text equal to the default is stored as NULL, so it keeps following the show.
+pub async fn set_track_text(
+    state: &Arc<AppState>,
+    show_id: i64,
+    title: &str,
+    description: &str,
+) -> Result<TrackTextResult> {
+    let title = title.trim();
+    let description = description.trim();
+    if title.is_empty() {
+        return Err(AppError::BadRequest(
+            "The title cannot be empty.".to_string(),
+        ));
+    }
+    let show = load_show(state, show_id).await?;
+    let current = text_of(state, &show).await?;
+
+    if let Some(track_id) = show.soundcloud_track_id.as_deref() {
+        ensure_enabled(state).await?;
+        let access_token = get_access_token(state).await?;
+        tracing::info!(
+            show_id,
+            track_id,
+            "Setting SoundCloud track title and description"
+        );
+        let resp = reqwest::Client::new()
+            .put(format!("{}/tracks/{}", api_base(), track_id))
+            .header("Authorization", format!("OAuth {}", access_token))
+            .json(&serde_json::json!({
+                "track": { "title": title, "description": description }
+            }))
+            .send()
+            .await
+            .map_err(|e| AppError::Internal(format!("SoundCloud text update failed: {}", e)))?;
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let body = resp.text().await.unwrap_or_else(|_| "no body".to_string());
+            tracing::error!(
+                show_id,
+                track_id,
+                %status,
+                body = body.as_str(),
+                "SoundCloud text update failed"
+            );
+            return Ok(TrackTextResult {
+                success: false,
+                error: Some(format!("SoundCloud API error ({}): {}", status, body)),
+                text: current,
+            });
+        }
+    }
+
+    let own_title = (title != current.default_title.trim()).then_some(title);
+    let own_description =
+        (description != current.default_description.trim()).then_some(description);
+    sqlx::query("UPDATE shows SET soundcloud_title = ?, soundcloud_description = ? WHERE id = ?")
+        .bind(own_title)
+        .bind(own_description)
+        .bind(show_id)
+        .execute(&state.db)
+        .await?;
+
+    Ok(TrackTextResult {
+        success: true,
+        error: None,
+        text: TrackText {
+            title: own_title.unwrap_or(&current.default_title).to_string(),
+            description: own_description
+                .unwrap_or(&current.default_description)
+                .to_string(),
+            ..current
+        },
+    })
+}
+
 // ============================================================================
 // Upload Track
 // ============================================================================
@@ -404,9 +547,9 @@ pub async fn upload_track(state: &Arc<AppState>, show_id: i64) -> Result<SoundCl
         "Starting SoundCloud upload"
     );
 
-    // Build title and description
-    let title = build_title(state, &show).await?;
-    let description = build_description(state, show_id).await?;
+    // The host's title and description, else the ones made from the show.
+    let title = track_title(state, &show).await?;
+    let description = track_description(state, &show).await?;
 
     tracing::debug!(
         show_id = show_id,
@@ -864,7 +1007,7 @@ pub async fn auto_upload_on_finalize(state: &Arc<AppState>, show_id: i64) {
     match upload_track(state, show_id).await {
         Ok(result) if result.success => {
             if let Some(ref url) = result.track_url {
-                let title = build_title(state, &show)
+                let title = track_title(state, &show)
                     .await
                     .unwrap_or_else(|_| format!("Show #{show_id}"));
                 crate::telegram_notify::notify_soundcloud_upload(state, show_id, &title, url);

@@ -54,10 +54,18 @@ let root: HTMLElement;
 let router: Router;
 let requests: { url: string; method: string; body: unknown }[];
 let snippets: typeof SNIPPETS;
+/** What GET and PUT /soundcloud/text answer. */
+let scText: Record<string, unknown>;
 
 beforeEach(() => {
   requests = [];
   snippets = structuredClone(SNIPPETS);
+  scText = {
+    title: 'Brunchtime #31 — lena',
+    description: 'Sunday tunes.',
+    default_title: 'Brunchtime #31 — lena',
+    default_description: 'Sunday tunes.',
+  };
   // jsdom has no media playback.
   vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
   vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {});
@@ -99,6 +107,12 @@ beforeEach(() => {
           track_id: '556',
           track_url: `https://soundcloud.com/radio-moafunk/brunchtime-31-2${(body as { public: boolean }).public ? '' : '/s-Secret1'}`,
         });
+      if (url === '/api/shows/42/soundcloud/text' && method === 'GET') return Response.json(scText);
+      if (url === '/api/shows/42/soundcloud/text' && method === 'PUT') {
+        if ('error' in scText) return Response.json({ ...scText, success: false });
+        scText = { ...scText, ...(body as object) };
+        return Response.json({ ...scText, success: true });
+      }
       throw new Error(`Unexpected API request: ${method} ${url}`);
     })
   );
@@ -121,6 +135,8 @@ async function mount(
     announcements?: SlotReading[];
     onChanged?: () => void;
     onSocial?: () => void;
+    soundcloudOff?: boolean;
+    readOnly?: boolean;
   } = {}
 ) {
   const { default: Card } = await import('../components/EpisodeRecordingCard.vue');
@@ -138,6 +154,8 @@ async function mount(
         state: 'now',
         recording: opts.recording ?? READY,
         announcements: opts.announcements,
+        soundcloudOff: opts.soundcloudOff,
+        readOnly: opts.readOnly,
         onChanged: opts.onChanged ?? (() => {}),
         onSocial: opts.onSocial ?? (() => {}),
       }),
@@ -382,6 +400,107 @@ describe('Recording tab · SoundCloud', () => {
     await mount({ soundcloud_url: undefined, soundcloud_uploaded_at: undefined });
     expect(summary('SoundCloud')).toBe('No track yet');
     expect(button('Upload to SoundCloud')).toBeTruthy();
+  });
+});
+
+describe('Recording tab · SoundCloud title and description', () => {
+  const field = (name: string) =>
+    [...root.querySelectorAll('label')]
+      .find((l) => l.querySelector('.rec-label')?.textContent === name)!
+      .querySelector<HTMLInputElement | HTMLTextAreaElement>('input, textarea')!;
+  const type = async (name: string, value: string) => {
+    const el = field(name);
+    el.value = value;
+    el.dispatchEvent(new Event('input'));
+    await nextTick();
+  };
+  const openForm = async () => {
+    button('Edit title and description')!.click();
+    await vi.waitFor(() => expect(root.querySelector('form.rec-form')).not.toBeNull());
+  };
+
+  it('edits them and saves them on the track', async () => {
+    await mount();
+    expect(openRows()).toEqual(['SoundCloud']);
+    await openForm();
+    expect(field('Title').value).toBe('Brunchtime #31 — lena');
+    expect(field('Description').value).toBe('Sunday tunes.');
+    expect(text()).toContain('Save changes the title and description of the track on SoundCloud.');
+    // The show's own text: nothing to go back to.
+    expect(button('Use default text')).toBeUndefined();
+
+    await type('Title', 'Brunchtime #31 · Sunday special');
+    await type('Description', 'Sunday tunes with lena.');
+    button('Save')!.click();
+    await vi.waitFor(() => expect(root.querySelector('form.rec-form')).toBeNull());
+    expect(
+      requests.find((r) => r.method === 'PUT' && r.url.endsWith('/soundcloud/text'))?.body
+    ).toEqual({
+      title: 'Brunchtime #31 · Sunday special',
+      description: 'Sunday tunes with lena.',
+    });
+    expect(text()).toContain('Saved. SoundCloud has the new title and description.');
+    expect(openRows()).toEqual(['SoundCloud']);
+  });
+
+  it('goes back to the default text', async () => {
+    scText = { ...scText, title: 'Own title', description: 'Own text' };
+    await mount();
+    await openForm();
+    expect(field('Title').value).toBe('Own title');
+    button('Use default text')!.click();
+    await nextTick();
+    expect(field('Title').value).toBe('Brunchtime #31 — lena');
+    expect(field('Description').value).toBe('Sunday tunes.');
+    expect(button('Use default text')).toBeUndefined();
+  });
+
+  it('keeps the form and says why when SoundCloud refuses', async () => {
+    scText = { ...scText, error: 'SoundCloud API error (422): title too long' };
+    await mount();
+    await openForm();
+    await type('Title', 'x'.repeat(200));
+    button('Save')!.click();
+    await vi.waitFor(() =>
+      expect(root.querySelector('[role="alert"]')?.textContent).toBe(
+        'SoundCloud API error (422): title too long'
+      )
+    );
+    expect(root.querySelector('form.rec-form')).not.toBeNull();
+  });
+
+  it('needs a title, and can be cancelled', async () => {
+    await mount();
+    await openForm();
+    await type('Title', '  ');
+    expect(button('Save')!.disabled).toBe(true);
+    button('Cancel')!.click();
+    await nextTick();
+    expect(root.querySelector('form.rec-form')).toBeNull();
+    expect(requests.some((r) => r.method === 'PUT' && r.url.endsWith('/soundcloud/text'))).toBe(
+      false
+    );
+  });
+
+  it('sets them before the first upload', async () => {
+    await mount({ soundcloud_url: undefined, soundcloud_uploaded_at: undefined });
+    expect(openRows()).toEqual(['SoundCloud']);
+    await openForm();
+    expect(text()).toContain('The track goes up with this title and description.');
+    button('Save')!.click();
+    await vi.waitFor(() =>
+      expect(text()).toContain('Saved. The track goes up with this title and description.')
+    );
+  });
+
+  it('cannot change a track while SoundCloud is off', async () => {
+    await mount({}, { soundcloudOff: true });
+    expect(button('Edit title and description')!.disabled).toBe(true);
+  });
+
+  it('is not there on the episode of another host', async () => {
+    await mount({}, { readOnly: true });
+    expect(button('Edit title and description')).toBeUndefined();
   });
 });
 
