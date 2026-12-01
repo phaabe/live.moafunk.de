@@ -9,6 +9,7 @@ import {
   type RecordingEditState,
   type RecordingFile,
   type ShowDetail,
+  type SoundCloudText,
 } from '../api';
 import { inSlot, postTime, slotState, type SlotReading } from '../promotion';
 import { span } from './recording-editor/edit';
@@ -291,6 +292,86 @@ async function setPublic(makePublic: boolean) {
   } finally {
     switching.value = false;
   }
+}
+
+// The track's title and description: the host's own, else made from the show.
+// Before the upload they wait for it; with a track, Save changes it on SoundCloud.
+const text = ref<SoundCloudText | null>(null);
+const editingText = ref(false);
+const loadingText = ref(false);
+const savingText = ref(false);
+const textTitle = ref('');
+const textDescription = ref('');
+const textError = ref<string | null>(null);
+const textNote = ref<string | null>(null);
+const canEditText = computed(() => !props.readOnly && (!!link.value || canSend.value));
+/** A track cannot change while an admin has SoundCloud off. */
+const textLocked = computed(() => !!link.value && !!props.soundcloudOff);
+const isDefaultText = computed(
+  () =>
+    !!text.value &&
+    textTitle.value.trim() === text.value.default_title.trim() &&
+    textDescription.value.trim() === text.value.default_description.trim()
+);
+
+async function editText() {
+  chosen.value = 'soundcloud';
+  loadingText.value = true;
+  textError.value = null;
+  textNote.value = null;
+  try {
+    text.value = await showsApi.getSoundCloudText(s.value.id);
+    textTitle.value = text.value.title;
+    textDescription.value = text.value.description;
+    editingText.value = true;
+  } catch (e) {
+    textError.value = e instanceof Error ? e.message : 'Could not load the title and description';
+  } finally {
+    loadingText.value = false;
+  }
+}
+
+function useDefaultText() {
+  if (!text.value) return;
+  textTitle.value = text.value.default_title;
+  textDescription.value = text.value.default_description;
+}
+
+async function saveText() {
+  if (!textTitle.value.trim()) {
+    textError.value = 'The title cannot be empty.';
+    return;
+  }
+  chosen.value = 'soundcloud';
+  savingText.value = true;
+  textError.value = null;
+  try {
+    const result = await showsApi.setSoundCloudText(s.value.id, {
+      title: textTitle.value,
+      description: textDescription.value,
+    });
+    if (!result.success) {
+      textError.value = result.error || 'SoundCloud did not take the change';
+      return;
+    }
+    text.value = result;
+    editingText.value = false;
+    textNote.value = link.value
+      ? 'Saved. SoundCloud has the new title and description.'
+      : 'Saved. The track goes up with this title and description.';
+  } catch (e) {
+    const message = e instanceof Error ? e.message : 'Could not save the title and description';
+    textError.value = /not authorized/i.test(message)
+      ? 'SoundCloud is not connected. An admin must connect the account again.'
+      : message;
+  } finally {
+    savingText.value = false;
+  }
+}
+
+function cancelText() {
+  editingText.value = false;
+  textError.value = null;
 }
 
 // ---- Instagram ------------------------------------------------------------
@@ -632,6 +713,61 @@ async function publish() {
                 : 'Upload works once there is a file.'
             }}
           </p>
+
+          <!-- Title and description -->
+          <form v-if="canEditText && editingText" class="rec-form" @submit.prevent="saveText">
+            <label class="rec-field">
+              <span class="rec-label">Title</span>
+              <input v-model="textTitle" class="rec-input" type="text" :disabled="savingText" />
+            </label>
+            <label class="rec-field">
+              <span class="rec-label">Description</span>
+              <textarea
+                v-model="textDescription"
+                class="rec-input"
+                rows="8"
+                :disabled="savingText"
+              ></textarea>
+            </label>
+            <p v-if="textError" class="field-error" role="alert">{{ textError }}</p>
+            <p class="rec-help">
+              {{
+                link
+                  ? 'Save changes the title and description of the track on SoundCloud.'
+                  : 'The track goes up with this title and description.'
+              }}
+            </p>
+            <div class="rec-actions">
+              <BaseButton
+                type="submit"
+                variant="secondary"
+                :loading="savingText"
+                :disabled="textLocked || !textTitle.trim()"
+                >Save</BaseButton
+              >
+              <BaseButton variant="ghost" :disabled="savingText" @click="cancelText"
+                >Cancel</BaseButton
+              >
+              <BaseButton
+                v-if="!isDefaultText"
+                variant="ghost"
+                :disabled="savingText"
+                @click="useDefaultText"
+                >Use default text</BaseButton
+              >
+            </div>
+          </form>
+          <template v-else-if="canEditText">
+            <p v-if="textError" class="field-error" role="alert">{{ textError }}</p>
+            <p v-if="textNote" class="rec-help">{{ textNote }}</p>
+            <BaseButton
+              variant="ghost"
+              :loading="loadingText"
+              :disabled="textLocked"
+              @click="editText"
+              >Edit title and description</BaseButton
+            >
+          </template>
         </div>
 
         <!-- Instagram -->
@@ -985,6 +1121,41 @@ async function publish() {
 .rec-seg button:disabled {
   opacity: 0.4;
   cursor: default;
+}
+
+.rec-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  max-width: 640px;
+}
+
+.rec-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.rec-input {
+  width: 100%;
+  min-height: 44px;
+  padding: var(--spacing-sm) var(--spacing-md);
+  border: 1px solid #34344c;
+  border-radius: var(--radius-lg);
+  background: #06060f;
+  color: var(--color-text);
+  font: 15px var(--font-ui);
+}
+
+textarea.rec-input {
+  resize: vertical;
+  line-height: 1.4;
+}
+
+.rec-input:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
 }
 
 .rec-stale {
