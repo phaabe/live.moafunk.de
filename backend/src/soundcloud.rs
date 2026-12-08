@@ -56,9 +56,14 @@ impl SoundCloudTrack {
     /// The link that opens the track. A private track opens only with its
     /// secret token; the plain permalink shows "track not found".
     fn link(&self) -> Option<String> {
-        let url = self.permalink_url.as_deref()?.trim_end_matches('/');
+        // SoundCloud can send the secret link with tracking parameters
+        // (`/s-…?utm_…`) as the permalink: drop the query, add the token once.
+        let url = self.permalink_url.as_deref()?.split('?').next()?;
+        let url = url.trim_end_matches('/');
         Some(match self.secret_token.as_deref() {
-            Some(token) if self.sharing.as_deref() != Some("public") => format!("{url}/{token}"),
+            Some(token) if self.sharing.as_deref() != Some("public") && !url.ends_with(token) => {
+                format!("{url}/{token}")
+            }
             _ => url.to_string(),
         })
     }
