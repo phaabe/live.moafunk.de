@@ -1570,6 +1570,28 @@ async fn a_track_made_public_on_soundcloud_is_marked_for_an_unsent_post() {
     assert_eq!(show(&state, waiting).await.soundcloud_public, Some(false));
 }
 
+/// SoundCloud sends the secret link with `?utm_…` as the permalink. The
+/// stored link has no query and the token only once.
+#[test]
+fn link_drops_the_query_and_adds_the_token_once() {
+    let track = |permalink: &str, token: Option<&str>| SoundCloudTrack {
+        id: 1,
+        permalink_url: Some(permalink.to_string()),
+        sharing: Some("private".to_string()),
+        secret_token: token.map(str::to_string),
+    };
+    let secret = "https://soundcloud.com/moafunk-test/e2e/s-Ab1";
+    let tracked =
+        format!("{secret}?utm_medium=api&utm_campaign=social_sharing&utm_source=id_318014");
+    assert_eq!(track(&tracked, None).link().as_deref(), Some(secret));
+    assert_eq!(
+        track(&tracked, Some("s-Ab1")).link().as_deref(),
+        Some(secret)
+    );
+    let plain = "https://soundcloud.com/moafunk-test/e2e?utm_medium=api";
+    assert_eq!(track(plain, Some("s-Ab1")).link().as_deref(), Some(secret));
+}
+
 /// Private tracks stored with a plain link get their secret link once.
 #[tokio::test]
 async fn private_tracks_get_their_secret_link_once() {
