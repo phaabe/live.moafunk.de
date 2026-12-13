@@ -3,8 +3,8 @@ name: TEST - SoundCloud on staging
 # Checks every night that https://staging.live.moafunk.de is connected to the
 # SoundCloud test account and that a host can send a recording there
 # (e2e/tests/soundcloud.spec.ts). The chaos show (e2e-staging.yml) runs the
-# same test inside its full suite; this job shows a SoundCloud failure on its
-# own. nightly.yml starts it on the staging branch at 02:00 UTC, before the
+# same test as its own leg; this job shows a SoundCloud failure each night
+# without the chaos show. nightly.yml starts it on the staging branch at 02:00 UTC, before the
 # chaos show at 02:30. workflow_dispatch works only once this file is on main
 # (GitHub's rule); the run then uses the file from the branch it names.
 on:

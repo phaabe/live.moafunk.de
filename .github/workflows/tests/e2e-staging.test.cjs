@@ -70,13 +70,15 @@ test('the chaos test show uses only the staging CI key and the e2e host login', 
   assert.match(unhold.if, /always\(\)/, 'the hold is removed also after a failure');
 });
 
-test('the chaos test show and the Instagram e2e are two jobs, one after the other', () => {
+test('SoundCloud, the chaos test show and the Instagram e2e are three jobs, one after the other', () => {
   assert.equal(job.name, '${{ matrix.job }}');
   assert.deepEqual(job.strategy, {
     'fail-fast': false,
     'max-parallel': 1,
     matrix: {
       include: [
+        // Short and first: a red SoundCloud test re-runs without the 90-minute show.
+        { job: 'soundcloud', project: 'soundcloud' },
         { job: 'chaos-show', project: 'chaos' },
         { job: 'instagram-e2e', project: 'instagram' },
       ],
@@ -169,14 +171,20 @@ test('a release PR into main runs the chaos test show as a 90-minute soak of its
   assert.equal(e2e.uses, './.github/workflows/e2e-staging.yml');
   assert.deepEqual(e2e.with, { release_sha: '${{ github.event.pull_request.head.sha }}', duration: '90' });
   assert.equal(e2e.secrets, 'inherit');
-  // release-gate trusts exactly this check name.
-  assert.match(load('release-gate.yml').jobs['release-gate'].steps[0].run, /name="e2e-staging \/ chaos-show"/);
+  // release-gate and its re-run trust exactly these check names: legs of this call.
+  const legs = (script) => [...script.match(/for name in (.*); do/)[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+  const gated = ['chaos-show', 'soundcloud'];
+  const names = gated.map((leg) => `e2e-staging / ${leg}`);
+  assert.deepEqual(legs(load('release-gate.yml').jobs['release-gate'].steps[0].run), names);
+  assert.deepEqual(legs(release.jobs['rerun-release-gate'].steps[0].run), names);
+  const matrix = job.strategy.matrix.include.map((leg) => leg.job);
+  for (const leg of gated) assert.ok(matrix.includes(leg), `${leg} is a leg of e2e-staging.yml`);
 });
 
 test('a green chaos test show re-runs a failed release-gate, and nothing else', () => {
   const rerun = release.jobs['rerun-release-gate'];
   assert.equal(rerun.needs, 'e2e-staging');
-  // Runs also when the instagram-e2e leg failed; reads the chaos-show check itself.
+  // Runs also when the instagram-e2e leg failed; reads the gated checks itself.
   assert.equal(rerun.if, "${{ !cancelled() && needs.e2e-staging.result != 'skipped' }}");
   assert.deepEqual(rerun.permissions, { actions: 'write', checks: 'read' });
   assert.doesNotMatch(JSON.stringify(rerun), /secrets\.|bitwarden|\bssh\b/i);
@@ -188,16 +196,18 @@ test('a green chaos test show re-runs a failed release-gate, and nothing else', 
     HEAD_SHA: '${{ github.event.pull_request.head.sha }}',
   });
 
-  // Fake gh: answers the chaos-show check runs from FAKE_CHECKS, the runs list
-  // from FAKE_RUN (one run or none), records a re-run.
+  // Fake gh: answers the chaos-show check runs from FAKE_CHECKS, the soundcloud
+  // ones from FAKE_SOUNDCLOUD, the runs list from FAKE_RUN (one run or none),
+  // records a re-run.
   const { dir, run, done } = runner({
     gh: `#!/usr/bin/env node
 const fs = require('node:fs');
 const args = process.argv.slice(2).join(' ');
 const repo = 'repos/phaabe/live.moafunk.de/actions';
-const checks = 'api -X GET repos/phaabe/live.moafunk.de/commits/' + process.env.HEAD_SHA + '/check-runs -f check_name=e2e-staging / chaos-show';
-if (args === checks) {
-  const runs = JSON.parse(process.env.FAKE_CHECKS);
+const checks = 'api -X GET repos/phaabe/live.moafunk.de/commits/' + process.env.HEAD_SHA + '/check-runs -f check_name=e2e-staging / ';
+const leg = { 'chaos-show': 'FAKE_CHECKS', soundcloud: 'FAKE_SOUNDCLOUD' }[args.startsWith(checks) && args.slice(checks.length)];
+if (leg) {
+  const runs = JSON.parse(process.env[leg]);
   console.log(JSON.stringify({ total_count: runs.length, check_runs: runs }));
 } else if (args === 'api -X GET ' + repo + '/workflows/release-gate.yml/runs -f head_sha=' + process.env.HEAD_SHA + ' -f event=pull_request -f per_page=1') {
   const runs = process.env.FAKE_RUN ? [JSON.parse(process.env.FAKE_RUN)] : [];
@@ -217,12 +227,13 @@ if (args === checks) {
   });
   const t1 = '2026-11-18T10:00:00Z';
   const t2 = '2026-11-18T12:00:00Z';
-  const gate = (status, conclusion, checks = [check('success', t1, 1)]) =>
+  const gate = (status, conclusion, checks = [check('success', t1, 1)], soundcloud = [check('success', t1, 3)]) =>
     run(step.run, {
       OUT: dir,
       REPO: 'phaabe/live.moafunk.de',
       HEAD_SHA: sha,
       FAKE_CHECKS: JSON.stringify(checks),
+      FAKE_SOUNDCLOUD: JSON.stringify(soundcloud),
       FAKE_RUN: status ? JSON.stringify({ id: 77, status, conclusion }) : '',
     });
   const rerunDone = () => {
@@ -243,8 +254,16 @@ if (args === checks) {
     const notGreen = /not green, release-gate stays as it is/;
     assert.match(gate('completed', 'failure', []), notGreen);
     assert.match(gate('completed', 'failure', [check('failure', t1, 1)]), notGreen);
+    // A green chaos show with a red or missing SoundCloud test: no re-run either.
+    assert.match(gate('completed', 'failure', undefined, [check('failure', t1, 3)]), /"e2e-staging \/ soundcloud" is not green/);
+    assert.match(gate('completed', 'failure', undefined, []), notGreen);
     // Only the newest run counts: an old green does not hide a newer red.
     assert.match(gate('completed', 'failure', [check('success', t1, 1), check('failure', t2, 2)]), notGreen);
+    assert.match(gate('completed', 'failure', undefined, [check('success', t1, 3), check('failure', t2, 4)]), notGreen);
+    assert.equal(rerunDone(), false);
+    // A re-run of only the red SoundCloud leg: its newer green attempt counts.
+    gate('completed', 'failure', undefined, [check('failure', t1, 3), check('success', t2, 4)]);
+    assert.equal(rerunDone(), true);
     assert.equal(rerunDone(), false);
     gate('completed', 'failure', [check('success', t2, 2), check('failure', t1, 1)]);
     assert.equal(rerunDone(), true);

@@ -1,8 +1,9 @@
 name: TEST - Chaos show on staging
 
 # One test show on https://staging.live.moafunk.de proves the stream, the
-# recording and the self-recovery after a dropout (e2e/). A second job,
-# instagram-e2e, posts a host's announcements to the Instagram test account.
+# recording and the self-recovery after a dropout (e2e/). Before it, the job
+# soundcloud sends a recording to the SoundCloud test account; after it,
+# instagram-e2e posts a host's announcements to the Instagram test account.
 # It runs every night,
 # by hand (a soak of `duration` extra minutes on air), and on each release PR
 # into main (e2e-release.yml calls it with release_sha). Not on PRs into
@@ -31,14 +32,18 @@ permissions:
 
 jobs:
   chaos-show:
-    # One leg per e2e job, one after the other: the chaos test show, then the
-    # Instagram announcements (own check on the dashboard, own job name).
+    # One leg per e2e job, one after the other: SoundCloud, the chaos test
+    # show, then the Instagram announcements (own check on the dashboard, own
+    # job name). SoundCloud is short and first: when it fails, "Re-run failed
+    # jobs" runs it again alone, without the 90-minute show.
     name: ${{ matrix.job }}
     strategy:
       fail-fast: false
       max-parallel: 1
       matrix:
         include:
+          - job: soundcloud
+            project: soundcloud
           - job: chaos-show
             project: chaos
           - job: instagram-e2e
