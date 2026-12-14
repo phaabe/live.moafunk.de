@@ -190,8 +190,8 @@ test('episode page: the stream and the bar go on across admin pages, the On air 
   await unplugInput(page);
   await expect(page.getByText(DEVICE_ENDED)).toBeVisible();
   const clockBefore = await page.locator('.on-air-clock').textContent();
-  // Another tab of the same page keeps the live panel mounted; the bar shows the warning.
-  await page.getByRole('tab', { name: /Instagram/ }).click();
+  // Instagram (a box in the heading since flow rev 74) keeps the live panel mounted; the bar shows the warning.
+  await page.getByRole('button', { name: /^Instagram/ }).click();
   await expectBar(page);
   await expect(onAirBar(page).getByText(DEVICE_ENDED)).toBeVisible();
   await stillSends(page, 'episode page, Instagram tab');
@@ -226,7 +226,7 @@ test('episode page: the stream and the bar go on across admin pages, the On air 
   expect(lockAway).toBe(true);
 
   // End Episode in the bar, on another tab of this episode: the Recording tab opens.
-  await page.getByRole('tab', { name: /Instagram/ }).click();
+  await page.getByRole('button', { name: /^Instagram/ }).click();
   await expectBar(page);
   await endEpisode(page);
   await expect(page.getByRole('tab', { name: /Recording/ })).toHaveAttribute('aria-selected', 'true');
