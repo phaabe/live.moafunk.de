@@ -80,6 +80,8 @@ describe('page help tour', () => {
       getItem: (k: string) => items.get(k) ?? null,
       setItem: (k: string, v: string) => void items.set(k, v),
     });
+    // lena had her welcome box already; the welcome tests clear this.
+    items.set('welcome_seen', JSON.stringify(['1']));
     root = document.createElement('div');
     document.body.appendChild(root);
     // jsdom lays nothing out: give every element a box, so it counts as shown.
@@ -216,6 +218,44 @@ describe('page help tour', () => {
   it('shows no ? to admins: they get other pages', async () => {
     await mount('admin');
     expect(help()).toBeNull();
+  });
+
+  it('welcomes a host on their first visit, then shows the tour on request', async () => {
+    localStorage.setItem('welcome_seen', '[]');
+    await mount('host');
+
+    expect(text(dialog()!.querySelector('h2'))).toBe('Hi lena!');
+    expect(text(dialog())).toContain('Welcome to Moafunk');
+    expect(dialog()!.classList.contains('center')).toBe(true);
+    expect(dialog()!.querySelector('.dots')).toBeNull();
+    expect(JSON.parse(localStorage.getItem('welcome_seen')!)).toEqual(['1']);
+
+    await click(button('Show me around →'));
+    expect(text(dialog()!.querySelector('h2'))).toBe('What this page is for');
+    expect(text(dialog())).toContain('Dashboard · step 1 of 4');
+  });
+
+  it('closes the welcome box with Not now and does not show it again', async () => {
+    localStorage.setItem('welcome_seen', '[]');
+    await mount('host');
+    await click(button('Not now'));
+    expect(dialog()).toBeNull();
+
+    app!.unmount();
+    root.innerHTML = '';
+    await mount('host');
+    expect(dialog()).toBeNull();
+  });
+
+  it('welcomes on the Dashboard only, and hosts only', async () => {
+    localStorage.setItem('welcome_seen', '[]');
+    await mount('host', 'shows');
+    expect(dialog()).toBeNull();
+
+    app!.unmount();
+    root.innerHTML = '';
+    await mount('admin');
+    expect(dialog()).toBeNull();
   });
 
   it('every page tour names its page', () => {

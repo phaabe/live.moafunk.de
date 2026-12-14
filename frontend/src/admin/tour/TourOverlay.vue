@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
+import { useAuthStore } from '../stores/auth';
 import { useTourStore } from '../stores/tour';
-import { place, type Box } from './tours';
+import { place, tourFor, type Box } from './tours';
 
 /**
  * The page help tour on screen: the page is dimmed except for the part the
@@ -12,6 +13,7 @@ import { place, type Box } from './tours';
  */
 const tour = useTourStore();
 const route = useRoute();
+const auth = useAuthStore();
 
 const pop = ref<HTMLElement | null>(null);
 const nextButton = ref<HTMLButtonElement | null>(null);
@@ -161,6 +163,17 @@ watch(
   () => tour.stop()
 );
 
+// A host's first visit to the Dashboard opens the welcome box.
+watch(
+  () => [route.name, auth.user?.id],
+  () => {
+    const user = auth.user;
+    const dashboard = route.name === 'dashboard' ? tourFor(route.name, user?.role) : null;
+    if (user && dashboard) tour.welcome(user.id, user.username, 'dashboard', dashboard);
+  },
+  { immediate: true }
+);
+
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKey);
   document.body.classList.remove('tour-running');
@@ -183,29 +196,45 @@ onBeforeUnmount(() => {
     >
       <span v-if="spot" class="notch" :style="notchStyle" aria-hidden="true"></span>
       <div class="head">
-        <span class="badge" aria-hidden="true">?</span>
+        <span class="badge" aria-hidden="true">{{ tour.step.welcome ? '👋' : '?' }}</span>
         <div class="who">
-          <b>Help</b>
-          <span>{{ tour.page }} · step {{ tour.index + 1 }} of {{ tour.steps.length }}</span>
+          <b>{{ tour.step.welcome ? 'Welcome' : 'Help' }}</b>
+          <span v-if="!tour.step.welcome"
+            >{{ tour.page }} · step {{ tour.index + 1 }} of {{ tour.steps.length }}</span
+          >
         </div>
-        <button type="button" class="close" aria-label="Skip tour" @click="tour.stop()">×</button>
+        <button
+          type="button"
+          class="close"
+          :aria-label="tour.step.welcome ? 'Close' : 'Skip tour'"
+          @click="tour.stop()"
+        >
+          ×
+        </button>
       </div>
       <div aria-live="polite">
         <h2 id="tour-title" class="title">{{ tour.step.title }}</h2>
         <p id="tour-text" class="text">{{ tour.step.text }}</p>
       </div>
       <div class="foot">
-        <span class="dots" aria-hidden="true">
+        <span v-if="!tour.step.welcome" class="dots" aria-hidden="true">
           <i
             v-for="(_, i) in tour.steps"
             :key="i"
             :class="{ now: i === tour.index, done: i < tour.index }"
           ></i>
         </span>
-        <button v-if="tour.index > 0" type="button" class="back" @click="tour.back()">Back</button>
-        <button ref="nextButton" type="button" class="next" @click="tour.next()">
-          {{ tour.last ? 'Done' : 'Next →' }}
-        </button>
+        <span class="actions">
+          <button v-if="tour.step.welcome" type="button" class="back" @click="tour.stop()">
+            Not now
+          </button>
+          <button v-else-if="tour.index > 0" type="button" class="back" @click="tour.back()">
+            Back
+          </button>
+          <button ref="nextButton" type="button" class="next" @click="tour.next()">
+            {{ tour.step.welcome ? 'Show me around →' : tour.last ? 'Done' : 'Next →' }}
+          </button>
+        </span>
       </div>
     </div>
   </div>
@@ -333,6 +362,10 @@ body.tour-running #bugdrop-host {
   margin-top: 32px;
 }
 
+.pop.center .actions {
+  margin-left: 0;
+}
+
 .pop.center .dots {
   flex: none;
 }
@@ -455,6 +488,12 @@ body.tour-running #bugdrop-host {
   flex: 1;
 }
 
+.actions {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+
 .dots i {
   width: 7px;
   height: 7px;
@@ -513,6 +552,12 @@ body.tour-running #bugdrop-host {
   .pop.center .title {
     font-size: 24px;
     line-height: 30px;
+  }
+
+  /* two buttons do not fit side by side: stack them, main button on top */
+  .pop.center .actions {
+    flex-direction: column-reverse;
+    align-self: stretch;
   }
 }
 

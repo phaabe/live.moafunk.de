@@ -14,6 +14,8 @@ export interface TourStep {
   text: string;
   /** Where the bubble goes; it flips when there is no room. */
   side: Side;
+  /** The welcome box of a host's first visit: "Not now" or "Show me around". */
+  welcome?: boolean;
 }
 
 export interface Tour {
@@ -29,6 +31,14 @@ const intro = (text: string): TourStep => ({
   title: 'What this page is for',
   text,
   side: 'bottom',
+});
+
+/** The box a host sees on their first visit to the Dashboard. */
+export const welcomeStep = (name: string): TourStep => ({
+  title: `Hi ${name}!`,
+  text: 'Welcome to Moafunk. Here you book your show dates, do the soundcheck, go live and share your episodes. Want a short look around?',
+  side: 'bottom',
+  welcome: true,
 });
 
 /** Every tour ends on the "?" itself. */
