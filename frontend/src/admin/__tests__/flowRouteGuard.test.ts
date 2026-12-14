@@ -62,8 +62,8 @@ describe('sendHostToEpisode (old upload and confirm steps)', () => {
     });
   });
 
-  it('sends a host to their episode', async () => {
-    useAuthStore().user = { id: 1, username: 'host', role: 'host' };
+  it.each(['host', 'admin'] as const)('sends a %s to their episode', async (role) => {
+    useAuthStore().user = { id: 1, username: role, role };
     const next = vi.fn();
 
     await sendHostToEpisode({}, {}, next);
@@ -81,8 +81,8 @@ describe('sendHostToEpisode (old upload and confirm steps)', () => {
     expect(next).toHaveBeenCalledWith('/shows');
   });
 
-  it.each(['admin', 'guest'] as const)('keeps the step for a %s', async (role) => {
-    useAuthStore().user = { id: 1, username: role, role };
+  it('keeps the step for a guest', async () => {
+    useAuthStore().user = { id: 1, username: 'guest', role: 'guest' };
     const next = vi.fn();
 
     await sendHostToEpisode({}, {}, next);

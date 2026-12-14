@@ -60,16 +60,16 @@ export async function ensureFlowReady(
 }
 
 /**
- * Hosts upload and book on Book Slot now, so the old upload and confirm
- * steps ("Review & Confirm", "Continue to Waiting Room") send them to their
- * episode. Admins and guests keep the steps.
+ * Hosts and admins upload and book on Book Slot now, so the old upload and
+ * confirm steps ("Review & Confirm", "Continue to Waiting Room") send them to
+ * their episode. Guests keep the steps.
  */
 export async function sendHostToEpisode(
   to: unknown,
   from: unknown,
   next: (target?: string) => void
 ): Promise<void> {
-  if (useAuthStore().user?.role !== 'host') {
+  if (useAuthStore().user?.role === 'guest') {
     await ensureFlowReady(to, from, next);
     return;
   }
@@ -219,7 +219,6 @@ const router = createRouter({
     {
       path: '/dashboard',
       name: 'dashboard',
-      // Hosts get the flow's Dashboard; admins keep theirs.
       component: hostPage(HostDashboardPage, DashboardPage),
       // Landing page for everyone except guests.
       meta: { requiresAuth: true, roles: ['admin', 'superadmin', 'host'] },
@@ -246,13 +245,13 @@ const router = createRouter({
     {
       path: '/shows',
       name: 'shows',
-      // Hosts get My Show (their series as cards); admins keep the Shows page.
+      // My Show: the user's series as cards.
       component: hostPage(HostMyShowsPage, ShowsPage),
       // Merged Shows + My Shows page — everyone except guests.
       meta: { requiresAuth: true, roles: ['admin', 'superadmin', 'host'] },
     },
     {
-      // Hosts get the New Show screen; everyone else keeps the ShowWizard.
+      // Hosts and admins get the New Show screen; guests keep the ShowWizard.
       path: '/shows/new',
       name: 'show-create',
       component: ShowCreatePage,
@@ -277,7 +276,7 @@ const router = createRouter({
       // One episode (dated show). Numbers only, so a slug never lands here.
       path: '/shows/:id(\\d+)',
       name: 'show-detail',
-      // Hosts get the flow's episode screens for their own episodes.
+      // Hosts and admins get the flow's episode screens; guests the old page.
       component: hostPage(HostEpisodePage, ShowDetailPage),
       // Hosts may view any show and edit the ones they host; guests reach the
       // detail of the show they're assigned to. Finer-grained edit gating lives
@@ -289,7 +288,7 @@ const router = createRouter({
       path: '/shows/:id(\\d+)/announce/:slot(pre|post)',
       name: 'show-announce',
       component: HostAnnouncePage,
-      meta: { requiresAuth: true, roles: ['host'] },
+      meta: { requiresAuth: true, roles: ['admin', 'superadmin', 'host'] },
     },
     {
       // Flow screens edit-recording*: the Edit recording page, from the Recording card (#883).

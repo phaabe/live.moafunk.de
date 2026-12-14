@@ -479,9 +479,9 @@ export const TOURS: Record<string, Tour> = {
   },
 };
 
-/** Only hosts: other roles get other pages on these routes. */
+/** Hosts and admins: guests get other pages on these routes. */
 export function tourFor(routeName: unknown, role: string | undefined): Tour | null {
-  if (role !== 'host' || typeof routeName !== 'string') return null;
+  if (!role || role === 'guest' || typeof routeName !== 'string') return null;
   return TOURS[routeName] ?? null;
 }
 

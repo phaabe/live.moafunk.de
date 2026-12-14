@@ -16,10 +16,9 @@ async function handleSubmit() {
   const success = await authStore.login(username.value, password.value);
 
   if (success) {
-    // Hosts land on Dashboard, everyone else on the calendar (guests are sent
-    // on to their show by the router's role guard).
-    const defaultRoute = authStore.user?.role === 'host' ? '/dashboard' : '/calendar';
-    router.push(returnPath(router, route.query.redirect) ?? defaultRoute);
+    // Everyone lands on Dashboard (guests are sent on to their show by the
+    // router's role guard).
+    router.push(returnPath(router, route.query.redirect) ?? '/dashboard');
   }
 }
 </script>

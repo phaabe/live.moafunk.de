@@ -13,13 +13,12 @@ const mobileMenuOpen = ref(false);
 
 interface NavItem {
   label: string;
-  /** Hosts see the flow's name for the item. */
-  hostLabel?: string;
   path: string;
   roles?: string[];
   category: string;
 }
 
+// Admins see the host items plus Configuration.
 const navItems: NavItem[] = [
   {
     label: 'Dashboard',
@@ -28,26 +27,11 @@ const navItems: NavItem[] = [
     category: 'Radio',
   },
   {
-    label: 'Calendar',
-    path: '/calendar',
-    roles: ['admin', 'superadmin'],
-    category: 'Radio',
-  },
-  {
-    label: 'Shows',
-    hostLabel: 'My Show',
+    label: 'My Show',
     path: '/shows',
     roles: ['admin', 'superadmin', 'host'],
     category: 'Radio',
   },
-  { label: 'Artists', path: '/artists', roles: ['admin', 'superadmin'], category: 'UNHEARD' },
-  {
-    label: 'Overlay',
-    path: '/overlay-editor',
-    roles: ['admin', 'superadmin'],
-    category: 'UNHEARD',
-  },
-  { label: 'Recording', path: '/recording', roles: ['admin', 'superadmin'], category: 'UNHEARD' },
   { label: 'Users', path: '/users', roles: ['admin', 'superadmin'], category: 'Configuration' },
   { label: 'Config', path: '/config', roles: ['admin', 'superadmin'], category: 'Configuration' },
   {
@@ -59,22 +43,21 @@ const navItems: NavItem[] = [
 ];
 
 // Preserve category order
-const categoryOrder = ['Radio', 'UNHEARD', 'Configuration'];
+const categoryOrder = ['Radio', 'Configuration'];
 
 // Categories whose items are rendered inline (always visible, side by side)
-// on desktop instead of behind a hover dropdown.
+// instead of behind a hover dropdown (a section toggle on phones).
 const flatCategories = ['Radio'];
 
-const isHost = computed(() => authStore.user?.role === 'host');
 /** Hosts and admins have a profile (#1117); guests do not. */
 const hasProfile = computed(() =>
   ['host', 'admin', 'superadmin'].includes(authStore.user?.role ?? '')
 );
 
 const visibleNavItems = computed(() =>
-  navItems
-    .filter((item) => !item.roles || (authStore.user && item.roles.includes(authStore.user.role)))
-    .map((item) => (isHost.value && item.hostLabel ? { ...item, label: item.hostLabel } : item))
+  navItems.filter(
+    (item) => !item.roles || (authStore.user && item.roles.includes(authStore.user.role))
+  )
 );
 
 const groupedNavItems = computed(() => {
@@ -247,20 +230,20 @@ watch(
         <button class="close-button" @click="closeMobileMenu" aria-label="Close menu">✕</button>
       </div>
       <div class="mobile-menu-links">
-        <!-- Hosts have two items (Dashboard, My Show): no category toggle. -->
-        <template v-if="isHost">
-          <router-link
-            v-for="item in visibleNavItems"
-            :key="item.path"
-            :to="item.path"
-            :class="['mobile-nav-link', { active: isActive(item.path) }]"
-            @click="closeMobileMenu"
-          >
-            {{ item.label }}
-          </router-link>
-        </template>
-        <template v-for="(items, category) in groupedNavItems" v-else :key="category">
-          <div class="mobile-nav-group">
+        <template v-for="(items, category) in groupedNavItems" :key="category">
+          <!-- Flat category (Dashboard, My Show): no category toggle. -->
+          <template v-if="flatCategories.includes(category as string)">
+            <router-link
+              v-for="item in items"
+              :key="item.path"
+              :to="item.path"
+              :class="['mobile-nav-link', { active: isActive(item.path) }]"
+              @click="closeMobileMenu"
+            >
+              {{ item.label }}
+            </router-link>
+          </template>
+          <div v-else class="mobile-nav-group">
             <button class="mobile-nav-category" @click="toggleMobileSection(category as string)">
               {{ category }}
               <span

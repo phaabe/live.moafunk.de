@@ -43,8 +43,10 @@ onUnmounted(() => clearInterval(clock));
 const slug = computed(() => String(route.params.slug));
 /** The owner, or an admin: books and manages the episodes. */
 const canEdit = computed(() => series.value?.can_edit === true);
-/** Edit is for the owner on the host pages. */
-const editable = computed(() => canEdit.value && auth.user?.role === 'host');
+/** Edit is for the Show's hosts (owner, co-hosts): the API refuses other admins. */
+const editable = computed(
+  () => !!series.value?.hosts?.some((host) => host.user_id === auth.user?.id)
+);
 /** The Show card is the Show form; `dirty`: it has unsaved changes. */
 const editing = ref(false);
 const dirty = ref(false);
@@ -64,12 +66,10 @@ async function pickList(next: 'upcoming' | 'past') {
   listSwitch.value?.focus();
 }
 
-const back = computed(() => {
-  if (auth.user?.role !== 'host') return { to: '/shows', label: 'Shows' };
-  return canEdit.value
-    ? { to: '/shows', label: 'My Show' }
-    : { to: '/dashboard', label: 'Dashboard' };
-});
+/** Back to My Show when the Show is listed there, else to Dashboard. */
+const back = computed(() =>
+  editable.value ? { to: '/shows', label: 'My Show' } : { to: '/dashboard', label: 'Dashboard' }
+);
 
 async function loadSlots(found: SeriesDetail) {
   slots.value = [];

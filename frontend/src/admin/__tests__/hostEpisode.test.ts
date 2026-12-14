@@ -2421,8 +2421,8 @@ describe('Pre-announcement composer', () => {
 });
 
 describe('who sees what', () => {
-  it("keeps today's page for admins", async () => {
-    await mount('admin', 9);
+  it("keeps today's page for guests", async () => {
+    await mount('guest', 9);
     await vi.waitFor(() => expect(text()).toContain("Today's show page"));
   });
 
