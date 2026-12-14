@@ -62,8 +62,11 @@ describe('tourFor', () => {
     }
   });
 
-  it('has none for other roles or other pages', () => {
-    expect(tourFor('dashboard', 'admin')).toBeNull();
+  it('has the host tours for admins, none for guests or other pages', () => {
+    expect(tourFor('dashboard', 'admin')).toBe(tourFor('dashboard', 'host'));
+    expect(tourFor('dashboard', 'superadmin')).toBe(tourFor('dashboard', 'host'));
+    expect(tourFor('dashboard', 'guest')).toBeNull();
+    expect(tourFor('dashboard', undefined)).toBeNull();
     expect(tourFor('users', 'host')).toBeNull();
     expect(tourFor(undefined, 'host')).toBeNull();
   });
@@ -224,8 +227,13 @@ describe('page help tour', () => {
     expect(help()!.classList.contains('fresh')).toBe(false);
   });
 
-  it('shows no ? to admins: they get other pages', async () => {
+  it('shows the ? to admins (they get the host pages), not to guests', async () => {
     await mount('admin');
+    expect(help()).not.toBeNull();
+
+    app!.unmount();
+    root.innerHTML = '';
+    await mount('guest');
     expect(help()).toBeNull();
   });
 
@@ -256,14 +264,14 @@ describe('page help tour', () => {
     expect(dialog()).toBeNull();
   });
 
-  it('welcomes on the Dashboard only, and hosts only', async () => {
+  it('welcomes on the Dashboard only, and not guests', async () => {
     localStorage.setItem('welcome_seen', '[]');
     await mount('host', 'shows');
     expect(dialog()).toBeNull();
 
     app!.unmount();
     root.innerHTML = '';
-    await mount('admin');
+    await mount('guest');
     expect(dialog()).toBeNull();
   });
 

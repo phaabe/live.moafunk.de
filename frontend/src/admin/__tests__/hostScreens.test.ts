@@ -233,25 +233,30 @@ describe('nav', () => {
     expect(brand?.querySelector('img.logo')).not.toBeNull();
   });
 
-  it('keeps the admin items', async () => {
-    await mount(NavBar, 'admin');
-    expect(links('.nav-links').map(([label]) => label)).toEqual([
-      'Dashboard',
-      'Calendar',
-      'Shows',
-      'Artists',
-      'Overlay',
-      'Recording',
-      'Users',
-      'Config',
-      'Instagram',
-    ]);
-    expect(root.querySelector('.mobile-menu-links')?.textContent).toContain('Radio');
-  });
+  it.each(['admin', 'superadmin'] as const)(
+    'gives a %s the host items plus Configuration',
+    async (role) => {
+      await mount(NavBar, role);
+      const expected = [
+        ['Dashboard', '/dashboard'],
+        ['My Show', '/shows'],
+        ['Users', '/users'],
+        ['Config', '/config'],
+        ['Instagram', '/admin/instagram'],
+      ];
+      expect(links('.nav-links')).toEqual(expected);
+      expect(links('.mobile-menu-links')).toEqual(expected);
+      const categories = (selector: string) =>
+        [...root.querySelectorAll(selector)].map((c) => c.textContent?.replace('›', '').trim());
+      expect(categories('.nav-category')).toEqual(['Configuration']);
+      expect(categories('.mobile-nav-category')).toEqual(['Configuration']);
+      expect(root.textContent).not.toContain('Radio');
+    }
+  );
 });
 
 describe('host pages on shared paths', () => {
-  it('render the host screen for hosts and the old page for others', async () => {
+  it('render the host screen for hosts and admins, the old page for guests', async () => {
     const page = hostPage(
       async () => ({ render: () => h('div', 'host screen') }),
       async () => ({ render: () => h('div', 'admin page') })
@@ -260,6 +265,9 @@ describe('host pages on shared paths', () => {
     await vi.waitFor(() => expect(root.textContent).toBe('host screen'));
     app?.unmount();
     await mount(page, 'superadmin');
+    await vi.waitFor(() => expect(root.textContent).toBe('host screen'));
+    app?.unmount();
+    await mount(page, 'guest');
     await vi.waitFor(() => expect(root.textContent).toBe('admin page'));
   });
 });
@@ -289,8 +297,8 @@ describe('login', () => {
 
   it.each([
     ['host', '/dashboard'],
-    ['admin', '/calendar'],
-    ['superadmin', '/calendar'],
+    ['admin', '/dashboard'],
+    ['superadmin', '/dashboard'],
   ] as const)('sends a %s to %s', async (role, target) => {
     const router = await logIn(role);
     await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe(target));

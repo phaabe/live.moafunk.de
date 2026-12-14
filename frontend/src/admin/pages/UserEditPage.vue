@@ -227,9 +227,9 @@ onMounted(loadUser);
         <span :class="['badge', user.role === 'superadmin' ? 'warning' : 'success']">
           {{ user.role }}
         </span>
-        <router-link v-if="user.linked_artist_id" :to="`/artists/${user.linked_artist_id}`" class="badge pink">
+        <span v-if="user.linked_artist_id" class="badge pink">
           🎨 {{ user.linked_artist_name }}
-        </router-link>
+        </span>
       </div>
 
       <form class="edit-form" @submit.prevent="saveChanges">

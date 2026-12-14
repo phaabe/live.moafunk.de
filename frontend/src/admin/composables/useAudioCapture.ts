@@ -173,7 +173,7 @@ export function useAudioCapture(options: UseAudioCaptureOptions = {}) {
   }
 
   function setInputVolume(volume: number): void {
-    // The Studio and On Air faders go 50..400 %; RecordingPage's goes 0..200 %.
+    // The Studio and On Air faders go 50..400 %.
     inputVolume.value = Math.max(0, Math.min(4, volume));
     if (gainNode) {
       gainNode.gain.value = inputVolume.value;

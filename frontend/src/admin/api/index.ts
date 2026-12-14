@@ -435,7 +435,7 @@ export interface Show {
 
 /**
  * Common shape shared by `Show` (admin `/api/shows`) and `ShowOverviewItem`
- * (read-only `/api/shows-overview`). Schedule widgets (ShowList, MonthCalendar)
+ * (read-only `/api/shows-overview`). Schedule widgets (MonthCalendar)
  * accept this so they can render data from either source regardless of role.
  */
 export type ScheduleItem = Pick<

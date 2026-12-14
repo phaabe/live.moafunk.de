@@ -208,8 +208,6 @@ test('the Studio soundcheck runs only on PRs that change what its specs run', ()
     'frontend/src/admin/components/episode/SoundcheckCard.vue',
     'frontend/src/admin/components/live-panel/LivePanel.vue',
     'frontend/src/admin/components/LiveSetupTest.vue',
-    // The admin test leaves the Recording page while on air.
-    'frontend/src/admin/pages/RecordingPage.vue',
     'frontend/src/admin/composables/useSoundcheck.ts',
     'frontend/src/admin/composables/useWakeLock.ts',
     // The on-air bar on the other admin pages.
