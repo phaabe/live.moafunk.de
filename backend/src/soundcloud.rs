@@ -1027,6 +1027,12 @@ async fn get_playlist_track_ids(
     Ok(detail.tracks.into_iter().map(|t| t.id).collect())
 }
 
+/// A track in a playlist write body. SoundCloud wants the track URN here: a
+/// bare `{"id": n}` fails with 422 "Could not parse JSON request body".
+fn playlist_track(id: i64) -> serde_json::Value {
+    serde_json::json!({ "urn": format!("soundcloud:tracks:{id}") })
+}
+
 /// Replace a playlist's track list (SoundCloud PUT semantics).
 async fn set_playlist_tracks(
     client: &reqwest::Client,
@@ -1034,10 +1040,7 @@ async fn set_playlist_tracks(
     playlist_id: i64,
     track_ids: &[i64],
 ) -> Result<()> {
-    let tracks: Vec<serde_json::Value> = track_ids
-        .iter()
-        .map(|id| serde_json::json!({ "id": id }))
-        .collect();
+    let tracks: Vec<serde_json::Value> = track_ids.iter().map(|&id| playlist_track(id)).collect();
     let resp = client
         .put(format!("{}/playlists/{}", api_base(), playlist_id))
         .header("Authorization", format!("OAuth {}", access_token))
@@ -1071,7 +1074,7 @@ async fn create_playlist(
             "playlist": {
                 "title": title,
                 "sharing": "private",
-                "tracks": [{ "id": track_id }],
+                "tracks": [playlist_track(track_id)],
             }
         }))
         .send()

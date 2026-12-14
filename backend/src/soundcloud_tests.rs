@@ -222,10 +222,22 @@ async fn fake_request(
             let tracks: Vec<Value> = tracks.iter().map(|t| json!({ "id": t })).collect();
             Json(json!({ "id": id, "tracks": tracks })).into_response()
         }
-        ("PUT", ["playlists", _]) => Json(json!({})).into_response(),
+        ("PUT", ["playlists", id]) => {
+            let Some(tracks) = playlist_track_ids(&body) else {
+                return unparseable_body();
+            };
+            let id: i64 = id.parse().unwrap();
+            if let Some(playlist) = playlists.iter_mut().find(|p| p.0 == id) {
+                playlist.2 = tracks;
+            }
+            Json(json!({})).into_response()
+        }
         ("POST", ["playlists"]) => {
+            let Some(tracks) = playlist_track_ids(&body) else {
+                return unparseable_body();
+            };
             let title = body["playlist"]["title"].as_str().unwrap().to_string();
-            playlists.push((900, title.clone(), vec![]));
+            playlists.push((900, title.clone(), tracks));
             (
                 StatusCode::CREATED,
                 Json(json!({ "id": 900, "title": title })),
@@ -234,6 +246,32 @@ async fn fake_request(
         }
         _ => StatusCode::NOT_FOUND.into_response(),
     }
+}
+
+/// Track ids of a playlist write. `None` when a track has no
+/// `soundcloud:tracks:` URN: the live API then fails the whole body.
+fn playlist_track_ids(body: &Value) -> Option<Vec<i64>> {
+    body["playlist"]["tracks"]
+        .as_array()?
+        .iter()
+        .map(|t| {
+            t["urn"]
+                .as_str()?
+                .strip_prefix("soundcloud:tracks:")?
+                .parse()
+                .ok()
+        })
+        .collect()
+}
+
+/// SoundCloud's answer to a playlist body it cannot read (seen live on
+/// 2026-12-12 for tracks sent as `{"id": n}`).
+fn unparseable_body() -> Response {
+    (
+        StatusCode::UNPROCESSABLE_ENTITY,
+        Json(json!({"code": 422, "message": "Could not parse JSON request body."})),
+    )
+        .into_response()
 }
 
 /// A list as SoundCloud answers it: wrapped in `collection` for a paginated
@@ -1087,7 +1125,15 @@ async fn upload_sends_a_private_track_and_stores_it() {
     let create = fake.call("POST /playlists");
     assert_eq!(
         create.body,
-        json!({"playlist": {"title": "Late Night", "sharing": "private", "tracks": [{"id": 555}]}})
+        json!({"playlist": {
+            "title": "Late Night",
+            "sharing": "private",
+            "tracks": [{"urn": "soundcloud:tracks:555"}]
+        }})
+    );
+    assert_eq!(
+        fake.playlists.lock().unwrap().clone(),
+        vec![(900, "Late Night".to_string(), vec![555])]
     );
 }
 
@@ -1365,11 +1411,15 @@ async fn upload_adds_the_track_to_the_show_playlist() {
     );
     assert_eq!(
         fake.call("PUT /playlists/701").body,
-        json!({"playlist": {"tracks": [{"id": 1}, {"id": 2}, {"id": 555}]}})
+        json!({"playlist": {"tracks": [
+            {"urn": "soundcloud:tracks:1"},
+            {"urn": "soundcloud:tracks:2"},
+            {"urn": "soundcloud:tracks:555"}
+        ]}})
     );
     assert!(!fake.routes().contains(&"POST /playlists".to_string()));
+    assert_eq!(fake.playlists.lock().unwrap()[1].2, vec![1, 2, 555]);
 
-    fake.playlists.lock().unwrap()[1].2.push(555);
     fake.calls.lock().unwrap().clear();
     upload_track(&state, id).await.unwrap();
     assert!(fake.routes().contains(&"GET /playlists/701".to_string()));
