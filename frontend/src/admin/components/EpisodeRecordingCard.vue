@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
-import { useRouter } from 'vue-router';
 import { BaseButton } from '@shared/components';
 import {
   recordingEditApi,
@@ -20,8 +19,9 @@ import type { EpisodePhase, Status, StepState } from './episode/phase';
 import type { RecordingPill } from './episode/useEpisode';
 
 // Recording & SoundCloud card of the episode page (step 4, the Recording tab).
-// Design option C (#1082): a player on top, then three rows, one open at a time:
-// File (show recording or own file; both can be edited), SoundCloud (the track,
+// Design option C (#1082): three rows, one open at a time: File (two tabs, the
+// show recording and an own file, each with its waveform; both can be edited;
+// Continue opens SoundCloud), SoundCloud (the track,
 // which file it has, private or public) and Instagram (the post-announcement
 // waits for a public track; the snippets for it, flow `episode-recording-instagram`). A picked own file uploads at once and becomes the
 // file for SoundCloud. Only an admin upload starts SoundCloud on its own. The
@@ -43,7 +43,6 @@ const props = defineProps<{
   announcements?: SlotReading[];
 }>();
 const emit = defineEmits<{ uploaded: []; changed: []; social: [] }>();
-const router = useRouter();
 
 type Row = 'file' | 'soundcloud' | 'instagram';
 
@@ -155,16 +154,47 @@ const downloads = computed(() => {
     ...(original && original !== main ? [{ label: 'Download original', url: original }] : []),
   ];
 });
-/** Why the player has no waveform after the show. */
-const playerMessage = computed(() => {
-  if (props.readOnly || hasFile.value) return null;
-  if (uploading.value) return progress.value || 'Uploading…';
-  if (!post.value) return null;
-  if (picked.value === 'own') return 'No own file yet. Upload one under File.';
+
+// ---- File tabs --------------------------------------------------------------
+
+const TABS: { id: RecordingFile; label: string; icon: string }[] = [
+  {
+    id: 'show',
+    label: 'Show recording',
+    icon: 'M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM19 11a7 7 0 0 1-14 0M12 18v3',
+  },
+  { id: 'own', label: 'Own file', icon: 'M12 16V4M7 9l5-5 5 5M5 20h14' },
+];
+/** The open tab is the picked file. Without a usable show recording it opens on Own file. */
+const fileTab = ref<RecordingFile>(
+  picked.value === 'show' && showRec.value === 'failed' && !ownName.value ? 'own' : picked.value
+);
+watch(picked, (file) => (fileTab.value = file));
+const tabHasFile = computed(() =>
+  fileTab.value === 'show' ? showRec.value === 'ok' : !!ownName.value
+);
+/** The waveform is the picked file's, so it shows on the picked tab only. */
+const tabPlayer = computed(() => !!fileKey.value && picked.value === fileTab.value);
+const tabId = (file: RecordingFile) => `${rowId('file')}-tab-${file}`;
+
+/** A click on a tab picks its file once the file is there. */
+async function openTab(file: RecordingFile) {
+  fileTab.value = file;
+  if (!tabHasFile.value || file === picked.value) return;
+  if (!(await pick(file))) fileTab.value = picked.value;
+}
+
+/** Why the Show recording tab has no waveform. */
+const showMessage = computed(() => {
+  if (tabHasFile.value) return 'Loading the show recording…';
+  if (!post.value)
+    return s.value.on_air
+      ? 'Recording now. The waveform shows up after the show.'
+      : 'The recording starts when you go live.';
   if (showRec.value === 'processing')
     return 'Processing the recording. The waveform shows up when it is ready.';
   // Says why, e.g. "No usable recording · Shorter than 1 minute."
-  return `${recordingLine.value.replace(/\.?$/, '.')} Upload your own file under File.`;
+  return `${recordingLine.value.replace(/\.?$/, '.')} Upload your own file under Own file.`;
 });
 
 const fileSummary = computed(() => {
@@ -194,15 +224,18 @@ const editNote = computed(() =>
     : null
 );
 
-async function pick(file: RecordingFile) {
-  if (file === picked.value || picking.value) return;
+async function pick(file: RecordingFile): Promise<boolean> {
+  if (file === picked.value) return true;
+  if (picking.value) return false;
   picking.value = true;
   error.value = null;
   try {
     await recordingEditApi.setSource(s.value.id, file);
     emit('changed');
+    return true;
   } catch (e) {
     error.value = e instanceof Error ? e.message : 'Could not pick the file';
+    return false;
   } finally {
     picking.value = false;
   }
@@ -310,7 +343,8 @@ const igSummary = computed(() => {
 /** The row with the next step, until the host opens or closes one. */
 const autoOpen = computed<Row | null>(() => {
   if (props.readOnly) return null;
-  if (!hasFile.value) return post.value && showRec.value === 'failed' ? 'file' : null;
+  // After the show without a file, File says why (processing, no usable recording).
+  if (!hasFile.value) return post.value ? 'file' : null;
   return link.value && isPublic.value ? 'instagram' : 'soundcloud';
 });
 const chosen = ref<Row | 'none' | null>(null);
@@ -371,10 +405,13 @@ const lead = computed(() => {
   return 'The recording starts when you go live. After the show it goes to SoundCloud as a private track.';
 });
 
-async function upload(event: Event) {
-  const input = event.target as HTMLInputElement;
-  const file = input.files?.[0];
-  if (!file) return;
+async function uploadFile(file: File) {
+  if (uploading.value) return;
+  // The file dialog only offers these; a dropped file can be anything.
+  if (!/\.(mp3|wav)$/i.test(file.name)) {
+    error.value = 'Only MP3 or WAV files.';
+    return;
+  }
   uploading.value = true;
   error.value = null;
   try {
@@ -387,8 +424,21 @@ async function upload(event: Event) {
   } finally {
     uploading.value = false;
     progress.value = '';
-    input.value = '';
   }
+}
+
+async function upload(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  if (file) await uploadFile(file);
+  input.value = '';
+}
+
+const dragging = ref(false);
+function drop(event: DragEvent) {
+  dragging.value = false;
+  const file = event.dataTransfer?.files?.[0];
+  if (file) void uploadFile(file);
 }
 
 /** Close the episode; the server waits for the final recording (processing). */
@@ -438,22 +488,6 @@ async function publish() {
     </dl>
 
     <template v-else>
-      <RecordingPlayer
-        v-if="fileKey"
-        :show-id="show.id"
-        :file-key="fileKey"
-        :title="playerTitle"
-        :src="appliedEdit ? editedUrl : rawUrl"
-        :edit="appliedEdit"
-        :downloads="downloads"
-      />
-      <div v-else-if="playerMessage" class="rec-msg">
-        <p :class="{ warn: showRec === 'failed' && picked === 'show' }">{{ playerMessage }}</p>
-        <span v-if="showRec === 'processing' || uploading" class="rec-busy" aria-hidden="true"
-          ><span></span
-        ></span>
-      </div>
-
       <p v-if="soundcloudOff" class="notice">SoundCloud is temporarily not available.</p>
       <p v-if="error" class="field-error" role="alert">{{ error }}</p>
       <input
@@ -492,53 +526,94 @@ async function publish() {
             <EpisodeIcon name="down" :size="18" class="rec-chev" />
           </button>
         </div>
-        <div v-if="open === 'file'" :id="rowId('file')" class="rec-detail">
-          <span class="rec-label">This file goes to SoundCloud</span>
-          <label class="rec-choice">
-            <input
-              type="radio"
-              name="rec-file"
-              :checked="picked === 'show'"
-              :disabled="showRec !== 'ok' || picking"
-              @change="pick('show')"
-            />
-            Show recording
-          </label>
-          <p class="rec-help">
-            {{
-              showRec === 'failed'
-                ? 'There is no usable recording from the show.'
-                : 'Recorded on air.'
-            }}
-          </p>
-          <label class="rec-choice">
-            <input
-              type="radio"
-              name="rec-file"
-              :checked="picked === 'own'"
-              :disabled="!ownName || picking"
-              @change="pick('own')"
-            />
-            Own file
-          </label>
-          <p class="rec-help">
-            {{
-              ownName
-                ? `${ownName}. It goes to SoundCloud as it is, or with its edit.`
-                : 'A finished mix from you, MP3 or WAV. It uploads to our storage first.'
-            }}
-          </p>
-          <p v-if="editNote" class="rec-help bad">{{ editNote }}</p>
-          <div class="rec-actions">
-            <BaseButton
-              v-if="hasFile"
-              variant="secondary"
-              @click="router.push(`/shows/${show.id}/edit-recording`)"
-              >Edit recording</BaseButton
+        <div v-if="open === 'file'" :id="rowId('file')" class="rec-detail file">
+          <div class="rec-tabs" role="tablist" aria-label="File for SoundCloud">
+            <button
+              v-for="t in TABS"
+              :id="tabId(t.id)"
+              :key="t.id"
+              type="button"
+              role="tab"
+              :aria-selected="fileTab === t.id"
+              :aria-controls="`${rowId('file')}-panel`"
+              :class="{ on: fileTab === t.id }"
+              :disabled="picking || uploading"
+              @click="openTab(t.id)"
             >
-            <BaseButton variant="secondary" :loading="uploading" @click="fileInput?.click()">{{
-              ownName ? 'Replace file' : 'Choose file'
-            }}</BaseButton>
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2.2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path :d="t.icon" />
+              </svg>
+              {{ t.label }}
+            </button>
+          </div>
+          <div
+            :id="`${rowId('file')}-panel`"
+            class="rec-panel"
+            role="tabpanel"
+            :aria-labelledby="tabId(fileTab)"
+          >
+            <RecordingPlayer
+              v-if="tabPlayer"
+              :show-id="show.id"
+              :file-key="fileKey"
+              :title="playerTitle"
+              :src="appliedEdit ? editedUrl : rawUrl"
+              :edit="appliedEdit"
+              :downloads="downloads"
+              :edit-to="`/shows/${show.id}/edit-recording`"
+            />
+            <div v-else-if="fileTab === 'show'" class="rec-msg">
+              <p :class="{ warn: showRec === 'failed' }">{{ showMessage }}</p>
+              <span
+                v-if="showRec === 'processing' || tabHasFile"
+                class="rec-busy"
+                aria-hidden="true"
+                ><span></span
+              ></span>
+            </div>
+            <div v-else-if="ownName" class="rec-msg">
+              <p>{{ `Loading ${ownName}…` }}</p>
+              <span class="rec-busy" aria-hidden="true"><span></span></span>
+            </div>
+            <template v-else>
+              <p v-if="showRec === 'failed'" class="rec-why">
+                {{ recordingLine.replace(/\.?$/, '.') }}
+              </p>
+              <!-- The whole field opens the file dialog; Choose file is its keyboard way in. -->
+              <div
+                :class="['rec-drop', { over: dragging }]"
+                @dragover.prevent="dragging = true"
+                @dragleave="dragging = false"
+                @drop.prevent="drop"
+                @click="fileInput?.click()"
+              >
+                <p>{{ uploading ? progress || 'Uploading…' : 'Drop an MP3 or WAV here' }}</p>
+                <span v-if="uploading" class="rec-busy" aria-hidden="true"><span></span></span>
+                <BaseButton v-else variant="secondary">Choose file</BaseButton>
+                <p class="rec-help">A finished mix from you. It uploads to our storage first.</p>
+              </div>
+            </template>
+            <p v-if="tabPlayer && editNote" class="rec-help bad">{{ editNote }}</p>
+          </div>
+          <div class="rec-foot">
+            <BaseButton
+              v-if="fileTab === 'own' && ownName"
+              variant="secondary"
+              :loading="uploading"
+              @click="fileInput?.click()"
+              >Replace file</BaseButton
+            >
+            <BaseButton :disabled="!tabPlayer" @click="chosen = 'soundcloud'">Continue</BaseButton>
           </div>
         </div>
 
@@ -883,36 +958,6 @@ async function publish() {
   padding: 4px 10px 20px 58px;
 }
 
-.rec-label {
-  font: 700 11px var(--font-family);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: #a8a8bc;
-}
-
-.rec-choice {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-height: 32px;
-  font-size: 15px;
-  font-weight: 600;
-  color: #fff;
-  cursor: pointer;
-}
-
-.rec-choice input {
-  width: 20px;
-  height: 20px;
-  margin: 0;
-  accent-color: var(--color-primary);
-}
-
-.rec-choice:has(input:disabled) {
-  color: #8e8ea4;
-  cursor: default;
-}
-
 .rec-help,
 .rec-text {
   margin: 0;
@@ -920,10 +965,6 @@ async function publish() {
   font-size: 13px;
   line-height: 1.5;
   color: #a8a8bc;
-}
-
-.rec-choice + .rec-help {
-  margin: -8px 0 0 32px;
 }
 
 .rec-text {
@@ -935,10 +976,115 @@ async function publish() {
   color: #f87171;
 }
 
-.rec-actions {
+/* File: tabs, then the tab's waveform or drop field, then its buttons with Continue on the right. */
+.rec-detail.file {
+  align-items: stretch;
+}
+
+.rec-tabs {
+  display: inline-flex;
+  align-self: flex-end;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid #2c2c46;
+  border-radius: 12px;
+  background: #16162c;
+}
+
+.rec-tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: #a3a3ba;
+  font: 600 14px var(--font-ui);
+  cursor: pointer;
+}
+
+.rec-tabs button:not(.on, :disabled):hover {
+  color: #fff;
+}
+
+.rec-tabs button.on {
+  background: rgba(255, 236, 68, 0.14);
+  color: #ffec44;
+}
+
+.rec-tabs button:disabled {
+  cursor: default;
+}
+
+.rec-tabs button:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.rec-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.rec-why {
+  margin: 0;
+  font-size: 15px;
+  color: #fcd34d;
+}
+
+.rec-drop {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 160px;
+  padding: 20px;
+  border: 2px dashed #34344c;
+  border-radius: 10px;
+  background: #06060f;
+  text-align: center;
+  cursor: pointer;
+}
+
+.rec-drop:hover,
+.rec-drop.over {
+  border-color: var(--color-primary);
+}
+
+.rec-drop.over {
+  background: #151530;
+}
+
+/* Moving over a child would fire dragleave on the field. */
+.rec-drop.over > * {
+  pointer-events: none;
+}
+
+.rec-drop > p:first-child {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: #e4e4ee;
+}
+
+.rec-drop .rec-busy {
+  width: 100%;
+}
+
+.rec-foot {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
   gap: 10px;
+}
+
+.rec-foot > :last-child {
+  margin-left: auto;
 }
 
 .rec-link {

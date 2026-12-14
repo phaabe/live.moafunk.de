@@ -496,12 +496,12 @@ const cardStatus = (title: string) => card(title).querySelector('.ep-status')?.t
 
 /** The four step tabs: name, state (now, done, next) and whether it is selected. */
 const tabs = () =>
-  [...root.querySelectorAll('[role="tab"]')].map((t) => ({
+  [...root.querySelectorAll('.ep-tabs [role="tab"]')].map((t) => ({
     name: t.querySelector('.tn')?.textContent?.trim(),
     state: ['done', 'now', 'next'].find((c) => t.classList.contains(c)),
     selected: t.getAttribute('aria-selected') === 'true',
   }));
-const tab = (i: number) => root.querySelectorAll<HTMLButtonElement>('[role="tab"]')[i];
+const tab = (i: number) => root.querySelectorAll<HTMLButtonElement>('.ep-tabs [role="tab"]')[i];
 /** What the icons of tab `i` say: each item and its status. */
 const badges = (i: number) =>
   [...tab(i).querySelectorAll('[role="img"]')].map((e) => e.getAttribute('aria-label'));
@@ -1024,6 +1024,10 @@ describe('Episode · phases', () => {
     expect(root.querySelector('.onair-badge')?.textContent).toBe('Aired');
     expect(root.querySelector('.on-air-clock')?.textContent).toBe('01:58:40');
     expect(card('Recording & SoundCloud').textContent).toContain('Show recording · 1:58:40');
+    // The waveform is in the File row.
+    [...root.querySelectorAll<HTMLButtonElement>('.rec-toggle')]
+      .find((b) => b.querySelector('.rec-name')?.textContent?.trim() === 'File')!
+      .click();
     await vi.waitFor(() => expect(root.querySelector('button[aria-label="Play"]')).not.toBeNull());
     expect(root.querySelector('.recording a[download]')?.getAttribute('href')).toBe(
       'https://r2.example/v1.mp3'
