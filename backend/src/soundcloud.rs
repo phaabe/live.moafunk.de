@@ -900,21 +900,42 @@ pub async fn auto_upload_on_finalize(state: &Arc<AppState>, show_id: i64) {
 // Playlists (one per show title)
 // ============================================================================
 
+/// A SoundCloud object in a playlist response. The API is moving from numeric
+/// ids to URNs (the spec lists only `urn`), so read either.
+#[derive(Debug, Deserialize)]
+struct ScRef {
+    id: Option<i64>,
+    urn: Option<String>,
+}
+
+impl ScRef {
+    /// The URN, built from the id when only that is there.
+    fn urn(&self, kind: &str) -> Option<String> {
+        self.urn
+            .clone()
+            .or_else(|| self.id.map(|id| format!("soundcloud:{kind}:{id}")))
+    }
+}
+
 #[derive(Debug, Deserialize)]
 struct PlaylistSummary {
-    id: i64,
+    #[serde(flatten)]
+    key: ScRef,
     title: Option<String>,
+}
+
+impl PlaylistSummary {
+    fn urn(&self) -> Result<String> {
+        self.key
+            .urn("playlists")
+            .ok_or_else(|| AppError::Internal("Playlist without id or urn".to_string()))
+    }
 }
 
 #[derive(Debug, Deserialize)]
 struct PlaylistDetail {
     #[serde(default)]
-    tracks: Vec<PlaylistTrackRef>,
-}
-
-#[derive(Debug, Deserialize)]
-struct PlaylistTrackRef {
-    id: i64,
+    tracks: Vec<ScRef>,
 }
 
 /// Ensure a playlist named exactly `show_title` exists and contains `track_id`.
@@ -927,26 +948,32 @@ async fn ensure_track_in_show_playlist(
     track_id: i64,
 ) -> Result<()> {
     let client = reqwest::Client::new();
+    let track_urn = format!("soundcloud:tracks:{track_id}");
 
     match find_playlist_by_title(&client, access_token, show_title).await? {
-        Some(playlist_id) => {
-            let mut ids = get_playlist_track_ids(&client, access_token, playlist_id).await?;
-            if ids.contains(&track_id) {
-                tracing::debug!(playlist_id, track_id, "Track already in show playlist");
+        Some(playlist_urn) => {
+            let mut urns = get_playlist_track_ids(&client, access_token, &playlist_urn).await?;
+            if urns.contains(&track_urn) {
+                tracing::debug!(
+                    playlist_urn = playlist_urn.as_str(),
+                    track_id,
+                    "Track already in show playlist"
+                );
                 return Ok(());
             }
-            ids.push(track_id);
-            set_playlist_tracks(&client, access_token, playlist_id, &ids).await?;
+            urns.push(track_urn);
+            set_playlist_tracks(&client, access_token, &playlist_urn, &urns).await?;
             tracing::info!(
-                playlist_id,
+                playlist_urn = playlist_urn.as_str(),
                 track_id,
                 "Added track to existing show playlist"
             );
         }
         None => {
-            let playlist_id = create_playlist(&client, access_token, show_title, track_id).await?;
+            let playlist_urn =
+                create_playlist(&client, access_token, show_title, &track_urn).await?;
             tracing::info!(
-                playlist_id,
+                playlist_urn = playlist_urn.as_str(),
                 track_id,
                 playlist = show_title,
                 "Created show playlist"
@@ -956,12 +983,13 @@ async fn ensure_track_in_show_playlist(
     Ok(())
 }
 
-/// Find one of the caller's playlists whose title matches `title` (case-insensitive).
+/// Find the URN of one of the caller's playlists whose title matches `title`
+/// (case-insensitive).
 async fn find_playlist_by_title(
     client: &reqwest::Client,
     access_token: &str,
     title: &str,
-) -> Result<Option<i64>> {
+) -> Result<Option<String>> {
     let resp = client
         .get(format!("{}/me/playlists", api_base()))
         .header("Authorization", format!("OAuth {}", access_token))
@@ -987,7 +1015,7 @@ async fn find_playlist_by_title(
         .map_err(|e| AppError::Internal(format!("Failed to parse playlists: {}", e)))?;
 
     let wanted = title.trim().to_lowercase();
-    Ok(playlists
+    playlists
         .into_iter()
         .find(|p| {
             p.title
@@ -995,17 +1023,19 @@ async fn find_playlist_by_title(
                 .map(|t| t.trim().to_lowercase() == wanted)
                 .unwrap_or(false)
         })
-        .map(|p| p.id))
+        .map(|p| p.urn())
+        .transpose()
 }
 
-/// Fetch the current track ids of a playlist.
+/// Fetch the track URNs of a playlist. Fails when a track has neither id nor
+/// URN: the update re-sends the whole list and would drop that track.
 async fn get_playlist_track_ids(
     client: &reqwest::Client,
     access_token: &str,
-    playlist_id: i64,
-) -> Result<Vec<i64>> {
+    playlist_urn: &str,
+) -> Result<Vec<String>> {
     let resp = client
-        .get(format!("{}/playlists/{}", api_base(), playlist_id))
+        .get(format!("{}/playlists/{}", api_base(), playlist_urn))
         .header("Authorization", format!("OAuth {}", access_token))
         .send()
         .await
@@ -1024,25 +1054,29 @@ async fn get_playlist_track_ids(
         .json()
         .await
         .map_err(|e| AppError::Internal(format!("Failed to parse playlist: {}", e)))?;
-    Ok(detail.tracks.into_iter().map(|t| t.id).collect())
+    detail
+        .tracks
+        .iter()
+        .map(|t| t.urn("tracks"))
+        .collect::<Option<Vec<_>>>()
+        .ok_or_else(|| AppError::Internal("Playlist track without id or urn".to_string()))
 }
 
-/// A track in a playlist write body. SoundCloud wants the track URN here: a
-/// bare `{"id": n}` fails with 422 "Could not parse JSON request body".
-fn playlist_track(id: i64) -> serde_json::Value {
-    serde_json::json!({ "urn": format!("soundcloud:tracks:{id}") })
-}
-
-/// Replace a playlist's track list (SoundCloud PUT semantics).
+/// Replace a playlist's track list (SoundCloud PUT semantics). SoundCloud wants
+/// each track as `{"urn": …}`: a bare `{"id": n}` fails with 422 "Could not
+/// parse JSON request body".
 async fn set_playlist_tracks(
     client: &reqwest::Client,
     access_token: &str,
-    playlist_id: i64,
-    track_ids: &[i64],
+    playlist_urn: &str,
+    track_urns: &[String],
 ) -> Result<()> {
-    let tracks: Vec<serde_json::Value> = track_ids.iter().map(|&id| playlist_track(id)).collect();
+    let tracks: Vec<serde_json::Value> = track_urns
+        .iter()
+        .map(|urn| serde_json::json!({ "urn": urn }))
+        .collect();
     let resp = client
-        .put(format!("{}/playlists/{}", api_base(), playlist_id))
+        .put(format!("{}/playlists/{}", api_base(), playlist_urn))
         .header("Authorization", format!("OAuth {}", access_token))
         .json(&serde_json::json!({ "playlist": { "tracks": tracks } }))
         .send()
@@ -1060,13 +1094,13 @@ async fn set_playlist_tracks(
     Ok(())
 }
 
-/// Create a private playlist with a single initial track. Returns its id.
+/// Create a private playlist with a single initial track. Returns its URN.
 async fn create_playlist(
     client: &reqwest::Client,
     access_token: &str,
     title: &str,
-    track_id: i64,
-) -> Result<i64> {
+    track_urn: &str,
+) -> Result<String> {
     let resp = client
         .post(format!("{}/playlists", api_base()))
         .header("Authorization", format!("OAuth {}", access_token))
@@ -1074,7 +1108,7 @@ async fn create_playlist(
             "playlist": {
                 "title": title,
                 "sharing": "private",
-                "tracks": [playlist_track(track_id)],
+                "tracks": [{ "urn": track_urn }],
             }
         }))
         .send()
@@ -1094,7 +1128,7 @@ async fn create_playlist(
         .json()
         .await
         .map_err(|e| AppError::Internal(format!("Failed to parse created playlist: {}", e)))?;
-    Ok(created.id)
+    created.urn()
 }
 
 // ============================================================================
