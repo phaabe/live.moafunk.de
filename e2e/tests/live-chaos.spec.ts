@@ -50,9 +50,13 @@ test('a live show recovers by itself and ends in one recording', async () => {
 
   await test.step('create a Show and book a live slot a minute ahead', async () => {
     show = await createShow(page, `e2e-${RUN}-live`);
-    await page.getByRole('button', { name: 'Book another date' }).click();
     const start = nextMinute(60);
-    episode = await bookSlot(page, start, new Date(start.getTime() + (60 + DURATION_MIN) * 60_000));
+    episode = await bookSlot(
+      page,
+      show.slug,
+      start,
+      new Date(start.getTime() + (60 + DURATION_MIN) * 60_000)
+    );
   });
 
   const live = await test.step('soundcheck, then Go Live at the start time', async () => {
