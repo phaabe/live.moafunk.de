@@ -388,6 +388,15 @@ export function useSoundcheck(
     });
   }
 
+  /** Run test again: test every source that was not skipped, one after the other. */
+  function retest() {
+    const ids = SOURCE_IDS.filter((id) => step(id).state !== 'skipped');
+    return only(async (token) => {
+      for (const id of ids) await checkSource(token, id);
+      await conclude(token);
+    });
+  }
+
   /** The show has no music, or no mic. */
   function skip(id: SoundcheckSource) {
     return only(async (token) => {
@@ -424,8 +433,7 @@ export function useSoundcheck(
   function reject() {
     deps.setPassed(false);
     outcome.value = 'problem';
-    problem.value =
-      'You marked the soundcheck as not OK. Change your setup, then run a test again.';
+    problem.value = 'Marked as sounding wrong. Fix your setup, then run a test again.';
   }
 
   /** Optional: hear the return feed. It keeps the test broadcast up. */
@@ -466,6 +474,7 @@ export function useSoundcheck(
     listening,
     listenError,
     test,
+    retest,
     skip,
     stop,
     reset,

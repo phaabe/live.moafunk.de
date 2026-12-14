@@ -21,6 +21,7 @@ import {
 } from '@admin/composables';
 import DbMeter from '@admin/components/DbMeter.vue';
 import BoardIcon from '@admin/components/BoardIcon.vue';
+import GainFader from '@admin/components/GainFader.vue';
 import StreamPreviewPlayer from '@admin/components/StreamPreviewPlayer.vue';
 import { config } from '@/config';
 import type { StudioSoundcheckLog } from '@admin/api';
@@ -293,12 +294,6 @@ const sentStream = computed(() =>
 );
 const sentMeter = useDbMeter(sentStream);
 
-// Input gain: the same fader as on air (0..150 %), so a host can run the mixer at its normal level.
-const gainPct = computed(() => Math.round(audioCapture.inputVolume.value * 100));
-function onGain(event: Event) {
-  audioCapture.setInputVolume(Number((event.target as HTMLInputElement).value) / 100);
-}
-
 // One context for the return feed. Made in a click, so it may play.
 let returnContext: AudioContext | null = null;
 const noReturn: ReturnFeed = {
@@ -366,6 +361,22 @@ const shownSteps = computed<SoundcheckStep[]>(() =>
 
 // Music and Mic have their buttons in the row; the host starts each test.
 const isSource = (id: SoundcheckStep['id']) => id === 'music' || id === 'mic';
+/** Before its test a source row says what to play (flow rev 69); read-only keeps "Not checked yet". */
+const HINTS: Partial<Record<SoundcheckStep['id'], string>> = {
+  music: 'Play music through your audio input',
+  mic: 'Talk into your mic',
+};
+const rowDetail = (step: SoundcheckStep) =>
+  (!props.readOnly && step.state === 'pending' && HINTS[step.id]) || step.detail;
+/** A small line under the row: what the check is for (flow rev 74). */
+const ABOUT: Partial<Record<SoundcheckStep['id'], string>> = {
+  server: 'Checks that your audio reaches the Moafunk server.',
+  return: 'Checks that your audio comes back from the radio stream, as listeners hear it.',
+};
+/** No audio input yet: the picker is framed and the tests wait for it (flow rev 69). */
+const needsInput = computed(
+  () => props.studio && !props.readOnly && !props.inputOnly && !selectedDevice.value
+);
 const testSource = (id: SoundcheckStep['id']) => void soundcheck.test(id as SoundcheckSource);
 const skipSource = (id: SoundcheckStep['id']) => void soundcheck.skip(id as SoundcheckSource);
 
@@ -404,19 +415,28 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div v-if="studio" class="live-setup studio-chain">
+  <div v-if="studio" :class="['live-setup', 'studio-chain', { 'input-only': inputOnly }]">
     <p v-if="!browserSupported && !readOnly" class="ls-error">{{ BROWSER_UNSUPPORTED_MESSAGE }}</p>
     <!-- One card: input, then the soundcheck. Go Live is on the page. -->
     <section class="studio-step">
-      <span class="step-icon" aria-hidden="true"><BoardIcon name="mic" :size="18" /></span>
+      <span v-if="!inputOnly" class="step-icon" aria-hidden="true"
+        ><BoardIcon name="mic" :size="18"
+      /></span>
       <div class="step-body">
+        <!-- Input only (Back on air): the page's status line goes here. -->
+        <slot name="lead" />
         <!-- After the gain: the level that is sent and tested. -->
-        <DbMeter :media-stream="sentStream" label="Input level" />
-        <div v-if="readOnly" class="ls-field">
+        <DbMeter
+          v-if="!inputOnly"
+          data-tour="studio-level"
+          :media-stream="sentStream"
+          label="Input level"
+        />
+        <div v-if="readOnly" data-tour="studio-input" class="ls-field">
           <span class="ls-label">Audio input</span>
           <p class="ls-select ls-value">{{ log?.input ?? 'Not chosen yet' }}</p>
         </div>
-        <label v-else class="ls-field">
+        <label v-else data-tour="studio-input" :class="['ls-field', { 'ls-start': needsInput }]">
           <span class="ls-label">Audio input</span>
           <select v-model="selectedDevice" class="ls-select" @change="handleInputSelect">
             <option value="">Select audio input</option>
@@ -430,26 +450,30 @@ onUnmounted(() => {
             <option value="screen">Screen audio</option>
           </select>
         </label>
-        <!-- The value is a span, not <output>: the label would name it instead of the slider. -->
-        <label v-if="!readOnly && !inputOnly" class="ls-field ls-fader">
-          <span class="ls-fader-head">
-            <span class="ls-label label">Input gain</span>
-            <span class="ls-fader-value">{{ gainPct }} %</span>
-          </span>
-          <input type="range" min="0" max="150" step="5" :value="gainPct" @input="onGain" />
-        </label>
-        <p v-if="!inputOnly" class="ls-muted">
-          Music and mic use this one input. You do not need two: test them one after the other
-          below.
-        </p>
+        <p v-if="needsInput" class="ls-start-hint">Start here: pick your audio input.</p>
+        <!-- The same fader as on air, so a host can run the mixer at its normal level. -->
+        <GainFader
+          v-if="!readOnly && !inputOnly"
+          class="ls-field"
+          :model-value="audioCapture.inputVolume.value"
+          @update:model-value="audioCapture.setInputVolume"
+        />
         <p v-if="audioCapture.error.value && !readOnly" class="ls-error">
           {{ audioCapture.error.value }}
         </p>
-        <ol v-if="!inputOnly" class="sc-steps" aria-live="polite">
+        <!-- Input only: the meter once an input is picked, then the page's button. -->
+        <DbMeter
+          v-if="inputOnly && audioCapture.isCapturing.value"
+          :media-stream="sentStream"
+          label="Input level"
+        />
+        <slot />
+        <ol v-if="!inputOnly" data-tour="studio-checks" class="sc-steps" aria-live="polite">
           <li v-for="step in shownSteps" :key="step.id" :class="['sc-step', step.state]">
             <span class="sc-state" role="img" :aria-label="STATE_LABELS[step.state]"></span>
             <span :id="`sc-name-${step.id}`" class="sc-name">{{ step.name }}</span>
-            <span class="sc-detail">{{ step.detail }}</span>
+            <span class="sc-detail">{{ rowDetail(step) }}</span>
+            <span v-if="ABOUT[step.id]" class="sc-about">{{ ABOUT[step.id] }}</span>
             <span v-if="isSource(step.id) && !readOnly" class="sc-buttons">
               <button
                 v-if="step.state === 'running'"
@@ -464,7 +488,7 @@ onUnmounted(() => {
                 <button
                   class="ls-btn-primary"
                   type="button"
-                  :disabled="soundcheck.running.value"
+                  :disabled="soundcheck.running.value || needsInput"
                   :aria-describedby="`sc-name-${step.id}`"
                   @click="testSource(step.id)"
                 >
@@ -474,7 +498,7 @@ onUnmounted(() => {
                   v-if="step.state === 'pending'"
                   class="ls-btn-secondary"
                   type="button"
-                  :disabled="soundcheck.running.value"
+                  :disabled="soundcheck.running.value || needsInput"
                   :aria-describedby="`sc-name-${step.id}`"
                   @click="skipSource(step.id)"
                 >
@@ -534,12 +558,20 @@ onUnmounted(() => {
               Sounds right
             </button>
             <button
-              v-if="flow.liveTestPassed.value || soundcheck.outcome.value === 'manual'"
+              v-if="flow.liveTestPassed.value"
+              class="ls-btn-secondary sc-retest"
+              type="button"
+              @click="soundcheck.retest()"
+            >
+              <BoardIcon name="repeat" :size="16" />Run test again
+            </button>
+            <button
+              v-else-if="soundcheck.outcome.value === 'manual'"
               class="ls-btn-secondary"
               type="button"
               @click="soundcheck.reject()"
             >
-              Not OK
+              Sounds wrong
             </button>
             <button
               v-else-if="soundcheck.outcome.value === 'problem' && soundcheck.canOverride.value"
@@ -550,6 +582,8 @@ onUnmounted(() => {
               Confirm anyway
             </button>
           </template>
+          <!-- The episode page puts Continue to On air here (flow rev 84). -->
+          <slot name="next" />
         </div>
         <p v-if="soundcheck.listening.value" class="ls-muted">
           Use <strong>headphones</strong>: the return feed runs a few seconds behind live, so
@@ -953,6 +987,18 @@ onUnmounted(() => {
   font-size: var(--font-size-sm);
 }
 
+/* No audio input yet: start here. */
+.ls-start .ls-select {
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 2px var(--color-primary);
+}
+
+.ls-start-hint {
+  margin: 0;
+  color: var(--color-primary);
+  font-size: var(--font-size-sm);
+}
+
 .ls-error {
   margin: 0;
   color: var(--color-error);
@@ -997,6 +1043,10 @@ onUnmounted(() => {
   color: var(--color-primary);
 }
 
+.input-only .studio-step {
+  border-left: 4px solid var(--color-error);
+}
+
 .step-body {
   flex: 1;
   min-width: 0;
@@ -1010,24 +1060,6 @@ onUnmounted(() => {
   font-size: 11px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-}
-
-.ls-fader-head {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.ls-fader-value {
-  font-weight: 700;
-  font-size: 13px;
-}
-
-.ls-fader input {
-  width: 100%;
-  height: 28px;
-  margin: 0;
-  accent-color: var(--color-primary);
 }
 
 .studio-chain .ls-select {
@@ -1098,6 +1130,12 @@ onUnmounted(() => {
 .sc-name {
   font-weight: 700;
   color: var(--color-text);
+}
+
+.sc-about {
+  grid-column: 2 / -1;
+  margin-top: -6px;
+  font-size: 12px;
 }
 
 /* The state is a shape and a colour; its name is the aria-label. */
@@ -1205,6 +1243,14 @@ onUnmounted(() => {
 .sc-actions {
   display: flex;
   flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
   gap: var(--spacing-sm);
+}
+
+.sc-retest {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 </style>

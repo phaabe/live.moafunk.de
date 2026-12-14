@@ -145,6 +145,7 @@ onUnmounted(() => {
       <div class="dash-main">
         <div class="dash-duo">
           <OnAirCard
+            data-tour="on-air"
             :active="streamActive"
             :episode="onAir"
             :next="nextEpisode"
@@ -156,6 +157,7 @@ onUnmounted(() => {
             :listeners="listeners"
           />
           <NextShowCard
+            data-tour="next-show"
             :episode="myNext"
             :cover-url="coverOf(myNext)"
             :cover-srcset="coverSrcsetOf(myNext)"
@@ -165,6 +167,7 @@ onUnmounted(() => {
           />
         </div>
         <EpisodesCard
+          data-tour="episodes"
           :past="past"
           :upcoming="upcoming"
           :past-error="pastError"
@@ -174,19 +177,21 @@ onUnmounted(() => {
         />
       </div>
       <aside class="dash-side">
-        <ChalkboardCard :username="username" />
+        <ChalkboardCard data-tour="chalkboard" :username="username" />
       </aside>
     </div>
 
-    <ShowsCard :shows="shows" :error="showsError" :loaded="showsLoaded" :username="username" />
+    <ShowsCard
+      data-tour="shows"
+      :shows="shows"
+      :error="showsError"
+      :loaded="showsLoaded"
+      :username="username"
+    />
   </div>
 </template>
 
 <style scoped>
-.dashboard-page {
-  max-width: 1200px;
-}
-
 /* Yellow is for your next step only, so card icons stay gray. */
 .dashboard-page :deep(.board-card-title svg) {
   color: #8e8ea4;

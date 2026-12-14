@@ -6,7 +6,7 @@ import { useAuthStore } from '../stores/auth';
 import BookSlotPage from '../pages/BookSlotPage.vue';
 import { openReplaceFile } from '../replaceFile';
 import { setLength, slotDate } from '../episodeRow';
-import type { BookedTime, Series, SeriesSlot } from '../api';
+import type { BookedTime, Series, SlotProposal } from '../api';
 import { expectFlow } from '../flow/expectFlow';
 import {
   addDays,
@@ -28,7 +28,6 @@ function series(slug: string, name: string): Series {
     id: slug.length,
     slug,
     name,
-    description: null,
     cover_url: null,
     rhythm: { repeat_rule: 'weekly', weekday: 7, start_time: '12:00', end_time: '14:00' },
     rhythm_line: 'Sundays · 12:00–14:00',
@@ -36,19 +35,32 @@ function series(slug: string, name: string): Series {
 }
 
 const BRUNCHTIME = series('brunchtime', 'Brunchtime');
-/** "No fixed rhythm": a free date and time. */
+/** "No fixed rhythm" and no history: no proposals. */
 const STEPPER: Series = {
   ...series('stepper', 'Most Silent Stepper'),
   rhythm: null,
   rhythm_line: null,
 };
-const slot = (date: string): SeriesSlot => ({ date, start_time: '12:00', end_time: '14:00' });
+const proposal = (
+  date: string,
+  start_time: string,
+  end_time: string,
+  tag: string,
+  picked = false
+): SlotProposal => ({ date, start_time, end_time, tag, picked });
+/** The flow's example proposals, in date order. */
+const PROPOSALS = [
+  proposal('2026-10-28', '19:00', '21:00', 'Often on air'),
+  proposal('2026-11-01', '12:00', '14:00', 'Rhythm', true),
+  proposal('2026-11-08', '15:00', '17:00', '12:00 taken'),
+  proposal('2026-11-15', '12:00', '14:00', 'Rhythm'),
+];
 
 let app: App | undefined;
 let root: HTMLDivElement;
-let slots: SeriesSlot[];
 let booked: BookedTime[];
-let bookedLoads: number;
+/** Booked-times loads per "from" date. */
+let bookedLoads: Record<string, number>;
 let requests: { url: string; method: string; body: unknown }[];
 let bookResponse: () => Response;
 let finalizeResponse: () => Response;
@@ -59,9 +71,8 @@ beforeEach(() => {
   // The flow's example time: Di 27.10.2026, 22:13 in Berlin (winter time, UTC+1).
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date('2026-10-27T21:13:20Z'));
-  slots = [slot('2026-11-01'), slot('2026-11-08')];
   booked = [];
-  bookedLoads = 0;
+  bookedLoads = {};
   requests = [];
   bookResponse = () => Response.json({ id: 77 }, { status: 201 });
   setName = 'set.mp3';
@@ -79,10 +90,16 @@ beforeEach(() => {
       // Another host's Show: viewable, but not bookable.
       if (url === '/api/series/other')
         return Response.json({ ...series('other', 'Other'), can_edit: false, episodes: [] });
-      if (url === '/api/series/brunchtime/slots') return Response.json({ slots });
-      if (url === '/api/booked-times?from=2026-10-27&to=2026-11-10') {
-        bookedLoads += 1;
-        return Response.json({ times: booked });
+      if (url === '/api/series/brunchtime/proposals')
+        return Response.json({ proposals: PROPOSALS });
+      if (url === '/api/series/stepper/proposals') return Response.json({ proposals: [] });
+      const range = /^\/api\/booked-times\?from=([\d-]+)&to=([\d-]+)$/.exec(url);
+      if (range) {
+        const [, from, to] = range;
+        bookedLoads[from] = (bookedLoads[from] ?? 0) + 1;
+        // As the server: from the day before `from` (an overnight show reaches into it).
+        const times = booked.filter((b) => b.date >= addDays(from, -1) && b.date <= to);
+        return Response.json({ times });
       }
       if (url.endsWith('/episodes')) return bookResponse();
       if (url === '/api/series/brunchtime/upload/init') return Response.json({ session_id: 's1' });
@@ -146,13 +163,39 @@ async function click(name: string) {
   await settle();
 }
 
-/** The overview rows: "Start | So 01.11. · 12:00". */
-const rows = () =>
-  [...root.querySelectorAll('dl > div')].map((r) =>
-    [...r.children].map((c) => c.textContent?.replace(/\s+/g, ' ').trim()).join(' | ')
+const pressed = (name: string) => button(name).getAttribute('aria-pressed') === 'true';
+/** The Book button: "Book So 01.11. · 12:00" or "Start show now". */
+const bookButton = () => root.querySelector('.book-button') as HTMLButtonElement;
+const status = () => root.querySelector('.status')?.textContent?.trim();
+const bookBody = () => requests.find((r) => r.url.endsWith('/episodes'))?.body;
+
+function modeInput(value: 'live' | 'prerecorded'): HTMLInputElement {
+  return root.querySelector(`input[name="book-mode"][value="${value}"]`) as HTMLInputElement;
+}
+async function chooseMode(value: 'live' | 'prerecorded') {
+  modeInput(value).click();
+  await settle();
+}
+
+const day = (date: string) => root.querySelector(`[data-date="${date}"]`) as HTMLElement;
+async function pickDay(date: string) {
+  day(date).click();
+  await settle();
+}
+/** The Calendar's list of the picked day: "12:00–14:00 | Brunchtime · your pick". */
+const dayRows = () =>
+  [...root.querySelectorAll('.day-rows li')].map((r) =>
+    [...r.children].map((c) => c.textContent?.trim()).join(' | ')
   );
 
-const bookBody = () => requests.find((r) => r.url.endsWith('/episodes'))?.body;
+async function spin(part: string, key: 'ArrowUp' | 'ArrowDown', times = 1) {
+  const el = root.querySelector(`[role="spinbutton"][aria-label="${part}"]`) as HTMLElement;
+  for (let i = 0; i < times; i++) {
+    el.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+    await nextTick();
+  }
+  await settle();
+}
 
 function pick(name: string) {
   const input = root.querySelector('input[type="file"]') as HTMLInputElement;
@@ -166,78 +209,114 @@ async function uploadSet() {
   await nextTick();
 }
 
-function type(field: string, value: string) {
-  const input = [...root.querySelectorAll('label')]
-    .find((l) => l.querySelector('.field-name')?.textContent === field)
-    ?.querySelector('input') as HTMLInputElement;
-  input.value = value;
-  input.dispatchEvent(new Event('change'));
+async function openUpload(): Promise<Router> {
+  const router = await mount('/shows');
+  await openReplaceFile(router, 'brunchtime', {
+    id: 43,
+    date: '2026-11-08',
+    start_time: '12:00',
+    end_time: '14:00',
+  });
+  await settle();
+  return router;
 }
 
-describe('Book Slot', () => {
-  it('opens a rhythm Show on its next free date and books it', async () => {
-    const router = await mount('/shows/brunchtime/book');
+describe('Book Slot · Proposals', () => {
+  it('opens on the proposals with the rhythm date picked and no mode', async () => {
+    await mount('/shows/brunchtime/book');
     const text = root.textContent ?? '';
     for (const part of ['Book an episode', 'Brunchtime', 'Every week · Sundays · 12:00–14:00']) {
       expect(text).toContain(part);
     }
     // No Show picker: Book Slot belongs to one Show.
     expect(root.querySelector('select')).toBeNull();
-    expect(rows()).toEqual([
-      'Start | So 01.11. · 12:00',
-      'End | So 01.11. · 14:00',
-      'Length | 2 h',
+    expect(pressed('Proposals')).toBe(true);
+    // Now first, then the proposals in date order, then More days.
+    expect(
+      [...root.querySelectorAll('.slot')].map(
+        (c) => c.getAttribute('aria-label') ?? c.textContent?.trim()
+      )
+    ).toEqual([
+      'Now · 22:13',
+      'Mi 28.10. · 19:00–21:00 · Often on air',
+      'So 01.11. · 12:00–14:00 · Rhythm',
+      'So 08.11. · 15:00–17:00 · 12:00 taken',
+      'So 15.11. · 12:00–14:00 · Rhythm',
+      'More days',
     ]);
-    expect(button('So 01.11.').getAttribute('aria-pressed')).toBe('true');
-    expect(button('12').getAttribute('aria-pressed')).toBe('true');
+    expect(pressed('So 01.11. · 12:00–14:00 · Rhythm')).toBe(true);
+    expect(button('Now · 22:13').textContent).toContain('until 00:13');
+    // No default mode: Book waits for Live or Pre-recorded.
+    expect(modeInput('live').checked).toBe(false);
+    expect(modeInput('prerecorded').checked).toBe(false);
+    expect(status()).toBe('Pick Live or Pre-recorded.');
+    expect(bookButton().textContent?.trim()).toBe('Book So 01.11. · 12:00');
+    expect(bookButton().getAttribute('aria-disabled')).toBe('true');
+  });
 
-    await click('Book episode');
+  it('marks Live / Pre-recorded on a click of the grey Book', async () => {
+    await mount('/shows/brunchtime/book');
+    expect(root.querySelector('.modes.has-error')).toBeNull();
+
+    bookButton().click();
+    await settle();
+    expect(root.querySelector('.modes.has-error')).not.toBeNull();
+    expect(root.querySelector('.status.bad[role="alert"]')?.textContent?.trim()).toBe(
+      'Pick Live or Pre-recorded.'
+    );
+    expect(bookBody()).toBeUndefined();
+
+    await chooseMode('live');
+    expect(root.querySelector('.modes.has-error')).toBeNull();
+    expect(root.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it('books the picked proposal Live and opens the episode', async () => {
+    const router = await mount('/shows/brunchtime/book');
+    await click('Mi 28.10. · 19:00–21:00 · Often on air');
+    expect(bookButton().textContent?.trim()).toBe('Book Mi 28.10. · 19:00');
+    await chooseMode('live');
+    expect(status()).toBe('');
+    expect(bookButton().getAttribute('aria-disabled')).toBe('false');
+
+    bookButton().click();
+    await settle();
+    expect(router.currentRoute.value.fullPath).toBe('/shows/77');
+    expect(bookBody()).toEqual({
+      date: '2026-10-28',
+      start_time: '19:00',
+      end_time: '21:00',
+      mode: 'live',
+    });
+  });
+
+  it('books Pre-recorded without the set', async () => {
+    const router = await mount('/shows/brunchtime/book');
+    await chooseMode('prerecorded');
+    expect(root.textContent).not.toContain('Drop your set here');
+    bookButton().click();
+    await settle();
     expect(router.currentRoute.value.fullPath).toBe('/shows/77');
     expect(bookBody()).toEqual({
       date: '2026-11-01',
       start_time: '12:00',
       end_time: '14:00',
-      mode: 'live',
+      mode: 'prerecorded',
     });
   });
 
-  it('books a show that passes midnight', async () => {
-    await mount('/shows/stepper/book');
-    expect(root.textContent).toContain('No fixed rhythm · pick any free time');
-    // No rhythm: today at the next full hour, 2 h.
-    expect(rows()).toEqual([
-      'Start | Di 27.10. · 23:00',
-      'End | Mi 28.10. · 01:00 · +1 day',
-      'Length | 2 h',
-    ]);
-    expect(root.querySelector('.midnight-label')?.textContent).toBe('00:00');
-    // The past hours of today are off.
-    expect(button('21').disabled).toBe(true);
-    expect(button('22').disabled).toBe(false);
-
-    await click('Book episode');
-    expect(bookBody()).toEqual({
-      date: '2026-10-27',
-      start_time: '23:00',
-      end_time: '01:00',
-      mode: 'live',
-    });
-  });
-
-  it('Start show now books the current minute and opens the Social media tab', async () => {
+  it('Now picks Live; Start show now books the current minute and opens the Soundcheck tab', async () => {
     const router = await mount('/shows/brunchtime/book');
     await click('Now · 22:13');
-    expect(root.textContent).toContain('Starts right away at 22:13.');
-    expect(root.textContent).not.toContain('Start · ');
-    expect(rows()).toEqual([
-      'Start | Now · Di 27.10. · 22:13',
-      'End | Mi 28.10. · 00:13 · +1 day',
-      'Length | 2 h',
-    ]);
+    expect(pressed('Now · 22:13')).toBe(true);
+    expect(pressed('So 01.11. · 12:00–14:00 · Rhythm')).toBe(false);
+    expect(modeInput('live').checked).toBe(true);
+    expect(bookButton().textContent?.trim()).toBe('Start show now');
 
-    await click('Start show now');
+    bookButton().click();
+    await settle();
     expect(router.currentRoute.value.fullPath).toBe('/shows/77');
-    expect(router.options.history.state).toMatchObject({ episodeSocial: 77 });
+    expect(router.options.history.state).toMatchObject({ episodeSoundcheck: 77 });
     expect(bookBody()).toEqual({
       date: '2026-10-27',
       start_time: '22:13',
@@ -246,32 +325,44 @@ describe('Book Slot', () => {
     });
   });
 
-  it('marks taken times and names a clash in the overview', async () => {
-    booked = [{ date: '2026-10-31', start_time: '21:00', end_time: '23:00' }];
+  it('Pre-recorded drops a picked Now; Now stays open and picks Live again', async () => {
+    await mount('/shows/brunchtime/book');
+    await click('Now · 22:13');
+    await chooseMode('prerecorded');
+    expect(button('Now · 22:13').disabled).toBe(false);
+    expect(pressed('Now · 22:13')).toBe(false);
+    // Back to the last picked time.
+    expect(bookButton().textContent?.trim()).toBe('Book So 01.11. · 12:00');
+
+    await click('Now · 22:13');
+    expect(pressed('Now · 22:13')).toBe(true);
+    expect(modeInput('live').checked).toBe(true);
+  });
+
+  it('without proposals shows only Now and More days, and books past midnight', async () => {
     await mount('/shows/stepper/book');
-    expect(button('Sa 31.10.').classList.contains('busy')).toBe(true);
-    await click('Sa 31.10.');
-    expect(button('21').disabled).toBe(true);
-    expect(button('21').classList.contains('taken')).toBe(true);
-    expect(button('23').disabled).toBe(false);
-
-    await click('20');
-    expect(rows()[0]).toBe('Start | Sa 31.10. · 20:00');
-    expect(root.textContent).toContain(
-      'Another show has Sa 31.10. 21:00–23:00. Pick another time or make it shorter.'
-    );
-    expect(button('Book episode').disabled).toBe(true);
-
-    await click('1 h');
-    expect(root.querySelector('[role="alert"]')).toBeNull();
-    expect(button('Book episode').disabled).toBe(false);
+    expect(root.textContent).toContain('No fixed rhythm · pick any free time');
+    expect(
+      [...root.querySelectorAll('.slot')].map(
+        (c) => c.getAttribute('aria-label') ?? c.textContent?.trim()
+      )
+    ).toEqual(['Now · 22:13', 'More days']);
+    // No rhythm: today at the next full hour, 2 h.
+    expect(bookButton().textContent?.trim()).toBe('Book Di 27.10. · 23:00');
+    await chooseMode('live');
+    bookButton().click();
+    await settle();
+    expect(bookBody()).toEqual({
+      date: '2026-10-27',
+      start_time: '23:00',
+      end_time: '01:00',
+      mode: 'live',
+    });
   });
 
   it('books over an idle show only after Book over it', async () => {
     booked = [{ date: '2026-10-27', start_time: '21:30', end_time: '23:30', take_over: true }];
     await mount('/shows/stepper/book');
-    // An idle show does not block its time.
-    expect(button('22').disabled).toBe(false);
     await click('Now · 22:13');
     expect(root.querySelector('[role="alert"]')).toBeNull();
 
@@ -295,94 +386,152 @@ describe('Book Slot', () => {
     });
   });
 
-  it('takes typed times in Edit manually; an end before the start is the next day', async () => {
-    await mount('/shows/stepper/book');
-    await click('Edit manually');
-    type('Date', '2026-11-04');
-    type('Start', '23:30');
-    type('End', '00:15');
-    await settle();
-    await click('Done');
-    expect(rows()).toEqual([
-      'Start | Mi 04.11. · 23:30',
-      'End | Do 05.11. · 00:15 · +1 day',
-      'Length | 45 min',
-    ]);
-
-    await click('Edit manually');
-    type('End', '23:40');
-    await settle();
-    expect(root.textContent).toContain('The end must be at least 15 minutes after the start.');
-    type('End', '12:00');
-    await settle();
-    expect(root.textContent).toContain('A show can be 12 h at most.');
-    expect(button('Book episode').disabled).toBe(true);
-  });
-
   it('shows the server error and loads the taken times again', async () => {
     const router = await mount('/shows/brunchtime/book');
+    expect(bookedLoads).toEqual({ '2026-10-01': 1, '2026-11-01': 1 });
     bookResponse = () =>
       Response.json(
         { error: 'This time overlaps an existing show "Other" on 2026-11-01' },
         { status: 409 }
       );
-    await click('Book episode');
-    expect(root.textContent).toContain('This time overlaps an existing show');
-    expect(bookedLoads).toBe(2);
-    expect(router.currentRoute.value.fullPath).toBe('/shows/brunchtime/book');
-  });
-
-  it('opens on the free date picked on the Show page (?date=) and keeps it for Pre-recorded', async () => {
-    const router = await mount('/shows/brunchtime/book?date=2026-11-08');
-    expect(rows()[0]).toBe('Start | So 08.11. · 12:00');
-    // So 08.11. is the 13th day: More days is open.
-    expect(button('So 08.11.').getAttribute('aria-pressed')).toBe('true');
-    expect(requests.some((r) => r.url.endsWith('/slots'))).toBe(false);
-
-    await click('Pre-recorded');
-    expect(router.currentRoute.value.fullPath).toBe(
-      '/shows/brunchtime/book?date=2026-11-08&mode=prerecorded'
+    await chooseMode('live');
+    bookButton().click();
+    await settle();
+    expect(root.querySelector('[role="alert"]')?.textContent).toContain(
+      'This time overlaps an existing show'
     );
-    expect(rows()[0]).toBe('Start | So 08.11. · 12:00');
+    expect(bookedLoads['2026-11-01']).toBe(2);
+    expect(router.currentRoute.value.fullPath).toBe('/shows/brunchtime/book');
   });
 
   it("sends another host back to the Show's read-only page", async () => {
     const router = await mount('/shows/other/book');
     await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/shows/other'));
-    expect(requests.some((r) => r.url === '/api/series/other/slots')).toBe(false);
+    expect(requests.some((r) => r.url === '/api/series/other/proposals')).toBe(false);
   });
 });
 
-describe('Book Slot · Pre-recorded', () => {
-  it('books only after the upload, without a Now card', async () => {
-    const router = await mount('/shows/brunchtime/book');
-    await click('Pre-recorded');
+describe('Book Slot · Calendar', () => {
+  it('More days opens the month of the pick; past days cannot be picked', async () => {
+    await mount('/shows/brunchtime/book');
+    await click('More days');
+    expect(pressed('Calendar')).toBe(true);
+    expect(root.querySelector('.month-title')?.textContent).toBe('November 2026');
+    expect(day('2026-11-01').getAttribute('aria-selected')).toBe('true');
+    expect(day('2026-11-08').classList.contains('sug')).toBe(true);
+    // Only a day with another show has a dot: a proposed day is not booked.
+    expect(day('2026-11-08').querySelector('.bdot, .pdot')).toBeNull();
+    expect(button('Next month').disabled).toBe(false);
+
+    await click('Previous month');
+    expect(root.querySelector('.month-title')?.textContent).toBe('October 2026');
+    // Previous month stops at this month.
+    expect(button('Previous month').disabled).toBe(true);
+    expect(day('2026-10-27').getAttribute('aria-current')).toBe('date');
+    expect(day('2026-10-26').getAttribute('aria-disabled')).toBe('true');
+    await pickDay('2026-10-26');
+    expect(bookButton().textContent?.trim()).toBe('Book So 01.11. · 12:00');
+  });
+
+  it('a proposed day takes its time; another day keeps the time', async () => {
+    await mount('/shows/brunchtime/book');
+    await click('Calendar');
+    await pickDay('2026-11-08');
+    expect(bookButton().textContent?.trim()).toBe('Book So 08.11. · 15:00');
+    await pickDay('2026-11-04');
+    expect(bookButton().textContent?.trim()).toBe('Book Mi 04.11. · 15:00');
+    expect(root.querySelector('h2#day-title')?.textContent).toBe('Shows on Mi 04.11.');
+  });
+
+  it('moves with the arrow keys and picks with Enter', async () => {
+    await mount('/shows/brunchtime/book');
+    await click('Calendar');
+    day('2026-11-01').focus();
+    day('2026-11-01').dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })
+    );
+    await settle();
+    expect(document.activeElement).toBe(day('2026-11-02'));
+    expect(day('2026-11-02').tabIndex).toBe(0);
+    day('2026-11-02').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await settle();
+    expect(bookButton().textContent?.trim()).toBe('Book Mo 02.11. · 12:00');
+  });
+
+  it('lists the shows of the picked day and marks a clash', async () => {
+    booked = [
+      { date: '2026-11-03', start_time: '23:00', end_time: '01:00', name: 'Night Shift' },
+      { date: '2026-11-04', start_time: '11:00', end_time: '13:00', name: 'Morning Show' },
+    ];
+    await mount('/shows/brunchtime/book');
+    await click('Calendar');
+    expect(day('2026-11-04').querySelector('.bdot')).not.toBeNull();
+    await pickDay('2026-11-04');
+    await chooseMode('live');
+    expect(dayRows()).toEqual([
+      '23:00–01:00 | Night Shift · Started the day before',
+      '11:00–13:00 | Morning Show',
+      '12:00–14:00 | Brunchtime · Overlaps another show',
+    ]);
+    expect(root.querySelector('.day-rows li.bad')).not.toBeNull();
+    expect(status()).toBe(
+      'Another show has Mi 04.11. 11:00–13:00. Pick another time or make it shorter.'
+    );
+    expect(bookButton().getAttribute('aria-disabled')).toBe('true');
+
+    await spin('Hour', 'ArrowUp');
+    expect(dayRows().at(-1)).toBe('13:00–15:00 | Brunchtime · your pick');
+    expect(root.querySelector('[role="alert"]')).toBeNull();
+    expect(bookButton().getAttribute('aria-disabled')).toBe('false');
+    expect(root.textContent).not.toContain('No other shows on this day.');
+  });
+
+  it('opens on Calendar with the free date from the Show page (?date=)', async () => {
+    await mount('/shows/brunchtime/book?date=2026-11-04');
+    expect(pressed('Calendar')).toBe(true);
+    expect(day('2026-11-04').getAttribute('aria-selected')).toBe('true');
+    // Not a proposed day: the rhythm time.
+    expect(bookButton().textContent?.trim()).toBe('Book Mi 04.11. · 12:00');
+    expect(dayRows()).toEqual(['12:00–14:00 | Brunchtime · your pick']);
+    expect(root.textContent).toContain('No other shows on this day.');
+  });
+
+  it('loads the booked times of a month it shows', async () => {
+    await mount('/shows/brunchtime/book');
+    await click('Calendar');
+    await click('Next month');
+    expect(bookedLoads['2026-12-01']).toBe(1);
+    expect(requests.some((r) => r.url === '/api/booked-times?from=2026-12-01&to=2026-12-31')).toBe(
+      true
+    );
+  });
+});
+
+describe('Book Slot · Upload your set', () => {
+  it('replaces the file of a booked episode without booking again', async () => {
+    const router = await openUpload();
     expect(router.currentRoute.value.fullPath).toBe('/shows/brunchtime/book?mode=prerecorded');
-    expect(button('Pre-recorded').getAttribute('aria-pressed')).toBe('true');
-    expect(root.textContent).toContain('Drop your set here · MP3 or WAV');
-    expect(root.textContent).toContain('Pre-recorded · Brunchtime');
-    expect(() => button('Now · 22:13')).toThrow();
-    expect(button('So 01.11.').disabled).toBe(true);
-    expect(button('Book episode').disabled).toBe(true);
+    expect(root.querySelector('.eyebrow')?.textContent).toBe('Upload your set');
+    expect(root.textContent).toContain('So 08.11. · 12:00–14:00 · Pre-recorded');
+    expect(button('Save file').disabled).toBe(true);
+    // The day and time stay: no pickers.
+    expect(root.querySelector('.cards')).toBeNull();
 
     await uploadSet();
     expect(root.textContent).toContain('set.mp3 · 1:58:40 · uploaded');
-    expect(button('So 01.11.').disabled).toBe(false);
-    await click('Book episode');
-    expect(router.currentRoute.value.fullPath).toBe('/shows/77');
-    expect(bookBody()).toEqual({
-      date: '2026-11-01',
-      start_time: '12:00',
-      end_time: '14:00',
-      mode: 'prerecorded',
+    await click('Save file');
+    expect(router.currentRoute.value.fullPath).toBe('/shows/43');
+    expect(requests.find((r) => r.url === '/api/shows/43/prerecorded')?.body).toEqual({
       upload_id: 's1',
     });
+    expect(requests.some((r) => r.url.endsWith('/episodes'))).toBe(false);
+    expect(requests.some((r) => r.url.endsWith('/proposals'))).toBe(false);
   });
 
-  it('shows an upload error and keeps Book episode off', async () => {
+  it('shows an upload error and keeps Save file off', async () => {
     finalizeResponse = () =>
       Response.json({ error: 'This file is not a readable MP3 or WAV' }, { status: 400 });
-    await mount('/shows/brunchtime/book?mode=prerecorded');
+    await openUpload();
 
     pick('set.flac');
     await settle();
@@ -394,32 +543,15 @@ describe('Book Slot · Pre-recorded', () => {
       expect(root.textContent).toContain('This file is not a readable MP3 or WAV')
     );
     expect(root.textContent).not.toContain('uploaded');
-    expect(button('Book episode').disabled).toBe(true);
+    expect(button('Save file').disabled).toBe(true);
   });
 
-  it('replaces the file of a booked episode without booking again', async () => {
-    const router = await mount('/shows');
-    await openReplaceFile(router, 'brunchtime', {
-      id: 43,
-      date: '2026-11-08',
-      start_time: '12:00',
-      end_time: '14:00',
-    });
-    expect(router.currentRoute.value.fullPath).toBe('/shows/brunchtime/book?mode=prerecorded');
-    await settle();
-    expect(rows()[0]).toBe('Start | So 08.11. · 12:00');
-
-    await uploadSet();
-    // The day and time stay: only the file changes.
-    expect(button('So 08.11.').disabled).toBe(true);
-    expect(button('Edit manually').disabled).toBe(true);
-    await click('Book episode');
-    expect(router.currentRoute.value.fullPath).toBe('/shows/43');
-    expect(requests.find((r) => r.url === '/api/shows/43/prerecorded')?.body).toEqual({
-      upload_id: 's1',
-    });
-    expect(requests.some((r) => r.url.endsWith('/episodes'))).toBe(false);
-    expect(requests.some((r) => r.url.endsWith('/slots'))).toBe(false);
+  it('?mode=prerecorded without an episode is Book Slot with Pre-recorded picked', async () => {
+    await mount('/shows/brunchtime/book?mode=prerecorded');
+    expect(root.querySelector('.eyebrow')?.textContent).toBe('Book an episode');
+    expect(modeInput('prerecorded').checked).toBe(true);
+    // Live is always possible: Now stays open.
+    expect(button('Now · 22:13').disabled).toBe(false);
   });
 });
 
@@ -491,15 +623,22 @@ describe('flow', () => {
     await expectFlow('book-slot', root);
   });
 
+  it('Book Slot · Calendar matches the flow', async () => {
+    await mount('/shows/brunchtime/book');
+    await click('Calendar');
+    await chooseMode('prerecorded');
+    await expectFlow('book-calendar', root);
+  });
+
   it('Book Slot · Now matches the flow', async () => {
     await mount('/shows/brunchtime/book');
     await click('Now · 22:13');
     await expectFlow('book-now', root);
   });
 
-  it('Book Slot · Pre-recorded matches the flow', async () => {
+  it('Upload your set matches the flow', async () => {
     setName = 'brunchtime-0111.mp3';
-    await mount('/shows/brunchtime/book?mode=prerecorded');
+    await openUpload();
     await uploadSet();
     await expectFlow('upload', root);
   });

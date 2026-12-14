@@ -1,27 +1,18 @@
 {
   "screen": "studio-onair-reconnecting",
-  "hash": "edbc2161",
+  "hash": "5697bd2c",
   "status": "drift",
-  "leftOut": [
-    {
-      "item": "row: 00:12:30 | Opening track",
-      "release": "R4"
-    },
-    {
-      "item": "row: 00:31:05 | Guest talk",
-      "release": "R4"
-    }
-  ],
+  "leftOut": [],
   "missing": [
     "row: Connection | reconnecting…"
   ],
   "extra": [
     "h2: Audio",
     "h2: Connection",
-    "h2: Listeners",
     "h2: Live chat",
     "button: Change",
-    "button: Listen",
+    "button: Unmute",
+    "button: Reset",
     "button: Auto · 128",
     "button: 320",
     "button: 192",
@@ -34,7 +25,6 @@
     "row: Upload | 150 kbps",
     "row: Buffer | 0.2 seconds",
     "row: Round trip | 48 ms",
-    "row: Chunks | 2531 confirmed · all arrived",
-    "row: Peak | 37"
+    "row: Chunks | 2531 confirmed · all arrived"
   ]
 }

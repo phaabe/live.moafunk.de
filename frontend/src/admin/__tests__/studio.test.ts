@@ -29,7 +29,6 @@ const mocks = vi.hoisted(() => ({
   flowReset: vi.fn(),
   recording: { is_recording: true, show_id: 7 },
   // On Air's live panel (#1053).
-  listeners: 37 as number | null,
   /** L and R meters of the sent audio. */
   meters: [] as {
     db: Ref<number>;
@@ -42,7 +41,32 @@ const mocks = vi.hoisted(() => ({
   health: {} as Record<string, Ref<unknown>>,
   /** GET /api/stream/status: who sends the stream. */
   streamStatus: { active: false } as { active: boolean; user?: string },
+  /** The monitor's output gain: what the host hears of the public stream. */
+  monitorGain: null as null | { value: number },
 }));
+
+// The monitor's Web-Audio graph: element → analyser → output gain → speakers.
+class FakeAudioContext {
+  state = 'running';
+  sampleRate = 48000;
+  destination = {};
+  resume = () => Promise.resolve();
+  close = () => Promise.resolve();
+  node = () => ({ connect: vi.fn(), disconnect: vi.fn() });
+  createMediaElementSource = this.node;
+  createAnalyser = () => ({
+    ...this.node(),
+    context: this,
+    fftSize: 2048,
+    frequencyBinCount: 1024,
+    getByteFrequencyData: vi.fn(),
+  });
+  createGain = () => {
+    const gain = { value: 1 };
+    mocks.monitorGain = gain;
+    return { ...this.node(), gain };
+  };
+}
 
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: mocks.push }) }));
 vi.mock('@admin/components/LiveSetupTest.vue', () => ({
@@ -58,13 +82,6 @@ vi.mock('@admin/api', () => ({
   showsApi: { saveStudioLog: vi.fn(() => Promise.resolve()) },
   streamApi: {
     status: vi.fn(() => Promise.resolve(mocks.streamStatus)),
-    metrics: vi.fn(() =>
-      Promise.resolve({
-        online: mocks.listeners !== null,
-        total_listeners: mocks.listeners ?? 0,
-        mounts: [],
-      })
-    ),
   },
   recordingApi: { status: vi.fn(() => Promise.resolve(mocks.recording)) },
 }));
@@ -74,6 +91,19 @@ vi.mock('@admin/stores/auth', () => ({
 // The public stream: On Air offers "What listeners hear".
 vi.mock('@/config', () => ({
   config: { stream: { icecast: 'https://stream.example/live.mp3', icecastTestUrl: '' } },
+}));
+// jsdom cannot paint the waveform; the stand-in shows what it was given.
+vi.mock('@admin/components/live-panel/ShowWave.vue', () => ({
+  __esModule: true,
+  default: {
+    props: ['wave'],
+    render: (p: { wave: { peak: number[]; clip: boolean[] } }) =>
+      h('canvas', {
+        class: 'show-wave',
+        'data-values': p.wave.peak.length,
+        'data-clipped': p.wave.clip.filter(Boolean).length,
+      }),
+  },
 }));
 
 // Refs are made fresh in beforeEach; the stubs read them when a page mounts.
@@ -139,10 +169,10 @@ import { expectFlow } from '../flow/expectFlow';
 let app: App | null = null;
 let root: HTMLElement;
 
-async function mountPage(page: Component) {
+async function mountPage(page: Component, props?: Record<string, unknown>) {
   root = document.createElement('div');
   document.body.appendChild(root);
-  app = createApp(page);
+  app = createApp(page, props);
   app.component(
     'RouterLink',
     defineComponent({
@@ -200,7 +230,12 @@ beforeEach(() => {
     captureDevice: vi.fn(() => Promise.resolve(true)),
     captureScreenAudio: vi.fn(() => Promise.resolve(true)),
   };
-  mocks.listeners = 37;
+  // jsdom has no media playback; the public stream "plays" at once.
+  vi.stubGlobal('AudioContext', FakeAudioContext);
+  mocks.monitorGain = null;
+  vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
+  vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
+  vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {});
   // A good level on both sides.
   mocks.meters = [0, 1].map(() => ({
     db: ref(-18),
@@ -236,13 +271,15 @@ afterEach(() => {
   root?.remove();
   vi.useRealTimers();
   vi.resetModules();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe('Studio', () => {
-  async function mountStudio(at: string) {
+  async function mountStudio(at: string, props?: Record<string, unknown>) {
     vi.setSystemTime(new Date(at));
     const { default: FlowLive } = await import('../pages/flow/FlowLive.vue');
-    await mountPage(FlowLive);
+    await mountPage(FlowLive, props);
   }
 
   it('shows the soundcheck and the countdown before the start, no Go Live and no record choice', async () => {
@@ -271,6 +308,14 @@ describe('Studio', () => {
     await mountStudio('2026-11-13T15:00:00Z');
     expect(text()).toContain('Soundcheck · show starts So 15.11. · 12:00');
     // Go Live comes at the start, from the countdown.
+    expect(goLiveButton()).toBeUndefined();
+  });
+
+  it('has no countdown pill as the Soundcheck tab of the episode page (flow rev 74)', async () => {
+    await mountStudio('2026-11-13T15:00:00Z', { embedded: true });
+    expect(text()).toContain('Audio input');
+    expect(text()).not.toContain('show starts');
+    expect(root.querySelector('.countdown')).toBeNull();
     expect(goLiveButton()).toBeUndefined();
   });
 
@@ -375,7 +420,7 @@ describe('On Air', () => {
       (b) => (b.getAttribute('aria-label') ?? b.textContent?.trim()) === label
     );
 
-  it('shows the live panel: status bar, audio, connection, listeners, chat, moments', async () => {
+  it('shows the live panel: status bar with waveform, audio, connection, chat', async () => {
     await mountOnAir();
     await vi.advanceTimersByTimeAsync(3000);
     expect(root.querySelector('h1')!.textContent).toBe('Studio');
@@ -390,17 +435,18 @@ describe('On Air', () => {
     expect([...root.querySelectorAll('h2')].map((h) => h.textContent?.trim())).toEqual([
       'Audio',
       'Connection',
-      'Listeners',
       'Live chat',
-      'Moments',
     ]);
     expect(cardStatus('Audio')).toBe('Good level');
     expect(card('Audio').textContent).toContain('Input USB Audio Interface');
     expect(card('Audio').textContent).toContain('What listeners hear');
+    const gain = card('Audio').querySelector<HTMLInputElement>('input[type="range"]')!;
+    expect(gain.getAttribute('aria-valuetext')).toBe('100 %');
     expect(cardStatus('Connection')).toBe('Stable');
     expect(cardStatus('Live chat')).toBe('Telegram');
-    expect(card('Listeners').textContent).toContain('Listeners now37');
-    expect(bar().textContent).toContain('37 listening');
+    // No listener count.
+    expect(text()).not.toContain('listening');
+    expect(text()).not.toContain('Listeners now');
     // No problem: no notice, no alarm, no bar warning.
     expect(root.querySelector('[role="alert"]')).toBeNull();
     expect(root.querySelector('.bar-alert')).toBeNull();
@@ -576,76 +622,80 @@ describe('On Air', () => {
     });
   });
 
-  it('shows the listener peak and keeps it across a remount', async () => {
-    await mountOnAir();
-    const figures = () =>
-      [...card('Listeners').querySelectorAll('dl > div')].map((d) =>
-        [...d.children].map((c) => c.textContent).join(' | ')
-      );
-    expect(figures()).toEqual(['Listeners now | 37', 'Peak | 37']);
-    mocks.listeners = 41;
-    await vi.advanceTimersByTimeAsync(10_000);
-    mocks.listeners = 30;
-    await vi.advanceTimersByTimeAsync(10_000);
-    expect(figures()).toEqual(['Listeners now | 30', 'Peak | 41']);
-    expect(card('Listeners').textContent).toContain('Peak at');
+  describe('What listeners hear', () => {
+    const sound = () => card('Audio').querySelector<HTMLButtonElement>('.spl .listen')!;
+    // The question is a popup over the page (BaseModal, in <body>).
+    const ask = () => document.body.querySelector<HTMLElement>('[role="dialog"]');
+    const askButton = (label: string) =>
+      [...ask()!.querySelectorAll('button')].find((b) => b.textContent?.trim() === label)!;
 
-    // Leaving On Air does not end the broadcast; the history stays.
-    app!.unmount();
-    root.remove();
-    const { default: StudioOnAir } = await import('../pages/flow/StudioOnAir.vue');
-    await mountPage(StudioOnAir);
-    expect(figures()).toEqual(['Listeners now | 30', 'Peak | 41']);
-  });
-
-  it('shows no count while the stream server cannot say', async () => {
-    mocks.listeners = null;
-    await mountOnAir();
-    expect(card('Listeners').querySelector('dd')!.textContent).toBe('—');
-    expect(bar().textContent).not.toContain('listening');
-  });
-
-  describe('Mark moment', () => {
-    const momentRows = () =>
-      [...card('Moments').querySelectorAll('li')].map((li) =>
-        [...li.children].map((c) => c.textContent).join(' | ')
-      );
-    const press = (target: EventTarget, init: KeyboardEventInit = {}) =>
-      target.dispatchEvent(new KeyboardEvent('keydown', { key: 'm', bubbles: true, ...init }));
-
-    it('keeps the on-air time with the button or the M key', async () => {
+    it('plays the public stream at once, muted', async () => {
       await mountOnAir();
+      expect(HTMLMediaElement.prototype.play).toHaveBeenCalledOnce();
+      expect(sound().textContent?.trim()).toBe('Unmute');
+      expect(sound().getAttribute('aria-pressed')).toBe('false');
+      // Muted after the analyser: the spectrum still gets the sound.
+      expect(mocks.monitorGain!.value).toBe(0);
+      expect(card('Audio').textContent).toContain('Muted: you see the sound');
+    });
+
+    it('asks for headphones before it unmutes', async () => {
+      // The popup's leave transition waits a frame.
+      const settle = () => vi.advanceTimersByTimeAsync(100);
+      await mountOnAir();
+      sound().click();
+      await nextTick();
+      expect(ask()!.getAttribute('aria-modal')).toBe('true');
+      expect(ask()!.textContent).toContain('Use headphones');
+      expect(ask()!.textContent).toContain('Speakers would echo into your mic');
+      expect(document.activeElement?.textContent?.trim()).toBe('Unmute');
+      askButton('Cancel').click();
+      await settle();
+      expect(ask()).toBeNull();
+      expect(sound().textContent?.trim()).toBe('Unmute');
+
+      sound().click();
+      await nextTick();
+      askButton('Unmute').click();
+      await settle();
+      expect(ask()).toBeNull();
+      expect(sound().textContent?.trim()).toBe('Mute');
+      expect(sound().getAttribute('aria-pressed')).toBe('true');
+      expect(mocks.monitorGain!.value).toBe(1);
+      // Mute needs no question.
+      sound().click();
+      await settle();
+      expect(ask()).toBeNull();
+      expect(sound().textContent?.trim()).toBe('Unmute');
+      expect(mocks.monitorGain!.value).toBe(0);
+      // One stream the whole time: unmute only turns the sound on.
+      expect(HTMLMediaElement.prototype.play).toHaveBeenCalledOnce();
+    });
+
+    it('tries a failed stream again after 5 s', async () => {
+      vi.mocked(HTMLMediaElement.prototype.play).mockRejectedValueOnce(new Error('network'));
+      await mountOnAir();
+      expect(card('Audio').textContent).toContain('network');
       await vi.advanceTimersByTimeAsync(5000);
-      button('Mark moment')!.click();
-      await nextTick();
-      await vi.advanceTimersByTimeAsync(7000);
-      press(document.body);
-      await nextTick();
-      expect(momentRows()).toEqual(['00:00:05 | Moment 1', '00:00:12 | Moment 2']);
-      expect(cardStatus('Moments')).toBe('2 marked');
-      expect(button('Mark moment')!.getAttribute('aria-keyshortcuts')).toBe('M');
+      expect(HTMLMediaElement.prototype.play).toHaveBeenCalledTimes(2);
+      expect(card('Audio').textContent).not.toContain('network');
     });
+  });
 
-    it('does not mark while the host types a chat reply', async () => {
-      await mountOnAir();
-      const reply = card('Live chat').querySelector('input')!;
-      press(reply);
-      press(document.body, { ctrlKey: true });
-      press(document.body, { repeat: true });
-      await nextTick();
-      expect(momentRows()).toEqual([]);
+  it("draws the show's waveform in the status bar, ten values a second", async () => {
+    let sent = [0, 0, 0, 0];
+    mocks.capture.analyserNode = ref({
+      fftSize: 4,
+      getFloatTimeDomainData: (buf: Float32Array) => buf.set(sent),
     });
-
-    it('listens for M only while On Air is open', async () => {
-      const add = vi.spyOn(window, 'addEventListener');
-      const remove = vi.spyOn(window, 'removeEventListener');
-      await mountOnAir();
-      const handler = add.mock.calls.find(([type]) => type === 'keydown')![1];
-      expect(remove).not.toHaveBeenCalledWith('keydown', handler);
-      app!.unmount();
-      app = null;
-      expect(remove).toHaveBeenCalledWith('keydown', handler);
-    });
+    await mountOnAir();
+    await vi.advanceTimersByTimeAsync(1000);
+    sent = [1, -1, 1, 0]; // clipped
+    await vi.advanceTimersByTimeAsync(500);
+    expect(card('Audio').querySelector('.show-wave')).toBeNull();
+    const wave = bar().querySelector('.show-wave')!;
+    expect(wave.getAttribute('data-values')).toBe('15');
+    expect(wave.getAttribute('data-clipped')).toBe('5');
   });
 
   describe('Screen stays on', () => {
@@ -763,24 +813,35 @@ describe('On Air', () => {
     expect(mocks.push).not.toHaveBeenCalled();
   });
 
-  it('sets the input gain', async () => {
+  it('sets the input gain on a log scale: 50 % left, 100 % in the middle, 400 % right', async () => {
     await mountOnAir();
-    const gain = [...card('Audio').querySelectorAll('label')]
-      .find((l) => l.textContent?.includes('Input gain'))!
-      .querySelector('input')!;
-    expect(gain.value).toBe('100');
-    gain.value = '80';
-    gain.dispatchEvent(new Event('input'));
-    expect(mocks.capture.setInputVolume).toHaveBeenCalledWith(0.8);
+    const gain = [...card('Audio').querySelectorAll('label')].find(
+      (l) => l.textContent === 'Input gain'
+    )!.control as HTMLInputElement;
+    expect([gain.min, gain.value, gain.max]).toEqual(['-100', '0', '100']);
+    const set = (position: number) => {
+      gain.value = String(position);
+      gain.dispatchEvent(new Event('input'));
+      return Math.round((mocks.capture.setInputVolume as Mock).mock.lastCall![0] * 1000) / 1000;
+    };
+    expect([set(-100), set(-50), set(50), set(100)]).toEqual([0.5, 0.707, 2, 4]);
+    // Fine steps below 100 %, bigger ones above.
+    expect([set(-1), set(1), set(99)]).toEqual([0.993, 1.014, 3.945]);
+    [...card('Audio').querySelectorAll('button')]
+      .find((b) => b.textContent?.trim() === 'Reset')!
+      .click();
+    expect(mocks.capture.setInputVolume).toHaveBeenLastCalledWith(1);
   });
 
   it('names each fader by its label, not by its value', async () => {
     await mountOnAir();
-    const faders = [...card('Audio').querySelectorAll<HTMLLabelElement>('label.fad')];
-    expect(faders.length).toBeGreaterThan(0);
-    for (const label of faders) {
-      expect(label.control).toBe(label.querySelector('input[type="range"]'));
-    }
+    const faders = [...card('Audio').querySelectorAll<HTMLInputElement>('input[type="range"]')];
+    expect(
+      faders.map((f) => {
+        const label = f.labels![0];
+        return (label.querySelector('.label') ?? label).textContent;
+      })
+    ).toEqual(['Input gain', 'Monitor volume']);
   });
 
   describe('when the audio input is gone', () => {
@@ -942,20 +1003,6 @@ describe('On Air', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(mocks.stopStream).toHaveBeenCalledOnce();
     expect(mocks.capture.stopCapture).toHaveBeenCalledOnce();
-  });
-
-  it('End Episode forgets the moments and the listener history', async () => {
-    await mountOnAir();
-    button('Mark moment')!.click();
-    await press('End Episode');
-    await press('End Episode');
-    app!.unmount();
-    root.remove();
-    mocks.listeners = 3;
-    const { default: StudioOnAir } = await import('../pages/flow/StudioOnAir.vue');
-    await mountPage(StudioOnAir);
-    expect(card('Moments').querySelectorAll('li')).toHaveLength(0);
-    expect(card('Listeners').textContent).toContain('Peak3');
   });
 });
 // The Studio's own flow checks are in studioSoundcheck.test.ts.

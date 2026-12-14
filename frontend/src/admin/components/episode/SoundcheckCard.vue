@@ -43,7 +43,7 @@ const status = computed<Status>(() =>
 </script>
 
 <template>
-  <EpisodeCard title="Soundcheck" :step="2" :state="state" :status="status">
+  <EpisodeCard title="Soundcheck" :step="1" :state="state" :status="status">
     <template #icon><BoardIcon name="headphones" :size="16" /></template>
 
     <template v-if="hasFile">

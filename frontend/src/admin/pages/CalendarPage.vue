@@ -322,10 +322,6 @@ onMounted(loadShows);
 </template>
 
 <style scoped>
-.calendar-page {
-  max-width: 1400px;
-}
-
 /* Page header — three-column: title | switcher (centered) | actions */
 .page-header {
   display: grid;

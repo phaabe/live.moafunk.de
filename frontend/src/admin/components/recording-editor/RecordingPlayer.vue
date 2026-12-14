@@ -19,6 +19,8 @@ const props = defineProps<{
   /** The applied edit: its marks show and `src` is the edited file. */
   edit: RecordingEdit | null;
   downloads: { label: string; url: string }[];
+  /** Where Edit recording leads; a small link next to the downloads. */
+  editTo?: string | null;
 }>();
 
 const peaks = ref<RecordingPeaks | null>(null);
@@ -128,7 +130,7 @@ onBeforeUnmount(() => {
   <div class="rp">
     <div class="rp-head">
       <span class="rp-title">{{ title }}</span>
-      <a v-for="d in downloads" :key="d.label" class="rp-dl" :href="d.url" download>
+      <RouterLink v-if="editTo" :to="editTo" class="rp-dl">
         <svg
           width="16"
           height="16"
@@ -140,9 +142,9 @@ onBeforeUnmount(() => {
           stroke-linejoin="round"
           aria-hidden="true"
         >
-          <path d="M12 4v11M7 10l5 5 5-5M5 20h14" /></svg
-        ><span>{{ d.label }}</span>
-      </a>
+          <path d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4" /></svg
+        ><span>Edit recording</span>
+      </RouterLink>
     </div>
     <template v-if="peaks">
       <button type="button" class="rp-wave" aria-label="Waveform" @click="jump">
@@ -166,7 +168,9 @@ onBeforeUnmount(() => {
         </template>
         <span class="rp-head-line" :style="{ left: pct(head) }"></span>
       </button>
-      <div class="rp-controls">
+    </template>
+    <div class="rp-controls">
+      <template v-if="peaks">
         <button
           type="button"
           class="rp-play"
@@ -182,18 +186,32 @@ onBeforeUnmount(() => {
           </svg>
         </button>
         <span class="rp-time">{{ clock(head - offset) }} / {{ clock(length) }}</span>
-        <span class="rp-sub">{{
-          edit
-            ? 'Plays the edit. Hatched parts are cut, blue is louder or quieter.'
-            : 'Plays the file as it is.'
-        }}</span>
-      </div>
-    </template>
-    <p v-else class="rp-msg">
-      {{
-        peaksError ? 'The waveform could not be loaded.' : 'Reading the recording for the waveform…'
-      }}
-    </p>
+      </template>
+      <p v-else class="rp-msg">
+        {{
+          peaksError
+            ? 'The waveform could not be loaded.'
+            : 'Reading the recording for the waveform…'
+        }}
+      </p>
+      <span v-if="downloads.length" class="rp-dls">
+        <a v-for="d in downloads" :key="d.label" class="rp-dl" :href="d.url" download>
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M12 4v11M7 10l5 5 5-5M5 20h14" /></svg
+          ><span>{{ d.label }}</span>
+        </a>
+      </span>
+    </div>
   </div>
 </template>
 
@@ -349,13 +367,15 @@ onBeforeUnmount(() => {
   font-variant-numeric: tabular-nums;
 }
 
-.rp-sub {
-  flex: 1 1 240px;
-  font-size: 12px;
-  color: #a8a8bc;
+.rp-dls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-left: auto;
 }
 
 .rp-msg {
+  flex: 1 1 240px;
   margin: 0;
   padding: 24px 0;
   font-size: 14px;

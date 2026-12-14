@@ -1,7 +1,8 @@
 //! Show series API against real handlers and SQLite.
 
 use super::*;
-use crate::broadcast_tests::{add_user, headers, state};
+use crate::broadcast_tests::{add_user, headers, state_with};
+use crate::fake_r2::FakeR2;
 use axum::{
     body::{to_bytes, Body},
     extract::{FromRequest, Multipart, Path},
@@ -10,6 +11,12 @@ use axum::{
 use serde_json::{json, Value};
 
 const BOUNDARY: &str = "series-test-boundary";
+
+/// State with a fake R2, so a new Show's cover upload works.
+pub(crate) async fn state() -> (Arc<AppState>, tempfile::TempDir) {
+    let (_r2, endpoint) = FakeR2::serve().await;
+    state_with(json!({ "r2_endpoint": endpoint })).await
+}
 
 /// A multipart body with the given text fields.
 pub(crate) async fn form(fields: &[(&str, &str)]) -> Multipart {
@@ -43,7 +50,6 @@ async fn form_with_cover(fields: &[(&str, &str)], cover: Option<&str>) -> Multip
 
 pub(crate) const BRUNCHTIME: &[(&str, &str)] = &[
     ("name", "Brunchtime"),
-    ("description", "Sunday brunch sounds."),
     ("repeat_rule", "weekly"),
     ("weekday", "7"),
     ("start_time", "12:00"),
@@ -65,7 +71,7 @@ pub(crate) async fn create(
     let response = handlers::series::api_create_series(
         State(state.clone()),
         headers(state, user).await,
-        form(fields).await,
+        form_with_cover(fields, Some("png")).await,
     )
     .await?;
     let (status, body) = json_of(response).await;
@@ -112,7 +118,8 @@ async fn host_creates_a_series_and_sees_its_episodes_by_slug() {
 
     let created = create(&state, host, BRUNCHTIME).await.unwrap();
     assert_eq!(created["slug"], "brunchtime");
-    assert_eq!(created["description"], "Sunday brunch sounds.");
+    // A Show has no description (flow rev 57).
+    assert!(created.get("description").is_none());
     assert_eq!(created["rhythm_line"], "Sundays · 12:00–14:00");
     assert_eq!(
         created["rhythm"],
@@ -350,10 +357,31 @@ async fn wizard_templates_get_a_slug_and_still_list() {
     assert_eq!(detail["rhythm_line"], Value::Null);
 }
 
-/// R2 is unreachable in tests, so the cover upload fails: no series is left.
+/// No Show without a cover: the create is refused and no series is left.
+#[tokio::test]
+async fn a_show_needs_a_cover() {
+    let (state, _temp) = state().await;
+    let host = add_user(&state, "host", "host").await;
+    let result = handlers::series::api_create_series(
+        State(state.clone()),
+        headers(&state, host).await,
+        form(BRUNCHTIME).await,
+    )
+    .await;
+    assert!(matches!(result, Err(AppError::BadRequest(m)) if m == "A cover image is required"));
+    let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM show_templates")
+        .fetch_one(&state.db)
+        .await
+        .unwrap();
+    assert_eq!(count, 0);
+}
+
+/// R2 refuses the cover upload: no series is left.
 #[tokio::test]
 async fn a_failed_cover_upload_leaves_no_series() {
-    let (state, _temp) = state().await;
+    let (r2, endpoint) = FakeR2::serve().await;
+    let (state, _temp) = state_with(json!({ "r2_endpoint": endpoint })).await;
+    r2.refuse_writes(true);
     let host = add_user(&state, "host", "host").await;
     let result = handlers::series::api_create_series(
         State(state.clone()),
@@ -686,7 +714,8 @@ async fn dashboard_lists_all_shows_by_finished_episodes() {
         ]
     );
     assert_eq!(body["series"][0]["slug"], "night-shift");
-    assert_eq!(body["series"][0]["cover_url"], Value::Null);
+    let cover = body["series"][0]["cover_url"].as_str().unwrap();
+    assert!(cover.contains("/cover.png"), "{cover}");
 }
 
 /// Guests do not see the Dashboard's lists.
@@ -705,7 +734,7 @@ async fn dashboard_lists_need_a_host() {
 }
 
 /// Another host may view an episode: it carries the Show's name and
-/// description, the status label and the host.
+/// cover, the status label and the host.
 #[tokio::test]
 async fn another_host_sees_an_episode_with_its_show() {
     let (state, _temp) = state().await;
@@ -732,8 +761,9 @@ async fn another_host_sees_an_episode_with_its_show() {
     let (status, body) = json_of(response).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["series_name"], "Brunchtime");
-    assert_eq!(body["series_description"], "Sunday brunch sounds.");
-    assert_eq!(body["series_cover_url"], Value::Null);
+    assert!(body.get("series_description").is_none());
+    let cover = body["series_cover_url"].as_str().unwrap();
+    assert!(cover.contains("/cover.png"), "{cover}");
     assert_eq!(body["episode_status_label"], "Upcoming");
     assert_eq!(body["host_username"], "lena");
 }
@@ -746,6 +776,11 @@ async fn the_owner_edits_a_series_and_keeps_its_slug() {
     let host = add_user(&state, "host", "host").await;
     let other = add_user(&state, "other", "host").await;
     create(&state, host, BRUNCHTIME).await.unwrap();
+    // A description from before rev 57: saving the form leaves it alone.
+    sqlx::query("UPDATE show_templates SET description = 'Old text'")
+        .execute(&state.db)
+        .await
+        .unwrap();
     let edit = |user: i64, fields: &'static [(&'static str, &'static str)]| {
         let state = state.clone();
         async move {
@@ -772,13 +807,17 @@ async fn the_owner_edits_a_series_and_keeps_its_slug() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["slug"], "brunchtime");
     assert_eq!(body["name"], "Brunch Club");
-    assert_eq!(body["description"], "Now every other Saturday.");
+    assert!(body.get("description").is_none());
     assert_eq!(body["rhythm_line"], "Every other Saturday · 11:00–13:00");
 
     let none: &[(&str, &str)] = &[("name", "Brunch Club"), ("repeat_rule", "none")];
     let (_, body) = json_of(edit(host, none).await.unwrap()).await;
     assert_eq!(body["rhythm"], Value::Null);
-    assert_eq!(body["description"], Value::Null);
+    let kept: Option<String> = sqlx::query_scalar("SELECT description FROM show_templates")
+        .fetch_one(&state.db)
+        .await
+        .unwrap();
+    assert_eq!(kept.as_deref(), Some("Old text"));
 
     assert!(matches!(
         edit(other, none).await,
@@ -788,6 +827,101 @@ async fn the_owner_edits_a_series_and_keeps_its_slug() {
     assert!(matches!(
         edit(host, empty).await,
         Err(AppError::BadRequest(_))
+    ));
+}
+
+/// Only the owner deletes a Show; its episodes, past ones too, go with it.
+/// A Show with an episode on air is kept.
+#[tokio::test]
+async fn the_owner_deletes_a_show_with_all_its_episodes() {
+    let (state, _temp) = state().await;
+    let lena = add_user(&state, "lena", "host").await;
+    let jonas = add_user(&state, "jonas", "host").await;
+    let mira = add_user(&state, "mira", "host").await;
+    let brunch = create(&state, lena, BRUNCHTIME).await.unwrap()["id"]
+        .as_i64()
+        .unwrap();
+    sqlx::query("INSERT INTO series_hosts (series_id, user_id) VALUES (?, ?)")
+        .bind(brunch)
+        .bind(jonas)
+        .execute(&state.db)
+        .await
+        .unwrap();
+    episode(&state, brunch, "2020-01-05", "live").await;
+    episode(&state, brunch, "2099-01-04", "live").await;
+    let night = create(
+        &state,
+        mira,
+        &[("name", "Night Shift"), ("repeat_rule", "none")],
+    )
+    .await
+    .unwrap()["id"]
+        .as_i64()
+        .unwrap();
+    let on_air = episode(&state, night, "2020-01-12", "live").await;
+    state
+        .recording_manager
+        .lock()
+        .await
+        .start(on_air)
+        .await
+        .unwrap();
+
+    let delete = |user: i64, slug: &'static str| {
+        let state = state.clone();
+        async move {
+            handlers::series::api_delete_series(
+                State(state.clone()),
+                Path(slug.to_string()),
+                headers(&state, user).await,
+            )
+            .await
+            .map(|r| r.into_response().status())
+        }
+    };
+    let episodes = |series: i64| {
+        let state = state.clone();
+        async move {
+            sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM shows WHERE template_id = ?")
+                .bind(series)
+                .fetch_one(&state.db)
+                .await
+                .unwrap()
+        }
+    };
+
+    assert!(matches!(
+        delete(jonas, "brunchtime").await,
+        Err(AppError::Forbidden(_))
+    ));
+    assert!(matches!(
+        delete(mira, "brunchtime").await,
+        Err(AppError::Forbidden(_))
+    ));
+    assert!(matches!(
+        delete(mira, "night-shift").await,
+        Err(AppError::Conflict(_))
+    ));
+    assert_eq!(episodes(night).await, 1);
+    assert_eq!(episodes(brunch).await, 2);
+
+    assert_eq!(
+        delete(lena, "brunchtime").await.unwrap(),
+        StatusCode::NO_CONTENT
+    );
+    assert!(matches!(
+        get(&state, lena, "brunchtime").await,
+        Err(AppError::NotFound(_))
+    ));
+    let left: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM shows WHERE title = 'Brunchtime'")
+        .fetch_one(&state.db)
+        .await
+        .unwrap();
+    // Only Night Shift's episode (also titled Brunchtime by the helper) is left.
+    assert_eq!(left, 1);
+    assert!(matches!(
+        delete(lena, "brunchtime").await,
+        Err(AppError::NotFound(_))
     ));
 }
 

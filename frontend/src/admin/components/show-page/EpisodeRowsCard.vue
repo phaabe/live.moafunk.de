@@ -60,6 +60,7 @@ const rows = computed(() =>
           <path d="M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18zM12 7v5l3 2" /></svg
         >{{ title }}
       </h2>
+      <slot name="switch" />
     </div>
     <p v-if="!rows.length" class="empty">{{ empty }}</p>
     <!-- Row text stays "So 25.10. · 12:00–14:00 · Live | Upcoming". -->

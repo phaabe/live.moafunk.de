@@ -52,9 +52,3 @@ const back = () => router.push(`/shows/${id.value}`);
     <p v-else-if="error" class="field-error" role="alert">{{ error }}</p>
   </div>
 </template>
-
-<style scoped>
-.announce-page {
-  max-width: 1120px;
-}
-</style>

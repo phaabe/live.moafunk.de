@@ -165,7 +165,7 @@ export function slotState(list: SlotReading[], slot: AnnouncementSlot, trackPubl
     case 'failed':
       return `Failed · ${a.error || 'Instagram did not take the post.'}`;
     case 'pending_approval':
-      return at ? `Needs approval · ${at}` : 'Needs approval';
+      return at ? `Moafunk checks it · ${at}` : 'Moafunk checks it';
     case 'waiting_soundcloud':
       return 'Ready · no time booked';
     default:

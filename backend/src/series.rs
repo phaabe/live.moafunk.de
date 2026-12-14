@@ -1,5 +1,6 @@
 //! Show series: what the host flow calls a "Show". A series has a name, a
-//! description, a cover, a URL slug and a rhythm. Its dated episodes are rows
+//! cover, a URL slug and a rhythm (an admin template may also have a
+//! description). Its dated episodes are rows
 //! in `shows` that point to it with `template_id`.
 //!
 //! Series live in `show_templates`, so the admin ShowWizard template picker
@@ -164,6 +165,7 @@ pub async fn insert_series(
 pub enum RepeatRule {
     Weekly,
     Biweekly,
+    Fourweekly,
 }
 
 impl RepeatRule {
@@ -171,6 +173,7 @@ impl RepeatRule {
         match value {
             "weekly" => Some(Self::Weekly),
             "biweekly" => Some(Self::Biweekly),
+            "fourweekly" => Some(Self::Fourweekly),
             _ => None,
         }
     }
@@ -179,6 +182,7 @@ impl RepeatRule {
         match self {
             Self::Weekly => "weekly",
             Self::Biweekly => "biweekly",
+            Self::Fourweekly => "fourweekly",
         }
     }
 }
@@ -221,6 +225,7 @@ impl Rhythm {
         match self.repeat_rule {
             RepeatRule::Weekly => format!("{day}s · {time}"),
             RepeatRule::Biweekly => format!("Every other {day} · {time}"),
+            RepeatRule::Fourweekly => format!("Every fourth {day} · {time}"),
         }
     }
 }
@@ -275,8 +280,8 @@ fn rhythm_from_dates(dates: &[(String, String, String)]) -> Option<Rhythm> {
 pub const SLOT_WEEKS: i64 = 12;
 
 /// The dates a rhythm airs on, from `from` (inclusive) for `weeks` weeks.
-/// "Every 2 weeks" counts from the week of `anchor`, the series' latest
-/// booked episode. Before the first booking (no anchor) every week is offered.
+/// "Every 2 weeks" and "Every 4 weeks" count from the week of `anchor`, the
+/// series' latest booked episode. Before the first booking (no anchor) every week is offered.
 pub fn rhythm_dates(
     rhythm: &Rhythm,
     anchor: Option<NaiveDate>,
@@ -290,6 +295,7 @@ pub fn rhythm_dates(
     while day < until {
         let in_phase = match (rhythm.repeat_rule, anchor) {
             (RepeatRule::Biweekly, Some(anchor)) => weeks_between(anchor, day).rem_euclid(2) == 0,
+            (RepeatRule::Fourweekly, Some(anchor)) => weeks_between(anchor, day).rem_euclid(4) == 0,
             _ => true,
         };
         if in_phase {
@@ -778,6 +784,12 @@ mod tests {
         rhythm.repeat_rule = RepeatRule::Biweekly;
         rhythm.weekday = 5;
         assert_eq!(rhythm.line(), "Every other Friday · 12:00–14:00");
+        rhythm.repeat_rule = RepeatRule::Fourweekly;
+        assert_eq!(rhythm.line(), "Every fourth Friday · 12:00–14:00");
+        assert_eq!(
+            RepeatRule::parse("fourweekly"),
+            Some(RepeatRule::Fourweekly)
+        );
 
         assert!(Rhythm::from_columns(None, Some(7), Some("12:00"), Some("14:00")).is_none());
         assert!(
@@ -1010,6 +1022,20 @@ mod tests {
         let saturday_anchor =
             rhythm_dates(&biweekly, Some(day("2026-12-12")), day("2026-11-18"), 4);
         assert_eq!(saturday_anchor, [day("2026-11-29"), day("2026-12-13")]);
+
+        // Every 4 weeks: one week in four, counted from the latest episode too.
+        let fourweekly = Rhythm {
+            repeat_rule: RepeatRule::Fourweekly,
+            ..biweekly.clone()
+        };
+        assert_eq!(
+            rhythm_dates(&fourweekly, None, day("2026-11-18"), 3).len(),
+            3
+        );
+        assert_eq!(
+            rhythm_dates(&fourweekly, Some(day("2026-11-15")), day("2026-11-18"), 8),
+            [day("2026-12-13"), day("2027-01-10")]
+        );
     }
 
     #[test]

@@ -3,26 +3,27 @@ import { computed, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { BaseButton } from '@shared/components';
 import { seriesApi, type Series, type SeriesHost, type UpcomingEpisode } from '../../api';
+import { useMissingFields } from '../../composables/useMissingFields';
 import { draftOf, draftValid, toNewSeries, type SeriesDraft } from '../../seriesDraft';
-import { cleanHandle, handleError } from '../../promotion';
 import { getBerlinNowISO } from '../../showTime';
 import { useAuthStore } from '../../stores/auth';
 import BoardIcon from '../BoardIcon.vue';
 import CoverDrop from '../CoverDrop.vue';
+import HostAvatar from '../HostAvatar.vue';
 import HostsField from '../HostsField.vue';
 import SeriesFields from '../SeriesFields.vue';
 import { coverCountdown, showFacts } from './showFacts';
 
 // One Show on My Show (#1050, design option C). Read mode: the cover on top
 // (with "in 3 days" when the next episode is close), then the name and the
-// details as fixed rows; the whole card opens the Show page. Edit turns the
-// same card into the Show form. The page decides which card edits
-// (`editing`) and asks before unsaved changes (`dirty`) are dropped.
+// details as fixed rows; the whole card opens the Show page. Read mode has
+// no Edit: the Show page edits a Show, with this card in `editing` mode. The
+// page asks before unsaved changes (`dirty`) are dropped.
 
 const FACT_ICONS = {
   'Next episode': 'calendar',
   Rhythm: 'repeat',
-  Instagram: 'instagram',
+  Hosts: 'users',
 } as const;
 // Read once: after midnight the label is a day off until the page reloads.
 const today = getBerlinNowISO().slice(0, 10);
@@ -31,17 +32,16 @@ const props = defineProps<{
   show: Series;
   /** The next episode; null when none is booked, undefined when the episodes could not load. */
   next?: UpcomingEpisode | null;
-  editing: boolean;
+  editing?: boolean;
   /** In the grid: a 2:1 cover (one Show: a 3:1 banner) and a smaller name. */
   compact?: boolean;
 }>();
 const emit = defineEmits<{
-  edit: [];
   cancel: [];
   saved: [show: Series];
   /** The co-hosts changed (saved at once, apart from Save). */
   hosts: [hosts: SeriesHost[]];
-  /** The signed-in co-host left the Show. */
+  /** The Show is no longer the host's: a co-host left it, or the owner deleted it. */
   left: [];
 }>();
 /** The form has changes that are not saved. */
@@ -56,8 +56,6 @@ const isOwner = computed(() =>
 
 const draft = ref<SeriesDraft>(draftOf(props.show));
 const cover = ref<File | null>(null);
-/** The host's Instagram account; announcements invite it as collaborator. */
-const handle = ref('');
 const saving = ref(false);
 const error = ref<string | null>(null);
 
@@ -65,16 +63,19 @@ const showPath = computed(() => `/shows/${props.show.slug}`);
 const facts = computed(() => showFacts(props.show, props.next));
 const soon = computed(() => coverCountdown(props.next, today));
 const coverSize = computed(() => (props.compact ? 120 : 180));
-const handleProblem = computed(() => handleError(cleanHandle(handle.value)));
-const canSave = computed(() => draftValid(draft.value) && !handleProblem.value);
+const canSave = computed(() => draftValid(draft.value));
+// A click on the grey Save marks what is missing.
+const card = ref<HTMLElement | null>(null);
+const missing = useMissingFields(card);
+const nameError = computed(() =>
+  missing.marked.value && !draft.value.name.trim() ? 'Add a name' : undefined
+);
 
 /** What Save would send, so an edit that ends where it started is no change. */
-const sent = (d: SeriesDraft, h: string) =>
-  JSON.stringify({ ...toNewSeries(d, null), instagram_handle: cleanHandle(h) });
-const savedForm = computed(() => sent(draftOf(props.show), props.show.instagram_handle ?? ''));
+const sent = (d: SeriesDraft) => JSON.stringify(toNewSeries(d, null));
+const savedForm = computed(() => sent(draftOf(props.show)));
 const changed = computed(
-  () =>
-    props.editing && (cover.value !== null || sent(draft.value, handle.value) !== savedForm.value)
+  () => props.editing && (cover.value !== null || sent(draft.value) !== savedForm.value)
 );
 watch(changed, (now) => (dirty.value = now));
 
@@ -84,22 +85,20 @@ watch(
   (on) => {
     if (!on) return;
     draft.value = draftOf(props.show);
-    handle.value = props.show.instagram_handle ? `@${props.show.instagram_handle}` : '';
     cover.value = null;
     error.value = null;
+    missing.marked.value = false;
   },
   { immediate: true }
 );
 
 async function save() {
-  if (!canSave.value || saving.value) return;
+  if (saving.value) return;
+  if (!canSave.value) return missing.mark();
   saving.value = true;
   error.value = null;
   try {
-    const saved = await seriesApi.update(props.show.slug, {
-      ...toNewSeries(draft.value, cover.value),
-      instagram_handle: cleanHandle(handle.value),
-    });
+    const saved = await seriesApi.update(props.show.slug, toNewSeries(draft.value, cover.value));
     emit('saved', saved);
   } catch (e) {
     error.value = e instanceof Error ? e.message : 'Could not save the show';
@@ -107,10 +106,29 @@ async function save() {
     saving.value = false;
   }
 }
+
+const deleting = ref(false);
+
+/** Delete show: the owner deletes the Show and all its episodes, after asking once. */
+async function deleteShow() {
+  const ask = `Delete ${props.show.name} and all its episodes? This cannot be undone.`;
+  if (deleting.value || !window.confirm(ask)) return;
+  deleting.value = true;
+  error.value = null;
+  try {
+    await seriesApi.remove(props.show.slug);
+    emit('left');
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : 'Could not delete the show';
+  } finally {
+    deleting.value = false;
+  }
+}
 </script>
 
 <template>
   <section
+    ref="card"
     :class="['board-card', 'my-show-card', { editing, compact }]"
     :aria-label="editing ? `${show.name}, editing` : show.name"
   >
@@ -120,7 +138,7 @@ async function save() {
         <BaseButton variant="secondary" :disabled="saving" @click="emit('cancel')"
           >Cancel</BaseButton
         >
-        <BaseButton :disabled="!canSave" :loading="saving" @click="save">Save</BaseButton>
+        <BaseButton :aria-disabled="!canSave" :loading="saving" @click="save">Save</BaseButton>
       </div>
       <div class="top">
         <div class="cover-edit">
@@ -130,18 +148,8 @@ async function save() {
           >
         </div>
         <div class="text about">
-          <SeriesFields v-model="draft" part="about" />
-        </div>
-      </div>
-      <div class="details">
-        <div class="form">
-          <SeriesFields v-model="draft" part="rhythm" />
-          <label class="field handle">
-            <span class="label">Instagram handle</span>
-            <input v-model="handle" type="text" class="input" placeholder="@brunchtime" />
-          </label>
+          <SeriesFields v-model="draft" part="about" :name-error="nameError" />
           <HostsField
-            class="hosts"
             :target="{ slug: show.slug }"
             :hosts="show.hosts ?? []"
             :manage="isOwner"
@@ -149,11 +157,24 @@ async function save() {
             @left="emit('left')"
           />
         </div>
-        <p v-if="handleProblem" class="field-error">{{ handleProblem }}</p>
+      </div>
+      <div class="details">
+        <div class="form">
+          <SeriesFields v-model="draft" part="rhythm" />
+        </div>
         <p class="hint">
           Booked episodes keep their date and time. A new rhythm only changes the free dates in Book
           Slot.
         </p>
+        <BaseButton
+          v-if="isOwner"
+          variant="danger"
+          class="quiet-danger delete"
+          :disabled="saving"
+          :loading="deleting"
+          @click="deleteShow"
+          ><BoardIcon name="close" :size="16" />Delete show</BaseButton
+        >
         <p v-if="error" class="field-error" role="alert">{{ error }}</p>
       </div>
     </template>
@@ -168,7 +189,9 @@ async function save() {
           alt=""
         />
         <BoardIcon v-else name="image" :size="40" />
-        <span v-if="soon" class="soon"><BoardIcon name="clock" :size="14" />{{ soon }}</span>
+        <span v-if="soon" class="soon" data-tour="show-soon"
+          ><BoardIcon name="clock" :size="14" />{{ soon }}</span
+        >
       </div>
       <div class="body">
         <h2 class="show-name">
@@ -178,19 +201,27 @@ async function save() {
             ><BoardIcon name="chevron" :size="compact ? 22 : 28"
           /></router-link>
         </h2>
-        <p v-if="show.description" class="description">{{ show.description }}</p>
-        <dl class="facts">
+        <dl class="facts" data-tour="show-facts">
           <div v-for="fact in facts" :key="fact.label" :class="fact.tone">
             <dt>{{ fact.label }}</dt>
-            <dd><BoardIcon :name="FACT_ICONS[fact.label]" :size="16" />{{ fact.value }}</dd>
+            <dd v-if="fact.hosts" class="hosts">
+              <span v-for="(h, i) in fact.hosts" :key="h.user_id" class="host"
+                ><span v-if="i" class="sep">, </span
+                ><HostAvatar :name="h.username" :srcset="h.photo_srcset" :size="22" />{{
+                  h.username
+                }}</span
+              >
+            </dd>
+            <dd v-else><BoardIcon :name="FACT_ICONS[fact.label]" :size="16" />{{ fact.value }}</dd>
           </div>
         </dl>
         <div class="actions">
-          <BaseButton variant="secondary" class="book" @click="router.push(`${showPath}/book`)"
+          <BaseButton
+            variant="secondary"
+            class="book"
+            data-tour="book-slot"
+            @click="router.push(`${showPath}/book`)"
             ><BoardIcon name="calendar-plus" :size="16" />Book Slot</BaseButton
-          >
-          <BaseButton variant="secondary" class="edit" @click="emit('edit')"
-            ><BoardIcon name="pencil" :size="16" />Edit</BaseButton
           >
         </div>
       </div>
@@ -349,17 +380,7 @@ async function save() {
   text-underline-offset: 4px;
 }
 
-.description {
-  margin: -6px 0 0;
-  font-size: 16px;
-  color: #c8c8d4;
-}
-
-.compact .description {
-  font-size: 15px;
-}
-
-/* Fixed rows: Next episode, Rhythm, Instagram. */
+/* Fixed rows: Next episode, Rhythm, Hosts. */
 .facts {
   display: flex;
   flex-direction: column;
@@ -402,6 +423,17 @@ async function save() {
   color: #8e8ea4;
 }
 
+.facts .hosts {
+  flex-wrap: wrap;
+  gap: 6px 14px;
+}
+
+.host {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .facts .accent dd,
 .facts .accent dd svg {
   color: var(--color-primary);
@@ -412,7 +444,7 @@ async function save() {
   font-weight: 500;
 }
 
-/* Book Slot and Edit share the card's full width, each in its own quiet color. */
+/* Book Slot takes the card's full width, in a quiet yellow. */
 .actions {
   position: relative;
   z-index: 1;
@@ -434,17 +466,6 @@ async function save() {
 .my-show-card .actions :deep(button.base-button.book:hover) {
   background: #2e2a00;
   border-color: #8f8536;
-}
-
-.my-show-card .actions :deep(button.base-button.edit) {
-  background: #1a1a33;
-  border: 1px solid #34344c;
-  color: #c8c8d8;
-}
-
-.my-show-card .actions :deep(button.base-button.edit:hover) {
-  border-color: #4a4a60;
-  color: #fff;
 }
 
 /* ---------- edit form ---------- */
@@ -492,8 +513,8 @@ async function save() {
   color: #fff;
 }
 
-/* One row on desktop, like the details in read mode; Time needs room for
-   two time inputs. Fields wrap on narrow cards and phones. */
+/* The rhythm pickers take the full width; the fields below share a row on
+   desktop and wrap on narrow cards and phones. */
 .form {
   display: flex;
   flex-wrap: wrap;
@@ -501,42 +522,16 @@ async function save() {
   color-scheme: dark;
 }
 
-/* SeriesFields' Repeats, Day and Time sit in the same row as the fields below. */
 .form :deep(.rhythm) {
-  display: contents;
+  flex-basis: 100%;
 }
 
-.form :deep(.rhythm > .field),
 .form > .field {
   flex: 1 1 170px;
 }
 
-.form :deep(.rhythm > div.field) {
-  flex-basis: 260px;
-}
-
-.form > .handle {
-  flex-basis: 200px;
-}
-
-.form > .hosts {
-  flex-basis: 100%;
-}
-
 .form :deep(.field-error) {
   flex-basis: 100%;
-}
-
-.form :deep(.time-range) {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.form :deep(.time-range .input) {
-  flex: 1 1 0;
-  min-width: 0;
-  padding: 0 8px;
 }
 
 .field {
@@ -544,18 +539,6 @@ async function save() {
   flex-direction: column;
   gap: 6px;
   min-width: 0;
-}
-
-/* The Instagram handle (SeriesFields styles its own inputs). */
-.field > .input {
-  width: 100%;
-  padding: 0 12px;
-  color: var(--color-text);
-}
-
-.field > .input:focus {
-  outline: none;
-  border-color: var(--color-primary);
 }
 
 .static {
@@ -568,6 +551,7 @@ async function save() {
 }
 
 .details > .field-error,
+.details > .delete,
 .hint {
   margin: 16px 0 0;
 }
@@ -600,7 +584,7 @@ async function save() {
     width: 104px;
   }
 
-  /* Two buttons side by side: keep each label on one line. */
+  /* Keep the label on one line. */
   .actions :deep(.base-button) {
     min-height: 48px;
     padding: 0 10px;

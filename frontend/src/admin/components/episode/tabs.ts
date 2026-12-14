@@ -173,7 +173,7 @@ export interface TabClock {
   sub: string;
 }
 
-/** Show time: the countdown to the start, the time on air, then the aired length. */
+/** On air: the countdown to the start, the time on air, then the aired length. */
 export function showClock(
   show: ShowDetail,
   phase: EpisodePhase,
@@ -190,7 +190,7 @@ export function showClock(
   }
   const { startMs } = episodeTimes(show);
   if (startMs === null) return { kind: 'pre', clock: '', sub: '' };
-  // The start passed, nobody is live: the time since the start, as the Show time card says it.
+  // The start passed, nobody is live: the time since the start, as the On air card says it.
   if (phase === 'live')
     return { kind: 'pre', clock: elapsed(show, now).clock, sub: 'not on air yet' };
   const left = startMs - now;

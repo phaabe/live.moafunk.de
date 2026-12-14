@@ -2,9 +2,12 @@
 import { computed, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { useAuthStore } from '@admin/stores/auth';
+import { useTourStore } from '@admin/stores/tour';
+import { tourFor } from '@admin/tour/tours';
 
 const route = useRoute();
 const authStore = useAuthStore();
+const tourStore = useTourStore();
 
 const mobileMenuOpen = ref(false);
 
@@ -90,6 +93,15 @@ const groupedNavItems = computed(() => {
   return ordered;
 });
 
+/** The "?" shows on pages with a help tour; its dot stays until the tour was opened once. */
+const tour = computed(() => tourFor(route.name, authStore.user?.role));
+const tourSeen = computed(() => tourStore.seen.includes(String(route.name)));
+
+function toggleTour() {
+  if (tourStore.step) tourStore.stop();
+  else if (tour.value) tourStore.start(String(route.name), tour.value);
+}
+
 function isActive(path: string): boolean {
   return route.path.startsWith(path);
 }
@@ -166,45 +178,64 @@ watch(
         </template>
       </div>
 
-      <!-- Desktop user info -->
-      <div class="nav-user desktop-only">
-        <div class="user-dropdown">
-          <span class="username"
-            ><img
-              v-if="authStore.user?.photo_srcset"
-              class="nav-avatar"
-              :srcset="authStore.user.photo_srcset"
-              sizes="28px"
-              alt=""
-            /><span v-else class="nav-avatar placeholder" aria-hidden="true"></span
-            >{{ authStore.user?.username }}</span
-          >
-          <div class="user-dropdown-menu">
-            <router-link v-if="hasProfile" to="/profile" class="dropdown-link">Profile</router-link>
-            <router-link to="/change-password" class="dropdown-link"> Change Password </router-link>
-            <router-link
-              v-if="['host', 'admin'].includes(authStore.user?.role ?? '')"
-              to="/recovery-email"
-              class="dropdown-link"
+      <div class="nav-end">
+        <button
+          v-if="tour"
+          type="button"
+          data-tour="help"
+          :class="['help-button', { on: tourStore.step, fresh: !tourSeen }]"
+          :aria-pressed="!!tourStore.step"
+          aria-label="Help for this page"
+          title="Help for this page"
+          @click="toggleTour"
+        >
+          ?
+        </button>
+
+        <!-- Desktop user info -->
+        <div class="nav-user desktop-only">
+          <div class="user-dropdown">
+            <span class="username"
+              ><img
+                v-if="authStore.user?.photo_srcset"
+                class="nav-avatar"
+                :srcset="authStore.user.photo_srcset"
+                sizes="28px"
+                alt=""
+              /><span v-else class="nav-avatar placeholder" aria-hidden="true"></span
+              >{{ authStore.user?.username }}</span
             >
-              Recovery Email
-            </router-link>
-            <button class="dropdown-logout" @click="authStore.logout()">Logout</button>
+            <div class="user-dropdown-menu">
+              <router-link v-if="hasProfile" to="/profile" class="dropdown-link"
+                >Profile</router-link
+              >
+              <router-link to="/change-password" class="dropdown-link">
+                Change Password
+              </router-link>
+              <router-link
+                v-if="['host', 'admin'].includes(authStore.user?.role ?? '')"
+                to="/recovery-email"
+                class="dropdown-link"
+              >
+                Recovery Email
+              </router-link>
+              <button class="dropdown-logout" @click="authStore.logout()">Logout</button>
+            </div>
           </div>
         </div>
-      </div>
 
-      <!-- Mobile hamburger button -->
-      <button
-        class="hamburger mobile-only"
-        :class="{ open: mobileMenuOpen }"
-        @click="toggleMobileMenu"
-        aria-label="Toggle menu"
-      >
-        <span class="hamburger-line"></span>
-        <span class="hamburger-line"></span>
-        <span class="hamburger-line"></span>
-      </button>
+        <!-- Mobile hamburger button -->
+        <button
+          class="hamburger mobile-only"
+          :class="{ open: mobileMenuOpen }"
+          @click="toggleMobileMenu"
+          aria-label="Toggle menu"
+        >
+          <span class="hamburger-line"></span>
+          <span class="hamburger-line"></span>
+          <span class="hamburger-line"></span>
+        </button>
+      </div>
     </div>
 
     <!-- Mobile menu overlay -->
@@ -301,7 +332,7 @@ watch(
   display: flex;
   align-items: center;
   justify-content: space-between;
-  max-width: 1400px;
+  max-width: var(--page-lane);
   margin: 0 auto;
   padding: var(--spacing-sm) var(--spacing-lg);
 }
@@ -411,6 +442,55 @@ watch(
   display: flex;
   align-items: center;
   gap: var(--spacing-md);
+}
+
+/* The "?" before the user menu; on phones before the menu button. */
+.nav-end {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-md);
+}
+
+.help-button {
+  position: relative;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  border-radius: 50%;
+  border: 1.5px solid #444;
+  background: none;
+  color: #aaa;
+  font-family: var(--font-family);
+  font-size: var(--font-size-base);
+  font-weight: var(--font-weight-bold);
+  line-height: 1;
+  cursor: pointer;
+  transition: all var(--transition-fast);
+}
+
+.help-button:hover {
+  border-color: var(--color-primary);
+  color: var(--color-primary);
+  background-color: #1a1a2e;
+}
+
+.help-button.on {
+  border-color: var(--color-primary);
+  background-color: var(--color-primary);
+  color: var(--color-primary-text);
+}
+
+/* Not opened yet on this page. */
+.help-button.fresh:not(.on)::after {
+  content: '';
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--color-primary);
+  border: 2px solid var(--color-surface);
 }
 
 /* Profile photo before the username (#1117); a grey head and shoulders without one. */

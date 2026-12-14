@@ -1017,7 +1017,8 @@ pub struct AdminAnnouncement {
 }
 
 const ADMIN_SELECT: &str = "SELECT a.id, a.show_id, s.title AS show_title, \
-       COALESCE(t.name, s.title) AS series_name, t.instagram_handle AS host_handle, \
+       COALESCE(t.name, s.title) AS series_name, \
+       json_extract(t.instagram_handles, '$[0]') AS host_handle, \
        a.slot, a.state, a.scheduled_at, a.requested_at, a.sent_at, a.permalink, a.error, \
        a.send_now \
      FROM announcements a JOIN shows s ON s.id = a.show_id \

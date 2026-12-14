@@ -212,7 +212,11 @@ const roleLabel = computed(() => (profile.value?.role === 'host' ? 'Host' : 'Adm
     </button>
     <div class="page-head">
       <h1 class="page-title">{{ editing ? 'Edit profile' : 'Profile' }}</h1>
-      <BaseButton v-if="!viewing && !editing && profile" variant="secondary" @click="startEdit"
+      <BaseButton
+        v-if="!viewing && !editing && profile"
+        data-tour="edit-profile"
+        variant="secondary"
+        @click="startEdit"
         ><BoardIcon name="pencil" :size="16" />Edit profile</BaseButton
       >
     </div>
@@ -220,7 +224,7 @@ const roleLabel = computed(() => (profile.value?.role === 'host' ? 'Host' : 'Adm
     <p v-if="error" class="field-error" role="alert">{{ error }}</p>
 
     <template v-if="profile">
-      <section class="board-card">
+      <section data-tour="about-you" class="board-card">
         <div class="board-card-head">
           <h2 class="board-card-title">About you</h2>
         </div>
@@ -305,7 +309,7 @@ const roleLabel = computed(() => (profile.value?.role === 'host' ? 'Host' : 'Adm
         </div>
       </section>
 
-      <section class="board-card">
+      <section data-tour="social-media" class="board-card">
         <div class="board-card-head">
           <h2 class="board-card-title">Social media</h2>
         </div>
@@ -429,7 +433,7 @@ const roleLabel = computed(() => (profile.value?.role === 'host' ? 'Host' : 'Adm
 
 <style scoped>
 .profile-page {
-  max-width: 800px;
+  max-width: var(--page-narrow);
   margin: 0 auto;
 }
 

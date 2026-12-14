@@ -26,7 +26,7 @@ import ShowTimeCard from '../components/episode/ShowTimeCard.vue';
 import SoundcheckCard from '../components/episode/SoundcheckCard.vue';
 import StudioView from '../components/episode/StudioView.vue';
 import EpisodeIcon from '../components/episode/EpisodeIcon.vue';
-import { episodeTimes } from '../components/episode/phase';
+import { episodeTimes, TAB } from '../components/episode/phase';
 import {
   EPISODE_TABS,
   recordingItems,
@@ -39,15 +39,15 @@ import { openReplaceFile } from '../replaceFile';
 import { useLiveSession } from '../liveSession';
 import { SLOT_NAMES } from '../promotion';
 
-// The one episode page (/shows/<id>), #1052: a heading box, then the four
-// steps as tab tiles (Social media, Soundcheck, Show time, Recording) above one
-// main card, in one layout for upcoming, on air and ended episodes. The Studio
-// (soundcheck and Go Live) opens inside the page as the Soundcheck tab. Show
-// time has no soundcheck: it starts the show with the Studio's Go Live, or
+// The one episode page (/shows/<id>), #1052: a heading box with the Instagram
+// box, then the three steps as one arrow bar (Soundcheck, On air, Recording;
+// flow rev 73) above one main card, in one layout for upcoming, on air and ended episodes.
+// The Studio (soundcheck and Go Live) opens inside the page as the Soundcheck
+// tab. On air has no soundcheck: it starts the show with the Studio's Go Live, or
 // warns and leads to Soundcheck, then shows the live panel. After the show the
 // Recording card holds what the Wrap-up had (Publish episode). Another host's
 // episode is the same page read-only: no Edit, no Studio, no card buttons.
-// A live episode's Soundcheck and Show time tabs always show the Studio card
+// A live episode's Soundcheck and On air tabs always show the Studio card
 // and the live panel: working in the host's own tab, else read-only with what
 // the host's browser saved (StudioView, OnAirView).
 
@@ -110,10 +110,10 @@ function endedOnAir(): boolean {
   const state = router.options.history.state as { episodeEnded?: number } | null;
   return state?.episodeEnded === id.value;
 }
-/** Start show now on Book Slot opens the new episode on its Social media tab. */
+/** Start show now on Book Slot opens the new episode on its Soundcheck tab. */
 function bookedNow(): boolean {
-  const state = router.options.history.state as { episodeSocial?: number } | null;
-  return state?.episodeSocial === id.value;
+  const state = router.options.history.state as { episodeSoundcheck?: number } | null;
+  return state?.episodeSoundcheck === id.value;
 }
 /** The episode ended in this tab: Recording shows and the page waits for the file. */
 const ended = ref(false);
@@ -125,7 +125,7 @@ async function load(reset: boolean) {
     if (show.value.on_air) await loadOnAirUser();
     if (reset) {
       ended.value = endedOnAir();
-      picked.value = ended.value ? 3 : bookedNow() ? 0 : null;
+      picked.value = ended.value ? TAB.recording : bookedNow() ? TAB.soundcheck : null;
     }
     if (isMine.value) await loadPromotion();
     else await loadSlots();
@@ -140,7 +140,7 @@ async function loadSlots() {
   try {
     announcements.value = await announcementsApi.status(id.value);
   } catch {
-    // The Social media card then reads "Not set up"; the rest still shows.
+    // The Instagram card then reads "Not set up"; the rest still shows.
     announcements.value = [];
   }
 }
@@ -177,6 +177,8 @@ async function composed() {
 const panelId = useId();
 /** The tab the host picked (0–3); null follows the current step. */
 const picked = ref<number | null>(null);
+/** The step to go back to when Instagram closes (flow rev 74). */
+const igReturn = ref<number | null>(null);
 
 /** While the recording is processing after the show, look again every 10 s.
  * While another tab sends the episode (or it may start), every 15 s: the
@@ -212,10 +214,10 @@ const onAirNow = computed(() => !!show.value?.on_air || liveHere.value);
 
 const tab = computed(() => {
   if (picked.value !== null) return picked.value;
-  if (liveHere.value) return 2;
+  if (liveHere.value) return TAB.onAir;
   const i = segments.value.findIndex((s) => s.state === 'now');
   // A finished episode has every step done: open its last one, Recording.
-  return i < 0 ? segments.value.length - 1 : i;
+  return i < 0 ? TAB.recording : i;
 });
 
 /** The Studio may open on this page: the rules of its own route gate. */
@@ -232,9 +234,33 @@ const studioAllowed = computed(() => {
   );
 });
 /** The Studio (soundcheck, input, Go Live) is the Soundcheck tab's page, also after the start.
- * Show time shows only the live panel; until then its card leads here. */
-const studioTab = computed(() => studioAllowed.value && tab.value === 1);
-/** The live panel is the Show time page while this browser tab is live. */
+ * On air shows only the live panel; until then its card leads here. */
+/** From 30 min before the start, Go Live warns about a missing soundcheck or input. */
+const studioOpenNow = computed(() => {
+  const openMs = show.value ? episodeTimes(show.value).openMs : null;
+  return openMs !== null && now.value >= openMs;
+});
+/** The Studio opens at once on the Soundcheck tab, also days before the show:
+ * the browser then asks for the microphone (flow rev 74). */
+const studioTab = computed(() => studioAllowed.value && tab.value === TAB.soundcheck);
+/** Radio first (flow rev 69): Soundcheck leads on to On air until the show ends. */
+const showContinue = computed(
+  () => isMine.value && phase.value !== 'post' && tab.value === TAB.soundcheck
+);
+/** Instagram is open: the step bar hides and the main card shows only Instagram. */
+const igOpen = computed(() => tab.value === TAB.instagram);
+function openInstagram() {
+  if (igOpen.value) return;
+  igReturn.value = picked.value;
+  picked.value = TAB.instagram;
+}
+/** Done, or another click on the Instagram box: back to the step from before. */
+function closeInstagram() {
+  picked.value = igReturn.value;
+  igReturn.value = null;
+}
+const toggleInstagram = () => (igOpen.value ? closeInstagram() : openInstagram());
+/** The live panel is the On air page while this browser tab is live. */
 const onAirHere = computed(() => liveHere.value && hostFlow.showId.value === show.value?.id);
 
 /** Mounted on first open, then kept: the checks and the audio input survive a tab switch. */
@@ -245,7 +271,12 @@ const studio = ref<{
   goingLive: boolean;
   goLiveError: string | null;
   goLive: () => Promise<void>;
+  backOnAir: boolean;
 } | null>(null);
+/** Flow rev 84: in the open Studio card, Continue sits in its button row. */
+const continueInStudio = computed(
+  () => studioMounted.value && studioTab.value && !!studio.value && !studio.value.backOnAir
+);
 watch(
   studioTab,
   async (want) => {
@@ -273,17 +304,12 @@ const tabSoundcheck = computed(() =>
 /** Another host's episode on air: the public stream. */
 const LISTEN = 'https://live.moafunk.de';
 
-// ─── Go Live on the Show time tab (the host's own live episode) ─────────────
+// ─── Go Live on the On air tab (the host's own live episode) ─────────────
 const prerecorded = computed(() => show.value?.stream_mode === 'prerecorded');
 /** Go Live in the live panel's bar: own live episode, not on air, not over. */
 const showGoLive = computed(
   () => isMine.value && !prerecorded.value && !show.value?.on_air && phase.value !== 'post'
 );
-/** From 30 min before the start, Go Live warns about a missing soundcheck or input. */
-const studioOpenNow = computed(() => {
-  const openMs = show.value ? episodeTimes(show.value).openMs : null;
-  return openMs !== null && now.value >= openMs;
-});
 const goLiveWarn = computed(() => {
   if (!showGoLive.value || !studioOpenNow.value) return '';
   if (studio.value?.canGoLive || studio.value?.goingLive) return '';
@@ -313,6 +339,17 @@ const tabRecording = computed(() =>
     : []
 );
 
+/** The step bar and the Instagram box in the heading share their data. */
+const tabsProps = computed(() => ({
+  segments: segments.value,
+  selected: tab.value,
+  social: tabSocial.value,
+  soundcheck: tabSoundcheck.value,
+  clock: tabClock.value,
+  recording: tabRecording.value,
+  panelId,
+}));
+
 /** Select this episode for the Studio, so it uses it even when the host has several. */
 async function selectForStudio(): Promise<boolean> {
   if (!show.value) return false;
@@ -332,7 +369,7 @@ async function selectForStudio(): Promise<boolean> {
   }
 }
 
-/** Go Live worked (Studio or Show time tab): Show time shows the live panel. */
+/** Go Live worked (Studio or On air tab): On air shows the live panel. */
 function wentLive() {
   picked.value = null;
   void load(false);
@@ -341,7 +378,7 @@ function wentLive() {
 /** End Episode in the live panel or the on-air bar: Recording, also while the recording is still saved. */
 async function endedHere() {
   ended.value = true;
-  picked.value = 3;
+  picked.value = TAB.recording;
   await load(false);
 }
 watch(liveEnded, (e) => {
@@ -375,11 +412,12 @@ function replaceFile() {
 
 <template>
   <div v-if="show" class="episode-page host-page">
-    <!-- Heading box, the four step tabs and one main card -->
+    <!-- Heading box with the Instagram box, the step bar and one main card -->
     <router-link :to="backTo" class="back-link"
       ><BoardIcon name="back" :size="16" /><span class="sep">&lt; </span>{{ showName }}</router-link
     >
     <EpisodeHeading
+      data-tour="episode"
       :show="show"
       :phase="phase"
       :can-edit="isMine"
@@ -392,62 +430,59 @@ function replaceFile() {
           <BoardIcon name="close" :size="16" />Cancel booking
         </BaseButton>
       </template>
+      <template #side>
+        <EpisodeTabs instagram v-bind="tabsProps" @select="toggleInstagram" />
+      </template>
     </EpisodeHeading>
     <p v-if="error" class="field-error" role="alert">{{ error }}</p>
-    <EpisodeTabs
-      :segments="segments"
-      :selected="tab"
-      :social="tabSocial"
-      :soundcheck="tabSoundcheck"
-      :clock="tabClock"
-      :recording="tabRecording"
-      :panel-id="panelId"
-      @select="picked = $event"
-    />
-    <div :id="panelId" class="ep-main" role="tabpanel" :aria-labelledby="`${panelId}-tab-${tab}`">
+    <EpisodeTabs v-if="!igOpen" v-bind="tabsProps" @select="picked = $event" />
+    <div
+      :id="panelId"
+      class="ep-main"
+      :role="igOpen ? 'region' : 'tabpanel'"
+      :aria-labelledby="`${panelId}-tab-${tab}`"
+    >
       <PromotionCard
-        v-show="tab === 0"
+        v-show="tab === TAB.instagram"
         :show="show"
         :phase="phase"
-        :state="step(0)"
+        :state="step(TAB.instagram)"
         :announcements="announcements"
         :paused="paused"
         :instagram-off="!services.instagram"
         :read-only="!isMine"
-        @changed="reloadPromotion"
         @compose="openComposer"
       />
       <SoundcheckCard
         v-if="prerecorded"
-        v-show="tab === 1"
+        v-show="tab === TAB.soundcheck"
         :show="show"
         :phase="phase"
-        :state="step(1)"
+        :state="step(TAB.soundcheck)"
         :busy="busy"
         :read-only="!isMine"
         @replace-file="replaceFile"
       />
       <ShowTimeCard
         v-if="prerecorded"
-        v-show="tab === 2"
+        v-show="tab === TAB.onAir"
         :show="show"
         :phase="phase"
-        :state="step(2)"
+        :state="step(TAB.onAir)"
         :now="now"
         :read-only="!isMine"
       />
       <EpisodeRecordingCard
-        v-show="tab === 3"
+        v-show="tab === TAB.recording"
         :show="show"
         :phase="phase"
-        :state="step(3)"
+        :state="step(TAB.recording)"
         :recording="recording"
         :soundcloud-off="!services.soundcloud"
         :read-only="!isMine"
-        :announcements="announcements"
         @uploaded="load(false)"
         @changed="load(false)"
-        @social="picked = 0"
+        @social="openInstagram"
       />
       <section
         v-if="studioMounted"
@@ -455,23 +490,34 @@ function replaceFile() {
         :class="['ep-embed', step(tab)]"
         aria-label="Studio"
       >
-        <FlowLive ref="studio" embedded @live="wentLive" />
+        <FlowLive ref="studio" embedded @live="wentLive">
+          <template v-if="showContinue" #next>
+            <BaseButton :variant="tested ? 'primary' : 'secondary'" @click="picked = TAB.onAir">
+              <BoardIcon name="broadcast" />Continue to On air
+            </BaseButton>
+          </template>
+        </FlowLive>
       </section>
-      <section v-if="onAirHere" v-show="tab === 2" class="ep-embed now" aria-label="Live Panel">
-        <StudioOnAir embedded :shown="tab === 2" />
+      <section
+        v-if="onAirHere"
+        v-show="tab === TAB.onAir"
+        class="ep-embed now"
+        aria-label="Live Panel"
+      >
+        <StudioOnAir embedded :shown="tab === TAB.onAir" />
       </section>
       <section
         v-if="!prerecorded && !studioAllowed"
-        v-show="tab === 1"
-        :class="['ep-embed', step(1)]"
+        v-show="tab === TAB.soundcheck"
+        :class="['ep-embed', step(TAB.soundcheck)]"
         aria-label="Studio"
       >
         <StudioView :show="show" :phase="phase" />
       </section>
       <section
         v-if="!prerecorded && !onAirHere"
-        v-show="tab === 2"
-        :class="['ep-embed', step(2)]"
+        v-show="tab === TAB.onAir"
+        :class="['ep-embed', step(TAB.onAir)]"
         aria-label="Live Panel"
       >
         <OnAirView :show="show" :phase="phase" :now="now" :alert="showTimeAlert">
@@ -484,17 +530,27 @@ function replaceFile() {
           </template>
           <template v-else-if="isMine && (show.on_air || showGoLive)" #end>
             <div class="end">
-              <BaseButton v-if="show.on_air" class="xl" :loading="busy" @click="picked = 1">
+              <BaseButton
+                v-if="show.on_air"
+                class="xl"
+                :loading="busy"
+                @click="picked = TAB.soundcheck"
+              >
                 <BoardIcon name="broadcast" />Back to On Air
               </BaseButton>
-              <BaseButton v-else-if="goLiveWarn" variant="secondary" class="xl" @click="picked = 1">
+              <BaseButton
+                v-else-if="goLiveWarn"
+                variant="secondary"
+                class="xl"
+                @click="picked = TAB.soundcheck"
+              >
                 <BoardIcon name="mic" />Go to Soundcheck
               </BaseButton>
               <!-- At the start it blinks until clicked. -->
-              <!-- Yellow only while Show time is the current step. -->
+              <!-- Yellow only while On air is the current step. -->
               <BaseButton
                 v-else
-                :variant="step(2) === 'now' ? 'primary' : 'secondary'"
+                :variant="step(TAB.onAir) === 'now' ? 'primary' : 'secondary'"
                 :class="['xl', { blink: studio?.canGoLive && !studio?.goingLive }]"
                 :disabled="!studio?.canGoLive"
                 :loading="!!studio?.goingLive"
@@ -506,6 +562,17 @@ function replaceFile() {
           </template>
         </OnAirView>
       </section>
+    </div>
+    <div v-if="showContinue && !continueInStudio" class="ep-continue">
+      <BaseButton
+        :variant="tab === TAB.soundcheck && tested ? 'primary' : 'secondary'"
+        @click="picked = TAB.onAir"
+      >
+        <BoardIcon name="broadcast" />Continue to On air
+      </BaseButton>
+    </div>
+    <div v-if="igOpen" class="ep-continue">
+      <BaseButton variant="secondary" @click="closeInstagram">Done</BaseButton>
     </div>
     <BaseModal
       :open="!!composing"
@@ -527,13 +594,15 @@ function replaceFile() {
 </template>
 
 <style scoped>
-.episode-page {
-  max-width: 1180px;
-}
-
 .ep-main {
   display: flex;
   flex-direction: column;
+}
+
+.ep-continue {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: var(--spacing-lg);
 }
 
 /* The Studio and the live panel in the main card, framed in their step's colour. */

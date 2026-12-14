@@ -19,7 +19,8 @@
 //   (ffmpeg) and /mock/recording.mp3 with CORS and Range, like R2. Apply only pretends.
 // - MOCK_EPISODE=after (with MOCK_RECORDING, best a 30 min file): episode 1
 //   ended yesterday, its recording edited and private on SoundCloud, for the
-//   Recording tab (/admin/#/shows/1). Picking the file and Private / Public work.
+//   Recording tab (/admin/#/shows/1). Picking the file, Private / Public and
+//   the SoundCloud preview (cover at /mock/cover.svg) work.
 // - Profiles (#1117): /admin/#/profile (the host's own, kept in memory; a
 //   photo upload is served at /mock/photo) and /admin/#/profile/jonas.
 // - MOCK_EPISODE=soon: episode 1 is in 5 days at 19:00, for the Social media
@@ -39,6 +40,7 @@ const TAIL_CUT = /File ended prematurely|Error parsing Opus packet header/;
 let mode = 'ok';
 
 const HOST_ID = 1;
+const JONAS_PHOTO = 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyIDIiPjxjaXJjbGUgY3g9IjEiIGN5PSIxIiByPSIxIiBmaWxsPSIjZjQ3MmI2Ii8+PC9zdmc+';
 const user = { id: HOST_ID, username: 'local-host', role: 'host', has_show: true };
 /** Moafunkbot switches on the admin Config page. */
 const botSwitches = { enabled: true, live_chat: true, onair_message: true };
@@ -46,8 +48,8 @@ const botSwitches = { enabled: true, live_chat: true, onair_message: true };
 let studioLog = {};
 
 // Like the backend: the show is on air while a LIVE broadcast is open, and
-// for 5 minutes after one dropped without "stop".
-const GRACE_MS = 300_000;
+// for 10 minutes after one dropped without "stop".
+const GRACE_MS = 600_000;
 const live = new Set();
 let droppedAt = -Infinity;
 const onAir = () => live.size > 0 || Date.now() - droppedAt < GRACE_MS;
@@ -77,9 +79,13 @@ function idleShow() {
     date: start.slice(0, 10),
     start_time: start.slice(11, 16),
     end_time: end.slice(11, 16),
+    name: 'Idle Show',
     take_over: true,
   };
 }
+
+/** The Show's Instagram handles (PUT /api/series/brunchtime/instagram). */
+let showHandles = ['brunchtime', 'local.host'];
 
 function show() {
   const berlin = (date) =>
@@ -111,6 +117,10 @@ function show() {
     can_edit: user.role === 'admin' || user.id === HOST_ID,
     can_manage: user.role === 'admin' || user.id === HOST_ID,
     episode_status: 'upcoming',
+    // Its Show: the Social media card edits the Show's Instagram handles.
+    series_slug: 'brunchtime',
+    series_name: 'Brunchtime',
+    series_instagram_handles: showHandles,
     studio_log: studioLog,
     listener_samples: [],
     ...(AFTER ? after(berlin(new Date(Date.now() - 86_400_000))[0]) : {}),
@@ -177,6 +187,8 @@ function after(date) {
     edited_recording_url: done ? url : null,
     recording_download_url: url,
     recording_original_download_url: done ? url : null,
+    // The episode image, right in the open SoundCloud row.
+    cover_url: `http://localhost:${PORT}/mock/cover.svg`,
     ...soundcloud,
   };
 }
@@ -203,24 +215,60 @@ const routes = {
     id: 1,
     slug: 'brunchtime',
     name: 'Brunchtime',
-    description: null,
     cover_url: null,
     rhythm: { repeat_rule: 'weekly', weekday: 7, start_time: '12:00', end_time: '14:00' },
     rhythm_line: 'Sundays · 12:00–14:00',
-    instagram_handle: 'brunchtime',
+    instagram_handles: showHandles,
+    hosts: [{ user_id: HOST_ID, username: 'local-host', role: 'owner' }],
     can_edit: true,
     episodes: [],
   }),
+  // New Show and the Show form: the body is not read, every save is Brunchtime.
+  'POST /api/series': () => routes['GET /api/series/brunchtime'](),
+  'PUT /api/series/brunchtime': () => routes['GET /api/series/brunchtime'](),
+  'DELETE /api/series/brunchtime': () => null,
+  // Add host: jonas has a photo (a pink circle), mira the initial.
+  'GET /api/hosts': () =>
+    [
+      { id: 7, username: 'jonas', photo_srcset: `${JONAS_PHOTO} 160w` },
+      { id: HOST_ID, username: 'local-host' },
+      { id: 9, username: 'mira' },
+      ...['anna', 'dj-kurt', 'nicola', 'paula', 'sam', 'tomek'].map((username, i) => ({ id: 20 + i, username })),
+    ].sort((a, b) => a.username.localeCompare(b.username)),
+  'POST /api/series/brunchtime/hosts': () => routes['GET /api/series/brunchtime']().hosts,
+  // Instagram on the Social media card: local-host and jonas have profile handles.
+  'GET /api/instagram-handles': () => [
+    { handle: 'jonas.dj', username: 'jonas' },
+    { handle: 'jonas.edits', username: 'jonas' },
+    { handle: 'local.host', username: 'local-host' },
+    { handle: 'mira.sounds', username: 'mira' },
+    { handle: 'brunchtime', show: 'Brunchtime' },
+    { handle: 'nightshift.radio', show: 'Night Shift' },
+  ],
   'GET /api/series/brunchtime/slots': () => ({
     slots: berlinDays(14)
       .filter((d) => new Date(`${d}T12:00:00Z`).getUTCDay() === 0)
       .map((date) => ({ date, start_time: '12:00', end_time: '14:00' })),
   }),
+  // Book Slot's proposals as the flow writes them: the next Sundays, the second
+  // one moved off a taken 12:00, and one "Often on air" time.
+  'GET /api/series/brunchtime/proposals': () => {
+    const sundays = berlinDays(22).filter((d) => new Date(`${d}T12:00:00Z`).getUTCDay() === 0);
+    return {
+      proposals: [
+        { date: berlinDays(3)[2], start_time: '19:00', end_time: '21:00', tag: 'Often on air', picked: false },
+        { date: sundays[0], start_time: '12:00', end_time: '14:00', tag: 'Rhythm', picked: true },
+        { date: sundays[1], start_time: '15:00', end_time: '17:00', tag: '12:00 taken', picked: false },
+        { date: sundays[2], start_time: '12:00', end_time: '14:00', tag: 'Rhythm', picked: false },
+      ].sort((x, y) => x.date.localeCompare(y.date)),
+    };
+  },
+  // No rhythm and no history: no proposals, only Now and More days.
+  'GET /api/series/night/proposals': () => ({ proposals: [] }),
   'GET /api/series/night': () => ({
     id: 2,
     slug: 'night',
     name: 'Night Shift',
-    description: null,
     cover_url: null,
     rhythm: null,
     rhythm_line: null,
@@ -229,7 +277,13 @@ const routes = {
   }),
   'GET /api/booked-times': () => ({
     times: [
-      { date: berlinDays(2)[1], start_time: '21:00', end_time: '23:00' },
+      { date: berlinDays(2)[1], start_time: '21:00', end_time: '23:00', name: 'Night Shift' },
+      {
+        date: berlinDays(22).filter((d) => new Date(`${d}T12:00:00Z`).getUTCDay() === 0)[1],
+        start_time: '12:00',
+        end_time: '14:00',
+        name: 'Morning Mix',
+      },
       // MOCK_IDLE_SHOW=1: booked 30 min ago, never on air, so Book Slot may book over it.
       ...(process.env.MOCK_IDLE_SHOW ? [idleShow()] : []),
     ],
@@ -249,6 +303,16 @@ const RECORDING = process.env.MOCK_RECORDING ?? null;
 const recording = { edit: null, snippets: [], status: 'none', peaks: null, reading: false };
 const AFTER = !!RECORDING && process.env.MOCK_EPISODE === 'after';
 let recordingSource = 'show';
+// A new track: the Recording tab opens it in edit mode until the first Save.
+const scTrack = {
+  title: 'Brunchtime #1 · Show recording',
+  description: 'Lena plays house and disco for a slow Sunday.\n\nInstagram: @lena\nMixcloud: mixcloud.com/lena',
+  genre: '',
+  tag_list: 'moafunk radio live',
+  saved: false,
+};
+// A cover the host put on the SoundCloud track (Replace image), served at /mock/artwork.
+let scArtwork = null;
 const soundcloud = {
   soundcloud_url: 'https://soundcloud.com/radio-moafunk/brunchtime-1',
   soundcloud_public: false,
@@ -531,6 +595,45 @@ const server = createServer((req, res) => {
     });
     return;
   }
+  // Edit mode of the SoundCloud row saves title, genre, tags and description with PUT.
+  if (AFTER && req.method === 'PUT' && path === '/api/shows/1/soundcloud/track') {
+    readJson(req, (body) => {
+      Object.assign(scTrack, body, { saved: true });
+      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ success: true }));
+    });
+    return;
+  }
+  if (AFTER && req.method === 'POST' && path === '/api/shows/1/soundcloud/artwork') {
+    const chunks = [];
+    req.on('data', (chunk) => chunks.push(chunk));
+    req.on('end', () => {
+      scArtwork = multipartFile(Buffer.concat(chunks), req.headers['content-type']);
+      res
+        .writeHead(200, { 'content-type': 'application/json' })
+        .end(JSON.stringify({ success: true, artwork_url: `http://localhost:${PORT}/mock/artwork?${Date.now()}` }));
+    });
+    return;
+  }
+  if (path === '/mock/artwork' && scArtwork) return res.writeHead(200).end(scArtwork);
+  if (AFTER && path === '/api/shows/1/soundcloud/track') {
+    return res.writeHead(200, { 'content-type': 'application/json' }).end(
+      JSON.stringify({
+        ...scTrack,
+        artwork_url: scArtwork
+          ? `http://localhost:${PORT}/mock/artwork`
+          : `http://localhost:${PORT}/mock/cover.svg`,
+        link: soundcloud.soundcloud_url,
+        public: soundcloud.soundcloud_public,
+      })
+    );
+  }
+  if (path === '/mock/cover.svg') {
+    return res
+      .writeHead(200, { 'content-type': 'image/svg+xml' })
+      .end(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="#fbbf24"/><circle cx="5" cy="5" r="3" fill="#111"/></svg>'
+      );
+  }
   if (AFTER && req.method === 'POST' && path === '/api/shows/1/soundcloud/privacy') {
     readJson(req, (body) => {
       soundcloud.soundcloud_public = !!body.public;
@@ -543,6 +646,13 @@ const server = createServer((req, res) => {
   if (path === '/api/shows/1/announcements/slots') {
     const slot = new URL(req.url, 'http://x').searchParams.get('slot');
     res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(feedTimes(slot)));
+    return;
+  }
+  if (path === '/api/series/brunchtime/instagram' && req.method === 'PUT') {
+    readJson(req, (body) => {
+      showHandles = body.handles.map((h) => h.replace(/^@/, '').trim().toLowerCase());
+      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(showHandles));
+    });
     return;
   }
   const booked = path.match(/^\/api\/shows\/1\/announcements\/(pre|post)\/time$/);

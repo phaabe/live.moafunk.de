@@ -1,8 +1,8 @@
 //! Co-hosts of a Show and of one episode, against real handlers and SQLite.
 
 use super::*;
-use crate::broadcast_tests::{add_user, headers, state};
-use crate::series_tests::{create, episode, form, get, json_of, list, BRUNCHTIME};
+use crate::broadcast_tests::{add_user, headers};
+use crate::series_tests::{create, episode, form, get, json_of, list, state, BRUNCHTIME};
 use axum::{extract::Path, Json};
 use serde_json::{json, Value};
 
@@ -433,4 +433,238 @@ async fn dashboard_names_all_hosts() {
         json_of(response).await.1["series"][0]["hosts"],
         json!(["lena", "jonas"])
     );
+}
+
+/// The Show form offers every known Instagram handle: profile links first
+/// (by username), then the Shows' handles. Each once; a handle Instagram
+/// would refuse is left out. Guests get none.
+#[tokio::test]
+async fn instagram_handles_come_from_profiles_and_shows() {
+    let (state, _temp) = state().await;
+    let lena = add_user(&state, "lena", "host").await;
+    let jonas = add_user(&state, "jonas", "host").await;
+    let guest = add_user(&state, "guest", "guest").await;
+    for (user, position, value) in [
+        (lena, 0, "lena.brunch"),
+        (lena, 1, "Lena.Second"),
+        (jonas, 0, "jonas-dj"),
+        (jonas, 1, "jonas.dj"),
+    ] {
+        sqlx::query(
+            "INSERT INTO user_links (user_id, position, platform, value) \
+             VALUES (?, ?, 'instagram', ?)",
+        )
+        .bind(user)
+        .bind(position)
+        .bind(value)
+        .execute(&state.db)
+        .await
+        .unwrap();
+    }
+    create(&state, lena, BRUNCHTIME).await.unwrap();
+    sqlx::query("UPDATE show_templates SET instagram_handles = '[\"brunchtime\",\"lena.brunch\"]'")
+        .execute(&state.db)
+        .await
+        .unwrap();
+
+    let response = handlers::hosts::api_list_instagram_handles(
+        State(state.clone()),
+        headers(&state, jonas).await,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        json_of(response).await.1,
+        json!([
+            { "handle": "jonas.dj", "username": "jonas" },
+            { "handle": "lena.brunch", "username": "lena" },
+            { "handle": "lena.second", "username": "lena" },
+            { "handle": "brunchtime", "show": "Brunchtime" },
+        ])
+    );
+    let refused = handlers::hosts::api_list_instagram_handles(
+        State(state.clone()),
+        headers(&state, guest).await,
+    )
+    .await;
+    assert!(refused.is_err());
+}
+
+async fn link_instagram(state: &Arc<AppState>, user: i64, values: &[&str]) {
+    for (position, value) in values.iter().enumerate() {
+        sqlx::query(
+            "INSERT INTO user_links (user_id, position, platform, value) \
+             VALUES (?, ?, 'instagram', ?)",
+        )
+        .bind(user)
+        .bind(position as i64)
+        .bind(value)
+        .execute(&state.db)
+        .await
+        .unwrap();
+    }
+}
+
+async fn set_show_handles(state: &Arc<AppState>, by: i64, list: Value) -> Result<Value> {
+    let response = handlers::series::api_set_series_instagram(
+        State(state.clone()),
+        Path("brunchtime".to_string()),
+        headers(state, by).await,
+        Json(serde_json::from_value(json!({ "handles": list })).unwrap()),
+    )
+    .await?;
+    Ok(json_of(response).await.1)
+}
+
+async fn show_handles(state: &Arc<AppState>) -> Value {
+    let raw: String = sqlx::query_scalar("SELECT instagram_handles FROM show_templates")
+        .fetch_one(&state.db)
+        .await
+        .unwrap();
+    serde_json::from_str(&raw).unwrap()
+}
+
+/// The Show's Instagram list follows its hosts: the owner's profile handles at
+/// start, a co-host's join and leave with them. Taking a host's handle off
+/// keeps the host. Episode co-hosts do not change the list.
+#[tokio::test]
+async fn show_handles_follow_the_show_hosts() {
+    let (state, _temp) = state().await;
+    let lena = add_user(&state, "lena", "host").await;
+    let jonas = add_user(&state, "jonas", "host").await;
+    let mira = add_user(&state, "mira", "host").await;
+    link_instagram(&state, lena, &["lena.brunch", "Lena.Second"]).await;
+    link_instagram(&state, jonas, &["jonas-dj", "jonas.dj"]).await;
+    link_instagram(&state, mira, &["mira.sounds"]).await;
+    let series = create(&state, lena, BRUNCHTIME).await.unwrap()["id"]
+        .as_i64()
+        .unwrap();
+    assert_eq!(
+        show_handles(&state).await,
+        json!(["lena.brunch", "lena.second"])
+    );
+
+    let list = set_show_handles(&state, lena, json!(["@BrunchTime", "lena.brunch"]))
+        .await
+        .unwrap();
+    assert_eq!(list, json!(["brunchtime", "lena.brunch"]));
+
+    // A co-host's handles join; a bad one ("jonas-dj") is left out.
+    add_series_host(&state, lena, jonas).await.unwrap();
+    assert_eq!(
+        show_handles(&state).await,
+        json!(["brunchtime", "lena.brunch", "jonas.dj"])
+    );
+    // Taking jonas.dj off keeps Jonas as a host.
+    set_show_handles(&state, jonas, json!(["brunchtime", "lena.brunch"]))
+        .await
+        .unwrap();
+    let shown = get(&state, lena, "brunchtime").await.unwrap();
+    assert_eq!(
+        names(&shown["hosts"]),
+        pairs(&[("lena", "owner"), ("jonas", "cohost")])
+    );
+    assert_eq!(
+        shown["instagram_handles"],
+        json!(["brunchtime", "lena.brunch"])
+    );
+    // Saving the Show form keeps the list.
+    handlers::series::api_update_series(
+        State(state.clone()),
+        Path("brunchtime".to_string()),
+        headers(&state, lena).await,
+        form(&[("name", "Brunchtime"), ("repeat_rule", "none")]).await,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        show_handles(&state).await,
+        json!(["brunchtime", "lena.brunch"])
+    );
+
+    // An episode co-host changes nothing, and may not edit the list.
+    let ep = episode(&state, series, "2099-01-04", "live").await;
+    add_episode_host(&state, lena, ep, mira).await.unwrap();
+    assert_eq!(
+        show_handles(&state).await,
+        json!(["brunchtime", "lena.brunch"])
+    );
+    assert!(matches!(
+        set_show_handles(&state, mira, json!([])).await,
+        Err(AppError::Forbidden(_))
+    ));
+    assert_eq!(
+        show_detail(&state, mira, ep).await["series_instagram_handles"],
+        json!(["brunchtime", "lena.brunch"])
+    );
+
+    // A leaving co-host takes their handles along.
+    add_series_host(&state, lena, mira).await.unwrap();
+    assert_eq!(
+        show_handles(&state).await,
+        json!(["brunchtime", "lena.brunch", "mira.sounds"])
+    );
+    remove_series_host(&state, mira, mira).await.unwrap();
+    assert_eq!(
+        show_handles(&state).await,
+        json!(["brunchtime", "lena.brunch"])
+    );
+}
+
+/// The list takes handles Instagram accepts, at most 10.
+#[tokio::test]
+async fn show_handles_are_checked() {
+    let (state, _temp) = state().await;
+    let lena = add_user(&state, "lena", "host").await;
+    create(&state, lena, BRUNCHTIME).await.unwrap();
+    let eleven: Vec<String> = (0..11).map(|i| format!("h{i}")).collect();
+    for bad in [
+        json!(["bad handle!"]),
+        json!(["a".repeat(31)]),
+        json!(eleven),
+    ] {
+        assert!(
+            matches!(
+                set_show_handles(&state, lena, bad.clone()).await,
+                Err(AppError::BadRequest(_))
+            ),
+            "{bad}"
+        );
+    }
+    assert_eq!(
+        set_show_handles(&state, lena, json!([])).await.unwrap(),
+        json!([])
+    );
+}
+
+/// Host rows and the Add host list carry the profile photo when there is one.
+#[tokio::test]
+async fn hosts_come_with_their_profile_photo() {
+    let (state, _temp) = state().await;
+    let lena = add_user(&state, "lena", "host").await;
+    let jonas = add_user(&state, "jonas", "host").await;
+    sqlx::query("INSERT INTO user_profiles (user_id, photo_key) VALUES (?, 'users/1/photo')")
+        .bind(jonas)
+        .execute(&state.db)
+        .await
+        .unwrap();
+    create(&state, lena, BRUNCHTIME).await.unwrap();
+
+    let hosts = add_series_host(&state, lena, jonas).await.unwrap();
+    assert!(hosts[0].get("photo_srcset").is_none());
+    assert!(hosts[1]["photo_srcset"]
+        .as_str()
+        .unwrap()
+        .contains("/api/img?k=users%2F1%2Fphoto"));
+    let shown = get(&state, lena, "brunchtime").await.unwrap();
+    assert_eq!(shown["hosts"], hosts);
+
+    let response =
+        handlers::hosts::api_list_hosts(State(state.clone()), headers(&state, lena).await)
+            .await
+            .unwrap();
+    let accounts = json_of(response).await.1;
+    assert_eq!(accounts[0]["username"], "jonas");
+    assert_eq!(accounts[0]["photo_srcset"], hosts[1]["photo_srcset"]);
+    assert!(accounts[1].get("photo_srcset").is_none());
 }

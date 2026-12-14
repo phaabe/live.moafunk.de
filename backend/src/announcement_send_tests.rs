@@ -56,7 +56,7 @@ async fn episode(state: &Arc<AppState>, id: i64, host: i64, day: u32) {
     )
     .await
     .unwrap();
-    sqlx::query("UPDATE show_templates SET name = 'Late Night Bass', instagram_handle = 'nightbass' WHERE id = ?")
+    sqlx::query("UPDATE show_templates SET name = 'Late Night Bass', instagram_handles = '[\"nightbass\"]' WHERE id = ?")
         .bind(series)
         .execute(&state.db)
         .await

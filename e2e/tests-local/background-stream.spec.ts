@@ -172,7 +172,7 @@ test('standalone On Air: the stream, the bar and the warnings go on across admin
   expect(dialogs).toEqual(['beforeunload']);
 });
 
-test('episode page: the stream and the bar go on across admin pages, the Show time tab comes back', async ({
+test('episode page: the stream and the bar go on across admin pages, the On air tab comes back', async ({
   page,
 }) => {
   test.slow();
@@ -185,16 +185,16 @@ test('episode page: the stream and the bar go on across admin pages, the Show ti
   await goLive.click();
   await expect(page.locator('.on-air-pill')).toBeVisible({ timeout: 30_000 });
   await expect.poll(async () => (await mockLive(page)).live).toBe(1);
-  await stillSends(page, 'episode page, Show time tab');
+  await stillSends(page, 'episode page, On air tab');
   // Unplugged while the live panel is open: the warning shows.
   await unplugInput(page);
   await expect(page.getByText(DEVICE_ENDED)).toBeVisible();
   const clockBefore = await page.locator('.on-air-clock').textContent();
-  // Another tab of the same page keeps the live panel mounted; the bar shows the warning.
-  await page.getByRole('tab', { name: /Social media/ }).click();
+  // Instagram (a box in the heading since flow rev 74) keeps the live panel mounted; the bar shows the warning.
+  await page.getByRole('button', { name: /^Instagram/ }).click();
   await expectBar(page);
   await expect(onAirBar(page).getByText(DEVICE_ENDED)).toBeVisible();
-  await stillSends(page, 'episode page, Social media tab');
+  await stillSends(page, 'episode page, Instagram tab');
   const lockOtherTab = await wakeLockHeld(page);
 
   await open(page, '/dashboard');
@@ -209,7 +209,7 @@ test('episode page: the stream and the bar go on across admin pages, the Show ti
 
   await open(page, '/shows/1');
   await expect(page.locator('.on-air-pill')).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByRole('tab', { name: /Show time/ })).toHaveAttribute(
+  await expect(page.getByRole('tab', { name: /On air/ })).toHaveAttribute(
     'aria-selected',
     'true'
   );
@@ -226,7 +226,7 @@ test('episode page: the stream and the bar go on across admin pages, the Show ti
   expect(lockAway).toBe(true);
 
   // End Episode in the bar, on another tab of this episode: the Recording tab opens.
-  await page.getByRole('tab', { name: /Social media/ }).click();
+  await page.getByRole('button', { name: /^Instagram/ }).click();
   await expectBar(page);
   await endEpisode(page);
   await expect(page.getByRole('tab', { name: /Recording/ })).toHaveAttribute('aria-selected', 'true');

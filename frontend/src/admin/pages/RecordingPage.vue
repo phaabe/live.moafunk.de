@@ -603,10 +603,6 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-.recording-page {
-  padding: var(--spacing-lg);
-}
-
 .page-header {
   margin-bottom: var(--spacing-lg);
 }

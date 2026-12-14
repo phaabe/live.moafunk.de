@@ -24,6 +24,7 @@
       "runtimeExecutable": "env",
       "runtimeArgs": [
         "VITE_STREAM_ICECAST_TEST_URL=http://localhost:8000/test.mp3",
+        "VITE_STREAM_ICECAST_LIVE_URL=http://localhost:8000/test.mp3",
         "npm",
         "--prefix",
         "frontend",

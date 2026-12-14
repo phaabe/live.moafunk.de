@@ -2,7 +2,7 @@
   "format": "flow-contract",
   "version": 1,
   "flow": "moafunk",
-  "rev": 43,
+  "rev": 84,
   "screens": [
     {
       "id": "dashboard",
@@ -10,8 +10,8 @@
       "who": "host",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/dashboard",
-      "hash": "0c483340",
-      "notesHash": "3f923b31",
+      "hash": "ebd518fa",
+      "notesHash": "17b53505",
       "elements": [
         {
           "k": "h1",
@@ -197,6 +197,11 @@
         },
         {
           "k": "nav",
+          "text": "Help for this page",
+          "to": null
+        },
+        {
+          "k": "nav",
           "text": "lena",
           "to": null
         },
@@ -228,8 +233,8 @@
       "who": "host",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/shows/brunchtime",
-      "hash": "5ab91009",
-      "notesHash": "b90df5bf",
+      "hash": "b603d429",
+      "notesHash": "a4a0bb0c",
       "elements": [
         {
           "k": "back",
@@ -262,10 +267,6 @@
           "primary": false
         },
         {
-          "k": "text",
-          "text": "Sunday brunch sounds, every week from 12:00."
-        },
-        {
           "k": "row",
           "text": "Rhythm:",
           "meta": "Every week · Sundays · 12:00–14:00",
@@ -286,6 +287,16 @@
         {
           "k": "h2",
           "text": "Schedule"
+        },
+        {
+          "k": "nav",
+          "text": "Upcoming",
+          "to": null
+        },
+        {
+          "k": "nav",
+          "text": "Past",
+          "to": null
         },
         {
           "k": "button",
@@ -348,22 +359,6 @@
           "primary": true
         },
         {
-          "k": "h2",
-          "text": "Past episodes"
-        },
-        {
-          "k": "row",
-          "text": "So 18.10. · 12:00–14:00 · Live",
-          "meta": "Finished · wrap-up open",
-          "to": "episode"
-        },
-        {
-          "k": "row",
-          "text": "So 11.10. · 12:00–14:00 · Pre-recorded",
-          "meta": "Finished · Public on SoundCloud",
-          "to": "episode"
-        },
-        {
           "k": "nav",
           "text": "Admin",
           "to": "dashboard"
@@ -421,8 +416,8 @@
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/shows",
-      "hash": "a95e8f5b",
-      "notesHash": "ab9dea67",
+      "hash": "923b62e5",
+      "notesHash": "8355e8c5",
       "elements": [
         {
           "k": "h1",
@@ -473,6 +468,11 @@
         },
         {
           "k": "nav",
+          "text": "Help for this page",
+          "to": null
+        },
+        {
+          "k": "nav",
           "text": "lena",
           "to": null
         },
@@ -504,12 +504,12 @@
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/shows/new",
-      "hash": "bbe1a73e",
-      "notesHash": "ec4d1f03",
+      "hash": "3026cd71",
+      "notesHash": "e396b6d6",
       "elements": [
         {
           "k": "back",
-          "text": "My Shows",
+          "text": "My Show",
           "to": "my-shows"
         },
         {
@@ -532,32 +532,123 @@
         },
         {
           "k": "field",
-          "text": "Description",
-          "value": "Sunday brunch sounds, every week from 12:00."
+          "text": "Hosts",
+          "value": "lena · jonas × · Add host…"
+        },
+        {
+          "k": "row",
+          "text": "lena",
+          "meta": "",
+          "to": null
+        },
+        {
+          "k": "row",
+          "text": "jonas",
+          "meta": "",
+          "to": null
+        },
+        {
+          "k": "button",
+          "text": "Remove jonas",
+          "to": null,
+          "primary": false
         },
         {
           "k": "h2",
           "text": "Rhythm"
         },
         {
-          "k": "field",
-          "text": "Repeats",
-          "value": "Every week ▾"
+          "k": "choice",
+          "text": "No fixed rhythm",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "choice",
+          "text": "Every 4 weeks",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "choice",
+          "text": "Every 2 weeks",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "choice",
+          "text": "Every week",
+          "to": null,
+          "on": true
+        },
+        {
+          "k": "h2",
+          "text": "Day"
+        },
+        {
+          "k": "choice",
+          "text": "Monday",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "choice",
+          "text": "Tuesday",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "choice",
+          "text": "Wednesday",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "choice",
+          "text": "Thursday",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "choice",
+          "text": "Friday",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "choice",
+          "text": "Saturday",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "choice",
+          "text": "Sunday",
+          "to": null,
+          "on": true
+        },
+        {
+          "k": "h2",
+          "text": "Time"
         },
         {
           "k": "field",
-          "text": "Day",
-          "value": "Sunday ▾"
+          "text": "Start",
+          "value": "12:00 PM"
         },
         {
           "k": "field",
-          "text": "Time",
-          "value": "12:00–14:00 ▾"
+          "text": "Length",
+          "value": "2 h"
+        },
+        {
+          "k": "notice",
+          "text": "You can change all of this later. Each episode can also get its own day and time when you book it."
         },
         {
           "k": "button",
-          "text": "Create show",
-          "to": "show",
+          "text": "Pick first date",
+          "to": "book-slot",
           "primary": true
         }
       ]
@@ -568,8 +659,8 @@
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/shows/brunchtime",
-      "hash": "106ff9fa",
-      "notesHash": "04656bea",
+      "hash": "b09aa577",
+      "notesHash": "d194fbb1",
       "elements": [
         {
           "k": "back",
@@ -588,12 +679,8 @@
         {
           "k": "button",
           "text": "Edit",
-          "to": "my-show-edit",
+          "to": "show-edit",
           "primary": false
-        },
-        {
-          "k": "text",
-          "text": "Sunday brunch sounds, every week from 12:00."
         },
         {
           "k": "row",
@@ -616,6 +703,16 @@
         {
           "k": "h2",
           "text": "Schedule"
+        },
+        {
+          "k": "nav",
+          "text": "Upcoming",
+          "to": null
+        },
+        {
+          "k": "nav",
+          "text": "Past",
+          "to": null
         },
         {
           "k": "button",
@@ -676,42 +773,22 @@
           "text": "Open episode",
           "to": "episode",
           "primary": true
-        },
-        {
-          "k": "h2",
-          "text": "Past episodes"
-        },
-        {
-          "k": "row",
-          "text": "So 18.10. · 12:00–14:00 · Live",
-          "meta": "Finished · wrap-up open",
-          "to": "episode"
-        },
-        {
-          "k": "row",
-          "text": "So 11.10. · 12:00–14:00 · Pre-recorded",
-          "meta": "Finished · Public on SoundCloud",
-          "to": "episode"
         }
       ]
     },
     {
-      "id": "my-show-edit",
-      "title": "My Show · editing",
+      "id": "show-edit",
+      "title": "Show · editing",
       "who": "host",
       "lane": "plan",
-      "path": "admin.live.moafunk.de/#/shows?edit=brunchtime",
-      "hash": "ec62311d",
-      "notesHash": "7ea347ed",
+      "path": "admin.live.moafunk.de/#/shows/brunchtime",
+      "hash": "aae889f3",
+      "notesHash": "aee86dba",
       "elements": [
         {
           "k": "back",
-          "text": "My Shows",
+          "text": "My Show",
           "to": "my-shows"
-        },
-        {
-          "k": "h1",
-          "text": "My Show"
         },
         {
           "k": "text",
@@ -720,13 +797,13 @@
         {
           "k": "button",
           "text": "Cancel",
-          "to": "my-shows",
+          "to": "show",
           "primary": false
         },
         {
           "k": "button",
           "text": "Save",
-          "to": "my-shows",
+          "to": "show",
           "primary": false
         },
         {
@@ -741,53 +818,140 @@
         },
         {
           "k": "field",
-          "text": "Description",
-          "value": "Sunday brunch sounds, every week from 12:00."
+          "text": "Hosts",
+          "value": "lena · jonas × · Add host…"
+        },
+        {
+          "k": "row",
+          "text": "lena",
+          "meta": "",
+          "to": null
+        },
+        {
+          "k": "row",
+          "text": "jonas",
+          "meta": "",
+          "to": null
+        },
+        {
+          "k": "button",
+          "text": "Remove jonas",
+          "to": null,
+          "primary": false
         },
         {
           "k": "h2",
           "text": "Rhythm"
         },
         {
-          "k": "field",
-          "text": "Repeats",
-          "value": "Every week ▾"
+          "k": "choice",
+          "text": "No fixed rhythm",
+          "to": null,
+          "on": false
         },
         {
-          "k": "field",
-          "text": "Day",
-          "value": "Sunday ▾"
+          "k": "choice",
+          "text": "Every 4 weeks",
+          "to": null,
+          "on": false
         },
         {
-          "k": "field",
-          "text": "Time",
-          "value": "12:00–14:00 ▾"
+          "k": "choice",
+          "text": "Every 2 weeks",
+          "to": null,
+          "on": false
         },
         {
-          "k": "field",
-          "text": "Instagram handle",
-          "value": "@brunchtime"
+          "k": "choice",
+          "text": "Every week",
+          "to": null,
+          "on": true
         },
         {
           "k": "h2",
-          "text": "Hosts"
+          "text": "Day"
         },
         {
-          "k": "row",
-          "text": "lena",
-          "meta": "Owner",
-          "to": null
+          "k": "choice",
+          "text": "Monday",
+          "to": null,
+          "on": false
         },
         {
-          "k": "row",
-          "text": "jonas",
-          "meta": "Co-host · Remove",
-          "to": null
+          "k": "choice",
+          "text": "Tuesday",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "choice",
+          "text": "Wednesday",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "choice",
+          "text": "Thursday",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "choice",
+          "text": "Friday",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "choice",
+          "text": "Saturday",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "choice",
+          "text": "Sunday",
+          "to": null,
+          "on": true
+        },
+        {
+          "k": "h2",
+          "text": "Time"
         },
         {
           "k": "field",
-          "text": "Add host",
-          "value": "Pick a host ▾"
+          "text": "Start",
+          "value": "12:00 PM"
+        },
+        {
+          "k": "field",
+          "text": "Length",
+          "value": "2 h"
+        },
+        {
+          "k": "button",
+          "text": "Delete show",
+          "to": "my-shows",
+          "primary": false
+        },
+        {
+          "k": "h2",
+          "text": "Schedule"
+        },
+        {
+          "k": "nav",
+          "text": "Upcoming",
+          "to": null
+        },
+        {
+          "k": "nav",
+          "text": "Past",
+          "to": null
+        },
+        {
+          "k": "button",
+          "text": "Book another date",
+          "to": "book-slot",
+          "primary": false
         }
       ]
     },
@@ -797,8 +961,8 @@
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/shows/brunchtime/book",
-      "hash": "34d7cfff",
-      "notesHash": "2136e1ca",
+      "hash": "5ef8c1c5",
+      "notesHash": "abb7656e",
       "elements": [
         {
           "k": "back",
@@ -824,20 +988,20 @@
           "text": "Every week · Sundays · 12:00–14:00"
         },
         {
+          "k": "h2",
+          "text": "When"
+        },
+        {
           "k": "choice",
-          "text": "Live",
+          "text": "Proposals",
           "to": null,
           "on": true
         },
         {
           "k": "choice",
-          "text": "Pre-recorded",
-          "to": "upload",
+          "text": "Calendar",
+          "to": "book-calendar",
           "on": false
-        },
-        {
-          "k": "h2",
-          "text": "Day"
         },
         {
           "k": "choice",
@@ -847,318 +1011,159 @@
         },
         {
           "k": "choice",
-          "text": "Today · Di 27.10.",
+          "text": "Mi 28.10. · 19:00–21:00 · Often on air",
           "to": null,
           "on": false
         },
         {
           "k": "choice",
-          "text": "Mi 28.10.",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "Do 29.10.",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "Fr 30.10.",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "Sa 31.10.",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "So 01.11.",
+          "text": "So 01.11. · 12:00–14:00 · Rhythm",
           "to": null,
           "on": true
         },
         {
           "k": "choice",
-          "text": "Mo 02.11.",
+          "text": "So 08.11. · 15:00–17:00 · 12:00 taken",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "choice",
+          "text": "So 15.11. · 12:00–14:00 · Rhythm",
           "to": null,
           "on": false
         },
         {
           "k": "button",
           "text": "More days",
-          "to": null,
+          "to": "book-calendar",
           "primary": false
         },
         {
-          "k": "h2",
-          "text": "Start · So 01.11."
-        },
-        {
           "k": "choice",
-          "text": "00",
+          "text": "Live",
           "to": null,
           "on": false
         },
         {
           "k": "choice",
-          "text": "01",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "02",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "03",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "04",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "05",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "06",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "07",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "08",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "09",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "10",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "11",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "12",
-          "to": null,
-          "on": true
-        },
-        {
-          "k": "choice",
-          "text": "13",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "14",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "15",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "16",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "17",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "18",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "19",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "20",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "21",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "22",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "23",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": ":00",
-          "to": null,
-          "on": true
-        },
-        {
-          "k": "choice",
-          "text": ":15",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": ":30",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": ":45",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "h2",
-          "text": "Length"
-        },
-        {
-          "k": "choice",
-          "text": "30 min",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "1 h",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "1½ h",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "2 h",
-          "to": null,
-          "on": true
-        },
-        {
-          "k": "choice",
-          "text": "3 h",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "4 h",
+          "text": "Pre-recorded",
           "to": null,
           "on": false
         },
         {
           "k": "button",
-          "text": "−15 min",
-          "to": null,
-          "primary": false
-        },
+          "text": "Book So 01.11. · 12:00",
+          "to": "episode",
+          "primary": true
+        }
+      ]
+    },
+    {
+      "id": "book-calendar",
+      "title": "Book Slot · Calendar",
+      "who": "host",
+      "lane": "plan",
+      "path": "admin.live.moafunk.de/#/shows/brunchtime/book",
+      "hash": "570952ee",
+      "notesHash": "b6992bc6",
+      "elements": [
         {
-          "k": "button",
-          "text": "+15 min",
-          "to": null,
-          "primary": false
-        },
-        {
-          "k": "h2",
-          "text": "Overview"
-        },
-        {
-          "k": "button",
-          "text": "Edit manually",
-          "to": null,
-          "primary": false
-        },
-        {
-          "k": "pill",
-          "tone": "live",
-          "text": "Live · Brunchtime"
-        },
-        {
-          "k": "row",
-          "text": "Start",
-          "meta": "So 01.11. · 12:00",
-          "to": null
-        },
-        {
-          "k": "row",
-          "text": "End",
-          "meta": "So 01.11. · 14:00",
-          "to": null
-        },
-        {
-          "k": "row",
-          "text": "Length",
-          "meta": "2 h",
-          "to": null
+          "k": "back",
+          "text": "Brunchtime",
+          "to": "show"
         },
         {
           "k": "media",
-          "text": "Time bar · start to end, with a 00:00 mark when the show passes midnight",
+          "text": "Show cover · the Show’s initials when it has none",
           "to": null
         },
         {
+          "k": "pill",
+          "tone": "",
+          "text": "Book an episode"
+        },
+        {
+          "k": "h1",
+          "text": "Brunchtime"
+        },
+        {
+          "k": "text",
+          "text": "Every week · Sundays · 12:00–14:00"
+        },
+        {
+          "k": "h2",
+          "text": "When"
+        },
+        {
+          "k": "choice",
+          "text": "Proposals",
+          "to": "book-slot",
+          "on": false
+        },
+        {
+          "k": "choice",
+          "text": "Calendar",
+          "to": null,
+          "on": true
+        },
+        {
           "k": "button",
-          "text": "Book episode",
-          "to": "episode",
+          "text": "Previous month",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Next month",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "media",
+          "text": "Month calendar · November 2026, Monday first",
+          "to": null
+        },
+        {
+          "k": "field",
+          "text": "Start",
+          "value": "12:00 PM"
+        },
+        {
+          "k": "field",
+          "text": "Length",
+          "value": "2 h"
+        },
+        {
+          "k": "h2",
+          "text": "Shows on So 01.11."
+        },
+        {
+          "k": "row",
+          "text": "12:00–14:00",
+          "meta": "Brunchtime · your pick",
+          "to": null
+        },
+        {
+          "k": "text",
+          "text": "No other shows on this day."
+        },
+        {
+          "k": "choice",
+          "text": "Live",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "choice",
+          "text": "Pre-recorded",
+          "to": null,
+          "on": true
+        },
+        {
+          "k": "button",
+          "text": "Book So 01.11. · 12:00",
+          "to": "episode-pre-nofile",
           "primary": true
         }
       ]
@@ -1169,8 +1174,8 @@
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/shows/brunchtime/book",
-      "hash": "fe9ad71c",
-      "notesHash": "c81966a5",
+      "hash": "4cd4094b",
+      "notesHash": "52a7d10a",
       "elements": [
         {
           "k": "back",
@@ -1196,20 +1201,20 @@
           "text": "Every week · Sundays · 12:00–14:00"
         },
         {
+          "k": "h2",
+          "text": "When"
+        },
+        {
           "k": "choice",
-          "text": "Live",
+          "text": "Proposals",
           "to": null,
           "on": true
         },
         {
           "k": "choice",
-          "text": "Pre-recorded",
-          "to": "upload",
+          "text": "Calendar",
+          "to": "book-calendar",
           "on": false
-        },
-        {
-          "k": "h2",
-          "text": "Day"
         },
         {
           "k": "choice",
@@ -1219,145 +1224,45 @@
         },
         {
           "k": "choice",
-          "text": "Today · Di 27.10.",
+          "text": "Mi 28.10. · 19:00–21:00 · Often on air",
           "to": "book-slot",
           "on": false
         },
         {
           "k": "choice",
-          "text": "Mi 28.10.",
+          "text": "So 01.11. · 12:00–14:00 · Rhythm",
           "to": null,
           "on": false
         },
         {
           "k": "choice",
-          "text": "Do 29.10.",
+          "text": "So 08.11. · 15:00–17:00 · 12:00 taken",
           "to": null,
           "on": false
         },
         {
           "k": "choice",
-          "text": "Fr 30.10.",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "Sa 31.10.",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "So 01.11.",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "Mo 02.11.",
+          "text": "So 15.11. · 12:00–14:00 · Rhythm",
           "to": null,
           "on": false
         },
         {
           "k": "button",
           "text": "More days",
-          "to": null,
+          "to": "book-calendar",
           "primary": false
         },
         {
-          "k": "notice",
-          "text": "Starts right away at 22:13."
-        },
-        {
-          "k": "h2",
-          "text": "Length"
-        },
-        {
           "k": "choice",
-          "text": "30 min",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "1 h",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "1½ h",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "2 h",
+          "text": "Live",
           "to": null,
           "on": true
         },
         {
           "k": "choice",
-          "text": "3 h",
+          "text": "Pre-recorded",
           "to": null,
           "on": false
-        },
-        {
-          "k": "choice",
-          "text": "4 h",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "button",
-          "text": "−15 min",
-          "to": null,
-          "primary": false
-        },
-        {
-          "k": "button",
-          "text": "+15 min",
-          "to": null,
-          "primary": false
-        },
-        {
-          "k": "h2",
-          "text": "Overview"
-        },
-        {
-          "k": "button",
-          "text": "Edit manually",
-          "to": null,
-          "primary": false
-        },
-        {
-          "k": "pill",
-          "tone": "live",
-          "text": "Live · Brunchtime"
-        },
-        {
-          "k": "row",
-          "text": "Start",
-          "meta": "Now · Di 27.10. · 22:13",
-          "to": null
-        },
-        {
-          "k": "row",
-          "text": "End",
-          "meta": "Mi 28.10. · 00:13 · +1 day",
-          "to": null
-        },
-        {
-          "k": "row",
-          "text": "Length",
-          "meta": "2 h",
-          "to": null
-        },
-        {
-          "k": "media",
-          "text": "Time bar · start to end, with a 00:00 mark when the show passes midnight",
-          "to": null
         },
         {
           "k": "button",
@@ -1369,12 +1274,12 @@
     },
     {
       "id": "upload",
-      "title": "Book Slot · Pre-recorded",
+      "title": "Upload your set",
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/shows/brunchtime/book?mode=prerecorded",
-      "hash": "ff776a95",
-      "notesHash": "4087e5ca",
+      "hash": "9ef90a53",
+      "notesHash": "21bbef1d",
       "elements": [
         {
           "k": "back",
@@ -1389,7 +1294,7 @@
         {
           "k": "pill",
           "tone": "",
-          "text": "Book an episode"
+          "text": "Upload your set"
         },
         {
           "k": "h1",
@@ -1397,19 +1302,7 @@
         },
         {
           "k": "text",
-          "text": "Every week · Sundays · 12:00–14:00"
-        },
-        {
-          "k": "choice",
-          "text": "Live",
-          "to": "book-slot",
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "Pre-recorded",
-          "to": null,
-          "on": true
+          "text": "So 01.11. · 12:00–14:00 · Pre-recorded"
         },
         {
           "k": "media",
@@ -1422,322 +1315,8 @@
           "text": "brunchtime-0111.mp3 · 1:58:40 · uploaded"
         },
         {
-          "k": "h2",
-          "text": "Day"
-        },
-        {
-          "k": "choice",
-          "text": "Today · Di 27.10.",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "Mi 28.10.",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "Do 29.10.",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "Fr 30.10.",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "Sa 31.10.",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "So 01.11.",
-          "to": null,
-          "on": true
-        },
-        {
-          "k": "choice",
-          "text": "Mo 02.11.",
-          "to": null,
-          "on": false
-        },
-        {
           "k": "button",
-          "text": "More days",
-          "to": null,
-          "primary": false
-        },
-        {
-          "k": "h2",
-          "text": "Start · So 01.11."
-        },
-        {
-          "k": "choice",
-          "text": "00",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "01",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "02",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "03",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "04",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "05",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "06",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "07",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "08",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "09",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "10",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "11",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "12",
-          "to": null,
-          "on": true
-        },
-        {
-          "k": "choice",
-          "text": "13",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "14",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "15",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "16",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "17",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "18",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "19",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "20",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "21",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "22",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "23",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": ":00",
-          "to": null,
-          "on": true
-        },
-        {
-          "k": "choice",
-          "text": ":15",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": ":30",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": ":45",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "h2",
-          "text": "Length"
-        },
-        {
-          "k": "choice",
-          "text": "30 min",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "1 h",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "1½ h",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "2 h",
-          "to": null,
-          "on": true
-        },
-        {
-          "k": "choice",
-          "text": "3 h",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "4 h",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "button",
-          "text": "−15 min",
-          "to": null,
-          "primary": false
-        },
-        {
-          "k": "button",
-          "text": "+15 min",
-          "to": null,
-          "primary": false
-        },
-        {
-          "k": "h2",
-          "text": "Overview"
-        },
-        {
-          "k": "button",
-          "text": "Edit manually",
-          "to": null,
-          "primary": false
-        },
-        {
-          "k": "pill",
-          "tone": "",
-          "text": "Pre-recorded · Brunchtime"
-        },
-        {
-          "k": "row",
-          "text": "Start",
-          "meta": "So 01.11. · 12:00",
-          "to": null
-        },
-        {
-          "k": "row",
-          "text": "End",
-          "meta": "So 01.11. · 14:00",
-          "to": null
-        },
-        {
-          "k": "row",
-          "text": "Length",
-          "meta": "2 h",
-          "to": null
-        },
-        {
-          "k": "media",
-          "text": "Time bar · start to end, with a 00:00 mark when the show passes midnight",
-          "to": null
-        },
-        {
-          "k": "button",
-          "text": "Book episode",
+          "text": "Save file",
           "to": "episode-pre",
           "primary": true
         }
@@ -1749,8 +1328,8 @@
       "who": "host",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/shows/42",
-      "hash": "35d8aab3",
-      "notesHash": "f604f797",
+      "hash": "a86bdac8",
+      "notesHash": "cca0588d",
       "elements": [
         {
           "k": "back",
@@ -1767,18 +1346,16 @@
           "text": "Upcoming · Live · 12:00–14:00"
         },
         {
-          "k": "h2",
-          "text": "Next step"
-        },
-        {
-          "k": "text",
-          "text": "Test your audio in the Studio before air time."
+          "k": "button",
+          "text": "1 · Soundcheck",
+          "to": "studio",
+          "primary": false
         },
         {
           "k": "button",
-          "text": "Open Studio",
-          "to": "studio",
-          "primary": true
+          "text": "Continue to On air",
+          "to": null,
+          "primary": false
         },
         {
           "k": "h2",
@@ -1835,10 +1412,9 @@
           "to": null
         },
         {
-          "k": "button",
+          "k": "field",
           "text": "Add host",
-          "to": null,
-          "primary": false
+          "value": "Search hosts…"
         },
         {
           "k": "button",
@@ -1848,7 +1424,7 @@
         },
         {
           "k": "h2",
-          "text": "Social media"
+          "text": "Instagram"
         },
         {
           "k": "text",
@@ -1864,7 +1440,7 @@
           "k": "row",
           "text": "Goes out",
           "meta": "Fr 23.10. · 18:00 · in 3 days",
-          "to": "book-time"
+          "to": null
         },
         {
           "k": "button",
@@ -1898,15 +1474,54 @@
         },
         {
           "k": "row",
-          "text": "Book a time",
-          "meta": "",
-          "to": "book-time"
+          "text": "Goes out",
+          "meta": "No time yet",
+          "to": null
         },
         {
           "k": "button",
           "text": "Set up",
           "to": "announce",
           "primary": true
+        },
+        {
+          "k": "field",
+          "text": "Instagram",
+          "value": "@brunchtime × · @lena.brunch × · Add handle…"
+        },
+        {
+          "k": "row",
+          "text": "@brunchtime",
+          "meta": "",
+          "to": null
+        },
+        {
+          "k": "row",
+          "text": "@lena.brunch",
+          "meta": "",
+          "to": null
+        },
+        {
+          "k": "button",
+          "text": "Remove @brunchtime",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Remove @lena.brunch",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "text",
+          "text": "Invited as collaborators on each post."
+        },
+        {
+          "k": "button",
+          "text": "Done",
+          "to": null,
+          "primary": false
         },
         {
           "k": "h2",
@@ -1920,54 +1535,75 @@
       "who": "host",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/shows/42",
-      "hash": "8a94cb68",
-      "notesHash": "d788ca79",
+      "hash": "489cd0b1",
+      "notesHash": "b15d2db3",
       "elements": [
         {
           "k": "h2",
-          "text": "Recording & SoundCloud"
-        },
-        {
-          "k": "button",
-          "text": "Download",
-          "to": null,
-          "primary": false
-        },
-        {
-          "k": "button",
-          "text": "Download original",
-          "to": null,
-          "primary": false
-        },
-        {
-          "k": "button",
-          "text": "Play",
-          "to": null,
-          "primary": false
+          "text": "Recording"
         },
         {
           "k": "row",
           "text": "File",
-          "meta": "Show recording · edited · 1:47:40",
+          "meta": "",
           "to": "episode-recording-file"
         },
         {
           "k": "row",
           "text": "SoundCloud",
-          "meta": "Private · Show recording, edited · So 25.10. · 14:20",
+          "meta": "",
+          "to": null
+        },
+        {
+          "k": "text",
+          "text": "Uploaded So 25.10. · 14:20 · Show recording, edited (1:47:40)"
+        },
+        {
+          "k": "media",
+          "text": "Track cover",
           "to": null
         },
         {
           "k": "row",
-          "text": "File",
-          "meta": "Show recording, edited (1:47:40)",
+          "text": "Title",
+          "meta": "Brunchtime #31 · 25.10.2026",
           "to": null
         },
         {
           "k": "row",
-          "text": "Uploaded",
-          "meta": "So 25.10. · 14:20",
+          "text": "Genre",
+          "meta": "House",
           "to": null
+        },
+        {
+          "k": "row",
+          "text": "Additional tags",
+          "meta": "#moafunk #radio #live",
+          "to": null
+        },
+        {
+          "k": "row",
+          "text": "Description",
+          "meta": "Brunchtime with lena. Sunday tunes from the moafunk studio.",
+          "to": null
+        },
+        {
+          "k": "choice",
+          "text": "Private",
+          "to": null,
+          "on": true
+        },
+        {
+          "k": "choice",
+          "text": "Public",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "button",
+          "text": "Edit",
+          "to": "episode-recording-sc-edit",
+          "primary": false
         },
         {
           "k": "button",
@@ -1977,20 +1613,14 @@
         },
         {
           "k": "button",
-          "text": "Private",
-          "to": null,
-          "primary": false
-        },
-        {
-          "k": "button",
-          "text": "Public",
-          "to": null,
+          "text": "Continue",
+          "to": "episode-recording-instagram",
           "primary": false
         },
         {
           "k": "row",
           "text": "Instagram",
-          "meta": "Post-announcement waits for a public track",
+          "meta": "",
           "to": "episode-recording-instagram"
         },
         {
@@ -2003,16 +1633,46 @@
     },
     {
       "id": "episode-recording-file",
-      "title": "Recording tab · File",
+      "title": "Recording tab · File · Show recording",
       "who": "host",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/shows/42",
-      "hash": "b86e06fa",
-      "notesHash": "e6b60141",
+      "hash": "c25e95a0",
+      "notesHash": "dc94eebc",
       "elements": [
         {
           "k": "h2",
-          "text": "Recording & SoundCloud"
+          "text": "Recording"
+        },
+        {
+          "k": "row",
+          "text": "File",
+          "meta": "",
+          "to": null
+        },
+        {
+          "k": "button",
+          "text": "Show recording",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Own file",
+          "to": "episode-recording-own",
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Edit recording",
+          "to": "edit-recording",
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Play",
+          "to": null,
+          "primary": false
         },
         {
           "k": "button",
@@ -2028,33 +1688,64 @@
         },
         {
           "k": "button",
-          "text": "Play",
+          "text": "Continue",
+          "to": "episode-recording",
+          "primary": true
+        },
+        {
+          "k": "row",
+          "text": "SoundCloud",
+          "meta": "",
+          "to": null
+        },
+        {
+          "k": "row",
+          "text": "Instagram",
+          "meta": "",
+          "to": null
+        },
+        {
+          "k": "button",
+          "text": "Publish episode",
           "to": null,
-          "primary": false
+          "primary": true
+        }
+      ]
+    },
+    {
+      "id": "episode-recording-own",
+      "title": "Recording tab · File · Own file",
+      "who": "host",
+      "lane": "showday",
+      "path": "admin.live.moafunk.de/#/shows/42",
+      "hash": "d29e842d",
+      "notesHash": "0dd8f6e4",
+      "elements": [
+        {
+          "k": "h2",
+          "text": "Recording"
         },
         {
           "k": "row",
           "text": "File",
-          "meta": "Show recording · edited · 1:47:40",
+          "meta": "",
           "to": null
         },
         {
-          "k": "choice",
+          "k": "button",
           "text": "Show recording",
-          "to": null,
-          "on": true
-        },
-        {
-          "k": "choice",
-          "text": "Own file",
-          "to": null,
-          "on": false
+          "to": "episode-recording-file",
+          "primary": false
         },
         {
           "k": "button",
-          "text": "Edit recording",
-          "to": "edit-recording",
+          "text": "Own file",
+          "to": null,
           "primary": false
+        },
+        {
+          "k": "text",
+          "text": "Drop an MP3 or WAV here"
         },
         {
           "k": "button",
@@ -2063,15 +1754,119 @@
           "primary": false
         },
         {
+          "k": "button",
+          "text": "Continue",
+          "to": "episode-recording",
+          "primary": true
+        },
+        {
           "k": "row",
           "text": "SoundCloud",
-          "meta": "Private · Show recording, edited · So 25.10. · 14:20",
+          "meta": "",
           "to": null
         },
         {
           "k": "row",
           "text": "Instagram",
-          "meta": "Post-announcement waits for a public track",
+          "meta": "",
+          "to": null
+        },
+        {
+          "k": "button",
+          "text": "Publish episode",
+          "to": null,
+          "primary": true
+        }
+      ]
+    },
+    {
+      "id": "episode-recording-sc-edit",
+      "title": "Recording tab · SoundCloud · Edit",
+      "who": "host",
+      "lane": "showday",
+      "path": "admin.live.moafunk.de/#/shows/42",
+      "hash": "a0a603c6",
+      "notesHash": "6a55b441",
+      "elements": [
+        {
+          "k": "h2",
+          "text": "Recording"
+        },
+        {
+          "k": "row",
+          "text": "File",
+          "meta": "",
+          "to": null
+        },
+        {
+          "k": "row",
+          "text": "SoundCloud",
+          "meta": "",
+          "to": null
+        },
+        {
+          "k": "text",
+          "text": "Uploaded So 25.10. · 14:20 · Show recording, edited (1:47:40)"
+        },
+        {
+          "k": "media",
+          "text": "Track cover",
+          "to": null
+        },
+        {
+          "k": "button",
+          "text": "Replace image",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "field",
+          "text": "Title",
+          "value": "Brunchtime #31 · 25.10.2026"
+        },
+        {
+          "k": "field",
+          "text": "Genre",
+          "value": "House"
+        },
+        {
+          "k": "field",
+          "text": "Additional tags",
+          "value": "moafunk radio live"
+        },
+        {
+          "k": "field",
+          "text": "Description",
+          "value": "Brunchtime with lena. Sunday tunes from the moafunk studio."
+        },
+        {
+          "k": "choice",
+          "text": "Private",
+          "to": null,
+          "on": true
+        },
+        {
+          "k": "choice",
+          "text": "Public",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "button",
+          "text": "Cancel",
+          "to": "episode-recording",
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Save",
+          "to": "episode-recording",
+          "primary": true
+        },
+        {
+          "k": "row",
+          "text": "Instagram",
+          "meta": "",
           "to": null
         },
         {
@@ -2088,60 +1883,38 @@
       "who": "host",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/shows/42",
-      "hash": "611ca77e",
-      "notesHash": "af28ac11",
+      "hash": "f854c4db",
+      "notesHash": "daa30172",
       "elements": [
         {
           "k": "h2",
-          "text": "Recording & SoundCloud"
-        },
-        {
-          "k": "button",
-          "text": "Download",
-          "to": null,
-          "primary": false
-        },
-        {
-          "k": "button",
-          "text": "Download original",
-          "to": null,
-          "primary": false
-        },
-        {
-          "k": "button",
-          "text": "Play",
-          "to": null,
-          "primary": false
+          "text": "Recording"
         },
         {
           "k": "row",
           "text": "File",
-          "meta": "Show recording · edited · 1:47:40",
+          "meta": "",
           "to": null
         },
         {
           "k": "row",
           "text": "SoundCloud",
-          "meta": "Public · Show recording, edited · So 25.10. · 14:20",
+          "meta": "",
           "to": null
         },
         {
           "k": "row",
           "text": "Instagram",
-          "meta": "Post-announcement: Scheduled · Mi 28.10. · 18:00",
+          "meta": "",
           "to": null
         },
         {
-          "k": "text",
-          "text": "The post-announcement goes out at its booked time once the SoundCloud track is public. You set it up in step 1 Social media."
-        },
-        {
-          "k": "text",
-          "text": "Snippets are up to 3 short clips from your set, 5 to 30 s each. They go into the post as video slides after the image, so pick the moments that make people want to listen."
+          "k": "notice",
+          "text": "Up to 3 snippets of 5–30 s. They go into the post as video slides after the image."
         },
         {
           "k": "button",
-          "text": "Go to Social media",
+          "text": "Go to Instagram",
           "to": "episode",
           "primary": false
         },
@@ -2159,8 +1932,8 @@
       "who": "host",
       "lane": "promo",
       "path": "admin.live.moafunk.de/#/shows/42/announce/pre",
-      "hash": "bb6c95e6",
-      "notesHash": "e2641c58",
+      "hash": "5eb2ff5d",
+      "notesHash": "baafd5a7",
       "elements": [
         {
           "k": "back",
@@ -2214,10 +1987,42 @@
           "value": "Brunchtime is back this Sunday. Two hours of brunch sounds with Juno Park."
         },
         {
-          "k": "check",
-          "text": "Invite @brunchtime as collaborator",
+          "k": "h2",
+          "text": "People"
+        },
+        {
+          "k": "field",
+          "text": "Collaborators",
+          "value": "@brunchtime"
+        },
+        {
+          "k": "row",
+          "text": "@brunchtime",
           "meta": "",
-          "on": true
+          "to": null
+        },
+        {
+          "k": "button",
+          "text": "Remove @brunchtime",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Invite",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "field",
+          "text": "Tag people",
+          "value": "@guest"
+        },
+        {
+          "k": "button",
+          "text": "Tag",
+          "to": null,
+          "primary": false
         },
         {
           "k": "h2",
@@ -2266,8 +2071,8 @@
       "who": "host",
       "lane": "promo",
       "path": "admin.live.moafunk.de/#/shows/42",
-      "hash": "c6a2bf8d",
-      "notesHash": "45ad4010",
+      "hash": "c3bb4065",
+      "notesHash": "a54ef4c4",
       "elements": [
         {
           "k": "back",
@@ -2325,7 +2130,7 @@
         {
           "k": "button",
           "text": "Book this time",
-          "to": "episode",
+          "to": "announce",
           "primary": true
         },
         {
@@ -2509,8 +2314,8 @@
       "who": "host",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/shows/44",
-      "hash": "fc7f14af",
-      "notesHash": "bf421e4d",
+      "hash": "351c9885",
+      "notesHash": "d1aa9d74",
       "elements": [
         {
           "k": "back",
@@ -2532,10 +2337,6 @@
           "text": "Upcoming · Live · 20:00–22:00"
         },
         {
-          "k": "text",
-          "text": "Late-night club sounds, every Tuesday from 20:00."
-        },
-        {
           "k": "h2",
           "text": "Details"
         },
@@ -2554,7 +2355,7 @@
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/shows/42/edit-recording",
       "hash": "db656db2",
-      "notesHash": "3c4f1275",
+      "notesHash": "50b139f1",
       "elements": [
         {
           "k": "back",
@@ -2738,8 +2539,8 @@
       "who": "shared",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/stream/live",
-      "hash": "c4c59017",
-      "notesHash": "c1bc1e25",
+      "hash": "20d59d68",
+      "notesHash": "551e42c1",
       "elements": [
         {
           "k": "back",
@@ -2771,13 +2572,15 @@
           "value": "100 %"
         },
         {
-          "k": "text",
-          "text": "Music and mic use this one input. You do not need two: test them one after the other below."
+          "k": "button",
+          "text": "Reset",
+          "to": null,
+          "primary": false
         },
         {
           "k": "row",
           "text": "Music",
-          "meta": "Not checked yet",
+          "meta": "Play music through your audio input",
           "to": null
         },
         {
@@ -2795,7 +2598,7 @@
         {
           "k": "row",
           "text": "Mic",
-          "meta": "Not checked yet",
+          "meta": "Talk into your mic",
           "to": null
         },
         {
@@ -2813,13 +2616,13 @@
         {
           "k": "row",
           "text": "Server",
-          "meta": "Not checked yet",
+          "meta": "Not checked yet | Checks that your audio reaches the Moafunk server.",
           "to": null
         },
         {
           "k": "row",
           "text": "Return feed",
-          "meta": "Not checked yet",
+          "meta": "Not checked yet | Checks that your audio comes back from the radio stream, as listeners hear it.",
           "to": null
         },
         {
@@ -2842,7 +2645,7 @@
       "who": "shared",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/stream/live",
-      "hash": "dee37f5a",
+      "hash": "54f1e13e",
       "notesHash": "54b583db",
       "elements": [
         {
@@ -2875,8 +2678,10 @@
           "value": "100 %"
         },
         {
-          "k": "text",
-          "text": "Music and mic use this one input. You do not need two: test them one after the other below."
+          "k": "button",
+          "text": "Reset",
+          "to": null,
+          "primary": false
         },
         {
           "k": "row",
@@ -2899,7 +2704,7 @@
         {
           "k": "row",
           "text": "Mic",
-          "meta": "Not checked yet",
+          "meta": "Talk into your mic",
           "to": null
         },
         {
@@ -2917,13 +2722,13 @@
         {
           "k": "row",
           "text": "Server",
-          "meta": "Not checked yet",
+          "meta": "Not checked yet | Checks that your audio reaches the Moafunk server.",
           "to": null
         },
         {
           "k": "row",
           "text": "Return feed",
-          "meta": "Not checked yet",
+          "meta": "Not checked yet | Checks that your audio comes back from the radio stream, as listeners hear it.",
           "to": null
         },
         {
@@ -2946,8 +2751,8 @@
       "who": "shared",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/stream/live",
-      "hash": "5a4c62e9",
-      "notesHash": "f0534f9e",
+      "hash": "2ace7f4e",
+      "notesHash": "876cf0a4",
       "elements": [
         {
           "k": "back",
@@ -2979,8 +2784,10 @@
           "value": "100 %"
         },
         {
-          "k": "text",
-          "text": "Music and mic use this one input. You do not need two: test them one after the other below."
+          "k": "button",
+          "text": "Reset",
+          "to": null,
+          "primary": false
         },
         {
           "k": "row",
@@ -3021,13 +2828,13 @@
         {
           "k": "row",
           "text": "Server",
-          "meta": "Received your audio",
+          "meta": "Received your audio | Checks that your audio reaches the Moafunk server.",
           "to": null
         },
         {
           "k": "row",
           "text": "Return feed",
-          "meta": "Your audio comes back",
+          "meta": "Your audio comes back | Checks that your audio comes back from the radio stream, as listeners hear it.",
           "to": null
         },
         {
@@ -3037,9 +2844,15 @@
         },
         {
           "k": "button",
-          "text": "Not OK",
+          "text": "Run test again",
           "to": null,
           "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Continue to On air",
+          "to": null,
+          "primary": true
         },
         {
           "k": "check",
@@ -3061,7 +2874,7 @@
       "who": "shared",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/stream/live",
-      "hash": "9d7596b2",
+      "hash": "1e420298",
       "notesHash": "eacaa2a2",
       "elements": [
         {
@@ -3094,8 +2907,10 @@
           "value": "100 %"
         },
         {
-          "k": "text",
-          "text": "Music and mic use this one input. You do not need two: test them one after the other below."
+          "k": "button",
+          "text": "Reset",
+          "to": null,
+          "primary": false
         },
         {
           "k": "row",
@@ -3136,13 +2951,13 @@
         {
           "k": "row",
           "text": "Server",
-          "meta": "Received your audio",
+          "meta": "Received your audio | Checks that your audio reaches the Moafunk server.",
           "to": null
         },
         {
           "k": "row",
           "text": "Return feed",
-          "meta": "Your audio comes back",
+          "meta": "Your audio comes back | Checks that your audio comes back from the radio stream, as listeners hear it.",
           "to": null
         },
         {
@@ -3175,8 +2990,8 @@
       "who": "shared",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/stream/on-air",
-      "hash": "06b0ad1a",
-      "notesHash": "fa499aec",
+      "hash": "39b4687d",
+      "notesHash": "f5efbf63",
       "elements": [
         {
           "k": "h1",
@@ -3189,41 +3004,18 @@
         },
         {
           "k": "media",
-          "text": "Live level meter",
+          "text": "Show waveform",
           "to": null
         },
         {
-          "k": "row",
-          "text": "Listeners now",
-          "meta": "37",
+          "k": "media",
+          "text": "Live level meter",
           "to": null
         },
         {
           "k": "row",
           "text": "Connection",
           "meta": "stable",
-          "to": null
-        },
-        {
-          "k": "h2",
-          "text": "Moments"
-        },
-        {
-          "k": "button",
-          "text": "Mark moment",
-          "to": null,
-          "primary": false
-        },
-        {
-          "k": "row",
-          "text": "00:12:30",
-          "meta": "Opening track",
-          "to": null
-        },
-        {
-          "k": "row",
-          "text": "00:31:05",
-          "meta": "Guest talk",
           "to": null
         },
         {
@@ -3240,7 +3032,7 @@
       "who": "shared",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/stream/on-air",
-      "hash": "edbc2161",
+      "hash": "5697bd2c",
       "notesHash": "d8b0b564",
       "elements": [
         {
@@ -3254,13 +3046,12 @@
         },
         {
           "k": "media",
-          "text": "Live level meter",
+          "text": "Show waveform",
           "to": null
         },
         {
-          "k": "row",
-          "text": "Listeners now",
-          "meta": "37",
+          "k": "media",
+          "text": "Live level meter",
           "to": null
         },
         {
@@ -3272,28 +3063,6 @@
         {
           "k": "notice",
           "text": "The connection was down for more than 10 minutes. The recording misses some audio."
-        },
-        {
-          "k": "h2",
-          "text": "Moments"
-        },
-        {
-          "k": "button",
-          "text": "Mark moment",
-          "to": null,
-          "primary": false
-        },
-        {
-          "k": "row",
-          "text": "00:12:30",
-          "meta": "Opening track",
-          "to": null
-        },
-        {
-          "k": "row",
-          "text": "00:31:05",
-          "meta": "Guest talk",
-          "to": null
         },
         {
           "k": "button",
@@ -3309,7 +3078,7 @@
       "who": "shared",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/stream/on-air",
-      "hash": "1caa3e80",
+      "hash": "4f9e1f8f",
       "notesHash": "a7a8aafd",
       "elements": [
         {
@@ -3323,13 +3092,12 @@
         },
         {
           "k": "media",
-          "text": "Live level meter",
+          "text": "Show waveform",
           "to": null
         },
         {
-          "k": "row",
-          "text": "Listeners now",
-          "meta": "37",
+          "k": "media",
+          "text": "Live level meter",
           "to": null
         },
         {
@@ -3341,28 +3109,6 @@
         {
           "k": "notice",
           "text": "Another connection took over the stream"
-        },
-        {
-          "k": "h2",
-          "text": "Moments"
-        },
-        {
-          "k": "button",
-          "text": "Mark moment",
-          "to": null,
-          "primary": false
-        },
-        {
-          "k": "row",
-          "text": "00:12:30",
-          "meta": "Opening track",
-          "to": null
-        },
-        {
-          "k": "row",
-          "text": "00:31:05",
-          "meta": "Guest talk",
-          "to": null
         },
         {
           "k": "button",
@@ -3378,7 +3124,7 @@
       "who": "shared",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/stream/on-air",
-      "hash": "a7aa4b34",
+      "hash": "ac486d23",
       "notesHash": "3aed2b12",
       "elements": [
         {
@@ -3392,13 +3138,12 @@
         },
         {
           "k": "media",
-          "text": "Live level meter",
+          "text": "Show waveform",
           "to": null
         },
         {
-          "k": "row",
-          "text": "Listeners now",
-          "meta": "37",
+          "k": "media",
+          "text": "Live level meter",
           "to": null
         },
         {
@@ -3417,28 +3162,6 @@
           "value": "Select audio input ▾"
         },
         {
-          "k": "h2",
-          "text": "Moments"
-        },
-        {
-          "k": "button",
-          "text": "Mark moment",
-          "to": null,
-          "primary": false
-        },
-        {
-          "k": "row",
-          "text": "00:12:30",
-          "meta": "Opening track",
-          "to": null
-        },
-        {
-          "k": "row",
-          "text": "00:31:05",
-          "meta": "Guest talk",
-          "to": null
-        },
-        {
           "k": "button",
           "text": "End Episode",
           "to": "studio-onair-end",
@@ -3452,7 +3175,7 @@
       "who": "shared",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/stream/on-air",
-      "hash": "67b13e6a",
+      "hash": "4a9e277d",
       "notesHash": "1ddc7d23",
       "elements": [
         {
@@ -3466,41 +3189,18 @@
         },
         {
           "k": "media",
-          "text": "Live level meter",
+          "text": "Show waveform",
           "to": null
         },
         {
-          "k": "row",
-          "text": "Listeners now",
-          "meta": "37",
+          "k": "media",
+          "text": "Live level meter",
           "to": null
         },
         {
           "k": "row",
           "text": "Connection",
           "meta": "stable",
-          "to": null
-        },
-        {
-          "k": "h2",
-          "text": "Moments"
-        },
-        {
-          "k": "button",
-          "text": "Mark moment",
-          "to": null,
-          "primary": false
-        },
-        {
-          "k": "row",
-          "text": "00:12:30",
-          "meta": "Opening track",
-          "to": null
-        },
-        {
-          "k": "row",
-          "text": "00:31:05",
-          "meta": "Guest talk",
           "to": null
         },
         {
@@ -3527,8 +3227,8 @@
       "who": "shared",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/stream/live",
-      "hash": "3186c3da",
-      "notesHash": "1c0357c7",
+      "hash": "7ba91c90",
+      "notesHash": "89f26a6e",
       "elements": [
         {
           "k": "back",
@@ -3546,17 +3246,17 @@
         },
         {
           "k": "notice",
-          "text": "Your show is still on air, but no audio arrives. Listeners hear silence."
-        },
-        {
-          "k": "media",
-          "text": "Input level meter",
-          "to": null
+          "text": "Listeners hear silence. Pick your input, then go back on air."
         },
         {
           "k": "field",
           "text": "Audio input",
           "value": "Select audio input ▾"
+        },
+        {
+          "k": "media",
+          "text": "Input level meter",
+          "to": null
         },
         {
           "k": "button",
@@ -3573,7 +3273,7 @@
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/dashboard",
       "hash": "38437603",
-      "notesHash": "81863d4a",
+      "notesHash": "12188f26",
       "elements": [
         {
           "k": "pill",
@@ -4077,7 +3777,7 @@
       "lane": "first",
       "path": "admin.live.moafunk.de/#/change-password",
       "hash": "f42e0f0c",
-      "notesHash": "1df0a8c2",
+      "notesHash": "d134de0a",
       "elements": [
         {
           "k": "h1",
@@ -4112,7 +3812,7 @@
       "lane": "first",
       "path": "admin.live.moafunk.de/#/recovery-email",
       "hash": "bacbb3ef",
-      "notesHash": "dd46e540",
+      "notesHash": "0285c08d",
       "elements": [
         {
           "k": "h1",
@@ -4469,7 +4169,7 @@
       "lane": "account",
       "path": "admin.live.moafunk.de/#/profile",
       "hash": "e945aab3",
-      "notesHash": "4e0f368b",
+      "notesHash": "2de1b6b7",
       "elements": [
         {
           "k": "h1",
@@ -4556,7 +4256,7 @@
       "lane": "account",
       "path": "admin.live.moafunk.de/#/profile",
       "hash": "9339f4f6",
-      "notesHash": "92d6f1a8",
+      "notesHash": "0b94eb5e",
       "elements": [
         {
           "k": "h1",
@@ -4681,7 +4381,7 @@
       "lane": "account",
       "path": "admin.live.moafunk.de/#/profile/jonas",
       "hash": "1f1e9a11",
-      "notesHash": "bf6960db",
+      "notesHash": "83b48367",
       "elements": [
         {
           "k": "back",

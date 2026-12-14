@@ -94,9 +94,15 @@ const empty = computed(() =>
   <section class="board-card schedule" aria-labelledby="schedule-title">
     <div class="board-card-head">
       <h2 id="schedule-title" class="board-card-title"><BoardIcon name="clock" />Schedule</h2>
-      <BaseButton v-if="mine" variant="ghost" class="book-any" @click="emit('book', null)"
+      <BaseButton
+        v-if="mine"
+        data-tour="book-another"
+        variant="ghost"
+        class="book-any"
+        @click="emit('book', null)"
         >Book another date</BaseButton
       >
+      <slot name="switch" />
     </div>
 
     <p v-if="error" class="empty field-error" role="alert">{{ error }}</p>
@@ -159,6 +165,11 @@ const empty = computed(() =>
 </template>
 
 <style scoped>
+.board-card-head {
+  flex-wrap: wrap;
+  row-gap: 8px;
+}
+
 .book-any {
   margin-left: auto;
   color: var(--color-primary);
@@ -327,6 +338,12 @@ const empty = computed(() =>
 }
 
 @media (max-width: 640px) {
+  /* The Upcoming / Past switch stays top right; Book another date goes below. */
+  .book-any {
+    order: 1;
+    margin-left: 0;
+  }
+
   .posts {
     padding-left: 0;
     border-left: 0;

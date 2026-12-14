@@ -1,6 +1,6 @@
 {
   "screen": "episode-view",
-  "hash": "fc7f14af",
+  "hash": "351c9885",
   "status": "drift",
   "leftOut": [],
   "missing": [
@@ -10,15 +10,14 @@
   ],
   "extra": [
     "h1: Night Shift",
-    "h2: Social media",
     "pill: Upcoming",
-    "button: 1 · Social media",
-    "button: 2 · Soundcheck",
-    "button: 3 · Show time · in 7 days · until 20:00",
-    "button: 4 · Recording",
-    "row: Pre-announcement | Not set up",
-    "row: On-air story | Not set up",
-    "row: Goes out | Di 27.10. · 20:00 · when you go live",
-    "row: Post-announcement | Not set up"
+    "button: Instagram",
+    "button: 1 · Soundcheck",
+    "button: 2 · On air · in 7 days · until 20:00",
+    "button: 3 · Recording",
+    "row: Music | Not checked yet",
+    "row: Mic | Not checked yet",
+    "row: Server | Not checked yet | Checks that your audio reaches the Moafunk server.",
+    "row: Return feed | Not checked yet | Checks that your audio comes back from the radio stream, as listeners hear it."
   ]
 }

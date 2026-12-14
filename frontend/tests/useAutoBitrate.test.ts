@@ -5,9 +5,9 @@ import {
   initialAutoState,
   useAutoBitrate,
   QUALITY_STEPS_KBPS,
-  AUTO_CEILING_KBPS,
   STEP_DOWN_TICKS,
   STEP_UP_TICKS,
+  STEP_UP_MAX_TICKS,
   STEP_SETTLE_TICKS,
   type AutoBitrateState,
   type UploadQualityMode,
@@ -57,18 +57,30 @@ describe('decideBitrate', () => {
     expect(run(96, CLEAN, STEP_UP_TICKS - 1).nextKbps).toBeNull();
     expect(run(96, CLEAN, STEP_UP_TICKS).nextKbps).toBe(128);
     expect(run(128, CLEAN, STEP_UP_TICKS).nextKbps).toBe(192);
+    expect(run(192, CLEAN, STEP_UP_TICKS).nextKbps).toBe(320);
   });
 
-  it('never climbs above the auto ceiling', () => {
-    expect(run(AUTO_CEILING_KBPS, CLEAN, STEP_UP_TICKS * 2).nextKbps).toBeNull();
+  it('stays at 320, the top, while the upload keeps up', () => {
+    expect(run(320, CLEAN, 3600).nextKbps).toBeNull();
+    expect(run(320, CONGESTED, STEP_DOWN_TICKS).nextKbps).toBe(192);
   });
 
-  it('steps straight down to the ceiling when entering auto above it', () => {
-    // Manual 320 → Auto on a clean link: without this, 320 would stick forever.
-    const clean = decideBitrate(320, CLEAN, initialAutoState());
-    expect(clean.nextKbps).toBe(AUTO_CEILING_KBPS);
-    const congested = decideBitrate(320, CONGESTED, initialAutoState());
-    expect(congested.nextKbps).toBe(AUTO_CEILING_KBPS);
+  it('doubles the wait before the next try up after each step down, up to 10 min', () => {
+    // A line that carries 192 but not 320: Auto keeps trying 320, less and less often.
+    let kbps = 320;
+    let s = initialAutoState();
+    const switches: [number, number][] = [];
+    for (let tick = 0; tick < 3000; tick++) {
+      const d = decideBitrate(kbps, kbps > 192 ? CONGESTED : CLEAN, s);
+      s = d.state;
+      if (d.nextKbps !== null) switches.push([tick, (kbps = d.nextKbps)]);
+    }
+    // Clean ticks at 192 before each try at 320 (after the settle window).
+    const waits = switches.flatMap(([tick, to], i) =>
+      to === 320 ? [tick - switches[i - 1][0] - STEP_SETTLE_TICKS] : []
+    );
+    expect(waits).toEqual([60, 120, 240, 480, 600, 600, 600]);
+    expect(STEP_UP_MAX_TICKS).toBe(600);
   });
 
   it('a congested tick resets the stability counter', () => {

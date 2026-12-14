@@ -2051,8 +2051,9 @@ pub struct ShowDetailResponse {
     /// The Show (series) this episode belongs to, if linked.
     series_slug: Option<String>,
     series_name: Option<String>,
-    /// The Show's description and cover, for hosts who view another host's episode.
-    series_description: Option<String>,
+    /// The Show's Instagram handles (Social media card).
+    series_instagram_handles: Vec<String>,
+    /// The Show's cover, for hosts who view another host's episode.
     series_cover_url: Option<String>,
     series_cover_srcset: Option<String>,
     /// "upcoming" | "wrapup_open" | "finished", the same rule as the Show page.
@@ -2977,7 +2978,8 @@ pub async fn api_show_detail(
     // Episode view of the host flow: its Show, status and set length.
     let view: EpisodeViewRow = sqlx::query_as(
         "SELECT t.slug AS series_slug, t.name AS series_name, t.end_time AS rhythm_end, \
-                t.description AS series_description, t.cover_key AS series_cover_key, \
+                t.cover_key AS series_cover_key, \
+                t.instagram_handles AS series_instagram_handles, \
                 s.wrapup_published_at, s.prerecorded_duration_secs, s.live_ended_at, \
                 s.live_recorded, s.studio_log \
          FROM shows s LEFT JOIN show_templates t ON t.id = s.template_id WHERE s.id = ?",
@@ -3055,7 +3057,9 @@ pub async fn api_show_detail(
         latest_recording,
         series_slug: view.series_slug,
         series_name: view.series_name,
-        series_description: view.series_description,
+        series_instagram_handles: crate::announcements::handles(
+            view.series_instagram_handles.as_deref().unwrap_or_default(),
+        ),
         series_cover_url,
         series_cover_srcset,
         episode_status,
@@ -3084,7 +3088,7 @@ pub async fn api_show_detail(
 struct EpisodeViewRow {
     series_slug: Option<String>,
     series_name: Option<String>,
-    series_description: Option<String>,
+    series_instagram_handles: Option<String>,
     series_cover_key: Option<String>,
     rhythm_end: Option<String>,
     wrapup_published_at: Option<String>,
@@ -3296,9 +3300,9 @@ const BOOKED_TIMES_MAX_DAYS: i64 = 62;
 
 /// GET /api/booked-times?from=YYYY-MM-DD&to=YYYY-MM-DD — the date, start and
 /// end of every booked show from the day before `from` (an overnight show
-/// reaches into `from`) to `to`, so Book Slot can mark taken times. Times
-/// only, no names. `take_over` marks a show another host may book over
-/// ([`can_take_over`]). Hosts and admins.
+/// reaches into `from`) to `to`, so Book Slot can mark taken times. `name`
+/// is the Show's name, else the show's own title. `take_over` marks a show
+/// another host may book over ([`can_take_over`]). Hosts and admins.
 pub async fn api_booked_times(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
@@ -3316,9 +3320,10 @@ pub async fn api_booked_times(
         )));
     }
     let first = from.pred_opt().unwrap_or(from);
-    let rows: Vec<(i64, String, String, Option<String>)> = sqlx::query_as(
-        "SELECT id, date, start_time, end_time FROM shows \
-         WHERE date BETWEEN ? AND ? AND start_time IS NOT NULL ORDER BY date, start_time",
+    let rows: Vec<(i64, String, String, Option<String>, String)> = sqlx::query_as(
+        "SELECT s.id, s.date, s.start_time, s.end_time, COALESCE(t.name, s.title) FROM shows s \
+         LEFT JOIN show_templates t ON t.id = s.template_id \
+         WHERE s.date BETWEEN ? AND ? AND s.start_time IS NOT NULL ORDER BY s.date, s.start_time",
     )
     .bind(first.format("%Y-%m-%d").to_string())
     .bind(to.format("%Y-%m-%d").to_string())
@@ -3326,10 +3331,11 @@ pub async fn api_booked_times(
     .await?;
     let now = chrono::Utc::now();
     let mut times = Vec::with_capacity(rows.len());
-    for (id, date, start_time, end_time) in rows {
+    for (id, date, start_time, end_time, name) in rows {
         let take_over = can_take_over(&state, id, &date, &start_time, now).await?;
         times.push(serde_json::json!({
-            "date": date, "start_time": start_time, "end_time": end_time, "take_over": take_over,
+            "date": date, "start_time": start_time, "end_time": end_time, "name": name,
+            "take_over": take_over,
         }));
     }
     Ok(Json(serde_json::json!({ "times": times })))
@@ -5213,6 +5219,80 @@ pub async fn api_set_soundcloud_privacy(
     let result = crate::soundcloud::set_track_privacy(&state, id, req.public).await?;
 
     Ok(Json(result))
+}
+
+/// GET /api/shows/:id/soundcloud/track
+/// The show's track as it is on SoundCloud now: the preview on the Recording tab.
+pub async fn api_soundcloud_track(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<i64>,
+    headers: HeaderMap,
+) -> Result<impl IntoResponse> {
+    require_show_editor(&state, &headers, id).await?;
+    if !crate::soundcloud::is_configured(&state) {
+        return Err(AppError::BadRequest(
+            "SoundCloud is not configured".to_string(),
+        ));
+    }
+    crate::soundcloud::track_preview(&state, id)
+        .await?
+        .map(Json)
+        .ok_or_else(|| AppError::NotFound("The show has no SoundCloud track".to_string()))
+}
+
+/// PUT /api/shows/:id/soundcloud/track
+/// Change title, genre, tags and description of the show's track on SoundCloud.
+pub async fn api_update_soundcloud_track(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<i64>,
+    headers: HeaderMap,
+    Json(req): Json<crate::soundcloud::TrackDetails>,
+) -> Result<impl IntoResponse> {
+    require_show_editor(&state, &headers, id).await?;
+    if !crate::soundcloud::is_configured(&state) {
+        return Err(AppError::BadRequest(
+            "SoundCloud is not configured".to_string(),
+        ));
+    }
+    crate::soundcloud::set_track_details(&state, id, &req).await?;
+    Ok(Json(serde_json::json!({ "success": true })))
+}
+
+/// POST /api/shows/:id/soundcloud/artwork
+/// Replace the cover of the show's SoundCloud track (field `file`, PNG or JPEG).
+pub async fn api_soundcloud_artwork(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<i64>,
+    headers: HeaderMap,
+    mut multipart: axum::extract::Multipart,
+) -> Result<impl IntoResponse> {
+    require_show_editor(&state, &headers, id).await?;
+    if !crate::soundcloud::is_configured(&state) {
+        return Err(AppError::BadRequest(
+            "SoundCloud is not configured".to_string(),
+        ));
+    }
+    while let Some(field) = multipart
+        .next_field()
+        .await
+        .map_err(|e| AppError::BadRequest(format!("Failed to read multipart field: {}", e)))?
+    {
+        if field.name() != Some("file") {
+            continue;
+        }
+        let content_type = field.content_type().unwrap_or("").to_string();
+        let bytes = field
+            .bytes()
+            .await
+            .map_err(|e| AppError::BadRequest(format!("Failed to read file: {}", e)))?
+            .to_vec();
+        let artwork_url =
+            crate::soundcloud::set_track_artwork(&state, id, bytes, &content_type).await?;
+        return Ok(Json(
+            serde_json::json!({ "success": true, "artwork_url": artwork_url }),
+        ));
+    }
+    Err(AppError::BadRequest("No file provided".to_string()))
 }
 
 /// POST /api/soundcloud/disconnect

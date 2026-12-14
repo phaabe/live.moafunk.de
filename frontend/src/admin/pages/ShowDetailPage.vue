@@ -1923,11 +1923,6 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-.show-detail-page {
-  padding-left: clamp(var(--spacing-xl), 6vw, 6rem);
-  padding-right: clamp(var(--spacing-xl), 6vw, 6rem);
-}
-
 .back-link {
   font-size: var(--font-size-sm);
   color: var(--color-text-muted);

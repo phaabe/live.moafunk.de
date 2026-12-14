@@ -64,6 +64,11 @@
   --spacing-xl: 2rem;
   --spacing-2xl: 3rem;
 
+  /* Page widths: one content lane for the nav and every admin page */
+  --page-width: 1200px;
+  --page-narrow: 720px;
+  --page-lane: calc(var(--page-width) + 2 * var(--spacing-lg));
+
   /* Border Radius */
   --radius-sm: 4px;
   --radius-md: 6px;

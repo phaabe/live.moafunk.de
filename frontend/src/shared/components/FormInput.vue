@@ -36,10 +36,11 @@ defineEmits<{
       :disabled="disabled"
       :required="required"
       :autocomplete="autocomplete"
+      :aria-invalid="error ? 'true' : undefined"
       class="input"
       @input="$emit('update:modelValue', ($event.target as HTMLInputElement).value)"
     />
-    <p v-if="error" class="error-message">{{ error }}</p>
+    <p v-if="error" class="error-message" role="alert">{{ error }}</p>
   </div>
 </template>
 

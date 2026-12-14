@@ -1,0 +1,93 @@
+import { defineStore } from 'pinia';
+import { computed, ref } from 'vue';
+import { welcomeStep, type Tour, type TourStep } from '../tour/tours';
+
+const SEEN_KEY = 'tour_seen';
+const WELCOME_KEY = 'welcome_seen';
+
+function readList(key: string): string[] {
+  try {
+    const list: unknown = JSON.parse(localStorage.getItem(key) ?? '[]');
+    return Array.isArray(list) ? list.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveList(key: string, list: string[]) {
+  try {
+    localStorage.setItem(key, JSON.stringify(list));
+  } catch {
+    // No storage (private mode): it shows again next visit.
+  }
+}
+
+/** On the page and laid out: a hidden tab or a missing card has no box. */
+function shown(target: string): boolean {
+  const el = document.querySelector(target);
+  return !!el && el.getClientRects().length > 0;
+}
+
+/** The running page help tour; the "?" in the nav bar starts and ends it. */
+export const useTourStore = defineStore('tour', () => {
+  const page = ref('');
+  const steps = ref<TourStep[]>([]);
+  const index = ref(0);
+  /** Route names whose tour was opened once; the "?" loses its dot. */
+  const seen = ref<string[]>(readList(SEEN_KEY));
+  /** User ids that got the welcome box. */
+  const welcomed = ref<string[]>(readList(WELCOME_KEY));
+  /** The tour that "Show me around" in the welcome box starts. */
+  let afterWelcome: { routeName: string; tour: Tour } | null = null;
+
+  const step = computed(() => steps.value[index.value] ?? null);
+  const last = computed(() => index.value === steps.value.length - 1);
+
+  function start(routeName: string, tour: Tour) {
+    const here = tour.steps.filter((s) => !s.target || shown(s.target));
+    if (here.length === 0) return;
+    page.value = tour.page;
+    steps.value = here;
+    index.value = 0;
+    if (!seen.value.includes(routeName)) {
+      seen.value = [...seen.value, routeName];
+      saveList(SEEN_KEY, seen.value);
+    }
+  }
+
+  /**
+   * A host's first visit: a welcome box, then the page tour if they want it.
+   * shortcut: "first" is per browser (localStorage); a flag on the user would make it per account.
+   */
+  function welcome(userId: number, name: string, routeName: string, tour: Tour) {
+    const id = String(userId);
+    if (welcomed.value.includes(id) || step.value) return;
+    welcomed.value = [...welcomed.value, id];
+    saveList(WELCOME_KEY, welcomed.value);
+    afterWelcome = { routeName, tour };
+    page.value = tour.page;
+    steps.value = [welcomeStep(name)];
+    index.value = 0;
+  }
+
+  function stop() {
+    steps.value = [];
+    index.value = 0;
+    afterWelcome = null;
+  }
+
+  function next() {
+    if (step.value?.welcome) {
+      const then = afterWelcome;
+      stop();
+      if (then) start(then.routeName, then.tour);
+    } else if (last.value) stop();
+    else index.value++;
+  }
+
+  function back() {
+    if (index.value > 0) index.value--;
+  }
+
+  return { page, steps, index, step, last, seen, start, welcome, stop, next, back };
+});

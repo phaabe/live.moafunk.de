@@ -40,7 +40,7 @@ const mocks = vi.hoisted(() => ({
   result: null as null | SoundcheckResult,
   // The captured input's track: unplugging it ends it.
   track: null as null | (EventTarget & { readyState: string }),
-  // Input gain, 0..2.
+  // Input gain, 0.5..4.
   gain: null as null | Ref<number>,
   setInputVolume: vi.fn(),
 }));
@@ -278,12 +278,14 @@ describe('Studio soundcheck', () => {
   it('shows one card with the input and four checks, with buttons for music and mic', async () => {
     await mount();
     expect(text()).toContain('Input level');
-    expect(text()).toContain('Music and mic use this one input. You do not need two');
+    // The rows say what to do; no extra note about the one input (flow rev 69).
+    expect(text()).not.toContain('Music and mic use this one input');
+    expect(text()).not.toContain('Start here: pick your audio input.');
     const options = [...root.querySelectorAll('option')].map((o) => o.textContent?.trim());
     expect(options).toEqual(['Select audio input', 'Focusrite USB', 'Built-in', 'Screen audio']);
     expect(rows()).toEqual({
-      Music: 'Waiting: Not checked yet',
-      Mic: 'Waiting: Not checked yet',
+      Music: 'Waiting: Play music through your audio input',
+      Mic: 'Waiting: Talk into your mic',
       Server: 'Waiting: Not checked yet',
       'Return feed': 'Waiting: Not checked yet',
     });
@@ -291,23 +293,33 @@ describe('Studio soundcheck', () => {
     expect(rowButtons('Mic')).toEqual(['Start test', 'Skip']);
     expect(rowButtons('Server')).toEqual([]);
     expect(rowButtons('Return feed')).toEqual([]);
-    for (const gone of ['Run soundcheck', 'Play', 'Test broadcast sounds right']) {
+    for (const gone of ['Run soundcheck', 'Test broadcast sounds right']) {
       expect(text()).not.toContain(gone);
     }
+    expect(button('Play')).toBeUndefined();
     expect(goLive().disabled).toBe(true);
   });
 
-  it('sets the input gain, the same fader as on air', async () => {
+  it('sets the input gain, the same fader as on air, and Reset sets 100 % again', async () => {
     await mount();
     const fader = root.querySelector<HTMLInputElement>('input[type="range"]')!;
-    const field = fader.closest('label')!;
-    expect(field.querySelector('.ls-label')!.textContent).toBe('Input gain');
-    expect(field.querySelector('.ls-fader-value')!.textContent).toBe('100 %');
-    fader.value = '60';
+    const box = fader.closest('.gain-fader')!;
+    const value = () => box.querySelector('.value')!.textContent;
+    expect(fader.labels![0].textContent).toBe('Input gain');
+    expect([value(), fader.value]).toEqual(['100 %', '0']);
+    fader.value = '-50';
     fader.dispatchEvent(new Event('input'));
     await nextTick();
-    expect(mocks.setInputVolume).toHaveBeenCalledWith(0.6);
-    expect(field.querySelector('.ls-fader-value')!.textContent).toBe('60 %');
+    expect(mocks.setInputVolume.mock.lastCall![0]).toBeCloseTo(0.707, 3);
+    expect([value(), fader.getAttribute('aria-valuetext')]).toEqual(['71 %', '71 %']);
+    // The fader follows the gain: 200 % sits halfway to the right end.
+    mocks.gain!.value = 2;
+    await nextTick();
+    expect([value(), fader.value]).toEqual(['200 %', '50']);
+    box.querySelector('button')!.click();
+    await nextTick();
+    expect(mocks.setInputVolume).toHaveBeenLastCalledWith(1);
+    expect([value(), fader.value]).toEqual(['100 %', '0']);
   });
 
   it('tests the music, then the mic, proposes OK and opens Go Live', async () => {
@@ -322,7 +334,7 @@ describe('Studio soundcheck', () => {
     await vi.advanceTimersByTimeAsync(MUSIC_MS + 60000);
     expect(rows().Music).toBe('OK: Good · peak −9 dB · average −21 dB');
     expect(rowButtons('Music')).toEqual(['Re-run', 'Listen to return feed']);
-    expect(rows().Mic).toBe('Waiting: Not checked yet');
+    expect(rows().Mic).toBe('Waiting: Talk into your mic');
     expect(rowButtons('Mic')).toEqual(['Start test', 'Skip']);
     expect(rows().Server).toBe('Waiting: Not checked yet');
     expect(mocks.connect).not.toHaveBeenCalled();
@@ -398,6 +410,18 @@ describe('Studio soundcheck', () => {
     it('no audio input', async () => {
       mocks.capturing!.value = false;
       await mount();
+      // Nothing picked yet: the picker is framed and the tests wait for it.
+      expect(root.querySelector('.ls-start .ls-select')).not.toBeNull();
+      expect(text()).toContain('Start here: pick your audio input.');
+      expect(rowButton('Music', 'Start test').disabled).toBe(true);
+      expect(rowButton('Mic', 'Skip').disabled).toBe(true);
+      // Picked, but the browser gives no audio from it.
+      mocks.captureDevice.mockResolvedValue(false);
+      const select = root.querySelector('select')!;
+      select.value = 'usb';
+      select.dispatchEvent(new Event('change'));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(text()).not.toContain('Start here: pick your audio input.');
       await pressIn('Music', 'Start test', 250);
       expect(rows().Music).toBe('Failed: No audio input');
       expect(notice()).toBe(
@@ -630,12 +654,42 @@ describe('Studio soundcheck', () => {
     expect(goLive().disabled).toBe(false);
   });
 
-  it('lets the host mark a good result as not OK', async () => {
+  it('runs the whole test again from a good result, music then mic', async () => {
     await mount();
     await testAll();
-    await press('Not OK');
+    expect(button('Sounds wrong')).toBeUndefined();
+    // Flow rev 84: Run test again, with its icon, in the row under the result.
+    const again = button('Run test again')!;
+    expect(again.closest('.sc-actions')).not.toBeNull();
+    expect(again.querySelector('svg')).not.toBeNull();
+
+    mocks.peak!.value = -38;
+    await press('Run test again', 250);
     expect(goLive().disabled).toBe(true);
-    expect(notice()).toContain('You marked the soundcheck as not OK.');
+    expect(rows().Music).toBe('Checking: Listening…');
+    expect(rows().Server).toBe('Waiting: Not checked yet');
+    expect(button('Run test again')).toBeUndefined();
+
+    await vi.advanceTimersByTimeAsync(MUSIC_MS);
+    expect(rows().Music).toBe('Warning: Too quiet · peak −38 dB · average −21 dB');
+    expect(rows().Mic).toBe('Checking: Listening…');
+
+    await vi.advanceTimersByTimeAsync(MIC_MS + 500);
+    expect(rows().Mic).toBe('Warning: Too quiet · peak −38 dB · average −21 dB');
+    expect(rows().Server).toBe('OK: Received your audio');
+    expect(notice()).toContain('The music is too quiet');
+    expect(goLive().disabled).toBe(true);
+  });
+
+  it('runs the test again without a skipped source', async () => {
+    await mount();
+    await testMusic();
+    await pressIn('Mic', 'Skip', 500);
+    await press('Run test again', MUSIC_MS + 500);
+    expect(rows().Mic).toBe('Skipped: Not in this show');
+    expect(rows().Music).toBe('OK: Good · peak −9 dB · average −21 dB');
+    expect(text()).toContain('Sounds good — ready to go live');
+    expect(goLive().disabled).toBe(false);
   });
 
   it('plays the return feed and asks the host when it cannot be measured', async () => {
@@ -652,6 +706,7 @@ describe('Studio soundcheck', () => {
 
     await press('Sounds right');
     expect(goLive().disabled).toBe(false);
+    expect(button('Run test again')).toBeTruthy();
 
     // Go Live needs the socket: the test broadcast stops first.
     await press('Go Live');
@@ -684,8 +739,8 @@ describe('Studio soundcheck', () => {
     select.dispatchEvent(new Event('change'));
     await vi.advanceTimersByTimeAsync(0);
     expect(mocks.captureDevice).toHaveBeenCalledWith('mic');
-    expect(rows().Music).toBe('Waiting: Not checked yet');
-    expect(rows().Mic).toBe('Waiting: Not checked yet');
+    expect(rows().Music).toBe('Waiting: Play music through your audio input');
+    expect(rows().Mic).toBe('Waiting: Talk into your mic');
     expect(text()).not.toContain('ready to go live');
     expect(goLive().disabled).toBe(true);
   });
@@ -694,11 +749,11 @@ describe('Studio soundcheck', () => {
     await mount();
     await pressIn('Music', 'Start test', 1000);
     await pressIn('Music', 'Stop');
-    expect(rows().Music).toBe('Waiting: Not checked yet');
+    expect(rows().Music).toBe('Waiting: Play music through your audio input');
     expect(rowButtons('Music')).toEqual(['Start test', 'Skip']);
     expect(text()).not.toContain('Play your music now.');
     await vi.advanceTimersByTimeAsync(MUSIC_MS);
-    expect(rows().Music).toBe('Waiting: Not checked yet');
+    expect(rows().Music).toBe('Waiting: Play music through your audio input');
     expect(goLive().disabled).toBe(true);
   });
 
@@ -724,8 +779,18 @@ describe('Studio soundcheck', () => {
     await mount();
     expect(text()).toContain('Soundcheck confirmed · ready to go live');
     expect(goLive().disabled).toBe(false);
-    await press('Not OK');
+    await press('Run test again');
     expect(goLive().disabled).toBe(true);
+  });
+
+  it('takes back the answer when the host says the unmeasured feed sounds wrong', async () => {
+    mocks.feedPeak = null;
+    await mount();
+    await testAll();
+    expect(button('Run test again')).toBeUndefined();
+    await press('Sounds wrong');
+    expect(goLive().disabled).toBe(true);
+    expect(notice()).toContain('Marked as sounding wrong. Fix your setup, then run a test again.');
   });
 
   /** Leave the Studio (another page or tab of the app), then open it again. */
@@ -754,8 +819,8 @@ describe('Studio soundcheck', () => {
     mocks.track!.dispatchEvent(new Event('ended'));
     await nextTick();
     expect(rows()).toEqual({
-      Music: 'Waiting: Not checked yet',
-      Mic: 'Waiting: Not checked yet',
+      Music: 'Waiting: Play music through your audio input',
+      Mic: 'Waiting: Talk into your mic',
       Server: 'Waiting: Not checked yet',
       'Return feed': 'Waiting: Not checked yet',
     });
@@ -772,7 +837,7 @@ describe('Studio soundcheck', () => {
     root.remove();
     mocks.track!.readyState = 'ended';
     await mount();
-    expect(rows().Music).toBe('Waiting: Not checked yet');
+    expect(rows().Music).toBe('Waiting: Play music through your audio input');
     expect(mocks.passed!.value).toBe(false);
   });
 });
@@ -785,17 +850,22 @@ describe('Studio · Back on air', () => {
     await mount();
     expect(mocks.showsGet).toHaveBeenCalledWith(7);
     expect(text()).toContain('Still on air · no audio');
-    expect(notice()).toBe(
-      'Your show is still on air, but no audio arrives. Listeners hear silence.'
-    );
+    expect(notice()).toBe('Listeners hear silence. Pick your input, then go back on air.');
     expect(button('Start test')).toBeUndefined();
     expect(text()).not.toContain('Record this show');
+    // One card: status, input, meter and button; no mic icon.
+    const card = root.querySelector('.studio-step')!;
+    expect(card.contains(back())).toBe(true);
+    expect(card.querySelector('.step-icon')).toBeNull();
 
     mocks.capturing!.value = false;
     await nextTick();
     expect(back().disabled).toBe(true);
+    // No meter before an input works.
+    expect(text()).not.toContain('Input level');
     mocks.capturing!.value = true;
     await nextTick();
+    expect(text()).toContain('Input level');
     await press('Go back on air');
     expect(mocks.connect).toHaveBeenCalledWith(false, 7, false, true);
     // The soundcheck saved at the first Go Live stays.

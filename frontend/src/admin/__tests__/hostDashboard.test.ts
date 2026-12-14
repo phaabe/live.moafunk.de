@@ -168,7 +168,8 @@ async function mount(component: Component = HostDashboardPage): Promise<Router> 
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
-      { path: '/', component },
+      // Named like the app route, so the nav shows its help button (?).
+      { path: '/', name: 'dashboard', component },
       { path: '/dashboard', component: stub('Dashboard screen') },
       { path: '/schedule', component: stub('Schedule screen') },
       { path: '/shows', component: stub('Shows') },

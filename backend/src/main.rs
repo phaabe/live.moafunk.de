@@ -611,10 +611,20 @@ async fn main() -> anyhow::Result<()> {
         )
         .route(
             "/api/series/:slug",
-            get(handlers::series::api_get_series).put(handlers::series::api_update_series),
+            get(handlers::series::api_get_series)
+                .put(handlers::series::api_update_series)
+                .delete(handlers::series::api_delete_series),
         )
         // Co-hosts of a Show and of one episode; the host accounts to add
         .route("/api/hosts", get(handlers::hosts::api_list_hosts))
+        .route(
+            "/api/instagram-handles",
+            get(handlers::hosts::api_list_instagram_handles),
+        )
+        .route(
+            "/api/series/:slug/instagram",
+            axum::routing::put(handlers::series::api_set_series_instagram),
+        )
         .route(
             "/api/series/:slug/hosts",
             post(handlers::hosts::api_add_series_host),
@@ -668,6 +678,10 @@ async fn main() -> anyhow::Result<()> {
         .route(
             "/api/series/:slug/slots",
             get(handlers::booking::api_series_slots),
+        )
+        .route(
+            "/api/series/:slug/proposals",
+            get(handlers::booking::api_series_proposals),
         )
         .route("/api/booked-times", get(handlers::api::api_booked_times))
         .route(
@@ -859,6 +873,15 @@ async fn main() -> anyhow::Result<()> {
         .route(
             "/api/shows/:id/soundcloud/privacy",
             post(handlers::api::api_set_soundcloud_privacy),
+        )
+        .route(
+            "/api/shows/:id/soundcloud/track",
+            get(handlers::api::api_soundcloud_track)
+                .put(handlers::api::api_update_soundcloud_track),
+        )
+        .route(
+            "/api/shows/:id/soundcloud/artwork",
+            post(handlers::api::api_soundcloud_artwork),
         )
         .route(
             "/api/soundcloud/status",

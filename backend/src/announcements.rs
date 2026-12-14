@@ -124,11 +124,12 @@ pub fn clean_handles(list: &[String]) -> Result<Vec<String>, String> {
     Ok(out)
 }
 
-/// The show's own Instagram account, without "@".
+/// The Show's first Instagram account, without "@". Posts saved with the
+/// `collaborator` flag invite it.
 pub async fn show_handle(pool: &SqlitePool, show_id: i64) -> Result<Option<String>, sqlx::Error> {
     let handle: Option<Option<String>> = sqlx::query_scalar(
-        "SELECT t.instagram_handle FROM shows s JOIN show_templates t ON t.id = s.template_id \
-         WHERE s.id = ?",
+        "SELECT json_extract(t.instagram_handles, '$[0]') FROM shows s \
+         JOIN show_templates t ON t.id = s.template_id WHERE s.id = ?",
     )
     .bind(show_id)
     .fetch_optional(pool)

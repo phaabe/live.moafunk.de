@@ -482,6 +482,29 @@ export interface AssignedArtist {
   has_pic: boolean;
 }
 
+/** A SoundCloud track as SoundCloud has it (the Recording tab preview). */
+export interface SoundCloudTrackPreview {
+  title: string | null;
+  description: string | null;
+  genre: string | null;
+  /** Tags separated by spaces, a tag with spaces in double quotes. */
+  tag_list: string | null;
+  /** 500 px cover from SoundCloud's CDN. */
+  artwork_url: string | null;
+  link: string | null;
+  public: boolean;
+  /** The host saved the details once; a new upload clears it. */
+  saved: boolean;
+}
+
+/** What the host can change about the SoundCloud track (no caption in SoundCloud's API). */
+export interface SoundCloudTrackDetails {
+  title: string;
+  description: string;
+  genre: string;
+  tag_list: string;
+}
+
 export interface ShowDetail {
   id: number;
   title: string;
@@ -559,8 +582,9 @@ export interface ShowDetail {
   /** The Show (series) of this episode, when it is linked to one. */
   series_slug?: string | null;
   series_name?: string | null;
-  /** The Show's description and cover, for hosts who view another host's episode. */
-  series_description?: string | null;
+  /** The Show's Instagram handles, without "@" (Instagram card). */
+  series_instagram_handles?: string[];
+  /** The Show's cover, for hosts who view another host's episode. */
   series_cover_url?: string | null;
   series_cover_srcset?: string | null;
   /** Same rule as the Show page: upcoming, wrap-up open or finished. */
@@ -603,7 +627,7 @@ export interface StudioOnAirLog {
   /** Saved by End Episode: the values from the end. */
   ended: boolean;
   input: string;
-  /** 0..2 (1 = as it comes in). */
+  /** 0.5..4 (1 = as it comes in). */
   gain: number;
   connection: 'stable' | 'tight' | 'too slow' | 'reconnecting…' | 'lost';
   upload_kbps: number;
@@ -613,8 +637,6 @@ export interface StudioOnAirLog {
   history: number[];
   target_kbps: number;
   quality: 'auto' | number;
-  /** `at`: seconds on air; `markedAt`: unix ms. */
-  moments: { at: number; markedAt: number }[];
 }
 
 export interface StudioLog {
@@ -840,6 +862,30 @@ export const showsApi = {
       track_url?: string;
       error?: string;
     }>(`/api/shows/${showId}/soundcloud/upload`),
+
+  /** The show's track as it is on SoundCloud now; 404 without a track. */
+  soundCloudTrack: (showId: number) =>
+    api.get<SoundCloudTrackPreview>(`/api/shows/${showId}/soundcloud/track`),
+
+  /** Replace the cover of the SoundCloud track only (PNG or JPEG). */
+  setSoundCloudArtwork: async (
+    showId: number,
+    file: File
+  ): Promise<{ success: boolean; artwork_url?: string | null }> => {
+    const form = new FormData();
+    form.append('file', file);
+    const resp = await apiFetch(`/api/shows/${showId}/soundcloud/artwork`, {
+      method: 'POST',
+      credentials: 'include',
+      body: form,
+    });
+    if (!resp.ok) throw await errorOf(resp);
+    return resp.json();
+  },
+
+  /** Change the track's title, genre, tags and description on SoundCloud. */
+  setSoundCloudTrackDetails: (showId: number, details: SoundCloudTrackDetails) =>
+    api.put<{ success: boolean }>(`/api/shows/${showId}/soundcloud/track`, details),
 
   setSoundCloudPrivacy: (showId: number, isPublic: boolean) =>
     api.post<{
@@ -1125,7 +1171,7 @@ export const showTemplatesApi = {
 };
 
 // Show series: a host's "Show" in the flow, with dated episodes.
-export type RepeatRule = 'weekly' | 'biweekly';
+export type RepeatRule = 'weekly' | 'biweekly' | 'fourweekly';
 
 export interface SeriesRhythm {
   repeat_rule: RepeatRule;
@@ -1139,15 +1185,14 @@ export interface Series {
   id: number;
   slug: string;
   name: string;
-  description: string | null;
   cover_url: string | null;
   /** `srcset` of small copies of the image (signed `/api/img` links). */
   cover_srcset?: string | null;
   rhythm: SeriesRhythm | null;
   /** e.g. "Sundays · 12:00–14:00" */
   rhythm_line: string | null;
-  /** The host's own Instagram account, without "@"; announcements invite it as collaborator. */
-  instagram_handle?: string | null;
+  /** The Show's Instagram accounts, without "@"; its posts start with them as collaborators. */
+  instagram_handles?: string[];
   /** The owner first, then the co-hosts (#1047). */
   hosts?: SeriesHost[];
 }
@@ -1178,6 +1223,8 @@ export interface SeriesHost {
   username: string;
   /** The Show's owner, a Show co-host, or a co-host of one episode. */
   role: 'owner' | 'cohost' | 'episode';
+  /** Profile photo (a srcset); only on a Show's hosts. */
+  photo_srcset?: string | null;
 }
 
 export interface SeriesDetail extends Series {
@@ -1228,12 +1275,9 @@ export interface SeriesOverviewItem {
 
 export interface NewSeries {
   name: string;
-  description: string;
   cover: File | null;
   /** null: "No fixed rhythm"; each episode books a free date and time. */
   rhythm: SeriesRhythm | null;
-  /** Only the Show page sends it (without "@"); empty means no collaborator. */
-  instagram_handle?: string;
 }
 
 /** A bookable date and time of a series' rhythm. */
@@ -1243,13 +1287,22 @@ export interface SeriesSlot {
   end_time: string;
 }
 
-/** A booked show's date and times, without its name (Book Slot marks them as taken). */
+/** A booked show's date, times and name (Book Slot marks them as taken and lists them). */
 export interface BookedTime {
   date: string;
   start_time: string;
   end_time: string | null;
+  /** The Show's name, else the episode title. */
+  name?: string;
   /** Started 10+ min ago and not on air for 10 min: Book Slot may book over it after a confirm. */
   take_over?: boolean;
+}
+
+/** A free time Book Slot proposes, with a short tag ("Rhythm", "12:00 taken", "Your usual", "Often on air"). */
+export interface SlotProposal extends SeriesSlot {
+  tag: string;
+  /** The one Book Slot picks first. */
+  picked: boolean;
 }
 
 export interface BookedEpisode extends SeriesSlot {
@@ -1294,11 +1347,16 @@ export const seriesApi = {
   /** Free slots of the rhythm for the next weeks (none without a rhythm). */
   slots: (slug: string) => api.get<{ slots: SeriesSlot[] }>(`${seriesPath(slug)}/slots`),
 
-  /** Every booked show from the day before `from` to `to` ("YYYY-MM-DD"), times only. */
+  /** Free times to propose, in date order: rhythm dates and usual on-air times. */
+  proposals: (slug: string) =>
+    api.get<{ proposals: SlotProposal[] }>(`${seriesPath(slug)}/proposals`),
+
+  /** Every booked show from the day before `from` to `to` ("YYYY-MM-DD"), with its name. */
   bookedTimes: (from: string, to: string) =>
     api.get<{ times: BookedTime[] }>(`/api/booked-times?from=${from}&to=${to}`),
 
-  /** Book a slot. A slot someone else took in the meantime is rejected. */
+  /** Book a slot. A slot someone else took in the meantime is rejected. A
+   * pre-recorded episode may come without `upload_id`: its set follows later. */
   book: (
     slug: string,
     body: SeriesSlot & { mode: 'live' | 'prerecorded'; upload_id?: string; take_over?: boolean }
@@ -1353,6 +1411,13 @@ export const seriesApi = {
   /** The owner edits a Show. The slug stays; a missing cover keeps the old one. */
   update: (slug: string, input: NewSeries) => sendSeries('PUT', seriesPath(slug), input),
 
+  /** Delete a Show with all its episodes (owner only). */
+  remove: (slug: string) => api.delete<void>(seriesPath(slug)),
+
+  /** Set the Show's Instagram handles (owner, co-host); returns the cleaned list. */
+  setInstagram: (slug: string, handles: string[]) =>
+    api.put<string[]>(`${seriesPath(slug)}/instagram`, { handles }),
+
   /** All hosts' past episodes (wrap-up open or finished), newest first, at most 50. */
   past: () => api.get<{ episodes: PastEpisode[] }>('/api/past-episodes'),
 
@@ -1364,12 +1429,24 @@ export const seriesApi = {
 export interface HostAccount {
   id: number;
   username: string;
+  photo_srcset?: string | null;
+}
+
+/** An Instagram handle the station knows: on a host's profile or on a Show. */
+export interface KnownHandle {
+  handle: string;
+  /** The host whose profile links it. */
+  username?: string;
+  /** The Show that lists it (when no host profile does). */
+  show?: string;
 }
 
 /** Co-hosts of a Show and of one episode (#1047). Each change returns the new host list. */
 export const hostsApi = {
   /** Every active host account (no guests, no admins). */
   list: () => api.get<HostAccount[]>('/api/hosts'),
+  /** Every Instagram handle on a host profile or a Show, for the Instagram card. */
+  instagramHandles: () => api.get<KnownHandle[]>('/api/instagram-handles'),
   addToSeries: (slug: string, userId: number) =>
     api.post<SeriesHost[]>(`${seriesPath(slug)}/hosts`, { user_id: userId }),
   /** The owner removes a co-host, or a co-host leaves (their own id). */
@@ -1399,7 +1476,6 @@ export const chalkboardApi = {
 async function sendSeries(method: 'POST' | 'PUT', url: string, input: NewSeries): Promise<Series> {
   const form = new FormData();
   form.append('name', input.name);
-  form.append('description', input.description);
   if (input.rhythm) {
     form.append('repeat_rule', input.rhythm.repeat_rule);
     form.append('weekday', String(input.rhythm.weekday));
@@ -1408,7 +1484,6 @@ async function sendSeries(method: 'POST' | 'PUT', url: string, input: NewSeries)
   } else {
     form.append('repeat_rule', 'none');
   }
-  if (input.instagram_handle !== undefined) form.append('instagram_handle', input.instagram_handle);
   if (input.cover) form.append('cover', input.cover);
   const resp = await apiFetch(url, { method, credentials: 'include', body: form });
   if (!resp.ok) throw await errorOf(resp);

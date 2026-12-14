@@ -21,14 +21,14 @@ import {
   DEVICE_ENDED_MESSAGE,
   type UploadQualityMode,
 } from '@admin/composables';
+import { dbToLevel } from '@admin/composables/useDbMeter';
 import { useWakeLock } from '@admin/composables/useWakeLock';
-import { forgetListeners } from '@admin/composables/useListeners';
 import {
-  forgetMoments,
+  WAVE_PER_SECOND,
   formatHms,
   formatLeft,
-  useMoments,
   type ConnectionVerdict,
+  type ShowWave,
 } from '@admin/components/live-panel/onAir';
 import type { StudioOnAirLog } from '@admin/api';
 import { STUDIO_LOG_SAVE_MS, inputName, saveStudioLog } from '@admin/studioLog';
@@ -54,13 +54,15 @@ export interface LiveSession {
   readonly showId: number;
   /** Unix ms when it went on air. */
   readonly since: number;
-  /** The live panel: On Air, or the episode page (its Show time tab). */
+  /** The live panel: On Air, or the episode page (its On air tab). */
   readonly panelPath: string;
   readonly title: string;
   /** "12:00–14:00", or '' without times. */
   readonly slot: string;
   /** Unix ms, one tick a second. */
   now: Ref<number>;
+  /** The show's waveform since going live, kept in this tab only. */
+  wave: Ref<ShowWave>;
   elapsedSeconds: ComputedRef<number>;
   /** "00:42:10" */
   elapsed: ComputedRef<string>;
@@ -153,17 +155,57 @@ function sessionIn(showId: number, panelPath: string): LiveSession {
   const since = Date.now();
 
   const now = ref(since);
+  const wave = shallowRef<ShowWave>({ peak: [], loud: [], clip: [] });
   const clock = setInterval(() => {
     now.value = Date.now();
     // This tab's stream ended without End Episode: another page stopped it.
     if (streamShowId() !== showId) stopLiveSession();
   }, 1000);
+
+  // The waveform reads the sent audio (after the gain) ten times a second:
+  // peak, loudness (RMS) and clipping, one value per tenth since going live.
+  // shortcut: it sees only the analyser's last 2048 samples of each tenth, and
+  // slots the timers missed (a hidden tab runs them once a second) repeat the
+  // next reading; an AudioWorklet would see every sample.
+  let samples = new Float32Array(0);
+  const level = (v: number) => (v > 0 ? dbToLevel(20 * Math.log10(v)) : 0);
+  const sampler = setInterval(() => {
+    const slot = Math.round(((Date.now() - since) * WAVE_PER_SECOND) / 1000) - 1;
+    const { peak, loud, clip } = wave.value;
+    if (slot < peak.length) return;
+    let top = 0;
+    let sum = 0;
+    let run = 0;
+    let clipped = false;
+    const analyser = capture.analyserNode.value;
+    if (analyser) {
+      if (samples.length !== analyser.fftSize) samples = new Float32Array(analyser.fftSize);
+      analyser.getFloatTimeDomainData(samples);
+      for (const v of samples) {
+        const a = Math.abs(v);
+        top = Math.max(top, a);
+        sum += v * v;
+        // 3 samples in a row at full scale: the encoder cuts the wave off.
+        run = a >= 0.999 ? run + 1 : 0;
+        if (run >= 3) clipped = true;
+      }
+    }
+    const rms = samples.length ? Math.sqrt(sum / samples.length) : 0;
+    while (peak.length <= slot) {
+      peak.push(level(top));
+      loud.push(level(rms));
+      clip.push(clipped);
+    }
+    // Same arrays, new object: the panel redraws without copying them.
+    wave.value = { peak, loud, clip };
+  }, 1000 / WAVE_PER_SECOND);
   const elapsedSeconds = computed(() => Math.max(0, Math.floor((now.value - since) / 1000)));
 
   const pageTitle = document.title;
   document.title = `● ON AIR · ${pageTitle}`;
   onScopeDispose(() => {
     clearInterval(clock);
+    clearInterval(sampler);
     document.title = pageTitle;
   });
 
@@ -256,7 +298,6 @@ function sessionIn(showId: number, panelPath: string): LiveSession {
   }
 
   // The panel's values go to the episode, for other hosts and for after the show.
-  const moments = useMoments(showId);
   function saveValues(ended: boolean): Promise<void> {
     const on_air: StudioOnAirLog = {
       at: Date.now(),
@@ -271,7 +312,6 @@ function sessionIn(showId: number, panelPath: string): LiveSession {
       history: health.history.value,
       target_kbps: targetKbps.value,
       quality: quality.value,
-      moments: moments.list.value,
     };
     return saveStudioLog(showId, { on_air });
   }
@@ -280,15 +320,13 @@ function sessionIn(showId: number, panelPath: string): LiveSession {
   onScopeDispose(() => clearInterval(saver));
 
   async function end(): Promise<number> {
-    // The values from the end, taken before the capture and the moments go.
+    // The values from the end, taken before the capture goes.
     void saveValues(true);
     // Send the recorder's last chunk before "stop" closes the stream.
     await capture.stopRecordingAndFlush();
     // "stop" ends the stream and the recording on the backend.
     socket.stopStream();
     capture.stopCapture();
-    forgetListeners();
-    forgetMoments();
     flow.reset();
     stopLiveSession();
     ended.value = { showId };
@@ -302,6 +340,7 @@ function sessionIn(showId: number, panelPath: string): LiveSession {
     title: show?.title ?? '',
     slot: show?.start_time && show.end_time ? `${show.start_time}–${show.end_time}` : '',
     now,
+    wave,
     elapsedSeconds,
     elapsed: computed(() => formatHms(elapsedSeconds.value)),
     error,

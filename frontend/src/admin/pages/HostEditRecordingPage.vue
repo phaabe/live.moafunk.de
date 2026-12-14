@@ -374,7 +374,7 @@ const header = computed(() => {
     </p>
 
     <template v-else>
-      <section class="er-card er-wave" aria-label="Recording">
+      <section data-tour="er-wave" class="er-card er-wave" aria-label="Recording">
         <button
           type="button"
           class="er-map"
@@ -559,7 +559,7 @@ const header = computed(() => {
         <p v-if="player.error.value" class="field-error">{{ player.error.value }}</p>
       </section>
 
-      <section class="er-card er-tabs-card">
+      <section data-tour="er-tabs" class="er-card er-tabs-card">
         <div class="er-tabs" role="tablist" aria-label="Edit steps">
           <button
             v-for="(t, i) in TABS"
@@ -820,7 +820,7 @@ const header = computed(() => {
         <li v-for="p in issues" :key="p">{{ p }}</li>
       </ul>
       <p v-if="actionError" class="field-error" role="alert">{{ actionError }}</p>
-      <div class="er-footer">
+      <div data-tour="er-footer" class="er-footer">
         <span class="er-mut">{{
           dirty
             ? 'Nothing changes until you apply. The original stays.'
@@ -841,7 +841,6 @@ const header = computed(() => {
 
 <style scoped>
 .edit-recording {
-  max-width: 1040px;
   display: flex;
   flex-direction: column;
   gap: 16px;

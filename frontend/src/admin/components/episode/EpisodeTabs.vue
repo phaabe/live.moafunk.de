@@ -1,14 +1,17 @@
 <script setup lang="ts">
+import { computed } from 'vue';
 import BoardIcon from '../BoardIcon.vue';
 import EpisodeIcon from './EpisodeIcon.vue';
-import type { Segment } from './phase';
+import { TAB, type Segment } from './phase';
 import { BADGE, type TabClock, type TabItem } from './tabs';
 
-// The four steps of the episode page as tabs (#1052, icon draft): Social media,
-// Soundcheck, Show time, Recording. Each tile shows one icon per item with a
-// badge for its status; Show time shows its clock. The frame has the colour
-// of its step (current yellow, done dim yellow, next gray). A click shows the
-// step's page in the one main card below.
+// The tabs of the episode page (#1052; flow rev 73: design proposal B). The
+// three steps of the show (Soundcheck, On air, Recording) are one arrow bar:
+// one icon per item with a badge for its status, On air its clock. The fill
+// has the colour of the step (current yellow, done dim yellow, next gray).
+// Instagram is not a step: with `instagram` this renders its box for the
+// heading instead (flow rev 74: it opens and closes the Instagram view). A
+// click on a step shows its page in the one main card below.
 
 const props = defineProps<{
   segments: Segment[];
@@ -20,142 +23,175 @@ const props = defineProps<{
   recording: TabItem[];
   /** The id of the main card (the tab panel). */
   panelId: string;
+  /** Render the Instagram box (for the heading) instead of the step bar. */
+  instagram?: boolean;
 }>();
 const emit = defineEmits<{ select: [index: number] }>();
 
-const NAMES = ['Social media', 'Soundcheck', 'Show time', 'Recording'];
+const NAMES = ['Soundcheck', 'On air', 'Recording'];
 
+const steps = computed(() => props.segments.slice(0, TAB.instagram));
 const tabId = (i: number) => `${props.panelId}-tab-${i}`;
 const items = (i: number) =>
-  i === 0 ? props.social : i === 1 ? props.soundcheck : i === 3 ? props.recording : [];
+  i === TAB.soundcheck ? props.soundcheck : i === TAB.recording ? props.recording : [];
 
-/** Arrow keys move between the tabs, as a tab list does. */
+/** Arrow keys move between the three steps, as a tab list does. */
 function onKey(e: KeyboardEvent, i: number) {
   const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
   if (!step) return;
   e.preventDefault();
-  const next = (i + step + 4) % 4;
+  const next = (i + step + 3) % 3;
   emit('select', next);
-  (document.getElementById(tabId(next)) as HTMLElement | null)?.focus();
+  document.getElementById(tabId(next))?.focus();
 }
 </script>
 
 <template>
-  <div class="ep-tabs" role="tablist" aria-label="Episode steps">
-    <button
-      v-for="(seg, i) in segments"
-      :id="tabId(i)"
-      :key="seg.name"
-      type="button"
-      role="tab"
-      :class="['ep-tab', seg.state, { sel: selected === i }]"
-      :aria-selected="selected === i"
-      :aria-controls="panelId"
-      :tabindex="selected === i ? 0 : -1"
-      @click="emit('select', i)"
-      @keydown="onKey($event, i)"
-    >
-      <span class="tn"
-        ><b>{{ i + 1 }}</b
-        ><span class="sep"> · </span>{{ NAMES[i]
-        }}<span v-if="seg.state === 'done'" class="sep"> (done)</span></span
+  <button
+    v-if="instagram"
+    :id="tabId(TAB.instagram)"
+    type="button"
+    :data-tour="`episode-tab-${TAB.instagram}`"
+    :class="[
+      'ep-step',
+      'ep-ig',
+      segments[TAB.instagram]?.state,
+      { sel: selected === TAB.instagram },
+    ]"
+    :aria-expanded="selected === TAB.instagram"
+    :aria-controls="panelId"
+    @click="emit('select', TAB.instagram)"
+  >
+    <span class="tn"><EpisodeIcon name="instagram" :size="16" />Instagram</span>
+    <span class="tb">
+      <span
+        v-for="(it, k) in social"
+        :key="k"
+        :class="['ico', { todo: it.badge === 'todo' }]"
+        role="img"
+        :aria-label="it.label"
+        :title="it.label"
       >
-      <span v-if="i === 2" class="tb clock">
-        <span :class="['n', clock.kind]">
-          <span v-if="clock.kind === 'live'" class="dot" role="img" aria-label="On air"></span>
-          <span v-else-if="clock.kind === 'post'" class="mark" role="img" aria-label="Aired"
-            ><BoardIcon name="check" :size="22"
-          /></span>
-          <span v-else class="mark" role="img" aria-label="Starts in"
-            ><EpisodeIcon name="timer" :size="22"
-          /></span>
-          <span class="sep"> · </span>{{ clock.clock }}
-        </span>
-        <span v-if="clock.sub" class="s"><span class="sep"> · </span>{{ clock.sub }}</span>
+        <EpisodeIcon :name="it.icon" :size="18" />
+        <span :class="['bdg', it.badge]" aria-hidden="true"
+          ><svg
+            v-if="BADGE[it.badge].d"
+            viewBox="0 0 24 24"
+            :fill="BADGE[it.badge].fill ? 'currentColor' : 'none'"
+            stroke="currentColor"
+            stroke-width="3.5"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
+            <path :d="BADGE[it.badge].d" /></svg
+        ></span>
       </span>
-      <span v-else class="tb">
-        <span
-          v-for="(it, k) in items(i)"
-          :key="k"
-          :class="['ico', { todo: it.badge === 'todo' }]"
-          role="img"
-          :aria-label="it.label"
-          :title="it.label"
+    </span>
+  </button>
+  <div v-else class="ep-tabs" role="tablist" aria-label="Episode steps">
+    <div
+      v-for="(seg, i) in steps"
+      :key="seg.name"
+      :class="['seg', seg.state, { sel: selected === i }]"
+    >
+      <button
+        :id="tabId(i)"
+        type="button"
+        role="tab"
+        :data-tour="`episode-tab-${i}`"
+        :class="['ep-step', 'ep-tab', seg.state, { sel: selected === i }]"
+        :aria-selected="selected === i"
+        :aria-controls="panelId"
+        :tabindex="selected === i ? 0 : -1"
+        @click="emit('select', i)"
+        @keydown="onKey($event, i)"
+      >
+        <span class="tn"
+          ><b>{{ i + 1 }}</b
+          ><span class="sep"> · </span>{{ NAMES[i]
+          }}<span v-if="seg.state === 'done'" class="sep"> (done)</span></span
         >
-          <EpisodeIcon :name="it.icon" :size="24" />
-          <span :class="['bdg', it.badge]" aria-hidden="true"
-            ><svg
-              v-if="BADGE[it.badge].d"
-              width="12"
-              height="12"
-              viewBox="0 0 24 24"
-              :fill="BADGE[it.badge].fill ? 'currentColor' : 'none'"
-              stroke="currentColor"
-              stroke-width="3.5"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            >
-              <path :d="BADGE[it.badge].d" /></svg
-          ></span>
+        <span v-if="i === TAB.onAir" class="tb clock">
+          <span :class="['n', clock.kind]">
+            <span v-if="clock.kind === 'live'" class="dot" role="img" aria-label="On air"></span>
+            <span v-else-if="clock.kind === 'post'" class="mark" role="img" aria-label="Aired"
+              ><BoardIcon name="check" :size="20"
+            /></span>
+            <span v-else class="mark" role="img" aria-label="Starts in"
+              ><EpisodeIcon name="timer" :size="20"
+            /></span>
+            <span class="sep"> · </span>{{ clock.clock }}
+          </span>
+          <span v-if="clock.sub" class="s"><span class="sep"> · </span>{{ clock.sub }}</span>
         </span>
-      </span>
-    </button>
+        <span v-else class="tb">
+          <span
+            v-for="(it, k) in items(i)"
+            :key="k"
+            :class="['ico', { todo: it.badge === 'todo' }]"
+            role="img"
+            :aria-label="it.label"
+            :title="it.label"
+          >
+            <EpisodeIcon :name="it.icon" :size="20" />
+            <span :class="['bdg', it.badge]" aria-hidden="true"
+              ><svg
+                v-if="BADGE[it.badge].d"
+                viewBox="0 0 24 24"
+                :fill="BADGE[it.badge].fill ? 'currentColor' : 'none'"
+                stroke="currentColor"
+                stroke-width="3.5"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path :d="BADGE[it.badge].d" /></svg
+            ></span>
+          </span>
+        </span>
+      </button>
+    </div>
   </div>
 </template>
 
 <style scoped>
+/* ─── The step bar: three arrow segments ─────────────────────────────────── */
 .ep-tabs {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--spacing-lg);
+  display: flex;
+  align-items: stretch;
 }
 
-.ep-tab {
-  --c: #8e8ea4;
-  --b: #34344c;
-  --bg: var(--color-surface);
+/* The wrapper is not clipped, so it carries the notch and the focus ring. */
+.seg {
+  --bg: #15152c;
   position: relative;
   display: flex;
-  flex-direction: column;
-  width: 100%;
+  flex: 1 1 0;
   min-width: 0;
-  margin: 0;
-  padding: 0;
-  border: 2px solid var(--b);
-  border-radius: var(--radius-xl);
-  background: var(--bg);
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
 }
 
-.ep-tab.done {
-  --c: #8f8536;
-  --b: #8f8536;
+/* Each arrow overlaps the one before; the cut leaves a 6 px gap. */
+.seg + .seg {
+  margin-left: -16px;
 }
 
-.ep-tab.now {
-  --c: var(--color-primary);
-  --b: var(--color-primary);
+.seg.sel {
+  --bg: #2a2a4c;
 }
 
-.ep-tab:hover {
-  --bg: #15152c;
+.seg.done {
+  --bg: #8f8536;
 }
 
-.ep-tab:focus-visible {
-  outline: 3px solid #fff;
-  outline-offset: 3px;
+.seg.now {
+  --bg: var(--color-primary);
 }
 
-/* The selected tab: lighter, a bar at the bottom and a notch towards the card. */
-.ep-tab.sel {
-  --bg: #1b1b38;
-  box-shadow: inset 0 -5px 0 var(--b);
+.seg:hover:not(.now, .done, .sel) {
+  --bg: #1d1d3a;
 }
 
-.ep-tab.sel::after {
+/* The selected step: a notch towards the main card. */
+.seg.sel::after {
   content: '';
   position: absolute;
   left: 50%;
@@ -163,32 +199,87 @@ function onKey(e: KeyboardEvent, i: number) {
   margin-left: -11px;
   border-style: solid;
   border-width: 12px 11px 0;
-  border-color: var(--b) transparent transparent;
+  border-color: var(--bg) transparent transparent;
+}
+
+.seg:has(.ep-tab:focus-visible) {
+  outline: 3px solid #fff;
+  outline-offset: 3px;
+  border-radius: var(--radius-xl);
+}
+
+.ep-tab {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  margin: 0;
+  padding: 12px 34px 14px 38px;
+  border: 0;
+  background: var(--bg);
+  color: #ddd;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  outline: none;
+  clip-path: polygon(0 0, calc(100% - 22px) 0, 100% 50%, calc(100% - 22px) 100%, 0 100%, 22px 50%);
+}
+
+.seg:first-child .ep-tab {
+  padding-left: 18px;
+  border-radius: var(--radius-xl) 0 0 var(--radius-xl);
+  clip-path: polygon(0 0, calc(100% - 22px) 0, 100% 50%, calc(100% - 22px) 100%, 0 100%);
+}
+
+.seg:last-child .ep-tab {
+  padding-right: 18px;
+  border-radius: 0 var(--radius-xl) var(--radius-xl) 0;
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%, 22px 50%);
+}
+
+.seg.now .ep-tab,
+.seg.done .ep-tab {
+  color: #000;
 }
 
 .tn {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 8px;
-  padding: 12px 16px 0;
   font: 700 12px var(--font-family);
   letter-spacing: 0.12em;
   text-transform: uppercase;
-  color: #ddd;
 }
 
+/* The step number in a circle. */
 .tn b {
-  color: var(--c);
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: 2px solid #55556a;
+  border-radius: 50%;
+  box-sizing: border-box;
+  color: #a8a8bc;
+  letter-spacing: 0;
+}
+
+.seg.now .tn b,
+.seg.done .tn b {
+  border-color: #000;
+  background: #000;
+  color: var(--bg);
 }
 
 .tb {
   display: flex;
   flex: 1;
   align-items: center;
-  justify-content: center;
-  gap: 10px;
-  min-height: 92px;
-  padding: 14px 12px 20px;
+  gap: 8px;
+  min-height: 46px;
 }
 
 .ico {
@@ -197,12 +288,13 @@ function onKey(e: KeyboardEvent, i: number) {
   flex: none;
   align-items: center;
   justify-content: center;
-  width: 48px;
-  height: 48px;
+  width: 40px;
+  height: 40px;
   border: 1.5px solid #34344c;
-  border-radius: 12px;
+  border-radius: 10px;
   background: #16162e;
   color: #e6e6ef;
+  box-sizing: border-box;
 }
 
 .ico.todo {
@@ -212,23 +304,39 @@ function onKey(e: KeyboardEvent, i: number) {
   color: #8e8ea4;
 }
 
+.seg.now .ico.todo,
+.seg.done .ico.todo {
+  border-color: rgba(0, 0, 0, 0.55);
+  color: #000;
+}
+
 .bdg {
   position: absolute;
-  right: -8px;
-  bottom: -8px;
+  right: -7px;
+  bottom: -7px;
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 22px;
-  height: 22px;
+  width: 20px;
+  height: 20px;
   border-radius: 50%;
   box-shadow: 0 0 0 3px var(--bg);
   color: #000;
 }
 
+.bdg svg {
+  width: 11px;
+  height: 11px;
+}
+
 .bdg.todo,
 .bdg.run {
   background: var(--color-primary);
+}
+.seg.now .bdg.todo,
+.seg.now .bdg.run {
+  background: #000;
+  color: var(--color-primary);
 }
 .bdg.sched {
   background: #3478f6;
@@ -257,17 +365,23 @@ function onKey(e: KeyboardEvent, i: number) {
   border: 1.5px dashed #55556a;
   background: var(--bg);
 }
+.seg.now .bdg.wait,
+.seg.done .bdg.wait {
+  border-color: rgba(0, 0, 0, 0.55);
+}
 
 .clock {
   flex-direction: column;
-  gap: 6px;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 4px;
 }
 
 .clock .n {
   display: flex;
   align-items: center;
-  gap: 10px;
-  font: 700 30px/1 var(--font-family);
+  gap: 8px;
+  font: 700 24px/1 var(--font-family);
   font-variant-numeric: tabular-nums;
   color: #fff;
 }
@@ -275,6 +389,13 @@ function onKey(e: KeyboardEvent, i: number) {
 .clock .s {
   font: 700 12px var(--font-family);
   color: #a8a8bc;
+}
+
+.seg.now .clock .n,
+.seg.done .clock .n,
+.seg.now .clock .s,
+.seg.done .clock .s {
+  color: #000;
 }
 
 .mark {
@@ -286,6 +407,11 @@ function onKey(e: KeyboardEvent, i: number) {
   color: #6ee79a;
 }
 
+.seg.now .mark,
+.seg.done .mark {
+  color: #000;
+}
+
 .dot {
   flex: none;
   width: 12px;
@@ -295,34 +421,74 @@ function onKey(e: KeyboardEvent, i: number) {
   box-shadow: 0 0 0 4px rgba(239, 68, 68, 0.25);
 }
 
-@media (max-width: 1000px) {
-  .ep-tabs {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 12px;
-  }
-
-  .ep-tab.sel::after {
-    display: none;
-  }
+/* ─── The Instagram box in the heading ───────────────────────────────────── */
+.ep-ig {
+  --bg: #16162e;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin: 0;
+  padding: 10px 14px 12px;
+  border: 1.5px solid #34344c;
+  border-radius: var(--radius-xl);
+  background: var(--bg);
+  color: #ddd;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
 }
 
-@media (max-width: 640px) {
-  .tn {
-    padding: 10px 10px 0;
-    font-size: 11px;
-    letter-spacing: 0.08em;
-  }
+.ep-ig:hover {
+  --bg: #1d1d3a;
+}
 
-  /* Four icons and their badges fit a half-width tile from 360 px on. */
+.ep-ig.sel {
+  --bg: #2a2a4c;
+  border-color: #8e8ea4;
+}
+
+.ep-ig:focus-visible {
+  outline: 3px solid #fff;
+  outline-offset: 3px;
+}
+
+.ep-ig .tn svg {
+  color: #8e8ea4;
+}
+
+.ep-ig .tb {
+  flex: none;
+  gap: 10px;
+  min-height: 0;
+}
+
+.ep-ig .ico {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+}
+
+.ep-ig .bdg {
+  right: -6px;
+  bottom: -6px;
+  width: 16px;
+  height: 16px;
+  box-shadow: 0 0 0 2px var(--bg);
+}
+
+.ep-ig .bdg svg {
+  width: 9px;
+  height: 9px;
+}
+
+@media (max-width: 1000px) {
   .tb {
-    gap: 5px;
-    min-height: 66px;
-    padding: 12px 10px 16px 4px;
+    gap: 6px;
   }
 
   .ico {
-    width: 30px;
-    height: 30px;
+    width: 32px;
+    height: 32px;
     border-radius: 8px;
   }
 
@@ -343,10 +509,58 @@ function onKey(e: KeyboardEvent, i: number) {
     width: 9px;
     height: 9px;
   }
+}
+
+/* On a phone the bar stacks as three rows: name left, items right. */
+@media (max-width: 640px) {
+  .ep-tabs {
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .seg + .seg {
+    margin-left: 0;
+  }
+
+  .seg.sel::after {
+    display: none;
+  }
+
+  .ep-tab,
+  .seg:first-child .ep-tab,
+  .seg:last-child .ep-tab {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 56px;
+    padding: 8px 12px;
+    border-radius: 10px;
+    clip-path: none;
+  }
+
+  .seg.sel .ep-tab {
+    box-shadow: inset 4px 0 0 #fff;
+  }
+
+  .tb {
+    flex: none;
+    justify-content: flex-end;
+    min-height: 0;
+    padding-right: 4px;
+  }
+
+  .clock {
+    align-items: flex-end;
+  }
 
   .clock .n {
     gap: 6px;
-    font-size: 20px;
+    font-size: 18px;
+  }
+
+  .ep-ig {
+    justify-content: space-between;
+    width: 100%;
   }
 }
 </style>

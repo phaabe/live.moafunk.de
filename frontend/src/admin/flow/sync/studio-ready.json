@@ -1,9 +1,10 @@
 {
   "screen": "studio-ready",
-  "hash": "5a4c62e9",
+  "hash": "2ace7f4e",
   "status": "drift",
   "leftOut": [],
   "missing": [
+    "button: Continue to On air",
     "check: Record this show",
     "button: Go Live"
   ],

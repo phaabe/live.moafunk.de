@@ -61,10 +61,9 @@ test('a host uploads a recording and sends it to SoundCloud', async () => {
 
   await test.step('create a Show and book a live slot a day ahead', async () => {
     show = await createShow(page, SHOW_NAME);
-    await page.getByRole('button', { name: 'Book another date' }).click();
     // A day ahead: the episode never goes on air during the test.
     const start = nextMinute(24 * 3600);
-    episode = await bookSlot(page, start, new Date(start.getTime() + 60 * 60_000));
+    episode = await bookSlot(page, show.slug, start, new Date(start.getTime() + 60 * 60_000));
   });
 
   const send = page.getByRole('button', { name: 'Upload to SoundCloud' });
@@ -78,8 +77,13 @@ test('a host uploads a recording and sends it to SoundCloud', async () => {
 
   await test.step('Upload to SoundCloud gives a track link', async () => {
     await send.click();
+    // A new track opens in edit mode until the host saves it once; Save sends
+    // the details to SoundCloud and shows the link.
+    const save = page.getByRole('button', { name: 'Save', exact: true });
+    await expect(save).toBeEnabled({ timeout: 3 * 60_000 });
+    await save.click();
     const link = page.getByRole('link', { name: 'Open on SoundCloud' });
-    await expect(link).toBeVisible({ timeout: 3 * 60_000 });
+    await expect(link).toBeVisible({ timeout: 60_000 });
     // The track is private: only its secret link opens it.
     await expect(link).toHaveAttribute('href', /^https:\/\/soundcloud\.com\/.+\/s-[A-Za-z0-9]+$/);
     await expect(page.getByRole('alert')).toHaveCount(0);

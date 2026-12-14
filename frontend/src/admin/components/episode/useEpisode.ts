@@ -101,7 +101,7 @@ export function useEpisode(
         })
       : []
   );
-  /** The state of step `i` (0 = Set up social media … 3 = Publish recording). */
+  /** The state of tab `i` (see TAB: 0 = Soundcheck … 3 = Instagram). */
   const step = (i: number): StepState => segments.value[i]?.state ?? 'next';
   return { now, phase, recording, trackPublic, segments, step };
 }

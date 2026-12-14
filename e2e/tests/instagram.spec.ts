@@ -113,10 +113,9 @@ test('a host announces an episode on Instagram', async () => {
 
   await test.step('create a Show and book a live slot a few minutes ahead', async () => {
     show = await createShow(page, `e2e-${RUN}-instagram`);
-    await page.getByRole('button', { name: 'Book another date' }).click();
     // Time for the pre-announcement while the episode is still upcoming.
     start = nextMinute(4 * 60);
-    episode = await bookSlot(page, start, new Date(start.getTime() + 30 * 60_000));
+    episode = await bookSlot(page, show.slug, start, new Date(start.getTime() + 30 * 60_000));
   });
 
   await test.step('pre-announcement with Post now', async () => {
@@ -125,9 +124,9 @@ test('a host announces an episode on Instagram', async () => {
   });
 
   await test.step('set up the on-air story', async () => {
-    // A booking no longer arms it: the host sets it up on the Social media tab.
+    // A booking no longer arms it: the host sets it up on the Instagram tab.
     await page.goto(`/#/shows/${episode}`);
-    await page.getByRole('tab', { name: /Social media/ }).click();
+    await page.getByRole('button', { name: /^Instagram/ }).click();
     await page
       .getByRole('group', { name: 'On-air story' })
       .getByRole('button', { name: 'Set up' })

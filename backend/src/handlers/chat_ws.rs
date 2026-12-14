@@ -10,6 +10,7 @@
 
 use crate::auth::get_current_user;
 use crate::chat_bridge::ChatMessage;
+use crate::handlers::profile;
 use crate::{db, AppState, Result};
 use axum::extract::ws::{Message, WebSocket};
 use axum::{
@@ -50,10 +51,15 @@ pub async fn chat_ws_handler(
     };
 
     let username = user.username.clone();
-    Ok(ws.on_upgrade(move |socket| handle_chat_socket(socket, state, username)))
+    Ok(ws.on_upgrade(move |socket| handle_chat_socket(socket, state, user.id, username)))
 }
 
-async fn handle_chat_socket(socket: WebSocket, state: Arc<AppState>, username: String) {
+async fn handle_chat_socket(
+    socket: WebSocket,
+    state: Arc<AppState>,
+    user_id: i64,
+    username: String,
+) {
     let (mut sender, mut receiver) = socket.split();
 
     // Subscribe BEFORE snapshotting history — the other order drops any
@@ -94,7 +100,7 @@ async fn handle_chat_socket(socket: WebSocket, state: Arc<AppState>, username: S
             incoming = receiver.next() => {
                 match incoming {
                     Some(Ok(Message::Text(text))) => {
-                        if let Some(err) = send_host_reply(&state, &username, text.trim()).await {
+                        if let Some(err) = send_host_reply(&state, user_id, &username, text.trim()).await {
                             let frame = serde_json::json!({ "type": "error", "error": err });
                             if sender.send(Message::Text(frame.to_string())).await.is_err() {
                                 break;
@@ -116,11 +122,11 @@ async fn handle_chat_socket(socket: WebSocket, state: Arc<AppState>, username: S
 /// Build the group message for a host reply, validating the COMPOSED length
 /// against Telegram's limit — the prefix counts too. Pure — unit tested.
 /// `Ok(None)` = nothing to send (empty reply), `Err` = user-facing rejection.
-fn compose_host_reply(username: &str, text: &str) -> std::result::Result<Option<String>, String> {
+fn compose_host_reply(name: &str, text: &str) -> std::result::Result<Option<String>, String> {
     if text.is_empty() {
         return Ok(None);
     }
-    let composed = format!("🎙 {username}: {text}");
+    let composed = format!("🎙 {name}: {text}");
     if composed.chars().count() > MAX_REPLY_CHARS {
         let budget =
             MAX_REPLY_CHARS.saturating_sub(composed.chars().count() - text.chars().count());
@@ -129,10 +135,28 @@ fn compose_host_reply(username: &str, text: &str) -> std::result::Result<Option<
     Ok(Some(composed))
 }
 
-/// Post a host reply to the Telegram group and echo it into the hub.
+/// Post a host reply to the Telegram group and echo it into the hub, under
+/// the host's profile display name (else the username).
 /// Returns a user-facing error string on failure, None on success or no-op.
-async fn send_host_reply(state: &Arc<AppState>, username: &str, text: &str) -> Option<String> {
-    let composed = match compose_host_reply(username, text) {
+async fn send_host_reply(
+    state: &Arc<AppState>,
+    user_id: i64,
+    username: &str,
+    text: &str,
+) -> Option<String> {
+    // Looked up per reply, so a name changed mid-show applies at once.
+    let name = match profile::display_name(state, user_id, username).await {
+        Ok(name) => name,
+        Err(e) => {
+            tracing::warn!(
+                "No display name for '{}', using the username: {}",
+                username,
+                e
+            );
+            username.to_string()
+        }
+    };
+    let composed = match compose_host_reply(&name, text) {
         Ok(Some(c)) => c,
         Ok(None) => return None,
         Err(e) => return Some(e),
@@ -163,7 +187,7 @@ async fn send_host_reply(state: &Arc<AppState>, username: &str, text: &str) -> O
                 .chat_hub
                 .publish(ChatMessage {
                     id: msg.id.0 as i64,
-                    author: username.to_string(),
+                    author: name,
                     text: text.to_string(),
                     ts: chrono::Utc::now().timestamp(),
                     host: true,
@@ -202,12 +226,15 @@ mod tests {
             serde_json::json!({ "telegram_live_chat_id": LIVE_CHAT }),
         )
         .await;
+        let anton = crate::broadcast_tests::add_user(&state, "anton", "host").await;
 
         db::set_setting(&state.db, db::TELEGRAM_LIVE_CHAT_ENABLED, "false")
             .await
             .unwrap();
         assert_eq!(
-            send_host_reply(&state, "anton", "hello").await.as_deref(),
+            send_host_reply(&state, anton, "anton", "hello")
+                .await
+                .as_deref(),
             Some("Live chat is switched off")
         );
         assert!(fake.calls().is_empty());
@@ -216,14 +243,38 @@ mod tests {
         db::set_setting(&state.db, db::TELEGRAM_LIVE_CHAT_ENABLED, "true")
             .await
             .unwrap();
-        assert_eq!(send_host_reply(&state, "anton", "hello").await, None);
+        assert_eq!(send_host_reply(&state, anton, "anton", "hello").await, None);
         let sent = fake.of("sendmessage");
         assert_eq!(sent.len(), 1);
         assert_eq!(sent[0].int("chat_id"), Some(LIVE_CHAT));
+        // No profile name yet: the username shows.
         assert_eq!(sent[0].text(), "🎙 anton: hello");
         let recent = state.chat_hub.recent().await;
         assert_eq!(recent.len(), 1);
         assert!(recent[0].host);
+        assert_eq!(recent[0].author, "anton");
+    }
+
+    #[tokio::test]
+    async fn host_replies_use_the_profile_display_name() {
+        let (state, _temp, fake) = crate::fake_telegram::telegram_state(
+            serde_json::json!({ "telegram_live_chat_id": -2002 }),
+        )
+        .await;
+        let host = crate::broadcast_tests::add_user(&state, "antonhost", "host").await;
+        sqlx::query("INSERT INTO user_profiles (user_id, display_name) VALUES (?, ?)")
+            .bind(host)
+            .bind("DJ Homeoffice")
+            .execute(&state.db)
+            .await
+            .unwrap();
+
+        assert_eq!(
+            send_host_reply(&state, host, "antonhost", "hello").await,
+            None
+        );
+        assert_eq!(fake.of("sendmessage")[0].text(), "🎙 DJ Homeoffice: hello");
+        assert_eq!(state.chat_hub.recent().await[0].author, "DJ Homeoffice");
     }
 
     #[test]

@@ -75,31 +75,6 @@
       "screen": "episode",
       "release": "R5",
       "items": ["button: Add guest"]
-    },
-    {
-      "screen": "studio-onair",
-      "release": "R4",
-      "items": ["row: 00:12:30 | Opening track", "row: 00:31:05 | Guest talk"]
-    },
-    {
-      "screen": "studio-onair-reconnecting",
-      "release": "R4",
-      "items": ["row: 00:12:30 | Opening track", "row: 00:31:05 | Guest talk"]
-    },
-    {
-      "screen": "studio-onair-lost",
-      "release": "R4",
-      "items": ["row: 00:12:30 | Opening track", "row: 00:31:05 | Guest talk"]
-    },
-    {
-      "screen": "studio-onair-noinput",
-      "release": "R4",
-      "items": ["row: 00:12:30 | Opening track", "row: 00:31:05 | Guest talk"]
-    },
-    {
-      "screen": "studio-onair-end",
-      "release": "R4",
-      "items": ["row: 00:12:30 | Opening track", "row: 00:31:05 | Guest talk"]
     }
   ],
   "allowed": [
@@ -109,11 +84,6 @@
       "why": "Each added line has a remove button (×); the flow note of + Add link describes it (#1117)."
     },
     {
-      "screen": "episode-recording",
-      "items": ["button: Waveform"],
-      "why": "A click on the waveform jumps there; the flow note of the player describes it (#1082)."
-    },
-    {
       "screen": "episode-recording-file",
       "items": ["button: Waveform"],
       "why": "A click on the waveform jumps there; the flow note of the player describes it (#1082)."
@@ -121,32 +91,31 @@
     {
       "screen": "episode-recording-instagram",
       "items": [
-        "button: Waveform",
         "button: Whole set",
         "button: Zoom",
         "button: Select snippet 1",
-        "button: Snippet 1 0.1 seconds earlier",
-        "button: Snippet 1 0.1 seconds later",
+        "button: Snippet 1 1 second earlier",
+        "button: Snippet 1 1 second later",
         "button: Snippet 1 1 second shorter",
         "button: Snippet 1 1 second longer",
         "button: Play snippet 1",
         "button: Remove snippet 1",
         "button: Select snippet 2",
-        "button: Snippet 2 0.1 seconds earlier",
-        "button: Snippet 2 0.1 seconds later",
+        "button: Snippet 2 1 second earlier",
+        "button: Snippet 2 1 second later",
         "button: Snippet 2 1 second shorter",
         "button: Snippet 2 1 second longer",
         "button: Play snippet 2",
         "button: Remove snippet 2",
         "button: Select snippet 3",
-        "button: Snippet 3 0.1 seconds earlier",
-        "button: Snippet 3 0.1 seconds later",
+        "button: Snippet 3 1 second earlier",
+        "button: Snippet 3 1 second later",
         "button: Snippet 3 1 second shorter",
         "button: Snippet 3 1 second longer",
         "button: Play snippet 3",
-        "button: Remove snippet 3"
+        "button: Save snippet 3"
       ],
-      "why": "The flow notes describe the player's waveform, the snippet editor's whole-set and zoom waveforms (both clickable) and each snippet row: pick, −.1 and +.1, the length − and +, Play and Remove (flow rev 39)."
+      "why": "The flow notes describe the snippet editor's whole-set and zoom waveforms (both clickable) and each snippet row: pick, −1 and +1, the length − and +, Play, and Save (check) on the new row or Remove on a saved one (flow rev 62)."
     },
     {
       "screen": "dashboard",
@@ -191,6 +160,11 @@
   ],
   "drift": [
     {
+      "screen": "studio-ready",
+      "items": ["button: Continue to On air"],
+      "why": "Continue to On air is only in the Studio card on the episode page, right of Run test again; the flow note says so (flow rev 84). The Studio on its own has no Continue."
+    },
+    {
       "screen": "schedule",
       "items": [
         "nav: Admin",
@@ -210,10 +184,10 @@
         "row: Connection | stable",
         "h2: Audio",
         "h2: Connection",
-        "h2: Listeners",
         "h2: Live chat",
         "button: Change",
-        "button: Listen",
+        "button: Unmute",
+        "button: Reset",
         "button: Auto · 128",
         "button: 320",
         "button: 192",
@@ -226,8 +200,7 @@
         "row: Upload | 150 kbps",
         "row: Buffer | 0.2 seconds",
         "row: Round trip | 48 ms",
-        "row: Chunks | 2531 confirmed · all arrived",
-        "row: Peak | 37"
+        "row: Chunks | 2531 confirmed · all arrived"
       ],
       "why": "Redesign #1053 (approved in the issue): the live panel shows Connection as a card (verdict, upload against the needed line, upload, buffer, round trip, chunks the server confirmed, upload quality Auto · 320 · 192 · 128 · 96) instead of the row, and adds Audio (input with Change, L/R meters, input and stream spectrum with Listen, input gain, monitor volume, silence alarm), the listener peak and a 40-minute line, and the Telegram live chat with Reply as host. Update the flow in Flow Lab, then pin the new rev."
     },
@@ -237,10 +210,10 @@
         "row: Connection | reconnecting…",
         "h2: Audio",
         "h2: Connection",
-        "h2: Listeners",
         "h2: Live chat",
         "button: Change",
-        "button: Listen",
+        "button: Unmute",
+        "button: Reset",
         "button: Auto · 128",
         "button: 320",
         "button: 192",
@@ -253,8 +226,7 @@
         "row: Upload | 150 kbps",
         "row: Buffer | 0.2 seconds",
         "row: Round trip | 48 ms",
-        "row: Chunks | 2531 confirmed · all arrived",
-        "row: Peak | 37"
+        "row: Chunks | 2531 confirmed · all arrived"
       ],
       "why": "Redesign #1053 (approved in the issue): the live panel shows Connection as a card (verdict, upload against the needed line, upload, buffer, round trip, chunks the server confirmed, upload quality Auto · 320 · 192 · 128 · 96) instead of the row, and adds Audio (input with Change, L/R meters, input and stream spectrum with Listen, input gain, monitor volume, silence alarm), the listener peak and a 40-minute line, and the Telegram live chat with Reply as host. Update the flow in Flow Lab, then pin the new rev."
     },
@@ -264,10 +236,10 @@
         "row: Connection | lost",
         "h2: Audio",
         "h2: Connection",
-        "h2: Listeners",
         "h2: Live chat",
         "button: Change",
-        "button: Listen",
+        "button: Unmute",
+        "button: Reset",
         "button: Auto · 128",
         "button: 320",
         "button: 192",
@@ -280,8 +252,7 @@
         "row: Upload | 150 kbps",
         "row: Buffer | 0.2 seconds",
         "row: Round trip | 48 ms",
-        "row: Chunks | 2531 confirmed · all arrived",
-        "row: Peak | 37"
+        "row: Chunks | 2531 confirmed · all arrived"
       ],
       "why": "Redesign #1053 (approved in the issue): the live panel shows Connection as a card (verdict, upload against the needed line, upload, buffer, round trip, chunks the server confirmed, upload quality Auto · 320 · 192 · 128 · 96) instead of the row, and adds Audio (input with Change, L/R meters, input and stream spectrum with Listen, input gain, monitor volume, silence alarm), the listener peak and a 40-minute line, and the Telegram live chat with Reply as host. Update the flow in Flow Lab, then pin the new rev."
     },
@@ -291,9 +262,9 @@
         "row: Connection | stable",
         "h2: Audio",
         "h2: Connection",
-        "h2: Listeners",
         "h2: Live chat",
-        "button: Listen",
+        "button: Unmute",
+        "button: Reset",
         "button: Auto · 128",
         "button: 320",
         "button: 192",
@@ -306,8 +277,7 @@
         "row: Upload | 150 kbps",
         "row: Buffer | 0.2 seconds",
         "row: Round trip | 48 ms",
-        "row: Chunks | 2531 confirmed · all arrived",
-        "row: Peak | 37"
+        "row: Chunks | 2531 confirmed · all arrived"
       ],
       "why": "Redesign #1053 (approved in the issue): the live panel shows Connection as a card (verdict, upload against the needed line, upload, buffer, round trip, chunks the server confirmed, upload quality Auto · 320 · 192 · 128 · 96) instead of the row, and adds Audio (input with Change, L/R meters, input and stream spectrum with Listen, input gain, monitor volume, silence alarm), the listener peak and a 40-minute line, and the Telegram live chat with Reply as host. Update the flow in Flow Lab, then pin the new rev."
     },
@@ -317,10 +287,10 @@
         "row: Connection | stable",
         "h2: Audio",
         "h2: Connection",
-        "h2: Listeners",
         "h2: Live chat",
         "button: Change",
-        "button: Listen",
+        "button: Unmute",
+        "button: Reset",
         "button: Auto · 128",
         "button: 320",
         "button: 192",
@@ -333,27 +303,18 @@
         "row: Upload | 150 kbps",
         "row: Buffer | 0.2 seconds",
         "row: Round trip | 48 ms",
-        "row: Chunks | 2531 confirmed · all arrived",
-        "row: Peak | 37"
+        "row: Chunks | 2531 confirmed · all arrived"
       ],
       "why": "Redesign #1053 (approved in the issue): the live panel shows Connection as a card (verdict, upload against the needed line, upload, buffer, round trip, chunks the server confirmed, upload quality Auto · 320 · 192 · 128 · 96) instead of the row, and adds Audio (input with Change, L/R meters, input and stream spectrum with Listen, input gain, monitor volume, silence alarm), the listener peak and a 40-minute line, and the Telegram live chat with Reply as host. Update the flow in Flow Lab, then pin the new rev."
     },
     {
       "screen": "dashboard",
-      "items": [
-        "nav: Schedule",
-        "nav: My Shows",
-        "link: My Show"
-      ],
+      "items": ["nav: Schedule", "nav: My Shows", "link: My Show"],
       "why": "Redesign #1050 (approved in the issue): the host nav is Dashboard · My Show; Schedule and My Shows are gone (Schedule moves into the Show page, #1051). Update the flow in Flow Lab, then pin the new rev."
     },
     {
       "screen": "my-shows",
-      "items": [
-        "nav: Schedule",
-        "nav: My Shows",
-        "link: My Show"
-      ],
+      "items": ["nav: Schedule", "nav: My Shows", "link: My Show"],
       "why": "Redesign #1050 (approved in the issue): the host nav is Dashboard · My Show; Schedule and My Shows are gone (Schedule moves into the Show page, #1051). Update the flow in Flow Lab, then pin the new rev."
     },
     {
@@ -365,19 +326,17 @@
         "h2: Brunchtime",
         "link: Brunchtime",
         "button: Book Slot",
-        "button: Edit",
         "row: Next episode | So 04.01. · 12:00–14:00",
         "row: Rhythm | Every week · Sundays · 12:00–14:00",
-        "row: Instagram | Not set"
+        "row: Hosts | None"
       ],
-      "why": "Redesign #1050 (approved in the issue, card feedback of 2026-11-21): My Show shows each Show as a card (one card, or a grid of two per row) with its name, the details as plain text in fixed places (Next episode, Rhythm, Instagram), and Book Slot and Edit across the card; the whole card opens the Show page. It replaces the title My Shows and the list row. Update the flow in Flow Lab, then pin the new rev."
+      "why": "Redesign #1050 (approved in the issue, card feedback of 2026-11-21): My Show shows each Show as a card, half the page wide also when there is only one (Flow Lab rev 66), with its name, the details as plain text in fixed places (Next episode, Rhythm, Hosts; Hosts in place of Instagram since Flow Lab rev 72), and Book Slot across the card; the whole card opens the Show page. No Edit: a Show is edited on its Show page. It replaces the title My Shows and the list row. Update the flow in Flow Lab, then pin the new rev."
     },
     {
       "screen": "episode",
       "items": [
         "h1: So 25.10. · Brunchtime",
         "pill: Upcoming · Live · 12:00–14:00",
-        "h2: Next step",
         "h2: Details",
         "field: Title",
         "field: Description",
@@ -408,7 +367,7 @@
         "choice: Pre-recorded",
         "button: Save",
         "h1: Brunchtime #31",
-        "h2: Social media",
+        "h2: Soundcheck",
         "pill: Upcoming",
         "button: Edit"
       ],
@@ -429,7 +388,7 @@
         "choice: Pre-recorded",
         "button: Save",
         "h1: Brunchtime #32",
-        "h2: Social media",
+        "h2: Soundcheck",
         "pill: Upcoming",
         "button: Edit"
       ],
@@ -442,52 +401,9 @@
         "pill: Upcoming · Live · 20:00–22:00",
         "h2: Details",
         "h1: Night Shift",
-        "h2: Social media",
         "pill: Upcoming"
       ],
       "why": "Redesign #1052 (approved in the issue): another host's episode is the same page read-only: the heading box with the host and \"Read only\", the step icons and the four cards with every status and the public links, no Edit and no buttons. The title is the heading; the Details card and its Host row go. Update the flow in Flow Lab, then pin the new rev."
-    },
-    {
-      "screen": "new-show",
-      "items": [
-        "back: My Shows",
-        "link: < My Show"
-      ],
-      "why": "Redesign #1050 (approved in the issue): the host page is called My Show, so the back link reads < My Show. Update the flow in Flow Lab, then pin the new rev."
-    },
-    {
-      "screen": "episode-pre",
-      "items": [
-        "button: Book a time",
-        "button: Set up",
-        "row: Pre-announcement | Not set up",
-        "row: On-air story | Not set up",
-        "row: Goes out | So 08.11. · 12:00 · when you go live",
-        "row: Post-announcement | Not set up"
-      ],
-      "why": "Social media tiles (#1091, flow rev 35 on the Episode screen): one tile per slot with its status, a GOES OUT box (Book a time, or the time; the on-air story shows the show start) and one button (Set up, Edit). See https://github.com/phaabe/live.moafunk.de/issues/1091. This flow screen still has the old rows: update it in Flow Lab, then pin the new rev."
-    },
-    {
-      "screen": "episode-pre-nofile",
-      "items": [
-        "button: Book a time",
-        "button: Set up",
-        "row: Pre-announcement | Not set up",
-        "row: On-air story | Not set up",
-        "row: Goes out | So 08.11. · 12:00 · when you go live",
-        "row: Post-announcement | Not set up"
-      ],
-      "why": "Social media tiles (#1091, flow rev 35 on the Episode screen): one tile per slot with its status, a GOES OUT box (Book a time, or the time; the on-air story shows the show start) and one button (Set up, Edit). See https://github.com/phaabe/live.moafunk.de/issues/1091. This flow screen still has the old rows: update it in Flow Lab, then pin the new rev."
-    },
-    {
-      "screen": "episode-view",
-      "items": [
-        "row: Pre-announcement | Not set up",
-        "row: On-air story | Not set up",
-        "row: Goes out | Di 27.10. · 20:00 · when you go live",
-        "row: Post-announcement | Not set up"
-      ],
-      "why": "Social media tiles (#1091): another host sees the same tiles without buttons, and only the pictures of sent posts. See https://github.com/phaabe/live.moafunk.de/issues/1091. This flow screen still has the old rows: update it in Flow Lab, then pin the new rev."
     },
     {
       "screen": "book-time",
@@ -498,47 +414,31 @@
       "why": "Book a time is a popup (#1091): Close and Cancel take the host back, so it has no back link. The notice shows only for the post-announcement, as its flow note says; this check is the pre-announcement."
     },
     {
-      "screen": "announce",
-      "items": [
-        "h2: People",
-        "button: Invite",
-        "button: Tag",
-        "field: More collaborators",
-        "field: Tag people"
-      ],
-      "why": "Post widget (approved, see https://github.com/phaabe/live.moafunk.de/issues/1052#issuecomment-7070453001): a People group with More collaborators (Invite, up to 3 with the show account) and Tag people (Tag). Update the flow in Flow Lab, then pin the new rev."
-    },
-    {
       "screen": "episode",
-      "items": [
-        "button: 1 · Social media (done)",
-        "button: 2 · Soundcheck",
-        "button: 3 · Show time · in 5 days · until 12:00",
-        "button: 4 · Recording"
-      ],
-      "why": "Episode icon tabs (#1052, icon draft, built on Anton's go 2026-11-22): the step strip goes. Four icon tiles (Social media, Soundcheck, Show time, Recording) act as tabs above one main card, so only the selected step's card shows; the page opens on the current step. The Studio (soundcheck and Go Live) opens inside the page as the Soundcheck tab; the live panel is the Show time tab while live. See https://github.com/phaabe/live.moafunk.de/issues/1052. Update the flow in Flow Lab, then pin the new rev."
+      "items": ["button: Instagram"],
+      "why": "Episode icon tabs (#1052, icon draft, built on Anton's go 2026-11-22): the step strip goes. Four icon tiles (Social media, Soundcheck, Show time, Recording) act as tabs above one main card, so only the selected step's card shows; the page opens on the current step. The Studio (soundcheck and Go Live) opens inside the page as the Soundcheck tab; the live panel is the Show time tab while live. See https://github.com/phaabe/live.moafunk.de/issues/1052. Update the flow in Flow Lab, then pin the new rev. Flow rev 69 (reviewer notes, 2026-12-14) keeps the tabs, in the order Soundcheck, On air, Recording, Instagram, so the page opens on Soundcheck before the show; the flow's pre-recorded and read-only screens still show the old one-page layout. Flow rev 73 (design proposal B): the three steps are one arrow bar, and Instagram is a box in the heading under Edit, a button that opens and closes the Instagram view (flow rev 74)."
     },
     {
       "screen": "episode-pre",
       "items": [
-        "button: Replace file",
-        "button: 1 · Social media",
-        "button: 2 · Soundcheck",
-        "button: 3 · Show time · in 7 days · until 12:00",
-        "button: 4 · Recording"
+        "button: 1 · Soundcheck",
+        "button: 2 · On air · in 7 days · until 12:00",
+        "button: 3 · Recording",
+        "button: Instagram",
+        "button: Continue to On air"
       ],
-      "why": "Episode icon tabs (#1052, icon draft, built on Anton's go 2026-11-22): the step strip goes. Four icon tiles (Social media, Soundcheck, Show time, Recording) act as tabs above one main card, so only the selected step's card shows; the page opens on the current step. The Studio (soundcheck and Go Live) opens inside the page as the Soundcheck tab; the live panel is the Show time tab while live. See https://github.com/phaabe/live.moafunk.de/issues/1052. Update the flow in Flow Lab, then pin the new rev."
+      "why": "Episode icon tabs (#1052, icon draft, built on Anton's go 2026-11-22): the step strip goes. Four icon tiles (Social media, Soundcheck, Show time, Recording) act as tabs above one main card, so only the selected step's card shows; the page opens on the current step. The Studio (soundcheck and Go Live) opens inside the page as the Soundcheck tab; the live panel is the Show time tab while live. See https://github.com/phaabe/live.moafunk.de/issues/1052. Update the flow in Flow Lab, then pin the new rev. Flow rev 69 (reviewer notes, 2026-12-14) keeps the tabs, in the order Soundcheck, On air, Recording, Instagram, so the page opens on Soundcheck before the show; the flow's pre-recorded and read-only screens still show the old one-page layout. Flow rev 73 (design proposal B): the three steps are one arrow bar, and Instagram is a box in the heading under Edit, a button that opens and closes the Instagram view (flow rev 74)."
     },
     {
       "screen": "episode-pre-nofile",
       "items": [
-        "button: Upload your set",
-        "button: 1 · Social media",
-        "button: 2 · Soundcheck",
-        "button: 3 · Show time · in 7 days · until 12:00",
-        "button: 4 · Recording"
+        "button: 1 · Soundcheck",
+        "button: 2 · On air · in 7 days · until 12:00",
+        "button: 3 · Recording",
+        "button: Instagram",
+        "button: Continue to On air"
       ],
-      "why": "Episode icon tabs (#1052, icon draft, built on Anton's go 2026-11-22): the step strip goes. Four icon tiles (Social media, Soundcheck, Show time, Recording) act as tabs above one main card, so only the selected step's card shows; the page opens on the current step. The Studio (soundcheck and Go Live) opens inside the page as the Soundcheck tab; the live panel is the Show time tab while live. See https://github.com/phaabe/live.moafunk.de/issues/1052. Update the flow in Flow Lab, then pin the new rev."
+      "why": "Episode icon tabs (#1052, icon draft, built on Anton's go 2026-11-22): the step strip goes. Four icon tiles (Social media, Soundcheck, Show time, Recording) act as tabs above one main card, so only the selected step's card shows; the page opens on the current step. The Studio (soundcheck and Go Live) opens inside the page as the Soundcheck tab; the live panel is the Show time tab while live. See https://github.com/phaabe/live.moafunk.de/issues/1052. Update the flow in Flow Lab, then pin the new rev. Flow rev 69 (reviewer notes, 2026-12-14) keeps the tabs, in the order Soundcheck, On air, Recording, Instagram, so the page opens on Soundcheck before the show; the flow's pre-recorded and read-only screens still show the old one-page layout. Flow rev 73 (design proposal B): the three steps are one arrow bar, and Instagram is a box in the heading under Edit, a button that opens and closes the Instagram view (flow rev 74)."
     },
     {
       "screen": "studio",
@@ -562,35 +462,27 @@
     },
     {
       "screen": "episode",
-      "items": [
-        "button: Open Studio"
-      ],
-      "why": "Studio always open (Anton's go, 2026-11-22): the Studio is open for soundchecks at any time before the end, not only from 30 min before the start. The Soundcheck tab shows the Studio instead of Open Studio. Soundcheck still becomes the current step 30 min before the start; until then its step reads “before 20:00”. Update the flow in Flow Lab, then pin the new rev."
+      "items": ["button: 1 · Soundcheck", "button: Continue to On air"],
+      "why": "The flow's Episode case shows Instagram open (flow rev 74): the step bar hides and the main card shows only Instagram, with Done at the bottom. Continue to On air shows only on the Soundcheck tab. So the bar's Soundcheck step and Continue to On air are hidden there."
     },
     {
       "screen": "episode-view",
       "items": [
-        "button: 1 · Social media",
-        "button: 2 · Soundcheck",
-        "button: 3 · Show time · in 7 days · until 20:00",
-        "button: 4 · Recording"
+        "button: 1 · Soundcheck",
+        "button: 2 · On air · in 7 days · until 20:00",
+        "button: 3 · Recording",
+        "button: Instagram",
+        "row: Music | Not checked yet",
+        "row: Mic | Not checked yet",
+        "row: Server | Not checked yet | Checks that your audio reaches the Moafunk server.",
+        "row: Return feed | Not checked yet | Checks that your audio comes back from the radio stream, as listeners hear it."
       ],
-      "why": "One episode page (Anton, 2026-11-22): another host's episode is the owner's page read-only, with the same four tab tiles above one main card. Update the flow in Flow Lab, then pin the new rev."
-    },
-    {
-      "screen": "my-show-edit",
-      "items": ["back: My Shows", "button: New show", "h2: Rhythm"],
-      "why": "My Show (https://github.com/phaabe/live.moafunk.de/issues/1050) is a nav page: it has no back link, New show sits in the page head, and the form has no Rhythm heading (Repeats, Day and Time sit in one row). The flow drew this screen like New show. Update the flow in Flow Lab, then pin the new rev."
-    },
-    {
-      "screen": "my-show-edit",
-      "items": ["row: jonas | Co-host · Remove", "row: jonas | Co-host", "button: Remove jonas"],
-      "why": "Co-hosts (https://github.com/phaabe/live.moafunk.de/issues/1047): Remove is the row's own button, so the row reads jonas | Co-host and the button Remove jonas. Update the flow in Flow Lab (a row plus a button), then pin the new rev."
+      "why": "One episode page (Anton, 2026-11-22): another host's episode is the owner's page read-only, with the same four tab tiles above one main card. Update the flow in Flow Lab, then pin the new rev. Flow rev 69 (reviewer notes, 2026-12-14) keeps the tabs, in the order Soundcheck, On air, Recording, Instagram, so the page opens on Soundcheck before the show; the flow's pre-recorded and read-only screens still show the old one-page layout. Another host's episode opens on Soundcheck too, with the Studio card read-only. Flow rev 73 (design proposal B): the three steps are one arrow bar, and Instagram is a box in the heading under Edit, a button that opens and closes the Instagram view (flow rev 74)."
     },
     {
       "screen": "episode",
-      "items": ["row: Hosts | lena, jonas · mira · DJ Lumen (guest)", "button: Add host"],
-      "why": "Co-hosts (https://github.com/phaabe/live.moafunk.de/issues/1047): the Hosts row and Add host sit in the heading box's Edit form, like Save and Cancel booking. The read-only heading says “Hosts: lena, jonas · mira”. Guests (DJ Lumen) come with https://github.com/phaabe/live.moafunk.de/issues/739."
+      "items": ["row: Hosts | lena, jonas · mira · DJ Lumen (guest)", "field: Add host"],
+      "why": "Co-hosts (https://github.com/phaabe/live.moafunk.de/issues/1047): the Hosts row and the Add host search sit in the heading box's Edit form, like Save and Cancel booking. The read-only heading says “Hosts: lena, jonas · mira”. Guests (DJ Lumen) come with https://github.com/phaabe/live.moafunk.de/issues/739."
     }
   ]
 }

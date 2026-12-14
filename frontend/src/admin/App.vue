@@ -6,6 +6,7 @@ import { NavBar } from '@shared/components';
 import FlashToast from './components/FlashToast.vue';
 import BrowserWarning from './components/BrowserWarning.vue';
 import OnAirBar from './components/live-panel/OnAirBar.vue';
+import TourOverlay from './tour/TourOverlay.vue';
 
 const route = useRoute();
 const authStore = useAuthStore();
@@ -28,6 +29,7 @@ const showNav = computed(() => authStore.isAuthenticated && route.name !== 'logi
         </keep-alive>
       </router-view>
     </main>
+    <TourOverlay />
     <FlashToast />
   </div>
 </template>
@@ -40,7 +42,7 @@ const showNav = computed(() => authStore.isAuthenticated && route.name !== 'logi
 }
 
 .main-content {
-  max-width: 1400px;
+  max-width: var(--page-lane);
   margin: 0 auto;
   padding: var(--spacing-lg);
 }

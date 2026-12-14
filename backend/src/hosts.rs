@@ -129,6 +129,9 @@ pub struct Host {
     pub username: String,
     /// "owner" | "cohost" (of the Show) | "episode" (co-host of one episode)
     pub role: &'static str,
+    /// Profile photo links; filled by the handlers that show photos.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub photo_srcset: Option<String>,
 }
 
 /// The hosts of a Show: its owner first, then its co-hosts in the order they
@@ -156,6 +159,7 @@ pub async fn series_hosts(db: &SqlitePool, series_id: i64) -> Result<Vec<Host>, 
             user_id,
             username,
             role,
+            photo_srcset: None,
         })
         .collect())
 }
@@ -179,6 +183,7 @@ pub async fn episode_hosts(db: &SqlitePool, show: &Show) -> Result<Vec<Host>, sq
                         user_id,
                         username,
                         role: "owner",
+                        photo_srcset: None,
                     })
                     .into_iter()
                     .collect()
@@ -199,6 +204,7 @@ pub async fn episode_hosts(db: &SqlitePool, show: &Show) -> Result<Vec<Host>, sq
                 user_id,
                 username,
                 role: "episode",
+                photo_srcset: None,
             });
         }
     }

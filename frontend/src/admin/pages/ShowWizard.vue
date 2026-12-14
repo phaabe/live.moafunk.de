@@ -187,9 +187,8 @@ async function onCreate() {
 
 <style scoped>
 .wizard-page {
-  max-width: 720px;
+  max-width: var(--page-narrow);
   margin: 0 auto;
-  padding: var(--spacing-lg);
 }
 
 .wizard-header {

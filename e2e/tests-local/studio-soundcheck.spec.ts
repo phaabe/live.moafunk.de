@@ -31,13 +31,22 @@ test('the input gain sets the level that is metered and tested', async ({ page }
   await mode(page, 'ok');
   await page.goto(STUDIO);
   await pickInput(page);
-  await page.getByLabel('Input gain').fill('0');
-  await expect(page.locator('.db-meter-readout').first()).toHaveText(/∞/);
-  await soundcheckRow(page, 'Music').getByRole('button', { name: 'Start test' }).click();
-  // The meter's peak hold may still carry the level from before the fader moved.
-  await expect(soundcheckRow(page, 'Music')).toContainText(/No signal|Too quiet/, {
-    timeout: 30_000,
-  });
+  // The meter reads "-24.1 dB". The fader starts at 100 %: the level as it comes in.
+  const readout = page.locator('.db-meter-readout').first();
+  const metered = async () => Number.parseFloat((await readout.textContent()) ?? '');
+  // Let the meter settle on the tone first.
+  await page.waitForTimeout(1500);
+  const full = await metered();
+  // The fader has no mute (#1165): its left end is 50 %, about 6 dB less.
+  await page.getByLabel('Input gain').fill('-100');
+  await expect(page.locator('.gain-fader .value').first()).toHaveText('50 %');
+  await expect.poll(metered).toBeLessThan(full - 4);
+
+  const music = soundcheckRow(page, 'Music');
+  await music.getByRole('button', { name: 'Start test' }).click();
+  await expect(music).toContainText(/average −?\d+ dB/, { timeout: 30_000 });
+  const average = (await music.textContent())?.match(/average (−?\d+) dB/)?.[1] ?? '';
+  expect(Number(average.replace('−', '-'))).toBeLessThan(full - 4);
 });
 
 test('Go Live stays closed when the server gets no audio', async ({ page }) => {
@@ -85,7 +94,7 @@ test('a passed soundcheck stays across admin pages; a lost input clears it', asy
   await open(page, '/dashboard');
   await open(page, '/shows/1');
   await soundcheckTab.click();
-  await expect(soundcheckRow(page, 'Music')).toContainText('Not checked yet');
+  await expect(soundcheckRow(page, 'Music')).toContainText('Play music through your audio input');
   await expect(ready).toBeHidden();
   await expect(page.getByLabel('Audio input')).toHaveValue('');
 });

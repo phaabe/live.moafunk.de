@@ -26,12 +26,12 @@ import { episodeDay } from '@admin/episodeRow';
  *
  * Studio · Back on air (`studio-backonair`): the episode is still on air but
  * no tab sends audio, e.g. after a reload. The server keeps it on air for
- * 5 minutes after a drop. Going back on air needs only an input: the show
+ * 10 minutes after a drop. Going back on air needs only an input: the show
  * passed its soundcheck before.
  *
  * `embedded`: the Studio as a tab of the host's episode page (#1052). It has
- * no back link and title, and going live tells the page instead of opening
- * On Air.
+ * no back link, title or countdown pill (flow rev 74), and going live tells
+ * the page instead of opening On Air.
  */
 const props = defineProps<{ embedded?: boolean }>();
 const emit = defineEmits<{ live: [] }>();
@@ -121,8 +121,6 @@ const goLiveName = computed(() =>
 
 /** The line above Go Live once the countdown is over. */
 const goLiveLabel = computed(() => {
-  if (backOnAir.value)
-    return canGoLive.value ? 'Go back on air now' : 'Pick your input, then go back on air';
   return canGoLive.value
     ? 'It is air time · start your show'
     : 'It is air time · confirm the soundcheck first';
@@ -150,7 +148,7 @@ async function goLive() {
   if (backOnAir.value) {
     // This click is a user gesture: resume audio before the request.
     audioCapture.resumeAudioContext();
-    // The 5 minutes ran out: the normal soundcheck. If the server cannot say, go on.
+    // The 10 minutes ran out: the normal soundcheck. If the server cannot say, go on.
     if ((await onAirNow(showId)) === false) {
       backOnAir.value = false;
       goingLive.value = false;
@@ -204,9 +202,11 @@ async function goLive() {
   }
 }
 
-// The episode page's Show time tab starts the show with these too.
+// The episode page's On air tab starts the show with these too.
+// `backOnAir`: the card has no row for the page's Continue to On air then.
 defineExpose({
   checks: computed(() => soundcheck.value?.steps ?? null),
+  backOnAir,
   canGoLive,
   goingLive,
   goLiveError,
@@ -232,22 +232,19 @@ onUnmounted(() => {
       >
       <h1 class="page-title">Studio</h1>
     </template>
-    <template v-if="backOnAir">
-      <p class="pill status-banner live">
-        <span class="dot" aria-hidden="true"></span>Still on air · no audio
-      </p>
-      <p class="notice" role="alert">
-        Your show is still on air, but no audio arrives. Listeners hear silence.
-      </p>
-    </template>
-    <p v-else-if="countdown" class="pill status-banner warn countdown">
+    <p
+      v-if="countdown && !embedded && !backOnAir"
+      data-tour="go-live"
+      class="pill status-banner warn countdown"
+    >
       <span class="countdown-label"
         ><span class="dot" aria-hidden="true"></span>{{ countdown.label }}</span
       ><span class="countdown-clock">{{ countdown.clock }}</span>
     </p>
     <!-- At the start the countdown turns into Go Live; it blinks until clicked. -->
     <button
-      v-if="backOnAir || !countdown"
+      v-if="!backOnAir && !countdown"
+      data-tour="go-live"
       type="button"
       :class="['status-banner', 'warn', 'countdown', 'go-live', { ready: canGoLive && !goingLive }]"
       :disabled="!canGoLive || goingLive"
@@ -261,17 +258,31 @@ onUnmounted(() => {
         ><BoardIcon name="broadcast" :size="36" />{{ goLiveName }}</span
       >
     </button>
-    <p v-if="goLiveError" class="field-error" role="alert">{{ goLiveError }}</p>
-    <LiveSetupTest ref="soundcheck" studio :input-only="backOnAir" />
+    <p v-if="goLiveError && !backOnAir" class="field-error" role="alert">{{ goLiveError }}</p>
+    <!-- Back on air: one card with the status, the input and the button. -->
+    <LiveSetupTest ref="soundcheck" studio :input-only="backOnAir">
+      <template v-if="backOnAir" #lead>
+        <div class="back-head">
+          <p class="pill back-status">
+            <span class="dot" aria-hidden="true"></span>Still on air · no audio
+          </p>
+          <p class="back-text" role="alert">
+            Listeners hear silence. Pick your input, then go back on air.
+          </p>
+        </div>
+      </template>
+      <template v-if="backOnAir" #default>
+        <button type="button" class="back-go" :disabled="!canGoLive || goingLive" @click="goLive">
+          <BoardIcon name="broadcast" :size="22" />{{ goLiveName }}
+        </button>
+        <p v-if="goLiveError" class="field-error" role="alert">{{ goLiveError }}</p>
+      </template>
+      <template v-if="!backOnAir" #next><slot name="next" /></template>
+    </LiveSetupTest>
   </div>
 </template>
 
 <style scoped>
-.studio {
-  max-width: 1120px;
-  margin: 0 auto;
-}
-
 .countdown {
   flex-direction: column;
   align-items: flex-start;
@@ -294,15 +305,61 @@ onUnmounted(() => {
   color: #fff;
 }
 
-.notice {
-  margin: 0 0 var(--spacing-md);
-  padding: var(--spacing-md);
-  border: 1px solid #5a4416;
-  border-left: 4px solid var(--color-warning);
-  border-radius: var(--radius-xl);
-  background: rgba(245, 158, 11, 0.1);
-  color: #fde7b0;
-  font-weight: 600;
+/* Back on air: the card's status line and its button. */
+.back-head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.back-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font: 700 12px var(--font-ui);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #ff8a80;
+}
+
+.back-status .dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--color-error);
+}
+
+.back-text {
+  margin: 0;
+  color: #e8e8f0;
+  font-size: var(--font-size-md);
+}
+
+.back-go {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 0 22px;
+  border: 0;
+  border-radius: var(--radius-lg);
+  background: var(--color-primary);
+  color: #0f0f23;
+  font: 700 var(--font-size-md) var(--font-family);
+  cursor: pointer;
+}
+
+.back-go:disabled {
+  background: #2a2a3e;
+  color: #8e8ea4;
+  cursor: not-allowed;
+}
+
+.back-go:focus-visible {
+  outline: 3px solid #fff;
+  outline-offset: 2px;
 }
 
 /* The countdown as Go Live: a button the width of the page. */

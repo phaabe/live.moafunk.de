@@ -13,30 +13,33 @@ use axum::{
     Json,
 };
 use chrono::Utc;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use super::api::require_show_creator;
 use crate::hosts::{self, HostNames};
 use crate::series::{self, EpisodeStatus, RepeatRule, Rhythm};
-use crate::{storage, AppError, AppState, Result};
+use crate::{announcements, storage, AppError, AppState, Result};
 
 #[derive(sqlx::FromRow)]
 pub(super) struct SeriesRow {
     pub(super) id: i64,
     slug: String,
     pub(super) name: String,
-    description: Option<String>,
     pub(super) cover_key: Option<String>,
     pub(super) owner_user_id: i64,
     repeat_rule: Option<String>,
     weekday: Option<i64>,
     start_time: Option<String>,
     end_time: Option<String>,
-    instagram_handle: Option<String>,
+    /// A JSON list of handles, see `announcements::handles`.
+    instagram_handles: Option<String>,
 }
 
-const SERIES_COLUMNS: &str = "id, slug, name, description, cover_key, owner_user_id, \
-                              repeat_rule, weekday, start_time, end_time, instagram_handle";
+const SERIES_COLUMNS: &str = "id, slug, name, cover_key, owner_user_id, \
+                              repeat_rule, weekday, start_time, end_time, instagram_handles";
+
+/// The most Instagram accounts a Show may list.
+pub(super) const MAX_SHOW_HANDLES: usize = 10;
 
 /// A series by slug, whoever owns it. An unknown slug is 404.
 pub(super) async fn load_series_by_slug(state: &Arc<AppState>, slug: &str) -> Result<SeriesRow> {
@@ -89,15 +92,15 @@ pub struct SeriesItem {
     id: i64,
     slug: String,
     name: String,
-    description: Option<String>,
     cover_url: Option<String>,
     /// Small copies of the cover, see `thumbs::srcset`.
     cover_srcset: Option<String>,
     rhythm: Option<Rhythm>,
     /// e.g. "Sundays · 12:00–14:00"; null while the series has no rhythm.
     rhythm_line: Option<String>,
-    /// The host's own Instagram account, without '@'.
-    instagram_handle: Option<String>,
+    /// The Show's Instagram accounts, without '@'. Its posts start with them
+    /// as collaborators.
+    instagram_handles: Vec<String>,
     /// The owner first, then the co-hosts.
     hosts: Vec<hosts::Host>,
 }
@@ -113,14 +116,15 @@ async fn series_item(state: &Arc<AppState>, row: SeriesRow) -> Result<SeriesItem
         .as_deref()
         .map(|key| crate::thumbs::srcset(state, key));
     Ok(SeriesItem {
-        hosts: hosts::series_hosts(&state.db, row.id).await?,
+        hosts: super::hosts::series_hosts_with_photos(state, row.id).await?,
         id: row.id,
         rhythm_line: rhythm.as_ref().map(Rhythm::line),
         rhythm,
         slug: row.slug,
         name: row.name,
-        description: row.description,
-        instagram_handle: row.instagram_handle,
+        instagram_handles: announcements::handles(
+            row.instagram_handles.as_deref().unwrap_or_default(),
+        ),
         cover_url,
         cover_srcset,
     })
@@ -152,12 +156,10 @@ pub async fn api_list_series(
 #[derive(Default)]
 struct CreateSeriesForm {
     name: Option<String>,
-    description: Option<String>,
     repeat_rule: Option<String>,
     weekday: Option<String>,
     start_time: Option<String>,
     end_time: Option<String>,
-    instagram_handle: Option<String>,
     cover: Option<Vec<u8>>,
 }
 
@@ -182,12 +184,10 @@ impl CreateSeriesForm {
             }
             let slot = match name.as_str() {
                 "name" => &mut form.name,
-                "description" => &mut form.description,
                 "repeat_rule" => &mut form.repeat_rule,
                 "weekday" => &mut form.weekday,
                 "start_time" => &mut form.start_time,
                 "end_time" => &mut form.end_time,
-                "instagram_handle" => &mut form.instagram_handle,
                 _ => continue,
             };
             let text = field
@@ -197,29 +197,6 @@ impl CreateSeriesForm {
             *slot = Some(text);
         }
         Ok(form)
-    }
-
-    /// The Instagram handle: `None` when the field was not sent, `Some(None)`
-    /// when it was sent empty (clears it). A leading '@' is dropped.
-    fn instagram_handle(&self) -> Result<Option<Option<String>>> {
-        let Some(raw) = self.instagram_handle.as_deref() else {
-            return Ok(None);
-        };
-        let handle = raw.trim();
-        let handle = handle.strip_prefix('@').unwrap_or(handle);
-        if handle.is_empty() {
-            return Ok(Some(None));
-        }
-        let valid = handle.len() <= 30
-            && handle
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '_');
-        if !valid {
-            return Err(AppError::BadRequest(
-                "Instagram handle may only use letters, digits, '.' and '_' (max 30)".to_string(),
-            ));
-        }
-        Ok(Some(Some(handle.to_string())))
     }
 
     /// The rhythm, or `None` for "No fixed rhythm" (`repeat_rule=none`).
@@ -232,7 +209,9 @@ impl CreateSeriesForm {
             .as_deref()
             .and_then(RepeatRule::parse)
             .ok_or_else(|| {
-                AppError::BadRequest("Repeats must be 'weekly', 'biweekly' or 'none'".to_string())
+                AppError::BadRequest(
+                    "Repeats must be 'weekly', 'biweekly', 'fourweekly' or 'none'".to_string(),
+                )
             })?;
         let weekday = self
             .weekday
@@ -255,9 +234,11 @@ impl CreateSeriesForm {
     }
 }
 
-/// POST /api/series — multipart: `name`, `description`, `repeat_rule`
-/// (`weekly` | `biweekly` | `none`), `weekday` (1-7, Monday first),
-/// `start_time`, `end_time` ("HH:MM"), and an optional `cover` image file.
+/// POST /api/series — multipart: `name`, `repeat_rule`
+/// (`weekly` | `biweekly` | `fourweekly` | `none`), `weekday` (1-7, Monday first),
+/// `start_time`, `end_time` ("HH:MM") and a `cover` image file (required).
+/// The Show starts with the owner's profile Instagram handles. A Show has no
+/// description (flow rev 57); old ones stay in the column, unused.
 /// With `none` (No fixed rhythm) the day and times are not needed: each
 /// episode is booked on a free date and time.
 pub async fn api_create_series(
@@ -272,42 +253,32 @@ pub async fn api_create_series(
     if name.is_empty() {
         return Err(AppError::BadRequest("Name is required".to_string()));
     }
-    let description = form
-        .description
-        .as_deref()
-        .map(str::trim)
-        .filter(|d| !d.is_empty());
     let rhythm = form.rhythm()?;
-    let instagram_handle = form.instagram_handle()?.flatten();
+    let Some(cover) = form.cover else {
+        return Err(AppError::BadRequest(
+            "A cover image is required".to_string(),
+        ));
+    };
 
-    let (id, slug) =
-        series::insert_series(&state.db, user.id, name, description, rhythm.as_ref()).await?;
-    if instagram_handle.is_some() {
-        sqlx::query("UPDATE show_templates SET instagram_handle = ? WHERE id = ?")
-            .bind(&instagram_handle)
-            .bind(id)
-            .execute(&state.db)
-            .await?;
-    }
+    let (id, slug) = series::insert_series(&state.db, user.id, name, None, rhythm.as_ref()).await?;
+    super::hosts::follow_host_handles(&state.db, id, user.id, true).await?;
 
-    if let Some(cover) = form.cover {
-        // Same storage as template covers. No series without its cover:
-        // remove the row again if the upload fails.
-        match storage::upload_template_cover(&state, id, cover).await {
-            Ok(key) => {
-                sqlx::query("UPDATE show_templates SET cover_key = ? WHERE id = ?")
-                    .bind(key)
-                    .bind(id)
-                    .execute(&state.db)
-                    .await?;
-            }
-            Err(e) => {
-                sqlx::query("DELETE FROM show_templates WHERE id = ?")
-                    .bind(id)
-                    .execute(&state.db)
-                    .await?;
-                return Err(e);
-            }
+    // Same storage as template covers. No series without its cover:
+    // remove the row again if the upload fails.
+    match storage::upload_template_cover(&state, id, cover).await {
+        Ok(key) => {
+            sqlx::query("UPDATE show_templates SET cover_key = ? WHERE id = ?")
+                .bind(key)
+                .bind(id)
+                .execute(&state.db)
+                .await?;
+        }
+        Err(e) => {
+            sqlx::query("DELETE FROM show_templates WHERE id = ?")
+                .bind(id)
+                .execute(&state.db)
+                .await?;
+            return Err(e);
         }
     }
 
@@ -332,38 +303,113 @@ pub async fn api_update_series(
     if name.is_empty() {
         return Err(AppError::BadRequest("Name is required".to_string()));
     }
-    let description = form
-        .description
-        .as_deref()
-        .map(str::trim)
-        .filter(|d| !d.is_empty());
     let rhythm = form.rhythm()?;
-    let instagram_handle = form
-        .instagram_handle()?
-        .unwrap_or_else(|| row.instagram_handle.clone());
     let cover_key = match form.cover {
         Some(cover) => Some(storage::upload_template_cover(&state, row.id, cover).await?),
         None => row.cover_key.clone(),
     };
 
     sqlx::query(
-        "UPDATE show_templates SET name = ?, description = ?, cover_key = ?, repeat_rule = ?, \
-         weekday = ?, start_time = ?, end_time = ?, instagram_handle = ? WHERE id = ?",
+        "UPDATE show_templates SET name = ?, cover_key = ?, repeat_rule = ?, \
+         weekday = ?, start_time = ?, end_time = ? WHERE id = ?",
     )
     .bind(name)
-    .bind(description)
     .bind(cover_key)
     .bind(rhythm.as_ref().map(|r| r.repeat_rule.as_str()))
     .bind(rhythm.as_ref().map(|r| r.weekday))
     .bind(rhythm.as_ref().map(|r| r.start_time.as_str()))
     .bind(rhythm.as_ref().map(|r| r.end_time.as_str()))
-    .bind(instagram_handle)
     .bind(row.id)
     .execute(&state.db)
     .await?;
 
     let row = load_hosted_series(&state, user.id, &slug).await?;
     Ok(Json(series_item(&state, row).await?))
+}
+
+#[derive(Deserialize)]
+pub struct InstagramRequest {
+    handles: Vec<String>,
+}
+
+/// PUT /api/series/:slug/instagram — the owner, a co-host or an admin sets the
+/// Show's Instagram handles (Social media card of its episodes). "@", spaces
+/// and duplicates are dropped; at most [`MAX_SHOW_HANDLES`]. Returns the list.
+pub async fn api_set_series_instagram(
+    State(state): State<Arc<AppState>>,
+    Path(slug): Path<String>,
+    headers: HeaderMap,
+    Json(req): Json<InstagramRequest>,
+) -> Result<impl IntoResponse> {
+    let user = require_show_creator(&state, &headers).await?;
+    let row = load_series_by_slug(&state, &slug).await?;
+    if !may_book(&state, &row, &user).await? {
+        return Err(AppError::Forbidden(
+            "Only the Show's hosts can change its Instagram handles".to_string(),
+        ));
+    }
+    let list = announcements::clean_handles(&req.handles).map_err(AppError::BadRequest)?;
+    if list.len() > MAX_SHOW_HANDLES {
+        return Err(AppError::BadRequest(format!(
+            "A Show can have at most {MAX_SHOW_HANDLES} Instagram handles"
+        )));
+    }
+    sqlx::query("UPDATE show_templates SET instagram_handles = ? WHERE id = ?")
+        .bind(serde_json::to_string(&list).unwrap_or_default())
+        .bind(row.id)
+        .execute(&state.db)
+        .await?;
+    Ok(Json(list))
+}
+
+/// DELETE /api/series/:slug — the owner (or an admin) deletes a Show with all
+/// its episodes, past ones too. Refused while one of them is on air. Recording
+/// files in R2 and tracks on SoundCloud stay.
+pub async fn api_delete_series(
+    State(state): State<Arc<AppState>>,
+    Path(slug): Path<String>,
+    headers: HeaderMap,
+) -> Result<impl IntoResponse> {
+    let user = require_show_creator(&state, &headers).await?;
+    let row = load_series_by_slug(&state, &slug).await?;
+    if !(user.role_enum().can_access_admin() || row.owner_user_id == user.id) {
+        return Err(AppError::Forbidden(
+            "Only the Show's owner can delete it".to_string(),
+        ));
+    }
+    let episodes: Vec<i64> = sqlx::query_scalar("SELECT id FROM shows WHERE template_id = ?")
+        .bind(row.id)
+        .fetch_all(&state.db)
+        .await?;
+    if on_air_show_id(&state)
+        .await
+        .is_some_and(|id| episodes.contains(&id))
+    {
+        return Err(AppError::Conflict(
+            "An episode of this Show is on air.".to_string(),
+        ));
+    }
+
+    // Episodes first: `shows.template_id` is ON DELETE SET NULL, so deleting
+    // only the series would leave its episodes behind without a Show.
+    let mut tx = state.db.begin().await?;
+    sqlx::query("DELETE FROM shows WHERE template_id = ?")
+        .bind(row.id)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("DELETE FROM show_templates WHERE id = ?")
+        .bind(row.id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+
+    // Covers may not exist; a failed delete only leaves an unused image.
+    // shortcut: the Show's own cover (`templates/<id>/cover.png`) stays in R2;
+    // delete it too when unused R2 objects start to matter.
+    for id in episodes {
+        let _ = storage::delete_show_cover(&state, id).await;
+    }
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// A series by slug that `user_id` owns or co-hosts; any other is 404.

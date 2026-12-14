@@ -32,7 +32,6 @@ const BRUNCHTIME: Series = {
   id: 3,
   slug: 'brunchtime',
   name: 'Brunchtime',
-  description: null,
   cover_url: null,
   rhythm: { repeat_rule: 'weekly', weekday: 7, start_time: '12:00', end_time: '14:00' },
   rhythm_line: 'Sundays · 12:00–14:00',
@@ -175,7 +174,8 @@ async function mount(component: Component, role: User['role'], path = '/'): Prom
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
-      { path: '/', component },
+      // Named like the app route, so the nav shows its help button (?).
+      { path: '/', name: 'shows', component },
       { path: '/login', component },
       { path: '/dashboard', component: stub('Dashboard screen') },
       { path: '/schedule', component: stub('Schedule screen') },
@@ -343,30 +343,36 @@ describe('My Shows', () => {
     mySeries = [
       {
         ...BRUNCHTIME,
-        description: 'Sunday brunch sounds, every week from 12:00.',
-        instagram_handle: 'brunchtime',
+        instagram_handles: ['brunchtime'],
+        hosts: [
+          { user_id: 1, username: 'lena', role: 'owner', photo_srcset: '/api/img/lena 64w' },
+          { user_id: 2, username: 'jonas', role: 'cohost' },
+        ],
       },
     ];
     const router = await mount(HostMyShowsPage, 'host');
     await vi.waitFor(() => expect(root.querySelectorAll('.my-show-card')).toHaveLength(1));
     expect(root.querySelector('h1')?.textContent).toBe('My Show');
-    expect(root.querySelector('.show-grid')).toBeNull();
+    // One Show sits in the same half-width grid cell as one of two (flow rev 66).
+    expect(root.querySelectorAll('.show-grid > .my-show-card.compact')).toHaveLength(1);
     const card = root.querySelector('.my-show-card')!;
     expect(card.querySelector('h2')?.textContent?.trim()).toBe('Brunchtime');
-    expect(card.querySelector('.description')?.textContent).toBe(
-      'Sunday brunch sounds, every week from 12:00.'
-    );
+    // A Show has no description (flow rev 57).
+    expect(card.querySelector('.description')).toBeNull();
     expect(facts(card)).toEqual([
       'Next episode | So 04.01. · 12:00–14:00',
       'Rhythm | Every week · Sundays · 12:00–14:00',
-      'Instagram | @brunchtime',
+      'Hosts | lena, jonas',
     ]);
+    // Owner first, each host with photo or first letter; no Instagram row (flow rev 72).
+    expect(card.querySelectorAll('.hosts .host-avatar')).toHaveLength(2);
+    expect(card.querySelector('.hosts img.host-avatar')?.getAttribute('srcset')).toBe(
+      '/api/img/lena 64w'
+    );
+    expect(card.textContent).not.toContain('@brunchtime');
     expect(card.textContent).not.toContain('Read only');
     expect(card.querySelectorAll('input, select, textarea')).toHaveLength(0);
-    expect(cardButtons(card)).toEqual([
-      { text: 'Book Slot', primary: false },
-      { text: 'Edit', primary: false },
-    ]);
+    expect(cardButtons(card)).toEqual([{ text: 'Book Slot', primary: false }]);
     expect(card.querySelector('.name-link')?.getAttribute('href')).toBe('/shows/brunchtime');
     const text = root.textContent ?? '';
     for (const absent of ['UNHEARD', 'Episodes', 'Upcoming', 'Free slots']) {
@@ -381,7 +387,7 @@ describe('My Shows', () => {
     await mount(HostMyShowsPage, 'host');
     await vi.waitFor(() => expect(root.querySelectorAll('.my-show-card')).toHaveLength(2));
     expect(root.querySelector('h1')?.textContent).toBe('Your shows');
-    const cards = [...root.querySelectorAll('.show-grid > .my-show-card')];
+    const cards = [...root.querySelectorAll('.show-grid > .my-show-card.compact')];
     expect(cards.map((c) => c.querySelector('.name-link')?.getAttribute('href'))).toEqual([
       '/shows/brunchtime',
       '/shows/night',
@@ -390,18 +396,15 @@ describe('My Shows', () => {
     expect(facts(cards[0])).toEqual([
       'Next episode | So 04.01. · 12:00–14:00',
       'Rhythm | Every week · Sundays · 12:00–14:00',
-      'Instagram | Not set',
+      'Hosts | None',
     ]);
     expect(facts(cards[1])).toEqual([
       'Next episode | None booked',
       'Rhythm | No fixed rhythm',
-      'Instagram | Not set',
+      'Hosts | None',
     ]);
     for (const card of cards) {
-      expect(cardButtons(card)).toEqual([
-        { text: 'Book Slot', primary: false },
-        { text: 'Edit', primary: false },
-      ]);
+      expect(cardButtons(card)).toEqual([{ text: 'Book Slot', primary: false }]);
     }
   });
 

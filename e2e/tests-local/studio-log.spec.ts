@@ -93,7 +93,7 @@ test("another host sees the saved soundcheck and live panel, read-only", async (
 
   await page.request.get(`${MOCK}/mock/viewer/2`);
   await other.reload();
-  await other.getByRole("tab", { name: /Show time/ }).click();
+  await other.getByRole("tab", { name: /On air/ }).click();
   await expect(other.locator(".on-air .onair-badge")).toHaveText("Aired");
   await expect(other.locator(".on-air")).toContainText(`Input ${input}`);
   await other.screenshot({

@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
-import { useRouter } from 'vue-router';
 import { BaseButton } from '@shared/components';
 import {
   recordingEditApi,
@@ -9,19 +8,22 @@ import {
   type RecordingEditState,
   type RecordingFile,
   type ShowDetail,
+  type SoundCloudTrackPreview,
 } from '../api';
-import { inSlot, postTime, slotState, type SlotReading } from '../promotion';
+import { postTime } from '../promotion';
 import { span } from './recording-editor/edit';
 import RecordingPlayer from './recording-editor/RecordingPlayer.vue';
 import SnippetEditor from './recording-editor/SnippetEditor.vue';
 import EpisodeCard from './episode/EpisodeCard.vue';
 import EpisodeIcon from './episode/EpisodeIcon.vue';
+import ImageCropDialog from './ImageCropDialog.vue';
 import type { EpisodePhase, Status, StepState } from './episode/phase';
 import type { RecordingPill } from './episode/useEpisode';
 
 // Recording & SoundCloud card of the episode page (step 4, the Recording tab).
-// Design option C (#1082): a player on top, then three rows, one open at a time:
-// File (show recording or own file; both can be edited), SoundCloud (the track,
+// Design option C (#1082): three rows, one open at a time: File (two tabs, the
+// show recording and an own file, each with its waveform; both can be edited;
+// Continue opens SoundCloud), SoundCloud (the track,
 // which file it has, private or public) and Instagram (the post-announcement
 // waits for a public track; the snippets for it, flow `episode-recording-instagram`). A picked own file uploads at once and becomes the
 // file for SoundCloud. Only an admin upload starts SoundCloud on its own. The
@@ -39,11 +41,8 @@ const props = defineProps<{
   soundcloudOff?: boolean;
   /** Another host's episode: status and public links only. */
   readOnly?: boolean;
-  /** The episode's announcements, for the post-announcement's time. */
-  announcements?: SlotReading[];
 }>();
 const emit = defineEmits<{ uploaded: []; changed: []; social: [] }>();
-const router = useRouter();
 
 type Row = 'file' | 'soundcloud' | 'instagram';
 
@@ -119,33 +118,7 @@ const appliedEdit = computed(() =>
     ? (editState.value?.edit ?? null)
     : null
 );
-const editPart = computed(() => {
-  switch (s.value.recording_edit_status) {
-    case 'rendering':
-      return 'making the edited file…';
-    case 'failed':
-      return 'edit failed';
-    case 'done':
-      return editedUrl.value ? `edited · ${span(s.value.recording_edited_seconds ?? 0)}` : null;
-    case 'draft':
-      return editedUrl.value ? 'edit not applied yet' : null;
-    default:
-      return null;
-  }
-});
-const showLength = computed(() => {
-  const ms = s.value.latest_recording?.duration_ms;
-  if (ms) return span(ms / 1000);
-  const set = prerecorded.value ? s.value.prerecorded_duration_secs : null;
-  return set ? span(set) : null;
-});
-
-const playerTitle = computed(() => {
-  const name = picked.value === 'own' ? `Own file · ${ownName.value}` : 'Show recording';
-  return appliedEdit.value
-    ? `${name} · edited · ${span(s.value.recording_edited_seconds ?? 0)}`
-    : name;
-});
+const playerTitle = computed(() => (picked.value === 'own' ? 'Own file' : 'Show recording'));
 const downloads = computed(() => {
   const main = s.value.recording_download_url ?? editedUrl.value ?? rawUrl.value;
   const original =
@@ -155,54 +128,67 @@ const downloads = computed(() => {
     ...(original && original !== main ? [{ label: 'Download original', url: original }] : []),
   ];
 });
-/** Why the player has no waveform after the show. */
-const playerMessage = computed(() => {
-  if (props.readOnly || hasFile.value) return null;
-  if (uploading.value) return progress.value || 'Uploading…';
-  if (!post.value) return null;
-  if (picked.value === 'own') return 'No own file yet. Upload one under File.';
+
+// ---- File tabs --------------------------------------------------------------
+
+const TABS: { id: RecordingFile; label: string; icon: string }[] = [
+  {
+    id: 'show',
+    label: 'Show recording',
+    icon: 'M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM19 11a7 7 0 0 1-14 0M12 18v3',
+  },
+  { id: 'own', label: 'Own file', icon: 'M12 16V4M7 9l5-5 5 5M5 20h14' },
+];
+/** The open tab is the picked file. Without a usable show recording it opens on Own file. */
+const fileTab = ref<RecordingFile>(
+  picked.value === 'show' && showRec.value === 'failed' && !ownName.value ? 'own' : picked.value
+);
+watch(picked, (file) => (fileTab.value = file));
+const tabHasFile = computed(() =>
+  fileTab.value === 'show' ? showRec.value === 'ok' : !!ownName.value
+);
+/** The waveform is the picked file's, so it shows on the picked tab only. */
+const tabPlayer = computed(() => !!fileKey.value && picked.value === fileTab.value);
+const tabId = (file: RecordingFile) => `${rowId('file')}-tab-${file}`;
+
+/** A click on a tab picks its file once the file is there. */
+async function openTab(file: RecordingFile) {
+  fileTab.value = file;
+  if (!tabHasFile.value || file === picked.value) return;
+  if (!(await pick(file))) fileTab.value = picked.value;
+}
+
+/** Why the Show recording tab has no waveform. */
+const showMessage = computed(() => {
+  if (tabHasFile.value) return 'Loading the show recording…';
+  if (!post.value)
+    return s.value.on_air
+      ? 'Recording now. The waveform shows up after the show.'
+      : 'The recording starts when you go live.';
   if (showRec.value === 'processing')
     return 'Processing the recording. The waveform shows up when it is ready.';
   // Says why, e.g. "No usable recording · Shorter than 1 minute."
-  return `${recordingLine.value.replace(/\.?$/, '.')} Upload your own file under File.`;
+  return `${recordingLine.value.replace(/\.?$/, '.')} Upload your own file under Own file.`;
 });
 
-const fileSummary = computed(() => {
-  if (uploading.value) return `Own file · ${progress.value || 'uploading…'}`;
-  if (picked.value === 'own') {
-    return ['Own file', ownName.value, editPart.value].filter(Boolean).join(' · ');
-  }
-  switch (showRec.value) {
-    case 'none':
-      return s.value.on_air
-        ? 'Show recording · recording now'
-        : 'Show recording · starts when you go live';
-    case 'processing':
-      return 'Show recording · processing';
-    case 'failed':
-      return ownName.value
-        ? 'No usable show recording'
-        : 'No usable show recording · upload your own file';
-    default:
-      return ['Show recording', editPart.value ?? showLength.value].filter(Boolean).join(' · ');
-  }
-});
-const fileWarn = computed(() => showRec.value === 'failed' && picked.value === 'show');
 const editNote = computed(() =>
   s.value.recording_edit_status === 'failed'
     ? 'Edit failed. Open Edit recording to try again.'
     : null
 );
 
-async function pick(file: RecordingFile) {
-  if (file === picked.value || picking.value) return;
+async function pick(file: RecordingFile): Promise<boolean> {
+  if (file === picked.value) return true;
+  if (picking.value) return false;
   picking.value = true;
   error.value = null;
   try {
     await recordingEditApi.setSource(s.value.id, file);
     emit('changed');
+    return true;
   } catch (e) {
     error.value = e instanceof Error ? e.message : 'Could not pick the file';
+    return false;
   } finally {
     picking.value = false;
   }
@@ -234,18 +220,6 @@ const uploadedText = computed(() => {
   const at = s.value.soundcloud_uploaded_at;
   return at && !trackUrl.value ? postTime(at.replace(' ', 'T') + 'Z') : null;
 });
-const scRest = computed(() => {
-  const parts = [scFile.value, uploadedText.value].filter(Boolean);
-  return parts.length ? ` · ${parts.join(' · ')}` : '';
-});
-const scSummary = computed(() => {
-  if (sending.value) return 'Uploading to SoundCloud…';
-  if (hasFile.value) return 'No track yet';
-  if (!post.value) return 'After the show';
-  if (picked.value === 'show' && showRec.value === 'processing')
-    return 'After the recording is ready';
-  return 'Needs a file first';
-});
 const canSend = computed(() => !props.readOnly && hasFile.value);
 
 async function sendToSoundCloud() {
@@ -271,8 +245,9 @@ async function sendToSoundCloud() {
   }
 }
 
-async function setPublic(makePublic: boolean) {
-  if (makePublic === isPublic.value) return;
+/** True when the track has that privacy now. */
+async function setPublic(makePublic: boolean): Promise<boolean> {
+  if (makePublic === isPublic.value) return true;
   chosen.value = 'soundcloud';
   switching.value = true;
   error.value = null;
@@ -280,37 +255,182 @@ async function setPublic(makePublic: boolean) {
     const result = await showsApi.setSoundCloudPrivacy(s.value.id, makePublic);
     if (!result.success) {
       error.value = result.error || 'SoundCloud did not change the track';
-      return;
+      return false;
     }
     publicNow.value = makePublic;
     // A private track has a secret link, so the link changes with the sharing.
     if (trackUrl.value && result.track_url) trackUrl.value = result.track_url;
     emit('changed');
+    return true;
   } catch (e) {
     error.value = e instanceof Error ? e.message : 'Could not change the track on SoundCloud';
+    return false;
   } finally {
     switching.value = false;
   }
 }
 
-// ---- Instagram ------------------------------------------------------------
+// The track as SoundCloud has it (title, description), read when the row
+// opens and again when the link changes (privacy, a new upload).
+const track = ref<SoundCloudTrackPreview | null>(null);
+const trackState = ref<'loading' | 'ok' | 'failed'>('loading');
+let trackLoad = 0;
+async function loadTrack() {
+  const id = ++trackLoad;
+  trackState.value = 'loading';
+  try {
+    const result = await showsApi.soundCloudTrack(s.value.id);
+    if (id !== trackLoad) return;
+    track.value = result;
+    trackState.value = 'ok';
+    // A new track opens in edit mode until the host saves it once.
+    if (!result.saved && !editing.value && !props.readOnly) startEdit();
+  } catch {
+    if (id === trackLoad) trackState.value = 'failed';
+  }
+}
 
-const igSummary = computed(() => {
-  if (!post.value) return 'Goes out after the show, once the track is public';
-  if (!isPublic.value || !link.value) return 'Post-announcement waits for a public track';
-  // Its time, like the Social media card. Going public books no time: the host books it.
-  const list = props.announcements ?? [];
-  return inSlot(list, 'post')
-    ? `Post-announcement: ${slotState(list, 'post')}`
-    : 'Post-announcement not set up';
-});
+/** "Uploaded So 25.10. · 14:20 · Show recording, edited (1:47:40)" */
+const scMeta = computed(() =>
+  [uploadedText.value && `Uploaded ${uploadedText.value}`, scFileLong.value]
+    .filter(Boolean)
+    .join(' · ')
+);
+
+/** SoundCloud's tag list (`moafunk "deep house"`) as "#moafunk #deep house". */
+const tagsLine = computed(() =>
+  [...(track.value?.tag_list ?? '').matchAll(/"([^"]+)"|(\S+)/g)]
+    .map((m) => `#${m[1] ?? m[2]}`)
+    .join(' ')
+);
+
+// The track's details are read only; Edit makes them text fields, Save changes
+// the track on SoundCloud and makes them read only again.
+const editing = ref(false);
+const draftTitle = ref('');
+const draftGenre = ref('');
+const draftTags = ref('');
+const draftDescription = ref('');
+const draftPublic = ref(false);
+const savingText = ref(false);
+/** The privacy the switch shows: the picked one in edit mode. */
+const shownPublic = computed(() => (editing.value ? draftPublic.value : isPublic.value));
+function startEdit() {
+  draftTitle.value = track.value?.title ?? '';
+  draftGenre.value = track.value?.genre ?? '';
+  draftTags.value = track.value?.tag_list ?? '';
+  draftDescription.value = track.value?.description ?? '';
+  draftPublic.value = isPublic.value;
+  setDraftArt(null);
+  editing.value = true;
+}
+function cancelEdit() {
+  setDraftArt(null);
+  editing.value = false;
+}
+
+// A new cover for the SoundCloud track only (the episode image stays). It shows
+// at once and goes to SoundCloud on Save.
+const artInput = ref<HTMLInputElement | null>(null);
+const cropDialog = ref<InstanceType<typeof ImageCropDialog> | null>(null);
+const draftArt = ref<File | null>(null);
+const draftArtUrl = ref<string | null>(null);
+function setDraftArt(file: File | null) {
+  if (draftArtUrl.value) URL.revokeObjectURL(draftArtUrl.value);
+  draftArt.value = file;
+  draftArtUrl.value = file ? URL.createObjectURL(file) : null;
+}
+async function pickArt(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = '';
+  if (!file) return;
+  if (!['image/png', 'image/jpeg'].includes(file.type)) {
+    error.value = 'The cover must be a PNG or JPEG.';
+    return;
+  }
+  error.value = null;
+  const picked = await cropDialog.value?.crop(file, 1);
+  if (picked) setDraftArt(picked);
+}
+onBeforeUnmount(() => setDraftArt(null));
+async function saveEdit() {
+  // Without a loaded track only the privacy is editable.
+  const t = track.value;
+  const next = {
+    title: draftTitle.value.trim(),
+    genre: draftGenre.value.trim(),
+    // "#house" is a tag "house" on SoundCloud.
+    tag_list: draftTags.value.replace(/(^|\s|")#/g, '$1').trim(),
+    description: draftDescription.value.trimEnd(),
+  };
+  const changed =
+    t &&
+    (!t.saved ||
+      next.title !== (t.title ?? '') ||
+      next.genre !== (t.genre ?? '') ||
+      next.tag_list !== (t.tag_list ?? '') ||
+      next.description !== (t.description ?? ''));
+  if (t && changed) {
+    savingText.value = true;
+    error.value = null;
+    try {
+      await showsApi.setSoundCloudTrackDetails(s.value.id, next);
+      track.value = { ...t, ...next, saved: true };
+    } catch (e) {
+      error.value = e instanceof Error ? e.message : 'Could not change the track on SoundCloud';
+      return;
+    } finally {
+      savingText.value = false;
+    }
+  }
+  if (draftArt.value) {
+    savingText.value = true;
+    error.value = null;
+    try {
+      const result = await showsApi.setSoundCloudArtwork(s.value.id, draftArt.value);
+      if (track.value && result.artwork_url) {
+        track.value = { ...track.value, artwork_url: result.artwork_url };
+        setDraftArt(null);
+      } else {
+        // SoundCloud sent no new link: the picked picture stays as the preview.
+        draftArt.value = null;
+      }
+    } catch (e) {
+      error.value = e instanceof Error ? e.message : 'Could not change the cover on SoundCloud';
+      return;
+    } finally {
+      savingText.value = false;
+    }
+  }
+  if (await setPublic(draftPublic.value)) editing.value = false;
+}
+
+/** The track's cover: a picked new one, SoundCloud's, else the episode image. */
+const art = computed(
+  () =>
+    draftArtUrl.value ??
+    track.value?.artwork_url ??
+    props.show.series_cover_url ??
+    props.show.cover_url ??
+    null
+);
+const artSrcset = computed(() =>
+  draftArtUrl.value || track.value?.artwork_url
+    ? undefined
+    : ((props.show.series_cover_url ? props.show.series_cover_srcset : props.show.cover_srcset) ??
+      undefined)
+);
+
+// ---- Instagram ------------------------------------------------------------
 
 // ---- Rows -----------------------------------------------------------------
 
 /** The row with the next step, until the host opens or closes one. */
 const autoOpen = computed<Row | null>(() => {
   if (props.readOnly) return null;
-  if (!hasFile.value) return post.value && showRec.value === 'failed' ? 'file' : null;
+  // After the show without a file, File says why (processing, no usable recording).
+  if (!hasFile.value) return post.value ? 'file' : null;
   return link.value && isPublic.value ? 'instagram' : 'soundcloud';
 });
 const chosen = ref<Row | 'none' | null>(null);
@@ -321,6 +441,14 @@ function toggle(row: Row) {
   chosen.value = open.value === row ? 'none' : row;
 }
 const rowId = (row: Row) => `rec-${s.value.id}-${row}`;
+
+watch(
+  () => (open.value === 'soundcloud' && link.value ? `${s.value.id} ${link.value}` : null),
+  (key) => {
+    if (key) void loadTrack();
+  },
+  { immediate: true }
+);
 
 // ---- Status, upload, publish ----------------------------------------------
 
@@ -371,10 +499,13 @@ const lead = computed(() => {
   return 'The recording starts when you go live. After the show it goes to SoundCloud as a private track.';
 });
 
-async function upload(event: Event) {
-  const input = event.target as HTMLInputElement;
-  const file = input.files?.[0];
-  if (!file) return;
+async function uploadFile(file: File) {
+  if (uploading.value) return;
+  // The file dialog only offers these; a dropped file can be anything.
+  if (!/\.(mp3|wav)$/i.test(file.name)) {
+    error.value = 'Only MP3 or WAV files.';
+    return;
+  }
   uploading.value = true;
   error.value = null;
   try {
@@ -387,8 +518,21 @@ async function upload(event: Event) {
   } finally {
     uploading.value = false;
     progress.value = '';
-    input.value = '';
   }
+}
+
+async function upload(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  if (file) await uploadFile(file);
+  input.value = '';
+}
+
+const dragging = ref(false);
+function drop(event: DragEvent) {
+  dragging.value = false;
+  const file = event.dataTransfer?.files?.[0];
+  if (file) void uploadFile(file);
 }
 
 /** Close the episode; the server waits for the final recording (processing). */
@@ -407,14 +551,7 @@ async function publish() {
 </script>
 
 <template>
-  <EpisodeCard
-    title="Recording & SoundCloud"
-    short="Recording"
-    :step="4"
-    :state="state"
-    :status="status"
-    class="recording"
-  >
+  <EpisodeCard title="Recording" :step="3" :state="state" :status="status" class="recording">
     <template #icon><EpisodeIcon name="cloud" /></template>
 
     <p v-if="lead" class="ep-lead">{{ lead }}</p>
@@ -438,22 +575,6 @@ async function publish() {
     </dl>
 
     <template v-else>
-      <RecordingPlayer
-        v-if="fileKey"
-        :show-id="show.id"
-        :file-key="fileKey"
-        :title="playerTitle"
-        :src="appliedEdit ? editedUrl : rawUrl"
-        :edit="appliedEdit"
-        :downloads="downloads"
-      />
-      <div v-else-if="playerMessage" class="rec-msg">
-        <p :class="{ warn: showRec === 'failed' && picked === 'show' }">{{ playerMessage }}</p>
-        <span v-if="showRec === 'processing' || uploading" class="rec-busy" aria-hidden="true"
-          ><span></span
-        ></span>
-      </div>
-
       <p v-if="soundcloudOff" class="notice">SoundCloud is temporarily not available.</p>
       <p v-if="error" class="field-error" role="alert">{{ error }}</p>
       <input
@@ -488,57 +609,97 @@ async function publish() {
               <circle cx="18" cy="16" r="3" />
             </svg>
             <span class="rec-name">{{ 'File ' }}</span>
-            <span :class="['rec-sum', { warn: fileWarn }]">{{ fileSummary }}</span>
             <EpisodeIcon name="down" :size="18" class="rec-chev" />
           </button>
         </div>
-        <div v-if="open === 'file'" :id="rowId('file')" class="rec-detail">
-          <span class="rec-label">This file goes to SoundCloud</span>
-          <label class="rec-choice">
-            <input
-              type="radio"
-              name="rec-file"
-              :checked="picked === 'show'"
-              :disabled="showRec !== 'ok' || picking"
-              @change="pick('show')"
-            />
-            Show recording
-          </label>
-          <p class="rec-help">
-            {{
-              showRec === 'failed'
-                ? 'There is no usable recording from the show.'
-                : 'Recorded on air.'
-            }}
-          </p>
-          <label class="rec-choice">
-            <input
-              type="radio"
-              name="rec-file"
-              :checked="picked === 'own'"
-              :disabled="!ownName || picking"
-              @change="pick('own')"
-            />
-            Own file
-          </label>
-          <p class="rec-help">
-            {{
-              ownName
-                ? `${ownName}. It goes to SoundCloud as it is, or with its edit.`
-                : 'A finished mix from you, MP3 or WAV. It uploads to our storage first.'
-            }}
-          </p>
-          <p v-if="editNote" class="rec-help bad">{{ editNote }}</p>
-          <div class="rec-actions">
-            <BaseButton
-              v-if="hasFile"
-              variant="secondary"
-              @click="router.push(`/shows/${show.id}/edit-recording`)"
-              >Edit recording</BaseButton
+        <div v-if="open === 'file'" :id="rowId('file')" class="rec-detail file">
+          <div class="rec-tabs" role="tablist" aria-label="File for SoundCloud">
+            <button
+              v-for="t in TABS"
+              :id="tabId(t.id)"
+              :key="t.id"
+              type="button"
+              role="tab"
+              :aria-selected="fileTab === t.id"
+              :aria-controls="`${rowId('file')}-panel`"
+              :class="{ on: fileTab === t.id }"
+              :disabled="picking || uploading"
+              @click="openTab(t.id)"
             >
-            <BaseButton variant="secondary" :loading="uploading" @click="fileInput?.click()">{{
-              ownName ? 'Replace file' : 'Choose file'
-            }}</BaseButton>
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2.2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path :d="t.icon" />
+              </svg>
+              {{ t.label }}
+            </button>
+          </div>
+          <div
+            :id="`${rowId('file')}-panel`"
+            class="rec-panel"
+            role="tabpanel"
+            :aria-labelledby="tabId(fileTab)"
+          >
+            <RecordingPlayer
+              v-if="tabPlayer"
+              :show-id="show.id"
+              :file-key="fileKey"
+              :title="playerTitle"
+              :src="appliedEdit ? editedUrl : rawUrl"
+              :edit="appliedEdit"
+              :downloads="downloads"
+              :edit-to="`/shows/${show.id}/edit-recording`"
+            />
+            <div v-else-if="fileTab === 'show'" class="rec-msg">
+              <p :class="{ warn: showRec === 'failed' }">{{ showMessage }}</p>
+              <span
+                v-if="showRec === 'processing' || tabHasFile"
+                class="rec-busy"
+                aria-hidden="true"
+                ><span></span
+              ></span>
+            </div>
+            <div v-else-if="ownName" class="rec-msg">
+              <p>{{ `Loading ${ownName}…` }}</p>
+              <span class="rec-busy" aria-hidden="true"><span></span></span>
+            </div>
+            <template v-else>
+              <p v-if="showRec === 'failed'" class="rec-why">
+                {{ recordingLine.replace(/\.?$/, '.') }}
+              </p>
+              <!-- The whole field opens the file dialog; Choose file is its keyboard way in. -->
+              <div
+                :class="['rec-drop', { over: dragging }]"
+                @dragover.prevent="dragging = true"
+                @dragleave="dragging = false"
+                @drop.prevent="drop"
+                @click="fileInput?.click()"
+              >
+                <p>{{ uploading ? progress || 'Uploading…' : 'Drop an MP3 or WAV here' }}</p>
+                <span v-if="uploading" class="rec-busy" aria-hidden="true"><span></span></span>
+                <BaseButton v-else variant="secondary">Choose file</BaseButton>
+                <p class="rec-help">A finished mix from you. It uploads to our storage first.</p>
+              </div>
+            </template>
+            <p v-if="tabPlayer && editNote" class="rec-help bad">{{ editNote }}</p>
+          </div>
+          <div class="rec-foot">
+            <BaseButton
+              v-if="fileTab === 'own' && ownName"
+              variant="secondary"
+              :loading="uploading"
+              @click="fileInput?.click()"
+              >Replace file</BaseButton
+            >
+            <BaseButton :disabled="!tabPlayer" @click="chosen = 'soundcloud'">Continue</BaseButton>
           </div>
         </div>
 
@@ -556,13 +717,6 @@ async function publish() {
               <path d="M16.5 8a5 5 0 0 1 5 4.6 2.6 2.6 0 0 1-1 4.4h-3.5" />
             </svg>
             <span class="rec-name">{{ 'SoundCloud ' }}</span>
-            <span v-if="link" class="rec-sum"
-              ><span :class="['rec-vis', isPublic ? 'pub' : 'priv']">{{
-                isPublic ? 'Public' : 'Private'
-              }}</span
-              >{{ scRest }}<span v-if="stale" class="rec-older">{{ ' · older file' }}</span></span
-            >
-            <span v-else class="rec-sum">{{ scSummary }}</span>
             <EpisodeIcon name="down" :size="18" class="rec-chev" />
           </button>
           <BaseButton
@@ -575,56 +729,172 @@ async function publish() {
             >Upload to SoundCloud</BaseButton
           >
         </div>
-        <div v-if="open === 'soundcloud'" :id="rowId('soundcloud')" class="rec-detail">
-          <template v-if="link">
-            <dl class="ep-kv">
-              <div v-if="scFileLong">
-                <dt>File</dt>
-                <dd>{{ scFileLong }}</dd>
-              </div>
-              <div v-if="uploadedText">
-                <dt>Uploaded</dt>
-                <dd>{{ uploadedText }}</dd>
-              </div>
-            </dl>
-            <a :href="link" target="_blank" rel="noopener" class="rec-link">Open on SoundCloud</a>
-            <div class="rec-seg" role="group" aria-label="Who can listen">
-              <button
-                type="button"
-                :aria-pressed="!isPublic"
-                :disabled="switching || sending || soundcloudOff"
-                @click="setPublic(false)"
-              >
-                Private
-              </button>
-              <button
-                type="button"
-                :aria-pressed="isPublic"
-                :disabled="switching || sending || soundcloudOff"
-                @click="setPublic(true)"
-              >
-                Public
-              </button>
+        <div v-if="open === 'soundcloud'" :id="rowId('soundcloud')" class="rec-detail sc">
+          <!-- One column: the track as it is on SoundCloud, its cover on top. -->
+          <div v-if="link" class="sc-col">
+            <p class="sc-meta">
+              <span>{{ scMeta }}</span>
+              <template v-if="stale">
+                <span class="sc-warn">Older file</span>
+                <button
+                  type="button"
+                  class="sc-small"
+                  :disabled="sending || switching || editing || soundcloudOff"
+                  @click="sendToSoundCloud"
+                >
+                  {{ sending ? 'Uploading…' : 'Re-upload' }}
+                </button>
+              </template>
+            </p>
+            <div class="sc-art">
+              <img
+                v-if="art"
+                class="sc-cover"
+                :src="art"
+                :srcset="artSrcset"
+                sizes="200px"
+                alt="Track cover"
+              />
+              <span v-else class="sc-cover none" aria-hidden="true">
+                <EpisodeIcon name="cloud" :size="40" />
+              </span>
+              <template v-if="editing">
+                <button
+                  type="button"
+                  class="sc-small sc-replace"
+                  :disabled="savingText || switching"
+                  @click="artInput?.click()"
+                >
+                  Replace image
+                </button>
+                <input
+                  ref="artInput"
+                  type="file"
+                  class="rec-file"
+                  accept="image/png,image/jpeg"
+                  aria-label="Track cover"
+                  @change="pickArt"
+                />
+              </template>
             </div>
+            <template v-if="!editing">
+              <p v-if="trackState !== 'ok' || !track" class="sc-note">
+                {{ trackState === 'loading' ? 'Loading the track…' : 'No preview right now.' }}
+              </p>
+              <dl v-else class="sc-fields">
+                <div>
+                  <dt>Title</dt>
+                  <dd>{{ track.title || 'None' }}</dd>
+                </div>
+                <div>
+                  <dt>Genre</dt>
+                  <dd :class="{ none: !track.genre }">{{ track.genre || 'None' }}</dd>
+                </div>
+                <div>
+                  <dt>Additional tags</dt>
+                  <dd :class="{ none: !tagsLine }">{{ tagsLine || 'None' }}</dd>
+                </div>
+                <div>
+                  <dt>Description</dt>
+                  <dd :class="['sc-desc', { none: !track.description }]">
+                    {{ track.description || 'None' }}
+                  </dd>
+                </div>
+              </dl>
+            </template>
+            <template v-else-if="track">
+              <label class="sc-field">
+                <span class="label">Title</span>
+                <input
+                  v-model="draftTitle"
+                  class="sc-input"
+                  type="text"
+                  required
+                  :disabled="savingText || switching"
+                />
+              </label>
+              <label class="sc-field">
+                <span class="label">Genre</span>
+                <input
+                  v-model="draftGenre"
+                  class="sc-input"
+                  type="text"
+                  :disabled="savingText || switching"
+                />
+              </label>
+              <label class="sc-field">
+                <span class="label">Additional tags</span>
+                <input
+                  v-model="draftTags"
+                  class="sc-input"
+                  type="text"
+                  :disabled="savingText || switching"
+                />
+                <span class="sc-hint"
+                  >Separate tags with spaces. Put a tag with spaces in quotes.</span
+                >
+              </label>
+              <label class="sc-field">
+                <span class="label">Description</span>
+                <textarea
+                  v-model="draftDescription"
+                  class="sc-input"
+                  rows="6"
+                  :disabled="savingText || switching"
+                ></textarea>
+              </label>
+            </template>
+            <!-- The same small switch read only and in edit mode; only edit mode can click it. -->
+            <div class="sc-field">
+              <span :id="`${rowId('soundcloud')}-privacy`" class="sc-sub">Privacy</span>
+              <span
+                class="sc-priv"
+                role="group"
+                :aria-labelledby="`${rowId('soundcloud')}-privacy`"
+              >
+                <button
+                  type="button"
+                  :class="['priv', { on: !shownPublic }]"
+                  :aria-pressed="!shownPublic"
+                  :disabled="!editing || savingText || switching"
+                  @click="draftPublic = false"
+                >
+                  Private
+                </button>
+                <button
+                  type="button"
+                  :class="['pub', { on: shownPublic }]"
+                  :aria-pressed="shownPublic"
+                  :disabled="!editing || savingText || switching"
+                  @click="draftPublic = true"
+                >
+                  Public
+                </button>
+              </span>
+            </div>
+            <div v-if="!editing" class="sc-acts">
+              <button
+                type="button"
+                class="sc-small"
+                :disabled="sending || soundcloudOff"
+                @click="startEdit"
+              >
+                Edit
+              </button>
+              <a :href="link" target="_blank" rel="noopener" class="sc-link">Open on SoundCloud</a>
+            </div>
+            <p v-if="stale" class="rec-help warn">
+              Re-upload makes a new private track and deletes the old one.
+            </p>
             <p class="rec-help">
               {{
-                isPublic
+                shownPublic
                   ? 'Everyone can listen. The post-announcement goes out at its time.'
                   : 'Only people with the secret link can listen.'
               }}
             </p>
-            <div v-if="stale" class="rec-stale">
-              <p>SoundCloud has an older file. Upload again sends the picked file.</p>
-              <BaseButton
-                variant="secondary"
-                :disabled="soundcloudOff"
-                :loading="sending"
-                @click="sendToSoundCloud"
-                >Upload again</BaseButton
-              >
-              <p class="rec-help">It makes a new private track and deletes the old one.</p>
-            </div>
-          </template>
+            <ImageCropDialog ref="cropDialog" title="Crop cover" />
+          </div>
           <p v-else class="rec-help">
             {{
               canSend
@@ -632,6 +902,22 @@ async function publish() {
                 : 'Upload works once there is a file.'
             }}
           </p>
+          <div class="rec-foot">
+            <span v-if="editing" class="sc-save">
+              <BaseButton variant="ghost" :disabled="savingText || switching" @click="cancelEdit"
+                >Cancel</BaseButton
+              >
+              <BaseButton
+                :loading="savingText || switching"
+                :disabled="soundcloudOff || (!!track && !draftTitle.trim())"
+                @click="saveEdit"
+                >Save</BaseButton
+              >
+            </span>
+            <BaseButton v-else variant="secondary" :disabled="!link" @click="chosen = 'instagram'"
+              >Continue</BaseButton
+            >
+          </div>
         </div>
 
         <!-- Instagram -->
@@ -648,22 +934,33 @@ async function publish() {
               <circle cx="12" cy="12" r="4" />
             </svg>
             <span class="rec-name">{{ 'Instagram ' }}</span>
-            <span :class="['rec-sum', { ok: isPublic && link }]">{{ igSummary }}</span>
             <EpisodeIcon name="down" :size="18" class="rec-chev" />
           </button>
         </div>
         <div v-if="open === 'instagram'" :id="rowId('instagram')" class="rec-detail">
-          <p class="rec-text">
-            The post-announcement goes out at its booked time once the SoundCloud track is public.
-            You set it up in step 1 Social media.
-          </p>
-          <p class="rec-help">
-            Snippets are up to 3 short clips from your set, 5 to 30 s each. They go into the post as
-            video slides after the image, so pick the moments that make people want to listen.
+          <p class="notice info">
+            <svg
+              class="info-icon"
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              aria-hidden="true"
+            >
+              <circle cx="12" cy="12" r="9" />
+              <path d="M12 11v6M12 7.5v.5" />
+            </svg>
+            <span
+              >Up to 3 snippets of 5–30 s. They go into the post as video slides after the
+              image.</span
+            >
           </p>
           <SnippetEditor v-if="fileKey" :key="fileKey" :show-id="show.id" />
           <p v-else class="rec-help">Snippets can be placed once the recording is ready.</p>
-          <BaseButton variant="ghost" @click="emit('social')">Go to Social media</BaseButton>
+          <BaseButton variant="ghost" @click="emit('social')">Go to Instagram</BaseButton>
         </div>
       </div>
     </template>
@@ -688,6 +985,25 @@ async function publish() {
   border: 1px solid #6b5a1e;
   border-radius: var(--radius-lg);
   color: #f3d77a;
+}
+
+.notice.info {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  max-width: 640px;
+  padding: 10px 14px;
+  border-color: rgba(96, 165, 250, 0.45);
+  background: rgba(96, 165, 250, 0.08);
+  color: #c7ddfb;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.info-icon {
+  flex: none;
+  margin-top: 1px;
+  color: #60a5fa;
 }
 
 .wrap {
@@ -787,8 +1103,7 @@ async function publish() {
 }
 
 .rec-toggle:focus-visible,
-.rec-seg button:focus-visible,
-.rec-link:focus-visible {
+.sc-priv button:focus-visible {
   outline: 2px solid var(--color-primary);
   outline-offset: 2px;
 }
@@ -814,31 +1129,11 @@ async function publish() {
 }
 
 .rec-name {
-  flex: none;
-  width: 110px;
+  flex: 1;
   font: 700 11px var(--font-family);
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: #ddd;
-}
-
-.rec-sum {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  font-size: 14px;
-  color: #c4c4d4;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.rec-sum.warn,
-.rec-older {
-  color: #fcd34d;
-}
-
-.rec-sum.ok {
-  color: #4ade80;
 }
 
 .rec-vis {
@@ -883,38 +1178,7 @@ async function publish() {
   padding: 4px 10px 20px 58px;
 }
 
-.rec-label {
-  font: 700 11px var(--font-family);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: #a8a8bc;
-}
-
-.rec-choice {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-height: 32px;
-  font-size: 15px;
-  font-weight: 600;
-  color: #fff;
-  cursor: pointer;
-}
-
-.rec-choice input {
-  width: 20px;
-  height: 20px;
-  margin: 0;
-  accent-color: var(--color-primary);
-}
-
-.rec-choice:has(input:disabled) {
-  color: #8e8ea4;
-  cursor: default;
-}
-
-.rec-help,
-.rec-text {
+.rec-help {
   margin: 0;
   max-width: 640px;
   font-size: 13px;
@@ -922,118 +1186,352 @@ async function publish() {
   color: #a8a8bc;
 }
 
-.rec-choice + .rec-help {
-  margin: -8px 0 0 32px;
-}
-
-.rec-text {
-  font-size: 14px;
-  color: #e4e4ee;
-}
-
 .rec-help.bad {
   color: #f87171;
 }
 
-.rec-actions {
+/* File: tabs, then the tab's waveform or drop field, then its buttons with Continue on the right. */
+.rec-detail.file {
+  align-items: stretch;
+}
+
+.rec-tabs {
+  display: inline-flex;
+  align-self: flex-end;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid #2c2c46;
+  border-radius: 12px;
+  background: #16162c;
+}
+
+.rec-tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: #a3a3ba;
+  font: 600 14px var(--font-ui);
+  cursor: pointer;
+}
+
+.rec-tabs button:not(.on, :disabled):hover {
+  color: #fff;
+}
+
+.rec-tabs button.on {
+  background: rgba(255, 236, 68, 0.14);
+  color: #ffec44;
+}
+
+.rec-tabs button:disabled {
+  cursor: default;
+}
+
+.rec-tabs button:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.rec-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.rec-why {
+  margin: 0;
+  font-size: 15px;
+  color: #fcd34d;
+}
+
+.rec-drop {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 160px;
+  padding: 20px;
+  border: 2px dashed #34344c;
+  border-radius: 10px;
+  background: #06060f;
+  text-align: center;
+  cursor: pointer;
+}
+
+.rec-drop:hover,
+.rec-drop.over {
+  border-color: var(--color-primary);
+}
+
+.rec-drop.over {
+  background: #151530;
+}
+
+/* Moving over a child would fire dragleave on the field. */
+.rec-drop.over > * {
+  pointer-events: none;
+}
+
+.rec-drop > p:first-child {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: #e4e4ee;
+}
+
+.rec-drop .rec-busy {
+  width: 100%;
+}
+
+.rec-foot {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
   gap: 10px;
 }
 
-.rec-link {
+.rec-foot > :last-child {
+  margin-left: auto;
+}
+
+/* Privacy: a small, light switch; the picked side tinted orange or green. */
+.sc-priv {
+  display: inline-flex;
+  align-self: flex-start;
+  padding: 2px;
+  border: 1px solid #34344c;
+  border-radius: 999px;
+}
+
+.sc-priv button {
+  min-height: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: #8a8aa3;
+  font: 600 13px var(--font-ui);
+  cursor: pointer;
+}
+
+.sc-priv button.priv.on {
+  background: #3b2410;
+  color: #fb923c;
+}
+
+.sc-priv button.pub.on {
+  background: #183b18;
+  color: #4ade80;
+}
+
+/* Read only it shows the privacy, it cannot be clicked. */
+.sc-priv button:disabled {
+  cursor: default;
+}
+
+.sc-priv button:hover:not(:disabled):not(.on) {
+  color: #e4e4ee;
+}
+
+.rec-detail.sc {
+  align-items: stretch;
+}
+
+.sc-col {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  max-width: 640px;
+}
+
+/* Uploaded and file: small and grey, at the top. */
+.sc-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin: 0;
+  font-size: 12px;
+  color: #8a8aa3;
+}
+
+/* Read only: each value under a small heading, like the fields of edit mode. */
+.sc-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin: 0;
+}
+
+.sc-fields > div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.sc-fields dt,
+.sc-field .label,
+.sc-sub {
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
+.sc-fields dd {
+  margin: 0;
+  font-size: 15px;
+  color: #fff;
+  overflow-wrap: anywhere;
+}
+
+.sc-fields dd.none {
+  color: #6f6f88;
+}
+
+/* The description keeps its line breaks. */
+.sc-fields dd.sc-desc {
+  line-height: 1.5;
+  white-space: pre-line;
+}
+
+.sc-hint {
+  font-size: 12px;
+  color: #8a8aa3;
+}
+
+.sc-note {
+  margin: 0;
+  font-size: 14px;
+  color: #a8a8bc;
+}
+
+.sc-acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+
+.sc-link {
   color: var(--color-primary);
   font-size: 14px;
 }
 
-.rec-link:hover {
+.sc-link:hover {
   color: #fff;
 }
 
-.rec-seg {
-  display: flex;
+.sc-link:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
 }
 
-.rec-seg button {
-  min-width: 104px;
+.sc-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-self: stretch;
+}
+
+.sc-input {
+  width: 100%;
   min-height: 44px;
-  padding: 0 14px;
+  padding: var(--spacing-sm) var(--spacing-md);
   border: 1px solid #34344c;
+  border-radius: var(--radius-lg);
+  background: #06060f;
+  color: var(--color-text);
+  font: 15px var(--font-ui);
+}
+
+textarea.sc-input {
+  resize: vertical;
+  line-height: 1.4;
+}
+
+.sc-art {
+  position: relative;
+}
+
+.sc-cover {
+  display: block;
+  width: 200px;
+  aspect-ratio: 1;
+  border-radius: 10px;
+  object-fit: cover;
+}
+
+/* Replace image sits on the cover, like on soundcloud.com. */
+.sc-replace {
+  position: absolute;
+  bottom: 10px;
+  left: 10px;
+  background: rgb(0 0 0 / 75%);
+  color: #fff;
+}
+
+.sc-save {
+  display: flex;
+  gap: 10px;
+}
+
+.sc-cover.none {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #151530;
+  color: #ff8a3d;
+}
+
+.sc-warn {
+  font-size: 13px;
+  font-weight: 600;
+  color: #fcd34d;
+}
+
+/* Re-upload and Edit: small, next to what they act on. */
+.sc-small {
+  min-height: 28px;
+  padding: 0 10px;
+  border: 1px solid #34344c;
+  border-radius: 6px;
   background: transparent;
-  color: #c4c4d4;
-  font: 700 12px var(--font-family);
-  letter-spacing: 0.05em;
+  color: #e4e4ee;
+  font: 700 11px var(--font-family);
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   cursor: pointer;
 }
 
-.rec-seg button:first-child {
-  border-radius: 8px 0 0 8px;
-}
-
-.rec-seg button:last-child {
-  border-left: 0;
-  border-radius: 0 8px 8px 0;
-}
-
-.rec-seg button[aria-pressed='true'] {
+.sc-small:hover:not(:disabled) {
   border-color: var(--color-primary);
-  background: var(--color-primary);
-  color: #000;
+  color: #fff;
 }
 
-.rec-seg button:disabled {
+.sc-small:disabled {
   opacity: 0.4;
   cursor: default;
 }
 
-.rec-stale {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
-  padding: 10px 12px;
-  border: 1px solid #6b5a1e;
-  border-radius: 8px;
-  background: rgba(251, 191, 36, 0.07);
+.sc-small:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
 }
 
-.rec-stale > p:first-child {
-  flex: 1 1 220px;
-  margin: 0;
-  font-size: 14px;
+.rec-help.warn {
   color: #fcd34d;
-}
-
-.rec-stale .rec-help {
-  flex-basis: 100%;
 }
 
 @media (max-width: 640px) {
   .rec-detail {
     padding-left: 10px;
-  }
-
-  /* The summary gets its own line under the row name. */
-  .rec-toggle {
-    flex-wrap: wrap;
-    row-gap: 4px;
-  }
-
-  .rec-name {
-    flex: 1;
-    width: auto;
-  }
-
-  .rec-chev {
-    order: 2;
-  }
-
-  .rec-sum {
-    flex-basis: 100%;
-    order: 3;
-    padding-left: 36px;
-    white-space: normal;
   }
 }
 </style>

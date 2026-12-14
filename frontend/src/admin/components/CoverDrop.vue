@@ -7,10 +7,13 @@ import ImageCropDialog from './ImageCropDialog.vue';
 // first, so the cover is always square.
 
 const file = defineModel<File | null>({ required: true });
-const props = withDefaults(defineProps<{ currentUrl?: string | null; size?: number }>(), {
-  currentUrl: null,
-  size: 220,
-});
+const props = withDefaults(
+  defineProps<{ currentUrl?: string | null; size?: number; error?: string }>(),
+  {
+    currentUrl: null,
+    size: 220,
+  }
+);
 
 const input = ref<HTMLInputElement | null>(null);
 const cropDialog = ref<InstanceType<typeof ImageCropDialog> | null>(null);
@@ -52,8 +55,9 @@ function onDrop(event: DragEvent) {
 
 <template>
   <div
+    data-tour="cover"
     class="cover-drop"
-    :class="{ dragging }"
+    :class="{ dragging, 'has-error': error }"
     :style="{ width: `${size}px`, height: `${size}px` }"
     role="button"
     tabindex="0"
@@ -66,6 +70,7 @@ function onDrop(event: DragEvent) {
     <img v-if="shown" :src="shown" alt="Show cover" />
     <span v-else>Show cover · drop an image</span>
   </div>
+  <p v-if="error" class="error-message" role="alert">{{ error }}</p>
   <!-- Outside the drop zone, so its click does not bubble back into it. -->
   <input ref="input" type="file" accept="image/*" class="file-input" @change="onPick" />
   <ImageCropDialog ref="cropDialog" />
@@ -89,6 +94,16 @@ function onDrop(event: DragEvent) {
 
 .cover-drop.dragging {
   border-color: var(--color-primary);
+}
+
+.cover-drop.has-error {
+  border: 2px solid var(--color-error);
+}
+
+.error-message {
+  margin: 0;
+  color: var(--color-error);
+  font-size: var(--font-size-sm);
 }
 
 .cover-drop img {

@@ -1,14 +1,8 @@
 {
   "screen": "announce",
-  "hash": "bb6c95e6",
-  "status": "drift",
+  "hash": "5eb2ff5d",
+  "status": "ok",
   "leftOut": [],
   "missing": [],
-  "extra": [
-    "h2: People",
-    "button: Invite",
-    "button: Tag",
-    "field: More collaborators",
-    "field: Tag people"
-  ]
+  "extra": []
 }

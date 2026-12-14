@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { computed, toRef, watch } from 'vue';
+import { computed, nextTick, ref, toRef, watch } from 'vue';
 import { useDbMeter, useSpectrum, dbToLevel, DB_FLOOR } from '@admin/composables';
 import { CLIP_DB, QUIET_AVERAGE_DB, SILENT_DB } from '@admin/composables/useSoundcheck';
 import { useSilenceAlarm, SILENCE_ALARM_MS } from '@admin/composables/useSilenceAlarm';
 import { useStreamMonitor } from '@admin/composables/useStreamMonitor';
+import GainFader from '@admin/components/GainFader.vue';
 import SpectrumBars from '@admin/components/SpectrumBars.vue';
+import { BaseModal } from '@shared/components';
 import LivePanelCard from './LivePanelCard.vue';
 import PanelIcon from './PanelIcon.vue';
 
@@ -12,8 +14,12 @@ import PanelIcon from './PanelIcon.vue';
  * Audio of the live panel (#1053): the input, L/R level meters with peak,
  * the input spectrum and the stream's ("what listeners hear", from the
  * public mount), input gain, monitor volume and the silence alarm.
- * Read-only except the two faders and the Change link; the input picker
- * itself comes from the page (slot `input`).
+ * Read-only except the two faders, Unmute and the Change link; the input
+ * picker itself comes from the page (slot `input`).
+ *
+ * The stream plays from the start, muted: its spectrum shows what listeners
+ * hear and when. Unmute asks for headphones first (a popup), because speakers
+ * would echo into the mic and on air.
  */
 const props = withDefaults(
   defineProps<{
@@ -26,7 +32,7 @@ const props = withDefaults(
     inputGone?: boolean;
     /** The page shows the input picker (slot `input`). */
     picker?: boolean;
-    /** Input gain, 0..2 (1 = as it comes in). */
+    /** Input gain, 0.5..4 (1 = as it comes in). */
     gain: number;
     /** The public stream to monitor; empty hides "What listeners hear". */
     monitorSrc?: string;
@@ -39,19 +45,36 @@ const props = withDefaults(
 const emit = defineEmits<{
   'change-input': [];
   'update:gain': [gain: number];
-  /** The host listens to the stream (their monitor is a listener too). */
-  monitoring: [playing: boolean];
 }>();
 
 const stream = toRef(props, 'stream');
 const left = useDbMeter(stream, 0);
 const right = useDbMeter(stream, 1);
 const { bands: inputBands } = useSpectrum(toRef(props, 'analyser'), 24);
-const monitor = props.monitorSrc ? useStreamMonitor(() => props.monitorSrc, 60) : null;
-watch(
-  () => monitor?.playing.value ?? false,
-  (playing) => emit('monitoring', playing)
-);
+const monitor = props.monitorSrc
+  ? useStreamMonitor(() => props.monitorSrc, 100, { autoStart: true })
+  : null;
+
+// Unmute asks first: speakers would echo into the mic and on air.
+const askUnmute = ref(false);
+const confirmButton = ref<HTMLButtonElement | null>(null);
+async function soundButton() {
+  if (!monitor) return;
+  if (!monitor.muted.value) {
+    monitor.muted.value = true;
+    return;
+  }
+  askUnmute.value = true;
+  await nextTick();
+  confirmButton.value?.focus();
+}
+function unmute() {
+  if (!monitor) return;
+  askUnmute.value = false;
+  monitor.muted.value = false;
+  // A stream that failed starts again now.
+  if (!monitor.playing.value) void monitor.toggle();
+}
 
 // ─── Silence alarm ──────────────────────────────────────────────────────────
 const silence = useSilenceAlarm(() =>
@@ -115,10 +138,6 @@ const metersLabel = computed(
 );
 
 // ─── Faders ─────────────────────────────────────────────────────────────────
-const gainPct = computed(() => Math.round(props.gain * 100));
-function onGain(event: Event) {
-  emit('update:gain', Number((event.target as HTMLInputElement).value) / 100);
-}
 </script>
 
 <template>
@@ -171,41 +190,35 @@ function onGain(event: Event) {
           <button
             type="button"
             class="listen"
-            :disabled="monitor.starting.value"
-            :aria-pressed="monitor.playing.value"
-            @click="monitor.toggle"
+            :aria-pressed="!monitor.muted.value"
+            :aria-haspopup="monitor.muted.value ? 'dialog' : undefined"
+            @click="soundButton"
           >
-            <PanelIcon :name="monitor.playing.value ? 'stop' : 'play'" :size="12" />{{
-              monitor.playing.value ? 'Stop' : 'Listen'
+            <PanelIcon :name="monitor.muted.value ? 'mute' : 'speaker'" :size="12" />{{
+              monitor.muted.value ? 'Unmute' : 'Mute'
             }}
           </button>
         </p>
         <SpectrumBars :bands="monitor.bands.value" variant="stream" class="spec" />
         <p v-if="monitor.playError.value" class="hint bad">{{ monitor.playError.value }}</p>
         <p v-else-if="monitor.corsBlocked.value" class="hint">
-          No spectrum from the stream server; you still hear it.
+          No spectrum from the stream server{{
+            monitor.muted.value ? '. Unmute to hear it.' : '; you still hear it.'
+          }}
         </p>
-        <p v-else-if="!monitor.playing.value" class="hint">
-          Listen with headphones: speakers would echo.
+        <p v-else-if="monitor.muted.value" class="hint">
+          Muted: you see the sound, you do not hear it.
         </p>
       </div>
     </div>
 
     <div class="faders">
-      <label class="fad">
-        <span class="fad-head"
-          ><span class="label">Input gain</span><span class="fad-value">{{ gainPct }} %</span></span
-        >
-        <input
-          v-if="!readOnly"
-          type="range"
-          min="0"
-          max="150"
-          step="5"
-          :value="gainPct"
-          @input="onGain"
-        />
-      </label>
+      <GainFader
+        class="fad-gain"
+        :model-value="gain"
+        :read-only="readOnly"
+        @update:model-value="emit('update:gain', $event)"
+      />
       <label v-if="monitor" class="fad">
         <span class="fad-head"
           ><span class="label">Monitor volume</span
@@ -220,6 +233,22 @@ function onGain(event: Event) {
         />
       </label>
     </div>
+
+    <BaseModal :open="askUnmute" title="Use headphones" size="sm" @close="askUnmute = false">
+      <div class="ask" @keydown.esc="askUnmute = false">
+        <p>
+          <PanelIcon name="headphones" :size="22" /><span
+            >Speakers would echo into your mic, and your listeners would hear the echo.</span
+          >
+        </p>
+        <div class="ask-actions">
+          <button type="button" class="listen" @click="askUnmute = false">Cancel</button>
+          <button ref="confirmButton" type="button" class="listen yes" @click="unmute">
+            Unmute
+          </button>
+        </div>
+      </div>
+    </BaseModal>
 
     <div v-if="!readOnly" class="guard">
       <PanelIcon name="speaker" :size="18" />
@@ -391,6 +420,8 @@ function onGain(event: Event) {
   align-items: center;
   flex-wrap: wrap;
   gap: 4px 8px;
+  /* As tall as the Unmute button: both spectra start on one line. */
+  min-height: 32px;
   margin: 0 0 6px;
   font-size: 13px;
   color: #c8c8d4;
@@ -430,6 +461,36 @@ function onGain(event: Event) {
   color: var(--color-primary);
 }
 
+.ask {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  color: #f4e6c8;
+}
+
+.ask p {
+  display: flex;
+  gap: 12px;
+  margin: 0;
+}
+
+.ask :deep(svg) {
+  flex: none;
+  color: #fbbf24;
+}
+
+.ask-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.listen.yes {
+  border-color: var(--color-primary);
+  background: var(--color-primary);
+  color: #111;
+}
+
 .hint {
   margin: 6px 0 0;
   font-size: 12px;
@@ -438,6 +499,14 @@ function onGain(event: Event) {
 
 .hint.bad {
   color: #ff8a80;
+}
+
+.fad-gain {
+  color: #fff;
+}
+
+.fad-gain :deep(.label) {
+  color: #a8a8bc;
 }
 
 .fad {

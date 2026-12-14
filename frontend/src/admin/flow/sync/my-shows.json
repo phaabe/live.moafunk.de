@@ -1,6 +1,6 @@
 {
   "screen": "my-shows",
-  "hash": "a95e8f5b",
+  "hash": "923b62e5",
   "status": "drift",
   "leftOut": [
     {
@@ -22,11 +22,10 @@
     "h1: My Show",
     "h2: Brunchtime",
     "button: Book Slot",
-    "button: Edit",
     "link: My Show",
     "link: Brunchtime",
     "row: Next episode | So 04.01. · 12:00–14:00",
     "row: Rhythm | Every week · Sundays · 12:00–14:00",
-    "row: Instagram | Not set"
+    "row: Hosts | None"
   ]
 }

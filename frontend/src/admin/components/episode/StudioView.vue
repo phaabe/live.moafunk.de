@@ -14,7 +14,7 @@ const props = defineProps<{ show: ShowDetail; phase: EpisodePhase }>();
 
 const log = computed(() => props.show.studio_log?.soundcheck ?? null);
 
-/** The pill: when the saved soundcheck is from, or when the show starts. */
+/** The pill: when the saved soundcheck is from. Before the show it has none (flow rev 74). */
 const pill = computed(() => {
   const s = props.show;
   if (log.value) {
@@ -23,16 +23,14 @@ const pill = computed(() => {
       clock: `${episodeDay(s.date)} · ${berlinTime(log.value.at)}`,
     };
   }
-  if (props.phase === 'pre') {
-    return { label: 'Soundcheck · show starts', clock: `${episodeDay(s.date)} · ${s.start_time}` };
-  }
+  if (props.phase === 'pre') return null;
   return { label: 'Soundcheck · nothing saved', clock: '—' };
 });
 </script>
 
 <template>
   <div class="studio host-page embedded" aria-label="Studio, read-only">
-    <p class="pill status-banner warn countdown">
+    <p v-if="pill" class="pill status-banner warn countdown">
       <span class="countdown-label"
         ><span class="dot" aria-hidden="true"></span>{{ pill.label }}</span
       ><span class="countdown-clock">{{ pill.clock }}</span>

@@ -46,7 +46,10 @@ defineEmits<{
   transition: all var(--transition-fast);
 }
 
-.base-button:disabled {
+/* aria-disabled: looks the same but stays clickable, so a page can say on
+   click what is still missing. */
+.base-button:disabled,
+.base-button[aria-disabled='true'] {
   opacity: 0.5;
   cursor: not-allowed;
 }
@@ -57,7 +60,7 @@ defineEmits<{
   color: var(--color-primary-text);
 }
 
-.variant-primary:hover:not(:disabled) {
+.variant-primary:hover:not(:disabled, [aria-disabled='true']) {
   background-color: var(--color-primary-hover);
 }
 
@@ -67,7 +70,7 @@ defineEmits<{
   border: 1px solid var(--color-border);
 }
 
-.variant-secondary:hover:not(:disabled) {
+.variant-secondary:hover:not(:disabled, [aria-disabled='true']) {
   background-color: var(--color-surface-hover);
 }
 
@@ -76,7 +79,7 @@ defineEmits<{
   color: var(--color-text);
 }
 
-.variant-danger:hover:not(:disabled) {
+.variant-danger:hover:not(:disabled, [aria-disabled='true']) {
   background-color: #dc2626;
 }
 
@@ -85,7 +88,7 @@ defineEmits<{
   color: var(--color-primary-text);
 }
 
-.variant-success:hover:not(:disabled) {
+.variant-success:hover:not(:disabled, [aria-disabled='true']) {
   filter: brightness(1.1);
 }
 
@@ -94,7 +97,7 @@ defineEmits<{
   color: var(--color-text-muted);
 }
 
-.variant-ghost:hover:not(:disabled) {
+.variant-ghost:hover:not(:disabled, [aria-disabled='true']) {
   background-color: var(--color-surface-alt);
   color: var(--color-text);
 }
