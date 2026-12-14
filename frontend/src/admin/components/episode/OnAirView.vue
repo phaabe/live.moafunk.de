@@ -9,14 +9,12 @@ import {
   type PanelAudio,
   type PanelBar,
   type PanelLink,
-  type PanelListeners,
 } from '../live-panel/onAir';
 import { airedSecs, berlinTime, elapsed, episodeTimes, type EpisodePhase } from './phase';
 
 // The live panel on the On air tab when this browser tab does not send the
 // episode: read-only. Its values are what the host's browser saved (every
-// 15 s while on air, and at End Episode) and the listener counts the server
-// took. Before the show it has no values. The host's own episode puts Go Live
+// 15 s while on air, and at End Episode). Before the show it has no values. The host's own episode puts Go Live
 // or Back to On Air into the bar (slot `end`).
 
 /** The host's browser saves every 15 s; older than this, the bar says so. */
@@ -32,7 +30,6 @@ const props = defineProps<{
 }>();
 
 const log = computed(() => props.show.studio_log?.on_air ?? null);
-const samples = computed(() => props.show.listener_samples ?? []);
 const live = computed(() => !!props.show.on_air);
 
 const badge = computed<PanelBar['badge']>(() => {
@@ -74,13 +71,11 @@ const bar = computed<PanelBar>(() => {
     const secs = Math.floor((endMs - props.now) / 1000);
     left = secs > 0 ? `ends in ${formatLeft(secs)}` : `over by ${formatLeft(-secs)}`;
   }
-  const last = samples.value.at(-1);
   return {
     badge: badge.value,
     clock: clock.value,
     rec: live.value,
     screenOn: false,
-    listeners: live.value && last ? last.count : null,
     title: s.title,
     slot: s.start_time && s.end_time ? `${s.start_time}–${s.end_time}` : '',
     left,
@@ -127,34 +122,10 @@ const link = computed<PanelLink>(() => {
     lastStep: null,
   };
 });
-
-const listeners = computed<PanelListeners>(() => {
-  const list = samples.value;
-  const peak = list.reduce<PanelListeners['peak']>(
-    (best, s) => (!best || s.count > best.count ? s : best),
-    null
-  );
-  return { current: live.value ? (list.at(-1)?.count ?? null) : null, peak, samples: list };
-});
-
-/** The right end of the listener line: now while on air, else the last count. */
-const lineEnd = computed(() =>
-  live.value ? props.now : (samples.value.at(-1)?.at ?? log.value?.at ?? props.now)
-);
 </script>
 
 <template>
-  <LivePanel
-    embedded
-    read-only
-    :bar="bar"
-    :audio="audio"
-    :link="link"
-    :listeners="listeners"
-    :now="lineEnd"
-    :moments="log?.moments ?? []"
-    :chat-active="live"
-  >
+  <LivePanel embedded read-only :bar="bar" :audio="audio" :link="link" :chat-active="live">
     <template v-if="$slots.end" #end><slot name="end" /></template>
   </LivePanel>
 </template>

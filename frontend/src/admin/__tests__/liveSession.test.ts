@@ -107,6 +107,7 @@ beforeEach(async () => {
     selectedDeviceId: ref('usb'),
     devices: ref([{ deviceId: 'usb', label: 'USB Mixer' }]),
     inputVolume: ref(1.2),
+    analyserNode: ref(null),
   };
   locks = [];
   Object.defineProperty(navigator, 'wakeLock', {
@@ -253,6 +254,43 @@ describe('live session', () => {
     expect(m.captureCallbacks).toBeNull();
   });
 
+  describe('the show waveform', () => {
+    let sent = [0, 0, 0, 0];
+    const round = (list: number[]) => list.map((v) => Math.round(v * 100) / 100);
+    beforeEach(() => {
+      sent = [0, 0, 0, 0];
+      m.capture.analyserNode = ref({
+        fftSize: 4,
+        getFloatTimeDomainData: (buf: Float32Array) => buf.set(sent),
+      });
+    });
+
+    it('keeps peak, loudness and clipping of the sent audio, ten values a second', async () => {
+      const live = start();
+      await vi.advanceTimersByTimeAsync(200);
+      sent = [0.1, -0.1, 0.1, -0.1]; // −20 dB
+      await vi.advanceTimersByTimeAsync(100);
+      sent = [1, 1, 0, 0]; // full scale, but 2 samples only: no crunch
+      await vi.advanceTimersByTimeAsync(100);
+      sent = [0.5, -1, 1, -1]; // 3 samples in a row at full scale: clipped
+      await vi.advanceTimersByTimeAsync(100);
+      const { peak, loud, clip } = live.wave.value;
+      expect(round(peak)).toEqual([0, 0, 0.67, 1, 1]);
+      expect(round(loud)).toEqual([0, 0, 0.67, 0.95, 0.98]);
+      expect(clip).toEqual([false, false, false, false, true]);
+    });
+
+    it('fills the tenths the timers missed with the next reading', async () => {
+      const live = start();
+      await vi.advanceTimersByTimeAsync(100);
+      sent = [0.1, -0.1, 0.1, -0.1];
+      // A hidden tab runs the timers once a second.
+      vi.setSystemTime(Date.now() + 900);
+      await vi.advanceTimersByTimeAsync(100);
+      expect(round(live.wave.value.peak)).toEqual([0, ...Array(10).fill(0.67)]);
+    });
+  });
+
   it('saves its values to the episode every 15 s and once more at End Episode', async () => {
     const live = start();
     const saved = () => m.saveStudioLog.mock.calls.map(([id, part]) => [id, part.on_air.ended]);
@@ -262,7 +300,6 @@ describe('live session', () => {
       gain: 1.2,
       connection: 'stable',
       quality: 'auto',
-      moments: [],
     });
     await vi.advanceTimersByTimeAsync(15_000);
     expect(saved()).toEqual([

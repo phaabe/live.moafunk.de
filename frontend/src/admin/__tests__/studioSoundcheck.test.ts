@@ -40,7 +40,7 @@ const mocks = vi.hoisted(() => ({
   result: null as null | SoundcheckResult,
   // The captured input's track: unplugging it ends it.
   track: null as null | (EventTarget & { readyState: string }),
-  // Input gain, 0..2.
+  // Input gain, 0.5..4.
   gain: null as null | Ref<number>,
   setInputVolume: vi.fn(),
 }));
@@ -300,17 +300,26 @@ describe('Studio soundcheck', () => {
     expect(goLive().disabled).toBe(true);
   });
 
-  it('sets the input gain, the same fader as on air', async () => {
+  it('sets the input gain, the same fader as on air, and Reset sets 100 % again', async () => {
     await mount();
     const fader = root.querySelector<HTMLInputElement>('input[type="range"]')!;
-    const field = fader.closest('label')!;
-    expect(field.querySelector('.ls-label')!.textContent).toBe('Input gain');
-    expect(field.querySelector('.ls-fader-value')!.textContent).toBe('100 %');
-    fader.value = '60';
+    const box = fader.closest('.gain-fader')!;
+    const value = () => box.querySelector('.value')!.textContent;
+    expect(fader.labels![0].textContent).toBe('Input gain');
+    expect([value(), fader.value]).toEqual(['100 %', '0']);
+    fader.value = '-50';
     fader.dispatchEvent(new Event('input'));
     await nextTick();
-    expect(mocks.setInputVolume).toHaveBeenCalledWith(0.6);
-    expect(field.querySelector('.ls-fader-value')!.textContent).toBe('60 %');
+    expect(mocks.setInputVolume.mock.lastCall![0]).toBeCloseTo(0.707, 3);
+    expect([value(), fader.getAttribute('aria-valuetext')]).toEqual(['71 %', '71 %']);
+    // The fader follows the gain: 200 % sits halfway to the right end.
+    mocks.gain!.value = 2;
+    await nextTick();
+    expect([value(), fader.value]).toEqual(['200 %', '50']);
+    box.querySelector('button')!.click();
+    await nextTick();
+    expect(mocks.setInputVolume).toHaveBeenLastCalledWith(1);
+    expect([value(), fader.value]).toEqual(['100 %', '0']);
   });
 
   it('tests the music, then the mic, proposes OK and opens Go Live', async () => {
@@ -801,17 +810,22 @@ describe('Studio · Back on air', () => {
     await mount();
     expect(mocks.showsGet).toHaveBeenCalledWith(7);
     expect(text()).toContain('Still on air · no audio');
-    expect(notice()).toBe(
-      'Your show is still on air, but no audio arrives. Listeners hear silence.'
-    );
+    expect(notice()).toBe('Listeners hear silence. Pick your input, then go back on air.');
     expect(button('Start test')).toBeUndefined();
     expect(text()).not.toContain('Record this show');
+    // One card: status, input, meter and button; no mic icon.
+    const card = root.querySelector('.studio-step')!;
+    expect(card.contains(back())).toBe(true);
+    expect(card.querySelector('.step-icon')).toBeNull();
 
     mocks.capturing!.value = false;
     await nextTick();
     expect(back().disabled).toBe(true);
+    // No meter before an input works.
+    expect(text()).not.toContain('Input level');
     mocks.capturing!.value = true;
     await nextTick();
+    expect(text()).toContain('Input level');
     await press('Go back on air');
     expect(mocks.connect).toHaveBeenCalledWith(false, 7, false, true);
     // The soundcheck saved at the first Go Live stays.

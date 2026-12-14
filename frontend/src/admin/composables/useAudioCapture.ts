@@ -14,11 +14,12 @@ export interface UseAudioCaptureOptions {
 }
 
 /**
- * Default encoder target for live/test broadcasts. The live target is the
- * `streamBitsPerSecond` ref (selectable/auto, #276); this constant seeds it
- * and stays the fixed rate for the prep rehearsal.
+ * Default encoder target for live/test broadcasts: the top of the quality
+ * ladder. The live target is the `streamBitsPerSecond` ref (selectable/auto,
+ * #276); this constant seeds it, so Auto starts here and steps down when the
+ * upload falls behind. It stays the fixed rate for the soundcheck test.
  */
-export const STREAM_AUDIO_BITS_PER_SECOND = 192_000;
+export const STREAM_AUDIO_BITS_PER_SECOND = 320_000;
 
 /**
  * The recorder emits a chunk every 250 ms. If it has sent nothing this long
@@ -32,6 +33,15 @@ export const DEVICE_ENDED_MESSAGE = 'Audio device is no longer active. Re-select
 
 export const BROWSER_UNSUPPORTED_MESSAGE =
   "This browser can't stream. Use Chrome or Firefox, or update Safari to 18.4 or newer.";
+
+export const MIC_BLOCKED_MESSAGE =
+  'The browser blocks your microphone. Allow it in the address bar, then pick your input again.';
+
+/** A getUserMedia error as the host should read it, not the browser's "Permission denied". */
+function micError(e: unknown, fallback: string): string {
+  if ((e as { name?: string } | null)?.name === 'NotAllowedError') return MIC_BLOCKED_MESSAGE;
+  return e instanceof Error ? e.message : fallback;
+}
 
 /**
  * Raw audio for every getUserMedia call. Browser processing harms music, and
@@ -163,7 +173,8 @@ export function useAudioCapture(options: UseAudioCaptureOptions = {}) {
   }
 
   function setInputVolume(volume: number): void {
-    inputVolume.value = Math.max(0, Math.min(2, volume));
+    // The Studio and On Air faders go 50..400 %; RecordingPage's goes 0..200 %.
+    inputVolume.value = Math.max(0, Math.min(4, volume));
     if (gainNode) {
       gainNode.gain.value = inputVolume.value;
     }
@@ -199,7 +210,7 @@ export function useAudioCapture(options: UseAudioCaptureOptions = {}) {
 
       console.log('[AudioCapture] Found devices:', devices.value);
     } catch (e) {
-      const msg = e instanceof Error ? e.message : 'Failed to list devices';
+      const msg = micError(e, 'Failed to list devices');
       error.value = msg;
       currentOnError?.(msg);
     }
@@ -250,7 +261,7 @@ export function useAudioCapture(options: UseAudioCaptureOptions = {}) {
       console.log('[AudioCapture] Capturing from device:', deviceId);
       return true;
     } catch (e) {
-      const msg = e instanceof Error ? e.message : 'Failed to capture audio';
+      const msg = micError(e, 'Failed to capture audio');
       error.value = msg;
       currentOnError?.(msg);
       return false;

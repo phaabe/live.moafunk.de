@@ -370,12 +370,12 @@ export const TOURS: Record<string, Tour> = {
     page: 'Studio',
     steps: [
       intro(
-        'Your show on air: watch your time and listeners, talk in the chat, and end the episode when you are done.'
+        'Your show on air: watch your time and your sound, talk in the chat, and end the episode when you are done.'
       ),
       {
         target: at('broadcast'),
         title: 'On air',
-        text: 'Time on air, recording, listeners and how much time is left.',
+        text: "Time on air, recording, the show's waveform and how much time is left.",
         side: 'bottom',
       },
       {
@@ -387,19 +387,13 @@ export const TOURS: Record<string, Tour> = {
       {
         target: at('live-audio'),
         title: 'Audio',
-        text: 'Your live level. If your audio input goes away, pick it again here.',
+        text: 'Your live level and what listeners hear. If your audio input goes away, pick it again here.',
         side: 'right',
       },
       {
         target: at('live-chat'),
         title: 'Live chat',
         text: 'Chat with your listeners.',
-        side: 'left',
-      },
-      {
-        target: at('live-moments'),
-        title: 'Moments',
-        text: 'Mark a moment to find it later in the recording.',
         side: 'left',
       },
       {

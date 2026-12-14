@@ -353,6 +353,18 @@ describe('a failed start is shown to the host, never swallowed', () => {
     expect(capture.isCapturing.value).toBe(false);
   });
 
+  it('says in plain words when the browser blocks the microphone', async () => {
+    const blocked = Object.assign(new Error('Permission denied'), { name: 'NotAllowedError' });
+    mediaDevices.getUserMedia.mockRejectedValueOnce(blocked);
+    const onError = vi.fn();
+    const capture = mod.useAudioCapture({ onError });
+    expect(await capture.captureDevice('mic-1')).toBe(false);
+    expect(onError).toHaveBeenCalledWith(mod.MIC_BLOCKED_MESSAGE);
+    expect(capture.error.value).toBe(
+      'The browser blocks your microphone. Allow it in the address bar, then pick your input again.'
+    );
+  });
+
   it('asks the host to pick an input before capturing', async () => {
     const capture = mod.useAudioCapture();
     expect(await capture.captureDevice('')).toBe(false);

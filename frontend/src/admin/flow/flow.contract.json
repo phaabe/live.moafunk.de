@@ -2,7 +2,7 @@
   "format": "flow-contract",
   "version": 1,
   "flow": "moafunk",
-  "rev": 77,
+  "rev": 83,
   "screens": [
     {
       "id": "dashboard",
@@ -2315,7 +2315,7 @@
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/shows/44",
       "hash": "351c9885",
-      "notesHash": "b7f731d8",
+      "notesHash": "d1aa9d74",
       "elements": [
         {
           "k": "back",
@@ -2539,8 +2539,8 @@
       "who": "shared",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/stream/live",
-      "hash": "2f30bd60",
-      "notesHash": "5adea1f7",
+      "hash": "20d59d68",
+      "notesHash": "953b6524",
       "elements": [
         {
           "k": "back",
@@ -2570,6 +2570,12 @@
           "k": "field",
           "text": "Input gain",
           "value": "100 %"
+        },
+        {
+          "k": "button",
+          "text": "Reset",
+          "to": null,
+          "primary": false
         },
         {
           "k": "row",
@@ -2639,7 +2645,7 @@
       "who": "shared",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/stream/live",
-      "hash": "76cd3a96",
+      "hash": "54f1e13e",
       "notesHash": "54b583db",
       "elements": [
         {
@@ -2670,6 +2676,12 @@
           "k": "field",
           "text": "Input gain",
           "value": "100 %"
+        },
+        {
+          "k": "button",
+          "text": "Reset",
+          "to": null,
+          "primary": false
         },
         {
           "k": "row",
@@ -2739,7 +2751,7 @@
       "who": "shared",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/stream/live",
-      "hash": "6877db77",
+      "hash": "5ac5025f",
       "notesHash": "68027fd9",
       "elements": [
         {
@@ -2770,6 +2782,12 @@
           "k": "field",
           "text": "Input gain",
           "value": "100 %"
+        },
+        {
+          "k": "button",
+          "text": "Reset",
+          "to": null,
+          "primary": false
         },
         {
           "k": "row",
@@ -2850,7 +2868,7 @@
       "who": "shared",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/stream/live",
-      "hash": "245e7cb0",
+      "hash": "1e420298",
       "notesHash": "eacaa2a2",
       "elements": [
         {
@@ -2881,6 +2899,12 @@
           "k": "field",
           "text": "Input gain",
           "value": "100 %"
+        },
+        {
+          "k": "button",
+          "text": "Reset",
+          "to": null,
+          "primary": false
         },
         {
           "k": "row",
@@ -2960,8 +2984,8 @@
       "who": "shared",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/stream/on-air",
-      "hash": "06b0ad1a",
-      "notesHash": "16fbadad",
+      "hash": "39b4687d",
+      "notesHash": "f5efbf63",
       "elements": [
         {
           "k": "h1",
@@ -2974,41 +2998,18 @@
         },
         {
           "k": "media",
-          "text": "Live level meter",
+          "text": "Show waveform",
           "to": null
         },
         {
-          "k": "row",
-          "text": "Listeners now",
-          "meta": "37",
+          "k": "media",
+          "text": "Live level meter",
           "to": null
         },
         {
           "k": "row",
           "text": "Connection",
           "meta": "stable",
-          "to": null
-        },
-        {
-          "k": "h2",
-          "text": "Moments"
-        },
-        {
-          "k": "button",
-          "text": "Mark moment",
-          "to": null,
-          "primary": false
-        },
-        {
-          "k": "row",
-          "text": "00:12:30",
-          "meta": "Opening track",
-          "to": null
-        },
-        {
-          "k": "row",
-          "text": "00:31:05",
-          "meta": "Guest talk",
           "to": null
         },
         {
@@ -3025,7 +3026,7 @@
       "who": "shared",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/stream/on-air",
-      "hash": "edbc2161",
+      "hash": "5697bd2c",
       "notesHash": "d8b0b564",
       "elements": [
         {
@@ -3039,13 +3040,12 @@
         },
         {
           "k": "media",
-          "text": "Live level meter",
+          "text": "Show waveform",
           "to": null
         },
         {
-          "k": "row",
-          "text": "Listeners now",
-          "meta": "37",
+          "k": "media",
+          "text": "Live level meter",
           "to": null
         },
         {
@@ -3057,28 +3057,6 @@
         {
           "k": "notice",
           "text": "The connection was down for more than 10 minutes. The recording misses some audio."
-        },
-        {
-          "k": "h2",
-          "text": "Moments"
-        },
-        {
-          "k": "button",
-          "text": "Mark moment",
-          "to": null,
-          "primary": false
-        },
-        {
-          "k": "row",
-          "text": "00:12:30",
-          "meta": "Opening track",
-          "to": null
-        },
-        {
-          "k": "row",
-          "text": "00:31:05",
-          "meta": "Guest talk",
-          "to": null
         },
         {
           "k": "button",
@@ -3094,7 +3072,7 @@
       "who": "shared",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/stream/on-air",
-      "hash": "1caa3e80",
+      "hash": "4f9e1f8f",
       "notesHash": "a7a8aafd",
       "elements": [
         {
@@ -3108,13 +3086,12 @@
         },
         {
           "k": "media",
-          "text": "Live level meter",
+          "text": "Show waveform",
           "to": null
         },
         {
-          "k": "row",
-          "text": "Listeners now",
-          "meta": "37",
+          "k": "media",
+          "text": "Live level meter",
           "to": null
         },
         {
@@ -3126,28 +3103,6 @@
         {
           "k": "notice",
           "text": "Another connection took over the stream"
-        },
-        {
-          "k": "h2",
-          "text": "Moments"
-        },
-        {
-          "k": "button",
-          "text": "Mark moment",
-          "to": null,
-          "primary": false
-        },
-        {
-          "k": "row",
-          "text": "00:12:30",
-          "meta": "Opening track",
-          "to": null
-        },
-        {
-          "k": "row",
-          "text": "00:31:05",
-          "meta": "Guest talk",
-          "to": null
         },
         {
           "k": "button",
@@ -3163,7 +3118,7 @@
       "who": "shared",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/stream/on-air",
-      "hash": "a7aa4b34",
+      "hash": "ac486d23",
       "notesHash": "3aed2b12",
       "elements": [
         {
@@ -3177,13 +3132,12 @@
         },
         {
           "k": "media",
-          "text": "Live level meter",
+          "text": "Show waveform",
           "to": null
         },
         {
-          "k": "row",
-          "text": "Listeners now",
-          "meta": "37",
+          "k": "media",
+          "text": "Live level meter",
           "to": null
         },
         {
@@ -3202,28 +3156,6 @@
           "value": "Select audio input ▾"
         },
         {
-          "k": "h2",
-          "text": "Moments"
-        },
-        {
-          "k": "button",
-          "text": "Mark moment",
-          "to": null,
-          "primary": false
-        },
-        {
-          "k": "row",
-          "text": "00:12:30",
-          "meta": "Opening track",
-          "to": null
-        },
-        {
-          "k": "row",
-          "text": "00:31:05",
-          "meta": "Guest talk",
-          "to": null
-        },
-        {
           "k": "button",
           "text": "End Episode",
           "to": "studio-onair-end",
@@ -3237,7 +3169,7 @@
       "who": "shared",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/stream/on-air",
-      "hash": "67b13e6a",
+      "hash": "4a9e277d",
       "notesHash": "1ddc7d23",
       "elements": [
         {
@@ -3251,41 +3183,18 @@
         },
         {
           "k": "media",
-          "text": "Live level meter",
+          "text": "Show waveform",
           "to": null
         },
         {
-          "k": "row",
-          "text": "Listeners now",
-          "meta": "37",
+          "k": "media",
+          "text": "Live level meter",
           "to": null
         },
         {
           "k": "row",
           "text": "Connection",
           "meta": "stable",
-          "to": null
-        },
-        {
-          "k": "h2",
-          "text": "Moments"
-        },
-        {
-          "k": "button",
-          "text": "Mark moment",
-          "to": null,
-          "primary": false
-        },
-        {
-          "k": "row",
-          "text": "00:12:30",
-          "meta": "Opening track",
-          "to": null
-        },
-        {
-          "k": "row",
-          "text": "00:31:05",
-          "meta": "Guest talk",
           "to": null
         },
         {
@@ -3312,8 +3221,8 @@
       "who": "shared",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/stream/live",
-      "hash": "3186c3da",
-      "notesHash": "1c0357c7",
+      "hash": "7ba91c90",
+      "notesHash": "89f26a6e",
       "elements": [
         {
           "k": "back",
@@ -3331,17 +3240,17 @@
         },
         {
           "k": "notice",
-          "text": "Your show is still on air, but no audio arrives. Listeners hear silence."
-        },
-        {
-          "k": "media",
-          "text": "Input level meter",
-          "to": null
+          "text": "Listeners hear silence. Pick your input, then go back on air."
         },
         {
           "k": "field",
           "text": "Audio input",
           "value": "Select audio input ▾"
+        },
+        {
+          "k": "media",
+          "text": "Input level meter",
+          "to": null
         },
         {
           "k": "button",

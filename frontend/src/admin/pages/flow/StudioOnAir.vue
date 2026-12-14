@@ -3,7 +3,6 @@ import { computed, onUnmounted, ref, watchEffect } from 'vue';
 import { useRouter } from 'vue-router';
 import { BaseButton } from '@shared/components';
 import { useHostFlow, useAudioCapture, DEVICE_ENDED_MESSAGE } from '@admin/composables';
-import { useListeners } from '@admin/composables/useListeners';
 import { recordingApi } from '@admin/api';
 import { config } from '@/config';
 import { AUDIO_DROPPED_MESSAGE, startLiveSession, useLiveSession } from '@admin/liveSession';
@@ -13,7 +12,6 @@ import {
   ENDING_SOON_S,
   formatLeft,
   slotWindow,
-  useMoments,
   type PanelAudio,
   type PanelBar,
   type PanelLink,
@@ -21,8 +19,8 @@ import {
 
 /**
  * On Air for a live episode (flow screen `studio-onair`), drawn as the live
- * panel (#1053): status bar, Audio, Connection, Listeners, Live chat and
- * Moments. Only End Episode ends it: the end time never does. A dropped
+ * panel (#1053): status bar with the show's waveform, Audio, Connection and
+ * Live chat. Only End Episode ends it: the end time never does. A dropped
  * connection keeps this screen while the socket reconnects by itself, and
  * End Episode still works.
  *
@@ -48,7 +46,7 @@ const live = startLiveSession(
   showId,
   props.embedded ? `/shows/${showId}` : `/stream/on-air?show=${showId}`
 );
-const { now, elapsed, error, inputGone, screenOn, audioDropped } = live;
+const { now, elapsed, error, inputGone, screenOn, audioDropped, wave } = live;
 const { health, quality, targetKbps, lastStep, setQuality, connection, downFor } = live;
 
 // The on-air bar hides while this panel is on screen.
@@ -135,14 +133,6 @@ const progress = computed(() => {
   return Math.round(Math.max(0, Math.min(1, part)) * 100);
 });
 
-// ─── Listeners, moments ─────────────────────────────────────────────────────
-// The screen wake lock is the session's (screenOn).
-const listeners = useListeners(showId);
-const moments = useMoments(showId);
-function markMoment() {
-  moments.mark(live.elapsedSeconds.value);
-}
-
 // ─── Audio ──────────────────────────────────────────────────────────────────
 const gain = computed(() => audioCapture.inputVolume.value);
 function setGain(value: number) {
@@ -184,7 +174,6 @@ const bar = computed<PanelBar>(() => ({
   clock: elapsed.value,
   rec: recording.value,
   screenOn: screenOn.value,
-  listeners: listeners.current.value,
   title: show.value?.title ?? '',
   slot: slotText.value,
   left: leftText.value,
@@ -235,18 +224,11 @@ onUnmounted(() => {
     :bar="bar"
     :audio="audio"
     :link="link"
-    :listeners="{
-      current: listeners.current.value,
-      peak: listeners.peak.value,
-      samples: listeners.samples.value,
-    }"
-    :now="now"
-    :moments="moments.list.value"
+    :wave="wave"
     :chat-active="true"
     @change-input="changeInput"
     @update:gain="setGain"
     @update:quality="setQuality"
-    @mark="markMoment"
   >
     <template #end>
       <!-- End Episode asks once (flow screen studio-onair-end): one slip must not end the broadcast. -->
