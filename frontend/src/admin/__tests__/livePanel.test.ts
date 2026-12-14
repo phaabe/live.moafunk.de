@@ -20,9 +20,7 @@ vi.mock('@admin/composables', () => ({
 
 import LivePanelCard from '../components/live-panel/LivePanelCard.vue';
 import LiveChatCard from '../components/LiveChatCard.vue';
-import { isMarkKey } from '../components/live-panel/LiveMomentsCard.vue';
-import { formatHms, formatLeft, slotWindow } from '../components/live-panel/onAir';
-import { addListenerSample, LISTENER_WINDOW_MS } from '../composables/useListeners';
+import { formatHms, formatLeft, slotWindow, waveColumns } from '../components/live-panel/onAir';
 
 let app: App | null = null;
 let root: HTMLElement;
@@ -124,28 +122,28 @@ describe('the live chat', () => {
   });
 });
 
-describe('the M key', () => {
-  const key = (target: Element, init: KeyboardEventInit = {}) => {
-    const event = new KeyboardEvent('keydown', { key: 'm', ...init });
-    Object.defineProperty(event, 'target', { value: target });
-    return event;
+describe('the show waveform columns', () => {
+  const wave = {
+    peak: [0.2, 0.8, 0.4, 0.6],
+    loud: [0.25, 0.75, 0.5, 0.5],
+    clip: [false, false, true, false],
   };
 
-  it('marks from the page, not from a field or with a modifier', () => {
-    const div = document.createElement('div');
-    expect(isMarkKey(key(div))).toBe(true);
-    expect(isMarkKey(key(div, { key: 'M' }))).toBe(true);
-    expect(isMarkKey(key(div, { key: 'n' }))).toBe(false);
-    expect(isMarkKey(key(div, { metaKey: true }))).toBe(false);
-    expect(isMarkKey(key(div, { altKey: true }))).toBe(false);
-    for (const tag of ['input', 'textarea', 'select']) {
-      expect(isMarkKey(key(document.createElement(tag)))).toBe(false);
-    }
-    const editable = document.createElement('div');
-    editable.setAttribute('contenteditable', 'true');
-    const inside = document.createElement('span');
-    editable.appendChild(inside);
-    expect(isMarkKey(key(inside))).toBe(false);
+  it('fold values into columns: loudest peak, mean loudness, clipped if any clipped', () => {
+    expect(waveColumns(wave, 2, 4)).toEqual([
+      { peak: 0.8, loud: 0.5, clip: false },
+      { peak: 0.6, loud: 0.5, clip: true },
+    ]);
+  });
+
+  it('leave the rest of the first minute empty', () => {
+    expect(waveColumns(wave, 4, 8).slice(2)).toEqual([null, null]);
+  });
+
+  it('repeat a value when there are more columns than values', () => {
+    expect(waveColumns(wave, 8, 4).map((c) => c?.peak)).toEqual([
+      0.2, 0.2, 0.8, 0.8, 0.4, 0.4, 0.6, 0.6,
+    ]);
   });
 });
 
@@ -171,15 +169,5 @@ describe('time helpers', () => {
     ).toEqual(new Date('2026-11-16T01:00:00Z'));
     expect(slotWindow({ date: '2026-11-15' }, utc)).toEqual({ start: null, end: null });
     expect(slotWindow(undefined, utc)).toEqual({ start: null, end: null });
-  });
-});
-
-describe('listener history', () => {
-  it('keeps the last 40 minutes', () => {
-    const t = 1_700_000_000_000;
-    let samples = addListenerSample([], { at: t, count: 12 });
-    samples = addListenerSample(samples, { at: t + 20 * 60_000, count: 30 });
-    samples = addListenerSample(samples, { at: t + LISTENER_WINDOW_MS, count: 37 });
-    expect(samples.map((s) => s.count)).toEqual([30, 37]);
   });
 });

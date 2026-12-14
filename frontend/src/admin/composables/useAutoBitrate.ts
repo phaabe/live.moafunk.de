@@ -3,21 +3,23 @@ import { watch, type Ref } from 'vue';
 /**
  * Upload quality ladder + auto stepping (#276).
  *
- * The upload bitrate only shapes the *source* feed — as long as it stays
- * above the Icecast mount's output encoding, listeners hear no difference,
- * so stepping down is aggressive and stepping up is patient.
+ * Auto starts at the top (320 kbps): the relay and the server recording get
+ * the best source the line can carry. It steps down fast when the upload
+ * falls behind and steps up patiently. Each step down doubles the wait before
+ * the next try up, so a line that only carries 192 does not bounce off 320
+ * every half minute.
  */
 
 /** Selectable encoder targets, highest first (kbps). */
 export const QUALITY_STEPS_KBPS = [320, 192, 128, 96] as const;
-/** Auto never climbs above this — 320 is manual-only headroom. */
-export const AUTO_CEILING_KBPS = 192;
 /** Buffer depth that counts as congestion (matches the "tight" verdict). */
 export const STEP_DOWN_BUFFER_S = 0.5;
 /** Consecutive congested ticks (≈ seconds) before stepping down a notch. */
 export const STEP_DOWN_TICKS = 3;
-/** Consecutive clean ticks (≈ seconds) before stepping back up a notch. */
+/** Consecutive clean ticks (≈ seconds) before the first try one notch up. */
 export const STEP_UP_TICKS = 30;
+/** Each step down doubles the wait before the next try up, up to this (10 min). */
+export const STEP_UP_MAX_TICKS = 600;
 /**
  * Ticks skipped after every switch. bufferSeconds is relative to the target,
  * so a step-down makes the same backlog read as MORE seconds against a lower
@@ -34,14 +36,16 @@ export interface AutoBitrateState {
   stableTicks: number;
   /** Remaining post-switch ticks during which no decision is made. */
   settleTicks: number;
+  /** Clean ticks needed before the next step up. */
+  upTicks: number;
 }
 
 export function initialAutoState(): AutoBitrateState {
-  return { congestedTicks: 0, stableTicks: 0, settleTicks: 0 };
+  return { congestedTicks: 0, stableTicks: 0, settleTicks: 0, upTicks: STEP_UP_TICKS };
 }
 
-function afterStep(): AutoBitrateState {
-  return { congestedTicks: 0, stableTicks: 0, settleTicks: STEP_SETTLE_TICKS };
+function afterStep(upTicks: number): AutoBitrateState {
+  return { congestedTicks: 0, stableTicks: 0, settleTicks: STEP_SETTLE_TICKS, upTicks };
 }
 
 /**
@@ -58,29 +62,22 @@ export function decideBitrate(
     return { nextKbps: null, state: { ...state, settleTicks: state.settleTicks - 1 } };
   }
 
-  // Entering auto from a manual 320: come back to the ceiling right away —
-  // above it there is no congestion escape hatch (step-up is ceiling-capped).
-  if (currentKbps > AUTO_CEILING_KBPS) {
-    return { nextKbps: AUTO_CEILING_KBPS, state: afterStep() };
-  }
-
   if (bufferSeconds > STEP_DOWN_BUFFER_S) {
     const congestedTicks = state.congestedTicks + 1;
     if (congestedTicks >= STEP_DOWN_TICKS) {
       // Ladder is sorted high→low, so the first smaller entry is one notch down.
-      const lower = QUALITY_STEPS_KBPS.find((k) => k < currentKbps) ?? null;
-      return { nextKbps: lower, state: lower === null ? initialAutoState() : afterStep() };
+      const lower = QUALITY_STEPS_KBPS.find((k) => k < currentKbps);
+      return lower === undefined
+        ? { nextKbps: null, state: { ...state, congestedTicks: 0, stableTicks: 0 } }
+        : { nextKbps: lower, state: afterStep(Math.min(state.upTicks * 2, STEP_UP_MAX_TICKS)) };
     }
     return { nextKbps: null, state: { ...state, congestedTicks, stableTicks: 0 } };
   }
 
   const stableTicks = state.stableTicks + 1;
-  if (stableTicks >= STEP_UP_TICKS && currentKbps < AUTO_CEILING_KBPS) {
+  if (stableTicks >= state.upTicks) {
     const higher = [...QUALITY_STEPS_KBPS].reverse().find((k) => k > currentKbps);
-    const next = Math.min(higher ?? currentKbps, AUTO_CEILING_KBPS);
-    return next !== currentKbps
-      ? { nextKbps: next, state: afterStep() }
-      : { nextKbps: null, state: initialAutoState() };
+    if (higher !== undefined) return { nextKbps: higher, state: afterStep(state.upTicks) };
   }
   return { nextKbps: null, state: { ...state, congestedTicks: 0, stableTicks } };
 }

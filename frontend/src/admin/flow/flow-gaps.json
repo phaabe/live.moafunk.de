@@ -75,31 +75,6 @@
       "screen": "episode",
       "release": "R5",
       "items": ["button: Add guest"]
-    },
-    {
-      "screen": "studio-onair",
-      "release": "R4",
-      "items": ["row: 00:12:30 | Opening track", "row: 00:31:05 | Guest talk"]
-    },
-    {
-      "screen": "studio-onair-reconnecting",
-      "release": "R4",
-      "items": ["row: 00:12:30 | Opening track", "row: 00:31:05 | Guest talk"]
-    },
-    {
-      "screen": "studio-onair-lost",
-      "release": "R4",
-      "items": ["row: 00:12:30 | Opening track", "row: 00:31:05 | Guest talk"]
-    },
-    {
-      "screen": "studio-onair-noinput",
-      "release": "R4",
-      "items": ["row: 00:12:30 | Opening track", "row: 00:31:05 | Guest talk"]
-    },
-    {
-      "screen": "studio-onair-end",
-      "release": "R4",
-      "items": ["row: 00:12:30 | Opening track", "row: 00:31:05 | Guest talk"]
     }
   ],
   "allowed": [
@@ -204,10 +179,10 @@
         "row: Connection | stable",
         "h2: Audio",
         "h2: Connection",
-        "h2: Listeners",
         "h2: Live chat",
         "button: Change",
-        "button: Listen",
+        "button: Unmute",
+        "button: Reset",
         "button: Auto · 128",
         "button: 320",
         "button: 192",
@@ -220,8 +195,7 @@
         "row: Upload | 150 kbps",
         "row: Buffer | 0.2 seconds",
         "row: Round trip | 48 ms",
-        "row: Chunks | 2531 confirmed · all arrived",
-        "row: Peak | 37"
+        "row: Chunks | 2531 confirmed · all arrived"
       ],
       "why": "Redesign #1053 (approved in the issue): the live panel shows Connection as a card (verdict, upload against the needed line, upload, buffer, round trip, chunks the server confirmed, upload quality Auto · 320 · 192 · 128 · 96) instead of the row, and adds Audio (input with Change, L/R meters, input and stream spectrum with Listen, input gain, monitor volume, silence alarm), the listener peak and a 40-minute line, and the Telegram live chat with Reply as host. Update the flow in Flow Lab, then pin the new rev."
     },
@@ -231,10 +205,10 @@
         "row: Connection | reconnecting…",
         "h2: Audio",
         "h2: Connection",
-        "h2: Listeners",
         "h2: Live chat",
         "button: Change",
-        "button: Listen",
+        "button: Unmute",
+        "button: Reset",
         "button: Auto · 128",
         "button: 320",
         "button: 192",
@@ -247,8 +221,7 @@
         "row: Upload | 150 kbps",
         "row: Buffer | 0.2 seconds",
         "row: Round trip | 48 ms",
-        "row: Chunks | 2531 confirmed · all arrived",
-        "row: Peak | 37"
+        "row: Chunks | 2531 confirmed · all arrived"
       ],
       "why": "Redesign #1053 (approved in the issue): the live panel shows Connection as a card (verdict, upload against the needed line, upload, buffer, round trip, chunks the server confirmed, upload quality Auto · 320 · 192 · 128 · 96) instead of the row, and adds Audio (input with Change, L/R meters, input and stream spectrum with Listen, input gain, monitor volume, silence alarm), the listener peak and a 40-minute line, and the Telegram live chat with Reply as host. Update the flow in Flow Lab, then pin the new rev."
     },
@@ -258,10 +231,10 @@
         "row: Connection | lost",
         "h2: Audio",
         "h2: Connection",
-        "h2: Listeners",
         "h2: Live chat",
         "button: Change",
-        "button: Listen",
+        "button: Unmute",
+        "button: Reset",
         "button: Auto · 128",
         "button: 320",
         "button: 192",
@@ -274,8 +247,7 @@
         "row: Upload | 150 kbps",
         "row: Buffer | 0.2 seconds",
         "row: Round trip | 48 ms",
-        "row: Chunks | 2531 confirmed · all arrived",
-        "row: Peak | 37"
+        "row: Chunks | 2531 confirmed · all arrived"
       ],
       "why": "Redesign #1053 (approved in the issue): the live panel shows Connection as a card (verdict, upload against the needed line, upload, buffer, round trip, chunks the server confirmed, upload quality Auto · 320 · 192 · 128 · 96) instead of the row, and adds Audio (input with Change, L/R meters, input and stream spectrum with Listen, input gain, monitor volume, silence alarm), the listener peak and a 40-minute line, and the Telegram live chat with Reply as host. Update the flow in Flow Lab, then pin the new rev."
     },
@@ -285,9 +257,9 @@
         "row: Connection | stable",
         "h2: Audio",
         "h2: Connection",
-        "h2: Listeners",
         "h2: Live chat",
-        "button: Listen",
+        "button: Unmute",
+        "button: Reset",
         "button: Auto · 128",
         "button: 320",
         "button: 192",
@@ -300,8 +272,7 @@
         "row: Upload | 150 kbps",
         "row: Buffer | 0.2 seconds",
         "row: Round trip | 48 ms",
-        "row: Chunks | 2531 confirmed · all arrived",
-        "row: Peak | 37"
+        "row: Chunks | 2531 confirmed · all arrived"
       ],
       "why": "Redesign #1053 (approved in the issue): the live panel shows Connection as a card (verdict, upload against the needed line, upload, buffer, round trip, chunks the server confirmed, upload quality Auto · 320 · 192 · 128 · 96) instead of the row, and adds Audio (input with Change, L/R meters, input and stream spectrum with Listen, input gain, monitor volume, silence alarm), the listener peak and a 40-minute line, and the Telegram live chat with Reply as host. Update the flow in Flow Lab, then pin the new rev."
     },
@@ -311,10 +282,10 @@
         "row: Connection | stable",
         "h2: Audio",
         "h2: Connection",
-        "h2: Listeners",
         "h2: Live chat",
         "button: Change",
-        "button: Listen",
+        "button: Unmute",
+        "button: Reset",
         "button: Auto · 128",
         "button: 320",
         "button: 192",
@@ -327,8 +298,7 @@
         "row: Upload | 150 kbps",
         "row: Buffer | 0.2 seconds",
         "row: Round trip | 48 ms",
-        "row: Chunks | 2531 confirmed · all arrived",
-        "row: Peak | 37"
+        "row: Chunks | 2531 confirmed · all arrived"
       ],
       "why": "Redesign #1053 (approved in the issue): the live panel shows Connection as a card (verdict, upload against the needed line, upload, buffer, round trip, chunks the server confirmed, upload quality Auto · 320 · 192 · 128 · 96) instead of the row, and adds Audio (input with Change, L/R meters, input and stream spectrum with Listen, input gain, monitor volume, silence alarm), the listener peak and a 40-minute line, and the Telegram live chat with Reply as host. Update the flow in Flow Lab, then pin the new rev."
     },

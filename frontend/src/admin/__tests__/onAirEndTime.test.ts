@@ -17,8 +17,7 @@ for (const path of [
   '@admin/components/DbMeter.vue',
   '@admin/components/live-panel/LiveAudioCard.vue',
   '@admin/components/live-panel/LiveConnectionCard.vue',
-  '@admin/components/live-panel/LiveListenersCard.vue',
-  '@admin/components/live-panel/LiveMomentsCard.vue',
+  '@admin/components/live-panel/ShowWave.vue',
 ]) {
   vi.doMock(path, () => ({ default: { render: () => null } }));
 }

@@ -627,7 +627,7 @@ export interface StudioOnAirLog {
   /** Saved by End Episode: the values from the end. */
   ended: boolean;
   input: string;
-  /** 0..2 (1 = as it comes in). */
+  /** 0.5..4 (1 = as it comes in). */
   gain: number;
   connection: 'stable' | 'tight' | 'too slow' | 'reconnecting…' | 'lost';
   upload_kbps: number;
@@ -637,8 +637,6 @@ export interface StudioOnAirLog {
   history: number[];
   target_kbps: number;
   quality: 'auto' | number;
-  /** `at`: seconds on air; `markedAt`: unix ms. */
-  moments: { at: number; markedAt: number }[];
 }
 
 export interface StudioLog {

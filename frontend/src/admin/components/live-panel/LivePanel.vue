@@ -1,17 +1,15 @@
 <script setup lang="ts">
-import { ref } from 'vue';
 import type { UploadQualityMode } from '@admin/composables';
 import LiveChatCard from '@admin/components/LiveChatCard.vue';
+import ShowWave from './ShowWave.vue';
 import LiveAudioCard from './LiveAudioCard.vue';
 import LiveConnectionCard from './LiveConnectionCard.vue';
-import LiveListenersCard from './LiveListenersCard.vue';
-import LiveMomentsCard from './LiveMomentsCard.vue';
 import PanelIcon from './PanelIcon.vue';
-import type { Moment, PanelAudio, PanelBar, PanelLink, PanelListeners } from './onAir';
+import type { PanelAudio, PanelBar, PanelLink, ShowWave as ShowWaveData } from './onAir';
 
 /**
- * The live panel's look (#1053): status bar, Audio, Connection, Listeners,
- * Live chat and Moments. It only shows values. StudioOnAir fills it from this
+ * The live panel's look (#1053): status bar (with the show's waveform in this
+ * tab), Audio, Connection and Live chat. It only shows values. StudioOnAir fills it from this
  * tab's broadcast; the episode page fills it read-only from what the host's
  * browser saved, or with no values before the show.
  *
@@ -21,31 +19,25 @@ import type { Moment, PanelAudio, PanelBar, PanelLink, PanelListeners } from './
 withDefaults(
   defineProps<{
     embedded?: boolean;
-    /** No controls: no gain, input, quality, chat reply or Mark moment. */
+    /** No controls: no gain, input, quality or chat reply. */
     readOnly?: boolean;
     bar: PanelBar;
     audio: PanelAudio;
     link: PanelLink;
-    listeners: PanelListeners;
-    /** Unix ms: the right end of the listener line. */
-    now: number;
-    moments: Moment[];
+    /** The show's waveform since going live. Only the tab that sends the show has it. */
+    wave?: ShowWaveData | null;
     /** Keep the chat socket open. */
     chatActive: boolean;
   }>(),
-  { embedded: false, readOnly: false }
+  { embedded: false, readOnly: false, wave: null }
 );
 const emit = defineEmits<{
   changeInput: [];
   'update:gain': [gain: number];
   'update:quality': [mode: UploadQualityMode];
-  mark: [];
 }>();
 
 const BADGE = { live: 'On air', off: 'Not on air', aired: 'Aired' } as const;
-
-/** The viewer listens to the stream: their own player is counted too. */
-const monitoring = ref(false);
 </script>
 
 <template>
@@ -54,7 +46,7 @@ const monitoring = ref(false);
 
     <section
       data-tour="broadcast"
-      :class="['bar', bar.badge, { warn: bar.alert }]"
+      :class="['bar', bar.badge, { warn: bar.alert, waved: wave }]"
       aria-label="Broadcast status"
     >
       <!-- The flow's pill "On air · 00:42:10 · REC"; its parts sit in the bar's grid. -->
@@ -71,7 +63,6 @@ const monitoring = ref(false);
       <span v-if="bar.screenOn" class="wake-chip"
         ><PanelIcon name="monitor" :size="14" />Screen stays on</span
       >
-      <span v-if="bar.listeners !== null" class="bar-listeners">{{ bar.listeners }} listening</span>
       <div class="bar-title">
         <b>{{ bar.title }}</b
         ><span v-if="bar.slot">{{ bar.slot }}</span>
@@ -90,6 +81,7 @@ const monitoring = ref(false);
       >
         <i :style="{ width: `${bar.progress}%` }"></i>
       </div>
+      <div v-if="wave" class="wave"><ShowWave :wave="wave" /></div>
     </section>
 
     <slot name="notices" />
@@ -102,7 +94,6 @@ const monitoring = ref(false);
           :read-only="readOnly"
           @change-input="emit('changeInput')"
           @update:gain="emit('update:gain', $event)"
-          @monitoring="monitoring = $event"
         >
           <template #input><slot name="input" /></template>
         </LiveAudioCard>
@@ -113,19 +104,7 @@ const monitoring = ref(false);
         />
       </div>
       <aside class="side">
-        <LiveListenersCard
-          v-bind="listeners"
-          :now="now"
-          :monitoring="monitoring"
-          :read-only="readOnly"
-        />
         <LiveChatCard data-tour="live-chat" :active="chatActive" :read-only="readOnly" />
-        <LiveMomentsCard
-          data-tour="live-moments"
-          :moments="moments"
-          :read-only="readOnly"
-          @mark="emit('mark')"
-        />
       </aside>
     </div>
     <div v-if="$slots.end" class="dock" aria-hidden="true"></div>
@@ -243,15 +222,6 @@ const monitoring = ref(false);
   white-space: nowrap;
 }
 
-.bar-listeners {
-  display: none;
-  grid-area: listen;
-  justify-self: end;
-  font: 700 13px var(--font-family);
-  color: #ffd0cc;
-  white-space: nowrap;
-}
-
 .bar-title {
   grid-area: title;
   min-width: 0;
@@ -333,6 +303,19 @@ const monitoring = ref(false);
   display: block;
   height: 100%;
   background: var(--color-error);
+}
+
+/* The show's waveform, above the progress line. */
+.bar.waved {
+  padding-bottom: 106px;
+}
+
+.wave {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 10px;
+  height: 80px;
 }
 
 .bar.warn .progress {
@@ -433,16 +416,12 @@ const monitoring = ref(false);
   .bar {
     grid-template-columns: auto auto minmax(0, 1fr);
     grid-template-areas:
-      'onair rec listen'
+      'onair rec chip'
       'clock clock clock'
       'title title left'
       'alert alert alert';
     gap: 8px;
     padding: 14px 16px 18px;
-  }
-
-  .bar-listeners {
-    display: block;
   }
 
   .wake-chip {

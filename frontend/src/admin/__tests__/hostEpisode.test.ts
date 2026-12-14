@@ -2507,14 +2507,8 @@ describe('who sees what', () => {
             history: [190, 201],
             target_kbps: 192,
             quality: 'auto',
-            moments: [{ at: 750, markedAt: since + 750_000 }],
           },
         },
-        listener_samples: [
-          { at: since + 60_000, count: 4 },
-          { at: since + 120_000, count: 9 },
-          { at: Date.now() - 5_000, count: 7 },
-        ],
       });
       await mount('host', 7);
       expect(root.querySelector('.on-air-clock')?.textContent).toBe('00:41:00');
@@ -2522,10 +2516,11 @@ describe('who sees what', () => {
       expect(panel()).toContain('Input gain120 %');
       expect(panel()).toContain('Upload201 kbps');
       expect(panel()).toContain('Auto · 192 kbps');
-      expect(root.querySelector('.bar-listeners')?.textContent).toBe('7 listening');
-      expect(panel()).toContain('Peak9');
-      expect(panel()).toContain('00:12:30');
-      // Read-only: no fader, quality buttons, reply or Mark moment.
+      // No listener count, no moments, and no waveform: only the sending tab has it.
+      expect(panel()).not.toContain('listening');
+      expect(panel()).not.toContain('Moments');
+      expect(root.querySelector('.wave')).toBeNull();
+      // Read-only: no fader, quality buttons, reply or Unmute.
       expect(
         root.querySelectorAll('button:not([role="tab"]):not(.ep-ig), input, select, textarea')
       ).toHaveLength(0);
@@ -2573,10 +2568,8 @@ describe('who sees what', () => {
           history: [150],
           target_kbps: 128,
           quality: 128,
-          moments: [],
         },
       },
-      listener_samples: [{ at: since + 60_000, count: 3 }],
     });
     await mount('host', 7);
     tab(1).click();
@@ -2585,10 +2578,6 @@ describe('who sees what', () => {
     expect(root.querySelector('.on-air-clock')?.textContent).toBe('01:56:40');
     expect(panel()).toContain('Input Screen audio');
     expect(panel()).toContain('128 kbps');
-    expect(panel()).toContain('No moments marked.');
-    // Nobody listens after the show; the peak stays.
-    expect(root.querySelector('.bar-listeners')).toBeNull();
-    expect(panel()).toContain('Peak3');
   });
 
   it.each([

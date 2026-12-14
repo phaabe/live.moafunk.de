@@ -9,8 +9,6 @@ const PATHS = {
   headphones:
     'M3 18v-6a9 9 0 0 1 18 0v6M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z',
   chat: 'M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z',
-  bookmark: 'M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z',
-  plus: 'M12 5v14M5 12h14',
   send: 'M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z',
   monitor: 'M2 4h20v12H2zM8 20h8M12 16v4',
   chevron: 'M6 9l6 6 6-6',

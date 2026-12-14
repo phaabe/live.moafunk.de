@@ -1,9 +1,7 @@
-import { computed, ref } from 'vue';
 import { nextDayDateStr } from '@admin/showTime';
 import type { UploadQualityMode } from '@admin/composables';
-import type { ListenerSample } from '@admin/composables/useListeners';
 
-/** "00:42:10": time on air, a moment's timecode. */
+/** "00:42:10": time on air. */
 export function formatHms(totalSeconds: number): string {
   const total = Math.max(0, Math.floor(totalSeconds));
   const parts = [Math.floor(total / 3600), Math.floor((total % 3600) / 60), total % 60];
@@ -56,37 +54,6 @@ export function slotWindow(
   }
 }
 
-// ─── Moments ────────────────────────────────────────────────────────────────
-// Mark moment keeps an on-air timecode. Kept in this tab, across remounts of
-// On Air like its clock. There is no server side yet, so the Recording card
-// does not see them (its Instagram moments are a later release).
-
-export interface Moment {
-  /** Seconds on air. */
-  at: number;
-  /** Unix ms when it was marked. */
-  markedAt: number;
-}
-
-const kept = ref<{ showId: number | null; list: Moment[] }>({ showId: null, list: [] });
-
-export function useMoments(showId: number) {
-  if (kept.value.showId !== showId) kept.value = { showId, list: [] };
-  return {
-    list: computed(() => (kept.value.showId === showId ? kept.value.list : [])),
-    mark(atSeconds: number): Moment {
-      const moment = { at: Math.max(0, Math.floor(atSeconds)), markedAt: Date.now() };
-      kept.value = { showId, list: [...kept.value.list, moment] };
-      return moment;
-    },
-  };
-}
-
-/** Forget the moments (End Episode). */
-export function forgetMoments(): void {
-  kept.value = { showId: null, list: [] };
-}
-
 // ─── The live panel's values (LivePanel.vue) ────────────────────────────────
 // The host's live tab fills them from the live session; the episode page,
 // read-only, from what the host's browser saved (or nothing before the show).
@@ -98,7 +65,6 @@ export interface PanelBar {
   clock: string;
   rec: boolean;
   screenOn: boolean;
-  listeners: number | null;
   title: string;
   /** "12:00–14:00" */
   slot: string;
@@ -107,6 +73,45 @@ export interface PanelBar {
   soon: boolean;
   progress: number | null;
   alert: { chip: string; text: string } | null;
+}
+
+/** The show's waveform: values since going live, ten a second, 0..1. */
+export interface ShowWave {
+  peak: number[];
+  loud: number[];
+  /** The sent audio hit the top and crunched. */
+  clip: boolean[];
+}
+
+export const WAVE_PER_SECOND = 10;
+
+/** One column of the drawn waveform; null: not reached yet. */
+export type WaveColumn = { peak: number; loud: number; clip: boolean } | null;
+
+/**
+ * Folds `span` values of the waveform into `n` columns: the loudest peak,
+ * the mean loudness, and clipped if any value in it clipped.
+ */
+export function waveColumns(wave: ShowWave, n: number, span: number): WaveColumn[] {
+  const out: WaveColumn[] = [];
+  for (let i = 0; i < n; i++) {
+    const a = Math.floor((i * span) / n);
+    const b = Math.min(wave.peak.length, Math.max(a + 1, Math.floor(((i + 1) * span) / n)));
+    if (a >= b) {
+      out.push(null);
+      continue;
+    }
+    let peak = 0;
+    let loud = 0;
+    let clip = false;
+    for (let k = a; k < b; k++) {
+      peak = Math.max(peak, wave.peak[k]);
+      loud += wave.loud[k];
+      clip ||= wave.clip[k];
+    }
+    out.push({ peak, loud: loud / (b - a), clip });
+  }
+  return out;
 }
 
 /** The Audio card. A null stream: no meter (another browser, or after the show). */
@@ -131,10 +136,4 @@ export interface PanelLink {
   targetKbps: number;
   quality: UploadQualityMode;
   lastStep: { from: number; to: number; at: number } | null;
-}
-
-export interface PanelListeners {
-  current: number | null;
-  peak: ListenerSample | null;
-  samples: ListenerSample[];
 }
