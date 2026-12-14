@@ -1,6 +1,6 @@
 {
   "screen": "my-shows",
-  "hash": "923b62e5",
+  "hash": "5dc93800",
   "status": "drift",
   "leftOut": [
     {
@@ -13,16 +13,12 @@
     }
   ],
   "missing": [
-    "h1: My Shows",
     "row: Brunchtime | Sundays · 12:00–14:00",
-    "nav: Schedule",
-    "nav: My Shows"
+    "nav: Schedule"
   ],
   "extra": [
-    "h1: My Show",
     "h2: Brunchtime",
     "button: Book Slot",
-    "link: My Show",
     "link: Brunchtime",
     "row: Next episode | So 04.01. · 12:00–14:00",
     "row: Rhythm | Every week · Sundays · 12:00–14:00",

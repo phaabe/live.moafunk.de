@@ -219,7 +219,7 @@ const router = createRouter({
     },
     {
       // Schedule merged into the Show pages (issue 1051): on air now, next
-      // episodes and free slots are on each Show's page, reached from My Show.
+      // episodes and free slots are on each Show's page, reached from Shows.
       path: '/schedule',
       name: 'schedule',
       redirect: '/shows',
@@ -227,7 +227,7 @@ const router = createRouter({
     {
       path: '/shows',
       name: 'shows',
-      // My Show: the user's series as cards.
+      // Shows: the user's series as cards (My Shows), then every other Show.
       component: HostMyShowsPage,
       // Everyone except guests.
       meta: { requiresAuth: true, roles: ['admin', 'superadmin', 'host'] },

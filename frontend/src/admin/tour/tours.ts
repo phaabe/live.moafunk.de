@@ -57,7 +57,7 @@ export const TOURS: Record<string, Tour> = {
     page: 'Dashboard',
     steps: [
       intro(
-        'Your start page: who is on air now, your next show, the episodes of all shows, notes from the other hosts and every Moafunk show.'
+        'Your start page: who is on air now, your next show, the episodes of all shows and notes from the other hosts.'
       ),
       {
         target: at('on-air'),
@@ -82,12 +82,6 @@ export const TOURS: Record<string, Tour> = {
         title: 'Chalkboard',
         text: 'Short notes for all hosts. A note stays for 7 days, then it goes away.',
         side: 'left',
-      },
-      {
-        target: at('shows'),
-        title: 'Shows',
-        text: 'All Moafunk shows, most episodes first. Yours is marked.',
-        side: 'top',
       },
       HELP,
     ],
@@ -132,16 +126,16 @@ export const TOURS: Record<string, Tour> = {
     ],
   },
   shows: {
-    page: 'My Show',
+    page: 'Shows',
     steps: [
       intro(
-        'Your shows. Open a show to see all its episodes, book the next date, or start a new show.'
+        'Every Moafunk show in one place: yours on top, the other hosts’ shows below. Open a show to see its episodes, book the next date, or start a new show.'
       ),
       {
-        target: at('show-card'),
-        title: 'Your show',
-        text: 'Click the card to open the Show page with all its episodes.',
-        side: 'right',
+        target: at('my-shows'),
+        title: 'My Shows',
+        text: 'The shows you run or co-host, each as a card. Click a card to open the Show page with all its episodes.',
+        side: 'bottom',
       },
       {
         target: at('show-soon'),
@@ -160,6 +154,12 @@ export const TOURS: Record<string, Tour> = {
         title: 'Book Slot',
         text: 'Pick a date for the next episode. Free dates follow the rhythm of the show.',
         side: 'right',
+      },
+      {
+        target: at('other-shows'),
+        title: 'Other Shows',
+        text: 'The shows of the other hosts, most episodes first. Open one to see its episodes; only its hosts can change it.',
+        side: 'top',
       },
       {
         target: at('new-show'),

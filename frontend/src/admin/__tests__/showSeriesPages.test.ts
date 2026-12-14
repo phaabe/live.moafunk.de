@@ -394,7 +394,7 @@ describe('New Show', () => {
     await vi.waitFor(() => expect(root.textContent).toContain('New Show'));
     const text = root.textContent ?? '';
     for (const part of [
-      '< My Show',
+      '< Shows',
       'A show is your series. You book its episodes after this.',
       'Show cover · drop an image',
       'Name',
@@ -846,7 +846,7 @@ describe('Show page (owner)', () => {
     expect(card?.querySelector('.cover-initials')?.textContent).toBe('B');
     // Read-only: no form fields on this page.
     expect(root.querySelectorAll('input, textarea, select')).toHaveLength(0);
-    expect(root.querySelector('.back-link')?.textContent).toBe('< My Show');
+    expect(root.querySelector('.back-link')?.textContent).toBe('< Shows');
 
     button('Edit').click();
     await vi.waitFor(() => expect(root.textContent).toContain('Editing show details'));
@@ -890,7 +890,7 @@ describe('Show page (owner)', () => {
     confirm.mockRestore();
   });
 
-  it('deletes the Show from its page and opens My Show', async () => {
+  it('deletes the Show from its page and opens Shows', async () => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
     const router = await mount('host', '/shows/brunchtime');
     button('Edit').click();
@@ -1168,7 +1168,7 @@ describe('Show page (another host)', () => {
   it('lets an admin who hosts the Show edit it, as a host does', async () => {
     await mount('admin', '/shows/brunchtime', 'lena', 1);
     expect(buttons()).toContain('Edit');
-    expect(root.querySelector('.back-link')?.textContent).toBe('< My Show');
+    expect(root.querySelector('.back-link')?.textContent).toBe('< Shows');
   });
 });
 

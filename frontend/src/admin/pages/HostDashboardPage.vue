@@ -12,13 +12,12 @@ import ChalkboardCard from '../components/dashboard/ChalkboardCard.vue';
 import EpisodesCard from '../components/dashboard/EpisodesCard.vue';
 import NextShowCard from '../components/dashboard/NextShowCard.vue';
 import OnAirCard from '../components/dashboard/OnAirCard.vue';
-import ShowsCard from '../components/dashboard/ShowsCard.vue';
 import { airsAt, hostsOf, isMine } from '../components/dashboard/dashboard';
 
 // Flow screen `dashboard` (host at /dashboard), redesign #1049: On air and My
-// next show on top, all hosts' episodes (Past first, then Upcoming), the
-// hosts' chalkboard, and every Show as a tile. The episode page shows the
-// owner's screen or a read-only view.
+// next show on top, all hosts' episodes (Past first, then Upcoming) and the
+// hosts' chalkboard. Every Show is on Shows (flow rev 87). The episode page
+// shows the owner's screen or a read-only view.
 // Colors by priority: red = on air, yellow = your next step, white = yours,
 // gray = everything else.
 
@@ -30,16 +29,14 @@ const past = ref<PastEpisode[]>([]);
 const shows = ref<SeriesOverviewItem[]>([]);
 const upcomingError = ref<string | null>(null);
 const pastError = ref<string | null>(null);
-const showsError = ref<string | null>(null);
 const episodesLoaded = ref(false);
-const showsLoaded = ref(false);
 const streamActive = ref(false);
 /** Who sends the stream; unknown when the server does not say. */
 const streamUser = ref<string | undefined>(undefined);
 const listeners = ref<number | null>(null);
 const now = ref(Date.now());
 
-/** Each Show of the Shows grid, by slug: its cover for the episode cards. */
+/** Each Show by slug: its cover for the episode cards. */
 const bySlug = computed(() => new Map(shows.value.map((s) => [s.slug, s])));
 const coverOf = (e: UpcomingEpisode | null) =>
   e ? (bySlug.value.get(e.series_slug)?.cover_url ?? null) : null;
@@ -86,14 +83,12 @@ async function loadEpisodes() {
   episodesLoaded.value = true;
 }
 
+/** Only for the covers: without them the cards show initials. */
 async function loadShows() {
   try {
     shows.value = (await seriesApi.overview()).series;
   } catch (e) {
     logError('shows')(e);
-    showsError.value = 'Could not load the shows.';
-  } finally {
-    showsLoaded.value = true;
   }
 }
 
@@ -181,14 +176,6 @@ onUnmounted(() => {
         <ChalkboardCard data-tour="chalkboard" :username="username" />
       </aside>
     </div>
-
-    <ShowsCard
-      data-tour="shows"
-      :shows="shows"
-      :error="showsError"
-      :loaded="showsLoaded"
-      :username="username"
-    />
   </div>
 </template>
 

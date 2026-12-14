@@ -237,7 +237,6 @@ describe('Dashboard', () => {
       'My next show',
       'Episodes',
       'Chalkboard',
-      'Shows',
     ]);
     expect(root.textContent).not.toContain('Last show');
     expect(root.textContent).not.toContain('Telegram');
@@ -569,52 +568,32 @@ describe('Dashboard my next show', () => {
   });
 });
 
-describe('Dashboard shows', () => {
-  it('lists every Show, most finished episodes first, each opening its page', async () => {
-    const router = await mount();
-    await vi.waitFor(() => expect(root.querySelectorAll('.show-tiles li')).toHaveLength(4));
-    const tiles = [...root.querySelectorAll('.show-tiles a')].map((a) => ({
-      text: rowParts(a),
-      href: a.getAttribute('href'),
-      cover: a.querySelector('img')?.getAttribute('src') ?? null,
-    }));
-    expect(tiles).toEqual([
-      {
-        text: 'Brunchtime · Yours | lena · 31 episodes',
-        href: '/shows/brunchtime',
-        cover: '/covers/brunchtime.jpg',
-      },
-      {
-        text: 'Night Shift | jonas · 12 episodes',
-        href: '/shows/night-shift',
-        cover: '/covers/night.jpg',
-      },
-      { text: 'UNHEARD | moafunk · 8 episodes', href: '/shows/unheard', cover: null },
-      { text: 'Dub Kitchen | mira · 5 episodes', href: '/shows/dub-kitchen', cover: null },
-    ]);
-    (root.querySelector('.show-tiles a[href="/shows/night-shift"]') as HTMLAnchorElement).click();
-    await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/shows/night-shift'));
+describe('Dashboard covers', () => {
+  it('has no Shows card: every Show is on Shows', async () => {
+    await mount();
+    await vi.waitFor(() => expect(rows()).toHaveLength(3));
+    expect(root.querySelector('.show-tiles')).toBeNull();
+    expect(root.querySelector('[data-tour="shows"]')).toBeNull();
   });
 
-  it('loads small copies of the covers, not the full uploads', async () => {
+  it('loads small copies of the Show covers for the episode cards', async () => {
     await mount();
-    await vi.waitFor(() => expect(root.querySelectorAll('.show-tiles img')).toHaveLength(2));
-    const tile = root.querySelector('.show-tiles a[href="/shows/brunchtime"] img')!;
-    expect(tile.getAttribute('srcset')).toBe(
+    await vi.waitFor(() =>
+      expect(card('.next-show-card').querySelector('.show-cover img')).not.toBeNull()
+    );
+    const head = card('.next-show-card').querySelector('.show-cover img')!;
+    expect(head.getAttribute('srcset')).toBe(
       '/covers/brunchtime.jpg?w=320 320w, /covers/brunchtime.jpg?w=640 640w'
     );
-    expect(tile.getAttribute('sizes')).toBe('(max-width: 640px) 50vw, 300px');
-    const head = card('.next-show-card').querySelector('.show-cover img')!;
-    expect(head.getAttribute('srcset')).toBe(tile.getAttribute('srcset'));
     expect(head.getAttribute('sizes')).toBe('84px');
   });
 
-  it('says so when the Shows cannot load', async () => {
+  it('shows the episodes without covers when the Shows cannot load', async () => {
     failing = ['/api/series-overview'];
     await mount();
-    await vi.waitFor(() =>
-      expect(text(card('.shows-card [role="alert"]'))).toBe('Could not load the shows.')
-    );
+    await vi.waitFor(() => expect(card('.next-show-card').textContent).toContain('Brunchtime #31'));
+    expect(card('.next-show-card').querySelector('.show-cover img')).toBeNull();
+    expect(root.querySelector('[role="alert"]')).toBeNull();
   });
 });
 
@@ -738,7 +717,6 @@ describe('flow', () => {
     upcoming = [DUB_ON_AIR, ...UPCOMING];
     await mount({ render: () => [h(NavBar), h(HostDashboardPage)] });
     await vi.waitFor(() => expect(rows()).toHaveLength(3));
-    await vi.waitFor(() => expect(root.querySelectorAll('.show-tiles li')).toHaveLength(4));
     await vi.waitFor(() => expect(root.textContent).toContain('Listen live'));
     await expectFlow('dashboard', root);
   });
