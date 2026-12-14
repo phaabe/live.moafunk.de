@@ -2,7 +2,7 @@
   "format": "flow-contract",
   "version": 1,
   "flow": "moafunk",
-  "rev": 70,
+  "rev": 71,
   "screens": [
     {
       "id": "dashboard",
@@ -228,8 +228,8 @@
       "who": "host",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/shows/brunchtime",
-      "hash": "0b6e4f3a",
-      "notesHash": "cecd386c",
+      "hash": "b603d429",
+      "notesHash": "a4a0bb0c",
       "elements": [
         {
           "k": "back",
@@ -282,6 +282,16 @@
         {
           "k": "h2",
           "text": "Schedule"
+        },
+        {
+          "k": "nav",
+          "text": "Upcoming",
+          "to": null
+        },
+        {
+          "k": "nav",
+          "text": "Past",
+          "to": null
         },
         {
           "k": "button",
@@ -342,22 +352,6 @@
           "text": "Open episode",
           "to": "episode",
           "primary": true
-        },
-        {
-          "k": "h2",
-          "text": "Past episodes"
-        },
-        {
-          "k": "row",
-          "text": "So 18.10. · 12:00–14:00 · Live",
-          "meta": "Finished · wrap-up open",
-          "to": "episode"
-        },
-        {
-          "k": "row",
-          "text": "So 11.10. · 12:00–14:00 · Pre-recorded",
-          "meta": "Finished · Public on SoundCloud",
-          "to": "episode"
         },
         {
           "k": "nav",
@@ -655,8 +649,8 @@
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/shows/brunchtime",
-      "hash": "233a4404",
-      "notesHash": "09c9a846",
+      "hash": "b09aa577",
+      "notesHash": "d928e6d3",
       "elements": [
         {
           "k": "back",
@@ -699,6 +693,16 @@
         {
           "k": "h2",
           "text": "Schedule"
+        },
+        {
+          "k": "nav",
+          "text": "Upcoming",
+          "to": null
+        },
+        {
+          "k": "nav",
+          "text": "Past",
+          "to": null
         },
         {
           "k": "button",
@@ -759,22 +763,6 @@
           "text": "Open episode",
           "to": "episode",
           "primary": true
-        },
-        {
-          "k": "h2",
-          "text": "Past episodes"
-        },
-        {
-          "k": "row",
-          "text": "So 18.10. · 12:00–14:00 · Live",
-          "meta": "Finished · wrap-up open",
-          "to": "episode"
-        },
-        {
-          "k": "row",
-          "text": "So 11.10. · 12:00–14:00 · Pre-recorded",
-          "meta": "Finished · Public on SoundCloud",
-          "to": "episode"
         }
       ]
     },
@@ -784,8 +772,8 @@
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/shows/brunchtime",
-      "hash": "5d2deed5",
-      "notesHash": "5107d658",
+      "hash": "aae889f3",
+      "notesHash": "aee86dba",
       "elements": [
         {
           "k": "back",
@@ -940,14 +928,20 @@
           "text": "Schedule"
         },
         {
+          "k": "nav",
+          "text": "Upcoming",
+          "to": null
+        },
+        {
+          "k": "nav",
+          "text": "Past",
+          "to": null
+        },
+        {
           "k": "button",
           "text": "Book another date",
           "to": "book-slot",
           "primary": false
-        },
-        {
-          "k": "h2",
-          "text": "Past episodes"
         }
       ]
     },
