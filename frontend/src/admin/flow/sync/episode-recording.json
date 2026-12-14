@@ -1,8 +1,10 @@
 {
   "screen": "episode-recording",
   "hash": "8a94cb68",
-  "status": "ok",
+  "status": "drift",
   "leftOut": [],
   "missing": [],
-  "extra": []
+  "extra": [
+    "button: Edit title and description"
+  ]
 }

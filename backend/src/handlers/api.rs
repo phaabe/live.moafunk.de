@@ -4706,7 +4706,7 @@ pub async fn api_upload_show_recording(
                         .fetch_one(&sc_state.db)
                         .await
                         {
-                            Ok(show) => crate::soundcloud::build_title(&sc_state, &show)
+                            Ok(show) => crate::soundcloud::track_title(&sc_state, &show)
                                 .await
                                 .unwrap_or_else(|_| format!("Show #{sc_show_id}")),
                             Err(_) => format!("Show #{sc_show_id}"),
@@ -5176,7 +5176,7 @@ pub async fn api_upload_to_soundcloud(
     // Notify admin via Telegram on success
     if result.success {
         if let Some(ref url) = result.track_url {
-            let title = crate::soundcloud::build_title(
+            let title = crate::soundcloud::track_title(
                 &state,
                 &sqlx::query_as::<_, crate::models::Show>("SELECT * FROM shows WHERE id = ?")
                     .bind(id)
@@ -5212,6 +5212,39 @@ pub async fn api_set_soundcloud_privacy(
 
     let result = crate::soundcloud::set_track_privacy(&state, id, req.public).await?;
 
+    Ok(Json(result))
+}
+
+/// GET /api/shows/:id/soundcloud/text
+/// The title and description the track goes up with (or has), and the ones
+/// the show makes of itself.
+pub async fn api_get_soundcloud_text(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<i64>,
+    headers: HeaderMap,
+) -> Result<impl IntoResponse> {
+    require_show_editor(&state, &headers, id).await?;
+    Ok(Json(crate::soundcloud::track_text(&state, id).await?))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SoundCloudTextRequest {
+    title: String,
+    description: String,
+}
+
+/// PUT /api/shows/:id/soundcloud/text
+/// Save the host's title and description; a track on SoundCloud gets them too.
+pub async fn api_set_soundcloud_text(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<i64>,
+    headers: HeaderMap,
+    Json(req): Json<SoundCloudTextRequest>,
+) -> Result<impl IntoResponse> {
+    // The show's host (or its creator, or an admin), like the privacy toggle.
+    require_show_editor(&state, &headers, id).await?;
+    let result =
+        crate::soundcloud::set_track_text(&state, id, &req.title, &req.description).await?;
     Ok(Json(result))
 }
 

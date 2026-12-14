@@ -849,6 +849,17 @@ export const showsApi = {
       error?: string;
     }>(`/api/shows/${showId}/soundcloud/privacy`, { public: isPublic }),
 
+  /** The track's title and description, and the ones made from the show. */
+  getSoundCloudText: (showId: number) =>
+    api.get<SoundCloudText>(`/api/shows/${showId}/soundcloud/text`),
+
+  /** Saves the title and description; a track on SoundCloud gets them first. */
+  setSoundCloudText: (showId: number, text: { title: string; description: string }) =>
+    api.put<SoundCloudText & { success: boolean; error?: string | null }>(
+      `/api/shows/${showId}/soundcloud/text`,
+      text
+    ),
+
   setActivePreset: (id: number, presetId: number | null) =>
     api.put<{ success: boolean }>(`/api/shows/${id}/active-preset`, { preset_id: presetId }),
 
@@ -1420,6 +1431,16 @@ export interface SoundCloudStatus {
   configured: boolean;
   authorized: boolean;
   auth_url?: string;
+}
+
+/** A track's title and description: the host's own, else made from the show. */
+export interface SoundCloudText {
+  title: string;
+  description: string;
+  /** "Show title — Artist A, Artist B" */
+  default_title: string;
+  /** The show bio and the artists' links. */
+  default_description: string;
 }
 
 export const soundcloudApi = {

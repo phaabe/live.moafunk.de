@@ -461,6 +461,10 @@ pub async fn run_migrations(pool: &SqlitePool) -> Result<(), sqlx::Error> {
     add_column_if_missing(pool, "shows", "soundcloud_source", "TEXT").await?;
     add_column_if_missing(pool, "shows", "soundcloud_source_key", "TEXT").await?;
     add_column_if_missing(pool, "shows", "soundcloud_edited", "INTEGER DEFAULT 0").await?;
+    // The host's own SoundCloud title and description. NULL: made from the
+    // show and its artists, so it follows later changes.
+    add_column_if_missing(pool, "shows", "soundcloud_title", "TEXT").await?;
+    add_column_if_missing(pool, "shows", "soundcloud_description", "TEXT").await?;
     // Listener counts the server takes while an episode is on air (unix ms).
     sqlx::query(
         "CREATE TABLE IF NOT EXISTS show_listener_samples (\

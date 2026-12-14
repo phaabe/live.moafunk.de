@@ -1026,6 +1026,127 @@ async fn description_has_bio_and_artist_links() {
     assert!(build_description(&state, 999).await.is_err());
 }
 
+async fn own_text(state: &Arc<AppState>, id: i64) -> (Option<String>, Option<String>) {
+    let s = show(state, id).await;
+    (s.soundcloud_title, s.soundcloud_description)
+}
+
+/// Without own text, the track text is made from the show and follows it.
+#[tokio::test]
+async fn track_text_defaults_to_the_show() {
+    let (state, _temp) = crate::broadcast_tests::state().await;
+    let id = add_show(&state, "Late Night", Some("Show bio")).await;
+    add_artist(&state, id, "Nova", None, None).await;
+    let made = TrackText {
+        title: "Late Night — Nova".into(),
+        description: "Show bio\n\n".into(),
+        default_title: "Late Night — Nova".into(),
+        default_description: "Show bio\n\n".into(),
+    };
+    assert_eq!(track_text(&state, id).await.unwrap(), made);
+    assert!(matches!(
+        track_text(&state, 999).await,
+        Err(AppError::NotFound(_))
+    ));
+}
+
+/// Before the upload, the text is only stored; the upload sends it. Text
+/// equal to the default is stored as NULL, so it keeps following the show.
+#[tokio::test]
+async fn own_text_waits_for_the_upload() {
+    let (state, _temp, fake, r2) = setup(json!({})).await;
+    let id = show_with_recording(&state, &r2).await;
+
+    let saved = set_track_text(&state, id, "  Late Night #7 ", "Deep cuts.\n")
+        .await
+        .unwrap();
+    assert!(saved.success);
+    assert_eq!(
+        (saved.text.title.as_str(), saved.text.description.as_str()),
+        ("Late Night #7", "Deep cuts.")
+    );
+    assert_eq!(saved.text.default_title, "Late Night");
+    assert!(fake.calls.lock().unwrap().is_empty(), "{:?}", fake.routes());
+    assert_eq!(
+        own_text(&state, id).await,
+        (Some("Late Night #7".into()), Some("Deep cuts.".into()))
+    );
+
+    assert!(upload_track(&state, id).await.unwrap().success);
+    let upload = fake.call("POST /tracks").body;
+    assert_eq!(upload["track[title]"], "Late Night #7");
+    assert_eq!(upload["track[description]"], "Deep cuts.");
+
+    // Back to the default: NULL again, and an empty title is refused.
+    set_track_text(&state, id, "Late Night", "Show bio")
+        .await
+        .unwrap();
+    assert_eq!(own_text(&state, id).await, (None, None));
+    // An empty description is a choice of its own.
+    set_track_text(&state, id, "Late Night", "").await.unwrap();
+    assert_eq!(own_text(&state, id).await, (None, Some(String::new())));
+    let err = set_track_text(&state, id, " ", "x").await.unwrap_err();
+    assert!(
+        matches!(err, AppError::BadRequest(ref m) if m.contains("title")),
+        "{err}"
+    );
+}
+
+/// With a track, SoundCloud gets the text first; a refusal keeps the old text.
+#[tokio::test]
+async fn own_text_changes_the_track_on_soundcloud() {
+    let (state, _temp, fake, _r2) = setup(json!({})).await;
+    let id = add_show(&state, "Late Night", Some("Show bio")).await;
+    sqlx::query("UPDATE shows SET soundcloud_track_id = '555', soundcloud_url = 'u' WHERE id = ?")
+        .bind(id)
+        .execute(&state.db)
+        .await
+        .unwrap();
+
+    let saved = set_track_text(&state, id, "Late Night #7", "Deep cuts.")
+        .await
+        .unwrap();
+    assert!(saved.success);
+    let put = fake.call("PUT /tracks/555");
+    assert_eq!(put.auth.as_deref(), Some("OAuth static-token"));
+    assert_eq!(
+        put.body,
+        json!({"track": {"title": "Late Night #7", "description": "Deep cuts."}})
+    );
+    // The privacy and the link stay as they are.
+    let stored = show(&state, id).await;
+    assert_eq!(stored.soundcloud_url.as_deref(), Some("u"));
+    assert_eq!(
+        own_text(&state, id).await,
+        (Some("Late Night #7".into()), Some("Deep cuts.".into()))
+    );
+
+    fake.fail("PUT /tracks/555", 422);
+    let refused = set_track_text(&state, id, "Other", "Other text")
+        .await
+        .unwrap();
+    assert!(!refused.success);
+    assert!(refused.error.unwrap().contains("422"));
+    assert_eq!(refused.text.title, "Late Night #7");
+    assert_eq!(
+        own_text(&state, id).await,
+        (Some("Late Night #7".into()), Some("Deep cuts.".into()))
+    );
+
+    // Turned off by an admin: a track cannot change, so nothing is stored.
+    crate::db::set_setting(&state.db, crate::db::SOUNDCLOUD_ENABLED, "false")
+        .await
+        .unwrap();
+    assert!(matches!(
+        set_track_text(&state, id, "Other", "Other text").await,
+        Err(AppError::ServiceUnavailable(_))
+    ));
+    assert_eq!(
+        own_text(&state, id).await.0.as_deref(),
+        Some("Late Night #7")
+    );
+}
+
 // ── Upload ──────────────────────────────────────────────────────────────────
 
 /// The upload is a private track with title, description, tags, the audio

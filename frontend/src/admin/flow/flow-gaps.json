@@ -591,6 +591,11 @@
       "screen": "episode",
       "items": ["row: Hosts | lena, jonas · mira · DJ Lumen (guest)", "button: Add host"],
       "why": "Co-hosts (https://github.com/phaabe/live.moafunk.de/issues/1047): the Hosts row and Add host sit in the heading box's Edit form, like Save and Cancel booking. The read-only heading says “Hosts: lena, jonas · mira”. Guests (DJ Lumen) come with https://github.com/phaabe/live.moafunk.de/issues/739."
+    },
+    {
+      "screen": "episode-recording",
+      "items": ["button: Edit title and description"],
+      "why": "New (Anton): the host edits the SoundCloud title and description in the SoundCloud row; Save changes them on the track, or they wait for the upload. Add it to the flow in Flow Lab, then pin the new rev."
     }
   ]
 }

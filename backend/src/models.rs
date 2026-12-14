@@ -131,6 +131,14 @@ pub struct Show {
     pub soundcloud_source_key: Option<String>,
     /// Whether the SoundCloud track was a rendered edit.
     pub soundcloud_edited: Option<bool>,
+    /// The host's own SoundCloud title. NULL: made from the show
+    /// (`soundcloud::build_title`).
+    #[sqlx(default)]
+    pub soundcloud_title: Option<String>,
+    /// The host's own SoundCloud description. NULL: made from the show
+    /// (`soundcloud::build_description`).
+    #[sqlx(default)]
+    pub soundcloud_description: Option<String>,
 }
 
 /// Reusable show template: a per-user bundle of presentation content
