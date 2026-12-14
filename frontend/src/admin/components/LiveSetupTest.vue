@@ -558,7 +558,15 @@ onUnmounted(() => {
               Sounds right
             </button>
             <button
-              v-if="flow.liveTestPassed.value || soundcheck.outcome.value === 'manual'"
+              v-if="flow.liveTestPassed.value"
+              class="ls-btn-secondary sc-retest"
+              type="button"
+              @click="soundcheck.retest()"
+            >
+              <BoardIcon name="repeat" :size="16" />Run test again
+            </button>
+            <button
+              v-else-if="soundcheck.outcome.value === 'manual'"
               class="ls-btn-secondary"
               type="button"
               @click="soundcheck.reject()"
@@ -574,6 +582,8 @@ onUnmounted(() => {
               Confirm anyway
             </button>
           </template>
+          <!-- The episode page puts Continue to On air here (flow rev 84). -->
+          <slot name="next" />
         </div>
         <p v-if="soundcheck.listening.value" class="ls-muted">
           Use <strong>headphones</strong>: the return feed runs a few seconds behind live, so
@@ -1233,6 +1243,14 @@ onUnmounted(() => {
 .sc-actions {
   display: flex;
   flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
   gap: var(--spacing-sm);
+}
+
+.sc-retest {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 </style>

@@ -388,6 +388,15 @@ export function useSoundcheck(
     });
   }
 
+  /** Run test again: test every source that was not skipped, one after the other. */
+  function retest() {
+    const ids = SOURCE_IDS.filter((id) => step(id).state !== 'skipped');
+    return only(async (token) => {
+      for (const id of ids) await checkSource(token, id);
+      await conclude(token);
+    });
+  }
+
   /** The show has no music, or no mic. */
   function skip(id: SoundcheckSource) {
     return only(async (token) => {
@@ -465,6 +474,7 @@ export function useSoundcheck(
     listening,
     listenError,
     test,
+    retest,
     skip,
     stop,
     reset,

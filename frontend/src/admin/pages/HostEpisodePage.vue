@@ -271,7 +271,12 @@ const studio = ref<{
   goingLive: boolean;
   goLiveError: string | null;
   goLive: () => Promise<void>;
+  backOnAir: boolean;
 } | null>(null);
+/** Flow rev 84: in the open Studio card, Continue sits in its button row. */
+const continueInStudio = computed(
+  () => studioMounted.value && studioTab.value && !!studio.value && !studio.value.backOnAir
+);
 watch(
   studioTab,
   async (want) => {
@@ -485,7 +490,13 @@ function replaceFile() {
         :class="['ep-embed', step(tab)]"
         aria-label="Studio"
       >
-        <FlowLive ref="studio" embedded @live="wentLive" />
+        <FlowLive ref="studio" embedded @live="wentLive">
+          <template v-if="showContinue" #next>
+            <BaseButton :variant="tested ? 'primary' : 'secondary'" @click="picked = TAB.onAir">
+              <BoardIcon name="broadcast" />Continue to On air
+            </BaseButton>
+          </template>
+        </FlowLive>
       </section>
       <section
         v-if="onAirHere"
@@ -552,7 +563,7 @@ function replaceFile() {
         </OnAirView>
       </section>
     </div>
-    <div v-if="showContinue" class="ep-continue">
+    <div v-if="showContinue && !continueInStudio" class="ep-continue">
       <BaseButton
         :variant="tab === TAB.soundcheck && tested ? 'primary' : 'secondary'"
         @click="picked = TAB.onAir"

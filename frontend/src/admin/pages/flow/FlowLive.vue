@@ -203,8 +203,10 @@ async function goLive() {
 }
 
 // The episode page's On air tab starts the show with these too.
+// `backOnAir`: the card has no row for the page's Continue to On air then.
 defineExpose({
   checks: computed(() => soundcheck.value?.steps ?? null),
+  backOnAir,
   canGoLive,
   goingLive,
   goLiveError,
@@ -275,6 +277,7 @@ onUnmounted(() => {
         </button>
         <p v-if="goLiveError" class="field-error" role="alert">{{ goLiveError }}</p>
       </template>
+      <template v-if="!backOnAir" #next><slot name="next" /></template>
     </LiveSetupTest>
   </div>
 </template>

@@ -160,6 +160,11 @@
   ],
   "drift": [
     {
+      "screen": "studio-ready",
+      "items": ["button: Continue to On air"],
+      "why": "Continue to On air is only in the Studio card on the episode page, right of Run test again; the flow note says so (flow rev 84). The Studio on its own has no Continue."
+    },
+    {
       "screen": "schedule",
       "items": [
         "nav: Admin",
@@ -458,7 +463,7 @@
     {
       "screen": "episode",
       "items": ["button: 1 · Soundcheck", "button: Continue to On air"],
-      "why": "The flow's Episode case shows Instagram open (flow rev 74): the step bar hides and the main card shows only Instagram, with Done at the bottom. Continue to On air sits only under the Soundcheck tab. So the bar's Soundcheck step and Continue to On air are hidden there."
+      "why": "The flow's Episode case shows Instagram open (flow rev 74): the step bar hides and the main card shows only Instagram, with Done at the bottom. Continue to On air shows only on the Soundcheck tab. So the bar's Soundcheck step and Continue to On air are hidden there."
     },
     {
       "screen": "episode-view",

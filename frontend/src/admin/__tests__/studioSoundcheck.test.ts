@@ -654,13 +654,42 @@ describe('Studio soundcheck', () => {
     expect(goLive().disabled).toBe(false);
   });
 
-  it('lets the host mark a good result as sounding wrong', async () => {
+  it('runs the whole test again from a good result, music then mic', async () => {
     await mount();
     await testAll();
-    expect(button('Not OK')).toBeUndefined();
-    await press('Sounds wrong');
+    expect(button('Sounds wrong')).toBeUndefined();
+    // Flow rev 84: Run test again, with its icon, in the row under the result.
+    const again = button('Run test again')!;
+    expect(again.closest('.sc-actions')).not.toBeNull();
+    expect(again.querySelector('svg')).not.toBeNull();
+
+    mocks.peak!.value = -38;
+    await press('Run test again', 250);
     expect(goLive().disabled).toBe(true);
-    expect(notice()).toContain('Marked as sounding wrong. Fix your setup, then run a test again.');
+    expect(rows().Music).toBe('Checking: Listening…');
+    expect(rows().Server).toBe('Waiting: Not checked yet');
+    expect(button('Run test again')).toBeUndefined();
+
+    await vi.advanceTimersByTimeAsync(MUSIC_MS);
+    expect(rows().Music).toBe('Warning: Too quiet · peak −38 dB · average −21 dB');
+    expect(rows().Mic).toBe('Checking: Listening…');
+
+    await vi.advanceTimersByTimeAsync(MIC_MS + 500);
+    expect(rows().Mic).toBe('Warning: Too quiet · peak −38 dB · average −21 dB');
+    expect(rows().Server).toBe('OK: Received your audio');
+    expect(notice()).toContain('The music is too quiet');
+    expect(goLive().disabled).toBe(true);
+  });
+
+  it('runs the test again without a skipped source', async () => {
+    await mount();
+    await testMusic();
+    await pressIn('Mic', 'Skip', 500);
+    await press('Run test again', MUSIC_MS + 500);
+    expect(rows().Mic).toBe('Skipped: Not in this show');
+    expect(rows().Music).toBe('OK: Good · peak −9 dB · average −21 dB');
+    expect(text()).toContain('Sounds good — ready to go live');
+    expect(goLive().disabled).toBe(false);
   });
 
   it('plays the return feed and asks the host when it cannot be measured', async () => {
@@ -677,6 +706,7 @@ describe('Studio soundcheck', () => {
 
     await press('Sounds right');
     expect(goLive().disabled).toBe(false);
+    expect(button('Run test again')).toBeTruthy();
 
     // Go Live needs the socket: the test broadcast stops first.
     await press('Go Live');
@@ -749,8 +779,18 @@ describe('Studio soundcheck', () => {
     await mount();
     expect(text()).toContain('Soundcheck confirmed · ready to go live');
     expect(goLive().disabled).toBe(false);
+    await press('Run test again');
+    expect(goLive().disabled).toBe(true);
+  });
+
+  it('takes back the answer when the host says the unmeasured feed sounds wrong', async () => {
+    mocks.feedPeak = null;
+    await mount();
+    await testAll();
+    expect(button('Run test again')).toBeUndefined();
     await press('Sounds wrong');
     expect(goLive().disabled).toBe(true);
+    expect(notice()).toContain('Marked as sounding wrong. Fix your setup, then run a test again.');
   });
 
   /** Leave the Studio (another page or tab of the app), then open it again. */

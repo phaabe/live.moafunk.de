@@ -51,9 +51,11 @@ vi.mock('../components/AudioPlayer.vue', () => ({
 // they are stand-ins that show where the page puts them; `live.showId` is the
 // episode this browser tab streams. `live.ready` is the Studio's Go Live state
 // (soundcheck passed, input on, air time); its goLive streams episode 42.
+// `live.backOnAir`: the Studio is the Back on air card, without a button row.
 const live = vi.hoisted(() => ({
   showId: null as number | null,
   ready: null as import('vue').Ref<boolean> | null,
+  backOnAir: null as import('vue').Ref<boolean> | null,
 }));
 vi.mock('../composables', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../composables')>()),
@@ -62,12 +64,13 @@ vi.mock('../composables', async (importOriginal) => ({
 vi.mock('../pages/flow/FlowLive.vue', async () => {
   const { defineComponent, h, ref } = await import('vue');
   live.ready = ref(false);
+  live.backOnAir = ref(false);
   return {
     __esModule: true,
     default: defineComponent({
       props: { embedded: Boolean },
       emits: ['live'],
-      setup(props, { emit, expose }) {
+      setup(props, { emit, expose, slots }) {
         expose({
           checks: [
             { id: 'music', name: 'Music', state: 'ok', detail: 'Good · peak −9 dB' },
@@ -82,9 +85,13 @@ vi.mock('../pages/flow/FlowLive.vue', async () => {
             live.showId = 42;
             emit('live');
           },
+          backOnAir: live.backOnAir,
         });
         return () =>
-          h('div', { class: 'studio-stub' }, props.embedded ? 'Studio · embedded' : 'Studio');
+          h('div', { class: 'studio-stub' }, [
+            props.embedded ? 'Studio · embedded' : 'Studio',
+            live.backOnAir!.value ? null : slots.next?.(),
+          ]);
       },
     }),
   };
@@ -398,6 +405,7 @@ afterEach(() => {
   root.remove();
   live.showId = null;
   if (live.ready) live.ready.value = false;
+  if (live.backOnAir) live.backOnAir.value = false;
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -612,7 +620,9 @@ describe('Episode', () => {
     await vi.waitFor(() => expect(shown('.studio-stub')).toBe(true));
     expect(root.querySelector('.ep-open-studio')).toBeNull();
     expect(text()).not.toContain('Test your audio in the Studio');
-    expect(button('Continue to On air')).toBeTruthy();
+    // Flow rev 84: Continue sits in the Studio card's button row.
+    expect(root.querySelector('.studio-stub')?.textContent).toContain('Continue to On air');
+    expect(root.querySelector('.ep-continue')).toBeNull();
     // One icon per item, its status in the badge.
     expect(badges(3)).toEqual([
       'Pre-announcement: Not set up',
@@ -698,6 +708,20 @@ describe('Episode', () => {
       expect(shownCards()).toEqual([]);
       expect(useHostFlow().showId.value).toBe(42);
       expect(router.currentRoute.value.fullPath).toBe('/shows/42');
+      // Continue is in the card, grey until the soundcheck passes, then yellow.
+      const cont = () => button('Continue to On air');
+      expect(root.querySelector('.studio-stub')?.contains(cont())).toBe(true);
+      expect(cont().classList.contains('variant-secondary')).toBe(true);
+      useHostFlow().setLiveTestPassed(true);
+      await settle();
+      expect(cont().classList.contains('variant-primary')).toBe(true);
+      // Back on air has no button row: Continue goes back under the tab.
+      live.backOnAir!.value = true;
+      await settle();
+      expect(root.querySelector('.ep-continue')?.contains(cont())).toBe(true);
+      useHostFlow().setLiveTestPassed(false);
+      live.backOnAir!.value = false;
+      await settle();
       // The tab shows each check of the open Studio.
       expect(badges(0)).toEqual([
         'Music: Good · peak −9 dB',
