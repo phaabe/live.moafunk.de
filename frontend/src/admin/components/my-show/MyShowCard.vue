@@ -14,9 +14,9 @@ import { coverCountdown, showFacts } from './showFacts';
 
 // One Show on My Show (#1050, design option C). Read mode: the cover on top
 // (with "in 3 days" when the next episode is close), then the name and the
-// details as fixed rows; the whole card opens the Show page. Edit turns the
-// same card into the Show form. The page decides which card edits
-// (`editing`) and asks before unsaved changes (`dirty`) are dropped.
+// details as fixed rows; the whole card opens the Show page. Read mode has
+// no Edit: the Show page edits a Show, with this card in `editing` mode. The
+// page asks before unsaved changes (`dirty`) are dropped.
 
 const FACT_ICONS = {
   'Next episode': 'calendar',
@@ -30,12 +30,11 @@ const props = defineProps<{
   show: Series;
   /** The next episode; null when none is booked, undefined when the episodes could not load. */
   next?: UpcomingEpisode | null;
-  editing: boolean;
+  editing?: boolean;
   /** In the grid: a 2:1 cover (one Show: a 3:1 banner) and a smaller name. */
   compact?: boolean;
 }>();
 const emit = defineEmits<{
-  edit: [];
   cancel: [];
   saved: [show: Series];
   /** The co-hosts changed (saved at once, apart from Save). */
@@ -198,9 +197,6 @@ async function deleteShow() {
         <div class="actions">
           <BaseButton variant="secondary" class="book" @click="router.push(`${showPath}/book`)"
             ><BoardIcon name="calendar-plus" :size="16" />Book Slot</BaseButton
-          >
-          <BaseButton variant="secondary" class="edit" @click="emit('edit')"
-            ><BoardIcon name="pencil" :size="16" />Edit</BaseButton
           >
         </div>
       </div>
@@ -412,7 +408,7 @@ async function deleteShow() {
   font-weight: 500;
 }
 
-/* Book Slot and Edit share the card's full width, each in its own quiet color. */
+/* Book Slot takes the card's full width, in a quiet yellow. */
 .actions {
   position: relative;
   z-index: 1;
@@ -434,17 +430,6 @@ async function deleteShow() {
 .my-show-card .actions :deep(button.base-button.book:hover) {
   background: #2e2a00;
   border-color: #8f8536;
-}
-
-.my-show-card .actions :deep(button.base-button.edit) {
-  background: #1a1a33;
-  border: 1px solid #34344c;
-  color: #c8c8d8;
-}
-
-.my-show-card .actions :deep(button.base-button.edit:hover) {
-  border-color: #4a4a60;
-  color: #fff;
 }
 
 /* ---------- edit form ---------- */
@@ -563,7 +548,7 @@ async function deleteShow() {
     width: 104px;
   }
 
-  /* Two buttons side by side: keep each label on one line. */
+  /* Keep the label on one line. */
   .actions :deep(.base-button) {
     min-height: 48px;
     padding: 0 10px;
