@@ -51,6 +51,7 @@ function onKey(e: KeyboardEvent, i: number) {
     v-if="instagram"
     :id="tabId(TAB.instagram)"
     type="button"
+    :data-tour="`episode-tab-${TAB.instagram}`"
     :class="[
       'ep-step',
       'ep-ig',
@@ -97,6 +98,7 @@ function onKey(e: KeyboardEvent, i: number) {
         :id="tabId(i)"
         type="button"
         role="tab"
+        :data-tour="`episode-tab-${i}`"
         :class="['ep-step', 'ep-tab', seg.state, { sel: selected === i }]"
         :aria-selected="selected === i"
         :aria-controls="panelId"

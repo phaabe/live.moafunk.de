@@ -1,0 +1,214 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createApp, h, nextTick, type App } from 'vue';
+import { createPinia } from 'pinia';
+import { createMemoryHistory, createRouter, RouterView } from 'vue-router';
+import NavBar from '@shared/components/NavBar.vue';
+import { useAuthStore } from '../stores/auth';
+import TourOverlay from '../tour/TourOverlay.vue';
+import { place, tourFor, TOURS } from '../tour/tours';
+import type { User } from '../api';
+
+describe('place', () => {
+  const view = { width: 1200, height: 800 };
+  const pop = { width: 360, height: 200 };
+
+  it('puts the bubble on its own side, centred on the target', () => {
+    const p = place({ top: 100, left: 400, width: 200, height: 100 }, pop, view, 'bottom');
+    expect(p).toEqual({ side: 'bottom', top: 218, left: 320, notch: 180 });
+  });
+
+  it('flips to the other side when there is no room', () => {
+    const p = place({ top: 600, left: 400, width: 200, height: 150 }, pop, view, 'bottom');
+    expect(p.side).toBe('top');
+    expect(p.top).toBe(600 - 18 - 200);
+  });
+
+  it('takes the side with the most room when neither fits, and stays in view', () => {
+    const p = place({ top: 20, left: 20, width: 700, height: 760 }, pop, view, 'bottom');
+    expect(p.side).toBe('right');
+    expect(p.left).toBe(738);
+    expect(p.top).toBeGreaterThanOrEqual(12);
+    expect(p.top + pop.height).toBeLessThanOrEqual(view.height - 12);
+  });
+
+  it('keeps the bubble inside the viewport at the edge', () => {
+    const p = place({ top: 10, left: 1100, width: 32, height: 32 }, pop, view, 'bottom');
+    expect(p.left).toBe(1200 - 360 - 12);
+    // The notch still points at the target, but keeps off the round corner.
+    expect(p.notch).toBe(1116 - p.left);
+    expect(place({ top: 10, left: 1160, width: 32, height: 32 }, pop, view, 'bottom').notch).toBe(
+      360 - 24
+    );
+  });
+});
+
+describe('tourFor', () => {
+  it('has a tour for the three host pages, each ending on the ? button', () => {
+    for (const name of ['dashboard', 'shows', 'show-detail']) {
+      const tour = tourFor(name, 'host');
+      expect(tour).not.toBeNull();
+      expect(tour!.steps.at(-1)!.target).toBe('[data-tour="help"]');
+    }
+  });
+
+  it('has none for other roles or other pages', () => {
+    expect(tourFor('dashboard', 'admin')).toBeNull();
+    expect(tourFor('profile', 'host')).toBeNull();
+    expect(tourFor(undefined, 'host')).toBeNull();
+  });
+});
+
+describe('page help tour', () => {
+  let app: App | undefined;
+  let root: HTMLElement;
+
+  /** A dashboard with only some of its tour targets: the rest are skipped. */
+  const Page = {
+    render: () =>
+      h('div', [
+        h('section', { 'data-tour': 'on-air' }, 'On air'),
+        h('section', { 'data-tour': 'episodes' }, 'Episodes'),
+      ]),
+  };
+
+  beforeEach(() => {
+    // Node's own localStorage hides jsdom's: give the store a fresh one.
+    const items = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => items.get(k) ?? null,
+      setItem: (k: string, v: string) => void items.set(k, v),
+    });
+    root = document.createElement('div');
+    document.body.appendChild(root);
+    // jsdom lays nothing out: give every element a box, so it counts as shown.
+    vi.spyOn(Element.prototype, 'getClientRects').mockReturnValue([
+      new DOMRect(0, 0, 10, 10),
+    ] as unknown as DOMRectList);
+  });
+
+  afterEach(() => {
+    app?.unmount();
+    app = undefined;
+    root.remove();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  async function mount(role: User['role'], name = 'dashboard') {
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/', name, component: Page },
+        { path: '/other', name: 'profile', component: { render: () => h('p', 'Profile') } },
+      ],
+    });
+    const pinia = createPinia();
+    app = createApp({ render: () => [h(NavBar), h(RouterView), h(TourOverlay)] });
+    app.use(pinia).use(router);
+    useAuthStore(pinia).user = { id: 1, username: 'lena', role };
+    await router.push('/');
+    await router.isReady();
+    app.mount(root);
+    await nextTick();
+    return router;
+  }
+
+  const help = () => root.querySelector<HTMLButtonElement>('[data-tour="help"]');
+  const dialog = () => root.querySelector('[role="dialog"]');
+  const text = (el: Element | null) => (el?.textContent ?? '').replace(/\s+/g, ' ').trim();
+  const button = (label: string) =>
+    [...(dialog()?.querySelectorAll('button') ?? [])].find(
+      (b) => (b.getAttribute('aria-label') ?? text(b)) === label
+    )!;
+  async function click(el: HTMLElement | null) {
+    el!.click();
+    await nextTick();
+    await nextTick();
+  }
+
+  it('walks through the steps on the page, then ends on the ? button', async () => {
+    await mount('host');
+    expect(dialog()).toBeNull();
+    await click(help());
+
+    expect(help()!.getAttribute('aria-pressed')).toBe('true');
+    // The Feedback widget hides while the tour runs.
+    expect(document.body.classList.contains('tour-running')).toBe(true);
+    expect(text(dialog())).toContain('Dashboard · step 1 of 3');
+    expect(text(dialog()!.querySelector('h2'))).toBe('On air');
+    expect(text(dialog())).not.toContain('Back');
+
+    await click(button('Next →'));
+    expect(text(dialog())).toContain('step 2 of 3');
+    expect(text(dialog()!.querySelector('h2'))).toBe('Episodes');
+
+    await click(button('Back'));
+    expect(text(dialog()!.querySelector('h2'))).toBe('On air');
+
+    await click(button('Next →'));
+    await click(button('Next →'));
+    expect(text(dialog()!.querySelector('h2'))).toBe('Help any time');
+    await click(button('Done'));
+
+    expect(dialog()).toBeNull();
+    expect(help()!.getAttribute('aria-pressed')).toBe('false');
+    expect(document.body.classList.contains('tour-running')).toBe(false);
+    expect(document.activeElement).toBe(help());
+  });
+
+  it('closes with Skip tour and with Escape', async () => {
+    await mount('host');
+    await click(help());
+    await click(button('Skip tour'));
+    expect(dialog()).toBeNull();
+
+    await click(help());
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    await nextTick();
+    expect(dialog()).toBeNull();
+  });
+
+  it('steps with the arrow keys', async () => {
+    await mount('host');
+    await click(help());
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }));
+    await nextTick();
+    expect(text(dialog()!.querySelector('h2'))).toBe('Episodes');
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft' }));
+    await nextTick();
+    expect(text(dialog()!.querySelector('h2'))).toBe('On air');
+  });
+
+  it('ends when the page changes', async () => {
+    const router = await mount('host');
+    await click(help());
+    await router.push('/other');
+    await nextTick();
+    expect(dialog()).toBeNull();
+    // No tour on that page, so no ?.
+    expect(help()).toBeNull();
+  });
+
+  it('marks the ? with a dot until the tour was opened once', async () => {
+    await mount('host');
+    expect(help()!.classList.contains('fresh')).toBe(true);
+    await click(help());
+    await click(button('Skip tour'));
+    expect(help()!.classList.contains('fresh')).toBe(false);
+    expect(JSON.parse(localStorage.getItem('tour_seen')!)).toEqual(['dashboard']);
+
+    app!.unmount();
+    root.innerHTML = '';
+    await mount('host');
+    expect(help()!.classList.contains('fresh')).toBe(false);
+  });
+
+  it('shows no ? to admins: they get other pages', async () => {
+    await mount('admin');
+    expect(help()).toBeNull();
+  });
+
+  it('every page tour names its page', () => {
+    expect(Object.values(TOURS).map((t) => t.page)).toEqual(['Dashboard', 'Episode', 'My Show']);
+  });
+});

@@ -2,7 +2,7 @@
   "format": "flow-contract",
   "version": 1,
   "flow": "moafunk",
-  "rev": 74,
+  "rev": 75,
   "screens": [
     {
       "id": "dashboard",
@@ -10,8 +10,8 @@
       "who": "host",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/dashboard",
-      "hash": "0c483340",
-      "notesHash": "3f923b31",
+      "hash": "ebd518fa",
+      "notesHash": "9f7f23e1",
       "elements": [
         {
           "k": "h1",
@@ -194,6 +194,11 @@
           "k": "nav",
           "text": "Pool",
           "to": "unheard-pool"
+        },
+        {
+          "k": "nav",
+          "text": "Help for this page",
+          "to": null
         },
         {
           "k": "nav",
@@ -411,8 +416,8 @@
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/shows",
-      "hash": "a95e8f5b",
-      "notesHash": "9f202533",
+      "hash": "923b62e5",
+      "notesHash": "9d0ea511",
       "elements": [
         {
           "k": "h1",
@@ -460,6 +465,11 @@
           "k": "nav",
           "text": "Pool",
           "to": "unheard-pool"
+        },
+        {
+          "k": "nav",
+          "text": "Help for this page",
+          "to": null
         },
         {
           "k": "nav",
@@ -1319,7 +1329,7 @@
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/shows/42",
       "hash": "a86bdac8",
-      "notesHash": "f861e14f",
+      "notesHash": "1a80bbd6",
       "elements": [
         {
           "k": "back",

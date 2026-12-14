@@ -412,6 +412,7 @@ function replaceFile() {
       ><BoardIcon name="back" :size="16" /><span class="sep">&lt; </span>{{ showName }}</router-link
     >
     <EpisodeHeading
+      data-tour="episode"
       :show="show"
       :phase="phase"
       :can-edit="isMine"
