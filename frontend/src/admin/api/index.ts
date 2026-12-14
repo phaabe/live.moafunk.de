@@ -1257,6 +1257,8 @@ export interface PastEpisode extends UpcomingEpisode {
   status: Exclude<EpisodeStatus, 'upcoming'>;
   /** "Finished · wrap-up open" | "Finished" */
   status_label: string;
+  /** "public" | "private" once the recording is on SoundCloud, else null. */
+  soundcloud: 'public' | 'private' | null;
 }
 
 /** A tile of the host Dashboard's Shows grid: a Show of any host. */

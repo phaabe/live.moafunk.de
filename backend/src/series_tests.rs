@@ -587,6 +587,14 @@ async fn dashboard_lists_all_hosts_past_episodes() {
 
     let older = episode(&state, brunch, "2020-01-05", "prerecorded").await;
     publish_wrapup(&state, older).await;
+    sqlx::query(
+        "UPDATE shows SET soundcloud_url = 'https://soundcloud.com/x/1', \
+         soundcloud_public = 1 WHERE id = ?",
+    )
+    .bind(older)
+    .execute(&state.db)
+    .await
+    .unwrap();
     let newer = episode(&state, night, "2020-01-07", "live").await;
     let on_air = episode(&state, brunch, "2020-01-12", "live").await;
     state
@@ -618,13 +626,15 @@ async fn dashboard_lists_all_hosts_past_episodes() {
                 "date": "2020-01-07", "start_time": "12:00", "end_time": null,
                 "title": "Brunchtime", "show_name": "Night Shift", "series_slug": "night-shift",
                 "host_username": "jonas", "hosts": ["jonas"], "mode": "live", "mode_label": "Live", "id": newer,
-                "status": "wrapup_open", "status_label": "Finished · wrap-up open"
+                "status": "wrapup_open", "status_label": "Finished · wrap-up open",
+                "soundcloud": null
             },
             {
                 "date": "2020-01-05", "start_time": "12:00", "end_time": "14:00",
                 "title": "Brunchtime", "show_name": "Brunchtime", "series_slug": "brunchtime",
                 "host_username": "lena", "hosts": ["lena"], "mode": "prerecorded", "mode_label": "Pre-recorded",
-                "id": older, "status": "finished", "status_label": "Finished"
+                "id": older, "status": "finished", "status_label": "Finished",
+                "soundcloud": "public"
             },
         ])
     );

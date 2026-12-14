@@ -53,26 +53,35 @@ const DUB_ON_AIR = episode([
   41,
 ]);
 
-const finished = (row: Row, wrapupOpen = false): PastEpisode => ({
+const finished = (
+  row: Row,
+  soundcloud: PastEpisode['soundcloud'],
+  wrapupOpen = false
+): PastEpisode => ({
   ...episode(row),
   status: wrapupOpen ? 'wrapup_open' : 'finished',
   status_label: wrapupOpen ? 'Finished · wrap-up open' : 'Finished',
+  soundcloud,
 });
 
 const PAST: PastEpisode[] = [
-  finished(['2026-10-20', '20:00', '22:00', 'Night Shift', 'jonas', 'Live', 'Night #11', 39]),
-  finished(['2026-10-18', '12:00', '14:00', 'Brunchtime', 'lena', 'Live', 'Brunch #30', 38], true),
-  finished(['2026-10-16', '18:00', '20:00', 'Dub Kitchen', 'mira', 'Pre-recorded', 'Dub #4', 37]),
-  finished([
-    '2026-10-11',
-    '12:00',
-    '14:00',
-    'Brunchtime',
-    'lena',
-    'Pre-recorded',
-    'Brunch #29',
-    36,
-  ]),
+  finished(
+    ['2026-10-20', '20:00', '22:00', 'Night Shift', 'jonas', 'Live', 'Night #11', 39],
+    'public'
+  ),
+  finished(
+    ['2026-10-18', '12:00', '14:00', 'Brunchtime', 'lena', 'Live', 'Brunch #30', 38],
+    null,
+    true
+  ),
+  finished(
+    ['2026-10-16', '18:00', '20:00', 'Dub Kitchen', 'mira', 'Pre-recorded', 'Dub #4', 37],
+    'private'
+  ),
+  finished(
+    ['2026-10-11', '12:00', '14:00', 'Brunchtime', 'lena', 'Pre-recorded', 'Brunch #29', 36],
+    null
+  ),
 ];
 
 /** Not in episode order, so the grid has to sort. */
@@ -241,7 +250,6 @@ describe('Dashboard', () => {
     expect(root.querySelectorAll('.episodes .date-chip.mine')).toHaveLength(1);
     expect(root.querySelectorAll('.card-action.primary')).toHaveLength(1);
     expect(text(root.querySelector('.card-action.primary'))).toBe('Open episode');
-    expect([...root.querySelectorAll('.needs-you')].map(text)).toEqual(['Finished · wrap-up open']);
   });
 });
 
@@ -253,29 +261,24 @@ describe('Dashboard episodes', () => {
     expect(tab('Upcoming').getAttribute('aria-selected')).toBe('false');
     expect(rows()).toEqual([
       {
-        text: 'Di 20.10. · 20:00–22:00 · Night Shift · jonas | Finished · Live',
+        text: 'Di 20.10. · 20:00–22:00 · Night Shift · Live · jonas | Finished · Public on SoundCloud',
         href: '/shows/39',
       },
       {
-        text: 'So 18.10. · 12:00–14:00 · Brunchtime · lena | Finished · wrap-up open · Live',
+        text: 'So 18.10. · 12:00–14:00 · Brunchtime · Live · lena | Wrap-up open · Not uploaded to SoundCloud',
         href: '/shows/38',
       },
       {
-        text: 'Fr 16.10. · 18:00–20:00 · Dub Kitchen · mira | Finished · Pre-recorded',
+        text: 'Fr 16.10. · 18:00–20:00 · Dub Kitchen · Pre-recorded · mira | Finished · Private on SoundCloud',
         href: '/shows/37',
       },
     ]);
-    const tags = [...root.querySelectorAll('.episodes .row-tags .tag:first-child')].map(
-      (t) => t.className
-    );
-    // Only the host's own open wrap-up asks for them.
-    expect(tags).toEqual(['tag tag-finished', 'tag tag-wrapup_open needs-you', 'tag tag-finished']);
     expect(text(card('.pager-range'))).toBe('1–3 of 4');
     pager('Next episodes').click();
     await nextTick();
     expect(rows()).toEqual([
       {
-        text: 'So 11.10. · 12:00–14:00 · Brunchtime · lena | Finished · Pre-recorded',
+        text: 'So 11.10. · 12:00–14:00 · Brunchtime · Pre-recorded · lena | Finished · Not uploaded to SoundCloud',
         href: '/shows/36',
       },
     ]);
@@ -292,18 +295,19 @@ describe('Dashboard episodes', () => {
     pager('Next episodes').click();
     await nextTick();
     all.push(...rows());
+    // No SoundCloud state before the broadcast.
     expect(all).toEqual([
-      { text: 'So 25.10. · 12:00–14:00 · Brunchtime · lena | Upcoming · Live', href: '/shows/42' },
+      { text: 'So 25.10. · 12:00–14:00 · Brunchtime · Live · lena | Upcoming', href: '/shows/42' },
       {
-        text: 'Di 27.10. · 20:00–22:00 · Night Shift · jonas | Upcoming · Live',
+        text: 'Di 27.10. · 20:00–22:00 · Night Shift · Live · jonas | Upcoming',
         href: '/shows/44',
       },
       {
-        text: 'Fr 30.10. · 18:00–20:00 · Dub Kitchen · mira | Upcoming · Pre-recorded',
+        text: 'Fr 30.10. · 18:00–20:00 · Dub Kitchen · Pre-recorded · mira | Upcoming',
         href: '/shows/45',
       },
       {
-        text: 'So 08.11. · 12:00–14:00 · Brunchtime · lena | Upcoming · Pre-recorded',
+        text: 'So 08.11. · 12:00–14:00 · Brunchtime · Pre-recorded · lena | Upcoming',
         href: '/shows/43',
       },
     ]);
@@ -334,6 +338,51 @@ describe('Dashboard episodes', () => {
     tab('Upcoming').click();
     await nextTick();
     expect(marks()).toEqual([own, other, other]);
+  });
+
+  it('shows each row with its Show cover, mode icon and colored status and SoundCloud state', async () => {
+    await mount();
+    await vi.waitFor(() => expect(rows()).toHaveLength(3));
+    const look = () =>
+      [...root.querySelectorAll('.episodes li')].map((li) => ({
+        cover: li.querySelector('.row-cover img')?.getAttribute('src') ?? null,
+        mic: !!li.querySelector('.row-line svg'),
+        status: li.querySelector('.row-tags .tag')!.className,
+        soundcloud: li.querySelector('.sc-state')?.className ?? null,
+      }));
+    // Dub Kitchen has no cover: the placeholder icon stands in.
+    expect(look()).toEqual([
+      {
+        cover: '/covers/night.jpg',
+        mic: true,
+        status: 'tag tag-finished',
+        soundcloud: 'sc-state sc-public',
+      },
+      {
+        cover: '/covers/brunchtime.jpg',
+        mic: true,
+        status: 'tag tag-wrapup_open',
+        soundcloud: 'sc-state sc-none',
+      },
+      { cover: null, mic: true, status: 'tag tag-finished', soundcloud: 'sc-state sc-private' },
+    ]);
+    expect(root.querySelector('.episodes li:nth-child(3) .row-cover svg')).not.toBeNull();
+    tab('Upcoming').click();
+    await nextTick();
+    expect(look().map((r) => [r.status, r.soundcloud])).toEqual([
+      ['tag tag-upcoming', null],
+      ['tag tag-upcoming', null],
+      ['tag tag-upcoming', null],
+    ]);
+  });
+
+  it('names the first three hosts and counts the rest', async () => {
+    past = [{ ...PAST[0], hosts: ['phil', 'robi', 'richard', 'anton', 'cara'] }];
+    await mount();
+    await vi.waitFor(() => expect(rows()).toHaveLength(1));
+    const host = card('.episodes .row-host');
+    expect(text(host)).toBe('· phil, robi, richard +2');
+    expect(host.getAttribute('title')).toBe('phil, robi, richard, anton, cara');
   });
 
   it('pages through the episodes with the arrows; a tab starts on its first page', async () => {
