@@ -186,11 +186,6 @@ onBeforeUnmount(() => {
           </svg>
         </button>
         <span class="rp-time">{{ clock(head - offset) }} / {{ clock(length) }}</span>
-        <span class="rp-sub">{{
-          edit
-            ? 'Plays the edit. Hatched parts are cut, blue is louder or quieter.'
-            : 'Plays the file as it is.'
-        }}</span>
       </template>
       <p v-else class="rp-msg">
         {{
@@ -370,12 +365,6 @@ onBeforeUnmount(() => {
   font: 700 18px var(--font-family);
   color: #fff;
   font-variant-numeric: tabular-nums;
-}
-
-.rp-sub {
-  flex: 1 1 240px;
-  font-size: 12px;
-  color: #a8a8bc;
 }
 
 .rp-dls {
