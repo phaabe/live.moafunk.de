@@ -240,7 +240,11 @@ onUnmounted(() => {
         Your show is still on air, but no audio arrives. Listeners hear silence.
       </p>
     </template>
-    <p v-else-if="countdown && !embedded" class="pill status-banner warn countdown">
+    <p
+      v-else-if="countdown && !embedded"
+      data-tour="go-live"
+      class="pill status-banner warn countdown"
+    >
       <span class="countdown-label"
         ><span class="dot" aria-hidden="true"></span>{{ countdown.label }}</span
       ><span class="countdown-clock">{{ countdown.clock }}</span>
@@ -248,6 +252,7 @@ onUnmounted(() => {
     <!-- At the start the countdown turns into Go Live; it blinks until clicked. -->
     <button
       v-if="backOnAir || !countdown"
+      data-tour="go-live"
       type="button"
       :class="['status-banner', 'warn', 'countdown', 'go-live', { ready: canGoLive && !goingLive }]"
       :disabled="!canGoLive || goingLive"

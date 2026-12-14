@@ -1,26 +1,31 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
+import { useAuthStore } from '../stores/auth';
 import { useTourStore } from '../stores/tour';
-import { place, type Box } from './tours';
+import { place, tourFor, type Box } from './tours';
 
 /**
  * The page help tour on screen: the page is dimmed except for the part the
- * step explains, and a white bubble next to it says what it is. Started by
- * the "?" in the nav bar.
+ * step explains, and a white bubble next to it says what it is. A step with
+ * no target (the first, "What this page is for") is a box in the middle.
+ * Started by the "?" in the nav bar.
  */
 const tour = useTourStore();
 const route = useRoute();
+const auth = useAuthStore();
 
 const pop = ref<HTMLElement | null>(null);
 const nextButton = ref<HTMLButtonElement | null>(null);
 const target = ref<Box | null>(null);
-const view = ref({ width: 0, height: 0 });
+const view = ref({ width: window.innerWidth, height: window.innerHeight });
 const size = ref({ width: 360, height: 200 });
 let frame = 0;
 
 /** Bigger than a phone: the bubble sits next to the target; on a phone it is a bottom sheet. */
 const sheet = computed(() => view.value.width < 560);
+/** A step with no target (what the page is for) is a roomy box in the middle, also on phones. */
+const center = computed(() => !tour.step?.target);
 
 const PAD = 8;
 const hole = computed(() => {
@@ -63,7 +68,8 @@ const same = (a: object | null, b: object | null) => JSON.stringify(a) === JSON.
 
 /** Follow the target while the page scrolls, resizes or loads. */
 function measure() {
-  const el = tour.step && document.querySelector(tour.step.target);
+  const sel = tour.step?.target;
+  const el = sel && document.querySelector(sel);
   if (el) {
     const r = el.getBoundingClientRect();
     const box = { top: r.top, left: r.left, width: r.width, height: r.height };
@@ -82,11 +88,11 @@ const reduceMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)
 
 async function show() {
   await nextTick();
-  const el = tour.step && document.querySelector(tour.step.target);
-  if (!el) return;
+  const sel = tour.step?.target;
+  const el = sel && document.querySelector(sel);
   // Bring the target into view below the sticky nav bar; the nav bar itself is always in view.
   const shell = document.querySelector('.shell-top');
-  if (!shell?.contains(el)) {
+  if (el && !shell?.contains(el)) {
     const top = shell?.getBoundingClientRect().bottom ?? 0;
     const r = el.getBoundingClientRect();
     if (r.top < top || r.bottom > window.innerHeight) {
@@ -143,6 +149,8 @@ watch(
       target.value = null;
       helpButton()?.focus();
     }
+    // The box in the middle lights no part.
+    if (step && !step.target) target.value = null;
     if (step) void show();
   },
   // Also when the overlay mounts during a tour (hot reload).
@@ -153,6 +161,17 @@ watch(
 watch(
   () => route.fullPath,
   () => tour.stop()
+);
+
+// A host's first visit to the Dashboard opens the welcome box.
+watch(
+  () => [route.name, auth.user?.id],
+  () => {
+    const user = auth.user;
+    const dashboard = route.name === 'dashboard' ? tourFor(route.name, user?.role) : null;
+    if (user && dashboard) tour.welcome(user.id, user.username, 'dashboard', dashboard);
+  },
+  { immediate: true }
 );
 
 onBeforeUnmount(() => {
@@ -168,7 +187,7 @@ onBeforeUnmount(() => {
     <div v-if="hole" class="hole" :style="hole" aria-hidden="true"></div>
     <div
       ref="pop"
-      :class="['pop', sheet ? 'sheet' : `side-${spot?.side ?? 'bottom'}`]"
+      :class="['pop', center ? 'center' : sheet ? 'sheet' : `side-${spot?.side ?? 'bottom'}`]"
       :style="popStyle"
       role="dialog"
       aria-modal="true"
@@ -177,29 +196,45 @@ onBeforeUnmount(() => {
     >
       <span v-if="spot" class="notch" :style="notchStyle" aria-hidden="true"></span>
       <div class="head">
-        <span class="badge" aria-hidden="true">?</span>
+        <span class="badge" aria-hidden="true">{{ tour.step.welcome ? '👋' : '?' }}</span>
         <div class="who">
-          <b>Help</b>
-          <span>{{ tour.page }} · step {{ tour.index + 1 }} of {{ tour.steps.length }}</span>
+          <b>{{ tour.step.welcome ? 'Welcome' : 'Help' }}</b>
+          <span v-if="!tour.step.welcome"
+            >{{ tour.page }} · step {{ tour.index + 1 }} of {{ tour.steps.length }}</span
+          >
         </div>
-        <button type="button" class="close" aria-label="Skip tour" @click="tour.stop()">×</button>
+        <button
+          type="button"
+          class="close"
+          :aria-label="tour.step.welcome ? 'Close' : 'Skip tour'"
+          @click="tour.stop()"
+        >
+          ×
+        </button>
       </div>
       <div aria-live="polite">
         <h2 id="tour-title" class="title">{{ tour.step.title }}</h2>
         <p id="tour-text" class="text">{{ tour.step.text }}</p>
       </div>
       <div class="foot">
-        <span class="dots" aria-hidden="true">
+        <span v-if="!tour.step.welcome" class="dots" aria-hidden="true">
           <i
-            v-for="(s, i) in tour.steps"
-            :key="s.target"
+            v-for="(_, i) in tour.steps"
+            :key="i"
             :class="{ now: i === tour.index, done: i < tour.index }"
           ></i>
         </span>
-        <button v-if="tour.index > 0" type="button" class="back" @click="tour.back()">Back</button>
-        <button ref="nextButton" type="button" class="next" @click="tour.next()">
-          {{ tour.last ? 'Done' : 'Next →' }}
-        </button>
+        <span class="actions">
+          <button v-if="tour.step.welcome" type="button" class="back" @click="tour.stop()">
+            Not now
+          </button>
+          <button v-else-if="tour.index > 0" type="button" class="back" @click="tour.back()">
+            Back
+          </button>
+          <button ref="nextButton" type="button" class="next" @click="tour.next()">
+            {{ tour.step.welcome ? 'Show me around →' : tour.last ? 'Done' : 'Next →' }}
+          </button>
+        </span>
       </div>
     </div>
   </div>
@@ -258,6 +293,88 @@ body.tour-running #bugdrop-host {
     'Segoe UI',
     Roboto,
     sans-serif;
+}
+
+.pop.center {
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(520px, calc(100vw - 32px));
+  padding: 40px 44px 36px;
+  border-radius: 28px;
+  text-align: center;
+  animation: tour-welcome 0.3s ease-out;
+}
+
+@keyframes tour-welcome {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -46%) scale(0.97);
+  }
+}
+
+.pop.center .head {
+  flex-direction: column;
+  gap: 12px;
+}
+
+.pop.center .badge {
+  width: 64px;
+  height: 64px;
+  font-size: 32px;
+}
+
+.pop.center .who {
+  align-items: center;
+  gap: 2px;
+}
+
+.pop.center .who b {
+  font-size: 15px;
+}
+
+.pop.center .who span {
+  font-size: 13px;
+}
+
+.pop.center .close {
+  position: absolute;
+  top: -20px;
+  right: -24px;
+}
+
+.pop.center .title {
+  margin: 24px 0 12px;
+  font-size: 28px;
+  line-height: 34px;
+}
+
+.pop.center .text {
+  max-width: 400px;
+  margin: 0 auto;
+  font-size: 17px;
+  line-height: 28px;
+}
+
+.pop.center .foot {
+  flex-direction: column;
+  gap: 20px;
+  margin-top: 32px;
+}
+
+.pop.center .actions {
+  margin-left: 0;
+}
+
+.pop.center .dots {
+  flex: none;
+}
+
+.pop.center .back,
+.pop.center .next {
+  height: 48px;
+  padding: 0 28px;
+  font-size: 16px;
 }
 
 .pop.sheet {
@@ -371,6 +488,12 @@ body.tour-running #bugdrop-host {
   flex: 1;
 }
 
+.actions {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+
 .dots i {
   width: 7px;
   height: 7px;
@@ -416,9 +539,35 @@ body.tour-running #bugdrop-host {
   outline-offset: 2px;
 }
 
+@media (max-width: 559px) {
+  .pop.center {
+    padding: 36px 24px 28px;
+  }
+
+  .pop.center .close {
+    top: -16px;
+    right: -8px;
+  }
+
+  .pop.center .title {
+    font-size: 24px;
+    line-height: 30px;
+  }
+
+  /* two buttons do not fit side by side: stack them, main button on top */
+  .pop.center .actions {
+    flex-direction: column-reverse;
+    align-self: stretch;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .hole {
     transition: none;
+  }
+
+  .pop.center {
+    animation: none;
   }
 }
 </style>

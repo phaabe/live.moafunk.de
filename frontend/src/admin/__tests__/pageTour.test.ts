@@ -3,6 +3,7 @@ import { createApp, h, nextTick, type App } from 'vue';
 import { createPinia } from 'pinia';
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router';
 import NavBar from '@shared/components/NavBar.vue';
+import appRouter from '../router';
 import { useAuthStore } from '../stores/auth';
 import TourOverlay from '../tour/TourOverlay.vue';
 import { place, tourFor, TOURS } from '../tour/tours';
@@ -43,17 +44,27 @@ describe('place', () => {
 });
 
 describe('tourFor', () => {
-  it('has a tour for the three host pages, each ending on the ? button', () => {
-    for (const name of ['dashboard', 'shows', 'show-detail']) {
+  it('has a tour on every page a host can open: what the page is for first, the ? button last', () => {
+    // Pages with no role list are open to every signed-in user, hosts too.
+    const open = ['show-create', 'stream-live', 'stream-on-air', 'change-password'];
+    const pages = appRouter
+      .getRoutes()
+      .filter((r) => (r.meta.roles as string[] | undefined)?.includes('host'))
+      .map((r) => String(r.name))
+      .concat(open);
+    expect(pages.length).toBeGreaterThan(10);
+    for (const name of pages) {
       const tour = tourFor(name, 'host');
-      expect(tour).not.toBeNull();
+      expect(tour, name).not.toBeNull();
+      expect(tour!.steps[0].title).toBe('What this page is for');
+      expect(tour!.steps[0].target).toBeUndefined();
       expect(tour!.steps.at(-1)!.target).toBe('[data-tour="help"]');
     }
   });
 
   it('has none for other roles or other pages', () => {
     expect(tourFor('dashboard', 'admin')).toBeNull();
-    expect(tourFor('profile', 'host')).toBeNull();
+    expect(tourFor('users', 'host')).toBeNull();
     expect(tourFor(undefined, 'host')).toBeNull();
   });
 });
@@ -78,6 +89,8 @@ describe('page help tour', () => {
       getItem: (k: string) => items.get(k) ?? null,
       setItem: (k: string, v: string) => void items.set(k, v),
     });
+    // lena had her welcome box already; the welcome tests clear this.
+    items.set('welcome_seen', JSON.stringify(['1']));
     root = document.createElement('div');
     document.body.appendChild(root);
     // jsdom lays nothing out: give every element a box, so it counts as shown.
@@ -99,7 +112,7 @@ describe('page help tour', () => {
       history: createMemoryHistory(),
       routes: [
         { path: '/', name, component: Page },
-        { path: '/other', name: 'profile', component: { render: () => h('p', 'Profile') } },
+        { path: '/other', name: 'users', component: { render: () => h('p', 'Users') } },
       ],
     });
     const pinia = createPinia();
@@ -134,12 +147,20 @@ describe('page help tour', () => {
     expect(help()!.getAttribute('aria-pressed')).toBe('true');
     // The Feedback widget hides while the tour runs.
     expect(document.body.classList.contains('tour-running')).toBe(true);
-    expect(text(dialog())).toContain('Dashboard · step 1 of 3');
-    expect(text(dialog()!.querySelector('h2'))).toBe('On air');
+    // First the box in the middle: no part of the page is lit.
+    expect(text(dialog())).toContain('Dashboard · step 1 of 4');
+    expect(text(dialog()!.querySelector('h2'))).toBe('What this page is for');
+    expect(text(dialog())).toContain('Your start page');
+    expect(dialog()!.classList.contains('center')).toBe(true);
+    expect(root.querySelector('.hole')).toBeNull();
     expect(text(dialog())).not.toContain('Back');
 
     await click(button('Next →'));
-    expect(text(dialog())).toContain('step 2 of 3');
+    expect(text(dialog())).toContain('step 2 of 4');
+    expect(text(dialog()!.querySelector('h2'))).toBe('On air');
+    expect(dialog()!.classList.contains('center')).toBe(false);
+
+    await click(button('Next →'));
     expect(text(dialog()!.querySelector('h2'))).toBe('Episodes');
 
     await click(button('Back'));
@@ -173,10 +194,10 @@ describe('page help tour', () => {
     await click(help());
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }));
     await nextTick();
-    expect(text(dialog()!.querySelector('h2'))).toBe('Episodes');
+    expect(text(dialog()!.querySelector('h2'))).toBe('On air');
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft' }));
     await nextTick();
-    expect(text(dialog()!.querySelector('h2'))).toBe('On air');
+    expect(text(dialog()!.querySelector('h2'))).toBe('What this page is for');
   });
 
   it('ends when the page changes', async () => {
@@ -208,7 +229,60 @@ describe('page help tour', () => {
     expect(help()).toBeNull();
   });
 
+  it('welcomes a host on their first visit, then shows the tour on request', async () => {
+    localStorage.setItem('welcome_seen', '[]');
+    await mount('host');
+
+    expect(text(dialog()!.querySelector('h2'))).toBe('Hi lena!');
+    expect(text(dialog())).toContain('Welcome to Moafunk');
+    expect(dialog()!.classList.contains('center')).toBe(true);
+    expect(dialog()!.querySelector('.dots')).toBeNull();
+    expect(JSON.parse(localStorage.getItem('welcome_seen')!)).toEqual(['1']);
+
+    await click(button('Show me around →'));
+    expect(text(dialog()!.querySelector('h2'))).toBe('What this page is for');
+    expect(text(dialog())).toContain('Dashboard · step 1 of 4');
+  });
+
+  it('closes the welcome box with Not now and does not show it again', async () => {
+    localStorage.setItem('welcome_seen', '[]');
+    await mount('host');
+    await click(button('Not now'));
+    expect(dialog()).toBeNull();
+
+    app!.unmount();
+    root.innerHTML = '';
+    await mount('host');
+    expect(dialog()).toBeNull();
+  });
+
+  it('welcomes on the Dashboard only, and hosts only', async () => {
+    localStorage.setItem('welcome_seen', '[]');
+    await mount('host', 'shows');
+    expect(dialog()).toBeNull();
+
+    app!.unmount();
+    root.innerHTML = '';
+    await mount('admin');
+    expect(dialog()).toBeNull();
+  });
+
   it('every page tour names its page', () => {
-    expect(Object.values(TOURS).map((t) => t.page)).toEqual(['Dashboard', 'Episode', 'My Show']);
+    expect(Object.values(TOURS).map((t) => t.page)).toEqual([
+      'Dashboard',
+      'Episode',
+      'My Show',
+      'Show',
+      'New Show',
+      'Book Slot',
+      'Announcement',
+      'Edit recording',
+      'Studio',
+      'Studio',
+      'Profile',
+      'Profile',
+      'Recovery Email',
+      'Password',
+    ]);
   });
 });

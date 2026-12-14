@@ -250,7 +250,7 @@ onUnmounted(() => {
   >
     <template #end>
       <!-- End Episode asks once (flow screen studio-onair-end): one slip must not end the broadcast. -->
-      <div :class="['end', { confirming }]">
+      <div data-tour="end-episode" :class="['end', { confirming }]">
         <template v-if="confirming">
           <p class="end-question">End the episode?</p>
           <div class="end-actions">

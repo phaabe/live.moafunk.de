@@ -170,7 +170,7 @@ watch(
     >
     <p v-if="error" class="field-error" role="alert">{{ error }}</p>
     <template v-if="series">
-      <OnAirStrip :series="series" :owner="canEdit" />
+      <OnAirStrip data-tour="on-air-strip" :series="series" :owner="canEdit" />
       <MyShowCard
         v-if="editing"
         v-model:dirty="dirty"
@@ -181,10 +181,17 @@ watch(
         @hosts="onHosts"
         @left="onLeft"
       />
-      <ShowCard v-else :series="series" :editable="editable" @edit="editing = true" />
+      <ShowCard
+        v-else
+        data-tour="show-head"
+        :series="series"
+        :editable="editable"
+        @edit="editing = true"
+      />
 
       <ScheduleCard
         v-if="list === 'upcoming'"
+        data-tour="schedule"
         :items="schedule"
         :mine="canEdit"
         :now="now"
@@ -194,7 +201,11 @@ watch(
         @book="book"
       >
         <template #switch
-          ><ListSwitch ref="listSwitch" :model-value="list" @update:model-value="pickList"
+          ><ListSwitch
+            ref="listSwitch"
+            data-tour="list-switch"
+            :model-value="list"
+            @update:model-value="pickList"
         /></template>
       </ScheduleCard>
       <EpisodeRowsCard
@@ -206,7 +217,11 @@ watch(
         empty="No past episodes yet."
       >
         <template #switch
-          ><ListSwitch ref="listSwitch" :model-value="list" @update:model-value="pickList"
+          ><ListSwitch
+            ref="listSwitch"
+            data-tour="list-switch"
+            :model-value="list"
+            @update:model-value="pickList"
         /></template>
       </EpisodeRowsCard>
     </template>

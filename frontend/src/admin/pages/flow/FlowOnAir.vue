@@ -427,7 +427,7 @@ onUnmounted(() => {
     <!-- ═══════════════════════════════════════════════════════════════════ -->
     <template v-else>
       <!-- Waiting room: one centered card — meta line → countdown → status row -->
-      <div class="panel-card waiting-card">
+      <div data-tour="prerec-waiting" class="panel-card waiting-card">
         <p class="waiting-meta">
           {{ show?.title }} · {{ formattedDate
           }}<template v-if="show?.start_time"> · {{ show.start_time }}</template

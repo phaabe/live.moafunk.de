@@ -2,7 +2,7 @@
   "format": "flow-contract",
   "version": 1,
   "flow": "moafunk",
-  "rev": 75,
+  "rev": 77,
   "screens": [
     {
       "id": "dashboard",
@@ -11,7 +11,7 @@
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/dashboard",
       "hash": "ebd518fa",
-      "notesHash": "9f7f23e1",
+      "notesHash": "17b53505",
       "elements": [
         {
           "k": "h1",
@@ -417,7 +417,7 @@
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/shows",
       "hash": "923b62e5",
-      "notesHash": "9d0ea511",
+      "notesHash": "8355e8c5",
       "elements": [
         {
           "k": "h1",
@@ -505,7 +505,7 @@
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/shows/new",
       "hash": "3026cd71",
-      "notesHash": "15401fd8",
+      "notesHash": "e396b6d6",
       "elements": [
         {
           "k": "back",
@@ -660,7 +660,7 @@
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/shows/brunchtime",
       "hash": "b09aa577",
-      "notesHash": "d928e6d3",
+      "notesHash": "d194fbb1",
       "elements": [
         {
           "k": "back",
@@ -962,7 +962,7 @@
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/shows/brunchtime/book",
       "hash": "5ef8c1c5",
-      "notesHash": "713941cb",
+      "notesHash": "abb7656e",
       "elements": [
         {
           "k": "back",
@@ -1279,7 +1279,7 @@
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/shows/brunchtime/book?mode=prerecorded",
       "hash": "9ef90a53",
-      "notesHash": "9d69a8a0",
+      "notesHash": "21bbef1d",
       "elements": [
         {
           "k": "back",
@@ -1329,7 +1329,7 @@
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/shows/42",
       "hash": "a86bdac8",
-      "notesHash": "1a80bbd6",
+      "notesHash": "46377676",
       "elements": [
         {
           "k": "back",
@@ -1933,7 +1933,7 @@
       "lane": "promo",
       "path": "admin.live.moafunk.de/#/shows/42/announce/pre",
       "hash": "5eb2ff5d",
-      "notesHash": "ddef0a84",
+      "notesHash": "baafd5a7",
       "elements": [
         {
           "k": "back",
@@ -2355,7 +2355,7 @@
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/shows/42/edit-recording",
       "hash": "db656db2",
-      "notesHash": "3c4f1275",
+      "notesHash": "50b139f1",
       "elements": [
         {
           "k": "back",
@@ -2540,7 +2540,7 @@
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/stream/live",
       "hash": "2f30bd60",
-      "notesHash": "0680801e",
+      "notesHash": "5adea1f7",
       "elements": [
         {
           "k": "back",
@@ -2961,7 +2961,7 @@
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/stream/on-air",
       "hash": "06b0ad1a",
-      "notesHash": "6a233a6f",
+      "notesHash": "16fbadad",
       "elements": [
         {
           "k": "h1",
@@ -3862,7 +3862,7 @@
       "lane": "first",
       "path": "admin.live.moafunk.de/#/change-password",
       "hash": "f42e0f0c",
-      "notesHash": "1df0a8c2",
+      "notesHash": "d134de0a",
       "elements": [
         {
           "k": "h1",
@@ -3897,7 +3897,7 @@
       "lane": "first",
       "path": "admin.live.moafunk.de/#/recovery-email",
       "hash": "bacbb3ef",
-      "notesHash": "dd46e540",
+      "notesHash": "0285c08d",
       "elements": [
         {
           "k": "h1",
@@ -4254,7 +4254,7 @@
       "lane": "account",
       "path": "admin.live.moafunk.de/#/profile",
       "hash": "e945aab3",
-      "notesHash": "4e0f368b",
+      "notesHash": "2de1b6b7",
       "elements": [
         {
           "k": "h1",
@@ -4466,7 +4466,7 @@
       "lane": "account",
       "path": "admin.live.moafunk.de/#/profile/jonas",
       "hash": "1f1e9a11",
-      "notesHash": "bf6960db",
+      "notesHash": "83b48367",
       "elements": [
         {
           "k": "back",

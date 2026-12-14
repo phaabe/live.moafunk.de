@@ -8,11 +8,14 @@ import { TAB } from '../components/episode/phase';
 export type Side = 'top' | 'right' | 'bottom' | 'left';
 
 export interface TourStep {
-  target: string;
+  /** No target: a box in the middle of the dark page. */
+  target?: string;
   title: string;
   text: string;
   /** Where the bubble goes; it flips when there is no room. */
   side: Side;
+  /** The welcome box of a host's first visit: "Not now" or "Show me around". */
+  welcome?: boolean;
 }
 
 export interface Tour {
@@ -22,6 +25,21 @@ export interface Tour {
 }
 
 const at = (mark: string) => `[data-tour="${mark}"]`;
+
+/** Every tour starts with what the page is for, with no part lit. */
+const intro = (text: string): TourStep => ({
+  title: 'What this page is for',
+  text,
+  side: 'bottom',
+});
+
+/** The box a host sees on their first visit to the Dashboard. */
+export const welcomeStep = (name: string): TourStep => ({
+  title: `Hi ${name}!`,
+  text: 'Welcome to Moafunk. Here you book your show dates, do the soundcheck, go live and share your episodes. Want a short look around?',
+  side: 'bottom',
+  welcome: true,
+});
 
 /** Every tour ends on the "?" itself. */
 const HELP: TourStep = {
@@ -38,6 +56,9 @@ export const TOURS: Record<string, Tour> = {
   dashboard: {
     page: 'Dashboard',
     steps: [
+      intro(
+        'Your start page: who is on air now, your next show, the episodes of all shows, notes from the other hosts and every Moafunk show.'
+      ),
       {
         target: at('on-air'),
         title: 'On air',
@@ -74,6 +95,9 @@ export const TOURS: Record<string, Tour> = {
   'show-detail': {
     page: 'Episode',
     steps: [
+      intro(
+        'Everything for one episode: do the soundcheck, go live, then check the recording and the Instagram posts.'
+      ),
       {
         target: at('episode'),
         title: 'This episode',
@@ -110,6 +134,9 @@ export const TOURS: Record<string, Tour> = {
   shows: {
     page: 'My Show',
     steps: [
+      intro(
+        'Your shows. Open a show to see all its episodes, book the next date, or start a new show.'
+      ),
       {
         target: at('show-card'),
         title: 'Your show',
@@ -138,6 +165,319 @@ export const TOURS: Record<string, Tour> = {
         target: at('new-show'),
         title: 'New show',
         text: 'Start another show with its own cover, rhythm and hosts.',
+        side: 'bottom',
+      },
+      HELP,
+    ],
+  },
+  'show-series': {
+    page: 'Show',
+    steps: [
+      intro(
+        'One show: its cover, rhythm and hosts, and all its episodes. Book the next date or open an episode here.'
+      ),
+      {
+        target: at('on-air-strip'),
+        title: 'On air now',
+        text: 'Who is live right now. It only shows while someone is on air.',
+        side: 'bottom',
+      },
+      {
+        target: at('show-head'),
+        title: 'The show',
+        text: 'Cover, name, rhythm and hosts. Click a host to see their profile. On your own show, Edit changes it.',
+        side: 'bottom',
+      },
+      {
+        target: at('schedule'),
+        title: 'Schedule',
+        text: 'The next episodes and free dates. Pick a date to see it below, then open the episode or book the date.',
+        side: 'top',
+      },
+      {
+        target: at('list-switch'),
+        title: 'Upcoming / Past',
+        text: 'Switch to Past to see the episodes that already ran.',
+        side: 'left',
+      },
+      {
+        target: at('book-another'),
+        title: 'Book another date',
+        text: 'Book the next episode of your show.',
+        side: 'bottom',
+      },
+      HELP,
+    ],
+  },
+  'show-create': {
+    page: 'New Show',
+    steps: [
+      intro('Start a new show. A show is your series: you book its episodes after this.'),
+      {
+        target: at('cover'),
+        title: 'Cover',
+        text: 'The image of your show. Click or drop an image here. Every show needs one.',
+        side: 'right',
+      },
+      {
+        target: at('hosts'),
+        title: 'Hosts',
+        text: 'Add the people who host the show with you.',
+        side: 'bottom',
+      },
+      {
+        target: at('rhythm'),
+        title: 'Rhythm, day and time',
+        text: 'How often, on which day and when the show runs. Book Slot then proposes dates that fit.',
+        side: 'top',
+      },
+      {
+        target: at('pick-first-date'),
+        title: 'Pick first date',
+        text: 'Saves the show and opens Book Slot for its first episode. Cover and name are needed.',
+        side: 'top',
+      },
+      HELP,
+    ],
+  },
+  'show-book': {
+    page: 'Book Slot',
+    steps: [
+      intro('Book the next episode of your show, or upload the set of a pre-recorded one.'),
+      {
+        target: at('when'),
+        title: 'When',
+        text: 'Proposals are dates that fit your rhythm, Now starts a show at once. Calendar shows every day.',
+        side: 'bottom',
+      },
+      {
+        target: at('book-mode'),
+        title: 'Live or pre-recorded',
+        text: 'Live: you stream at that time from the Studio. Pre-recorded: you upload your set before.',
+        side: 'top',
+      },
+      {
+        target: at('book-button'),
+        title: 'Book',
+        text: 'Books the date and opens the episode.',
+        side: 'top',
+      },
+      {
+        target: at('upload-set'),
+        title: 'Your set',
+        text: 'Drop your MP3 or WAV file here, then press Save file.',
+        side: 'bottom',
+      },
+      HELP,
+    ],
+  },
+  'show-announce': {
+    page: 'Announcement',
+    steps: [
+      intro('The Instagram post of your episode: image, text, people and when it goes out.'),
+      {
+        target: at('post-image'),
+        title: 'Image and text',
+        text: 'Pick the episode cover or a photo. Write the headline on the image and the caption under the post.',
+        side: 'right',
+      },
+      {
+        target: at('post-snippets'),
+        title: 'Snippets',
+        text: 'Short parts of your recording. They become video slides of the post.',
+        side: 'right',
+      },
+      {
+        target: at('post-people'),
+        title: 'People',
+        text: 'Collaborators get an invite to show the post on their own profile. Tag people to name them.',
+        side: 'right',
+      },
+      {
+        target: at('post-when'),
+        title: 'When',
+        text: 'When the post goes out. Click it to pick another time.',
+        side: 'right',
+      },
+      {
+        target: at('post-preview'),
+        title: 'Preview',
+        text: 'How the post looks on Instagram. Until it goes out you can still change or cancel it.',
+        side: 'left',
+      },
+      HELP,
+    ],
+  },
+  'show-edit-recording': {
+    page: 'Edit recording',
+    steps: [
+      intro(
+        'Cut your recording: set where your set starts and ends, then fix the volume. The original stays as it is.'
+      ),
+      {
+        target: at('er-wave'),
+        title: 'Waveform',
+        text: 'Your whole recording. Zoom in, click to move the playhead and press Play to listen.',
+        side: 'bottom',
+      },
+      {
+        target: at('er-tabs'),
+        title: 'Start & end, Volume',
+        text: 'Two steps: first cut the set, then fix loud or quiet parts.',
+        side: 'top',
+      },
+      {
+        target: at('er-footer'),
+        title: 'Apply edit',
+        text: 'Saves the cut recording. Discard throws your changes away.',
+        side: 'top',
+      },
+      HELP,
+    ],
+  },
+  'stream-live': {
+    page: 'Studio',
+    steps: [
+      intro('Your studio: pick your audio input, check your sound, then go live.'),
+      {
+        target: at('go-live'),
+        title: 'Go Live',
+        text: 'Counts down to your start. At start time it turns into Go Live: press it when the soundcheck is done.',
+        side: 'bottom',
+      },
+      {
+        target: at('studio-level'),
+        title: 'Level',
+        text: 'How loud your input is. Keep it out of the red.',
+        side: 'bottom',
+      },
+      {
+        target: at('studio-input'),
+        title: 'Audio input',
+        text: 'Pick your sound card or mixer here. The gain below sets how loud it is sent.',
+        side: 'bottom',
+      },
+      {
+        target: at('studio-checks'),
+        title: 'Soundcheck',
+        text: 'Test music and mic. Server and return feed check that listeners really hear you.',
+        side: 'top',
+      },
+      HELP,
+    ],
+  },
+  'stream-on-air': {
+    page: 'Studio',
+    steps: [
+      intro(
+        'Your show on air: watch your time and listeners, talk in the chat, and end the episode when you are done.'
+      ),
+      {
+        target: at('broadcast'),
+        title: 'On air',
+        text: 'Time on air, recording, listeners and how much time is left.',
+        side: 'bottom',
+      },
+      {
+        target: at('end-episode'),
+        title: 'End Episode',
+        text: 'Stops the stream when your show is done. It asks once more first.',
+        side: 'bottom',
+      },
+      {
+        target: at('live-audio'),
+        title: 'Audio',
+        text: 'Your live level. If your audio input goes away, pick it again here.',
+        side: 'right',
+      },
+      {
+        target: at('live-chat'),
+        title: 'Live chat',
+        text: 'Chat with your listeners.',
+        side: 'left',
+      },
+      {
+        target: at('live-moments'),
+        title: 'Moments',
+        text: 'Mark a moment to find it later in the recording.',
+        side: 'left',
+      },
+      {
+        target: at('prerec-waiting'),
+        title: 'Your set',
+        text: 'Your pre-recorded set starts by itself at show time.',
+        side: 'bottom',
+      },
+      HELP,
+    ],
+  },
+  profile: {
+    page: 'Profile',
+    steps: [
+      intro(
+        'Your profile: your photo, your show, a few words about you and your links. Other hosts see it.'
+      ),
+      {
+        target: at('edit-profile'),
+        title: 'Edit profile',
+        text: 'Change your photo, name, text and links. Empty fields stay hidden.',
+        side: 'bottom',
+      },
+      {
+        target: at('about-you'),
+        title: 'About you',
+        text: 'Your photo, name, your shows and a short text about you.',
+        side: 'bottom',
+      },
+      {
+        target: at('social-media'),
+        title: 'Social media',
+        text: 'Links to your Instagram, SoundCloud and more.',
+        side: 'top',
+      },
+      HELP,
+    ],
+  },
+  'profile-view': {
+    page: 'Profile',
+    steps: [
+      intro('Another host’s profile: who they are, their show and their links.'),
+      {
+        target: at('about-you'),
+        title: 'About',
+        text: 'Photo, name, their shows and a short text about them.',
+        side: 'bottom',
+      },
+      {
+        target: at('social-media'),
+        title: 'Social media',
+        text: 'Their links: Instagram, SoundCloud and more.',
+        side: 'top',
+      },
+      HELP,
+    ],
+  },
+  'recovery-email': {
+    page: 'Recovery Email',
+    steps: [
+      intro('Add an email, so you can reset your password when you forget it.'),
+      {
+        target: at('recovery-form'),
+        title: 'Recovery email',
+        text: 'Enter the email and your password. Then open the link in the mail to verify it.',
+        side: 'bottom',
+      },
+      HELP,
+    ],
+  },
+  'change-password': {
+    page: 'Password',
+    steps: [
+      intro('Choose a new password for your account.'),
+      {
+        target: at('password-form'),
+        title: 'New password',
+        text: 'Type the new password twice, then save it.',
         side: 'bottom',
       },
       HELP,

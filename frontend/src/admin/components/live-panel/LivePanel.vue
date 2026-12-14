@@ -52,7 +52,11 @@ const monitoring = ref(false);
   <div :class="['on-air', 'host-page', { embedded, docked: $slots.end }]">
     <h1 v-if="!embedded" class="page-title studio-title">Studio</h1>
 
-    <section :class="['bar', bar.badge, { warn: bar.alert }]" aria-label="Broadcast status">
+    <section
+      data-tour="broadcast"
+      :class="['bar', bar.badge, { warn: bar.alert }]"
+      aria-label="Broadcast status"
+    >
       <!-- The flow's pill "On air · 00:42:10 · REC"; its parts sit in the bar's grid. -->
       <p class="pill on-air-pill">
         <span class="onair-badge"
@@ -93,6 +97,7 @@ const monitoring = ref(false);
     <div class="cols">
       <div class="main">
         <LiveAudioCard
+          data-tour="live-audio"
           v-bind="audio"
           :read-only="readOnly"
           @change-input="emit('changeInput')"
@@ -114,8 +119,13 @@ const monitoring = ref(false);
           :monitoring="monitoring"
           :read-only="readOnly"
         />
-        <LiveChatCard :active="chatActive" :read-only="readOnly" />
-        <LiveMomentsCard :moments="moments" :read-only="readOnly" @mark="emit('mark')" />
+        <LiveChatCard data-tour="live-chat" :active="chatActive" :read-only="readOnly" />
+        <LiveMomentsCard
+          data-tour="live-moments"
+          :moments="moments"
+          :read-only="readOnly"
+          @mark="emit('mark')"
+        />
       </aside>
     </div>
     <div v-if="$slots.end" class="dock" aria-hidden="true"></div>
