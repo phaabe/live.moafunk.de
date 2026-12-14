@@ -153,10 +153,12 @@ function book(slot: SeriesSlot | null) {
 
 watch(
   slug,
-  () => {
+  async () => {
     stopEditing();
-    list.value = 'upcoming';
-    return load();
+    await load();
+    // A visitor (not a host, not an admin) of a Show with nothing upcoming sees its past episodes.
+    const visitor = !canEdit.value && !editable.value;
+    list.value = visitor && episodes.value.upcoming.length === 0 ? 'past' : 'upcoming';
   },
   { immediate: true }
 );

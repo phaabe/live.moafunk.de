@@ -112,6 +112,7 @@ let root: HTMLDivElement;
 let posted: FormData | undefined;
 let requests: string[];
 let brunchtime: SeriesDetail;
+let night: SeriesDetail;
 let slots: SeriesSlot[];
 let slotsFail: boolean;
 let streamActive: boolean;
@@ -147,6 +148,7 @@ beforeEach(() => {
   posted = undefined;
   requests = [];
   brunchtime = JSON.parse(JSON.stringify(BRUNCHTIME));
+  night = JSON.parse(JSON.stringify(NIGHT));
   slots = [slot('2026-11-01'), slot('2026-11-15')];
   slotsFail = false;
   streamActive = false;
@@ -188,7 +190,7 @@ beforeEach(() => {
         case '/api/series/brunchtime':
           return Response.json(brunchtime);
         case '/api/series/night-shift':
-          return Response.json(NIGHT);
+          return Response.json(night);
         case '/api/series/brunchtime/slots':
           return slotsFail
             ? Response.json({ error: 'boom' }, { status: 500 })
@@ -1126,6 +1128,33 @@ describe('Show page (another host)', () => {
     await showList('Upcoming');
     button('View episode').click();
     await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/shows/44'));
+  });
+
+  it('opens on Past when nothing is upcoming; hosts and admins keep Upcoming', async () => {
+    const pastOnly = (show: SeriesDetail) =>
+      (show.episodes = show.episodes.filter((e) => e.status !== 'upcoming'));
+    pastOnly(night);
+    pastOnly(brunchtime);
+    const pressed = () =>
+      [...root.querySelectorAll('.list-switch [aria-pressed="true"]')].map((b) =>
+        b.textContent?.trim()
+      );
+    const remount = async (...args: Parameters<typeof mount>) => {
+      app?.unmount();
+      await mount(...args);
+    };
+
+    await mount('host', '/shows/night-shift');
+    expect(pressed()).toEqual(['Past']);
+    expect(rows('past')).toHaveLength(1);
+
+    // jonas hosts it (co-hosts have no can_edit either).
+    await remount('host', '/shows/night-shift', 'jonas', 7);
+    expect(pressed()).toEqual(['Upcoming']);
+
+    // An admin who is no host may book.
+    await remount('admin', '/shows/brunchtime', 'operator', 2);
+    expect(pressed()).toEqual(['Upcoming']);
   });
 
   it('lets an admin book but not edit (Edit is for the Show’s hosts)', async () => {
