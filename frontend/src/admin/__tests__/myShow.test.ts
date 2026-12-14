@@ -204,13 +204,23 @@ function field(within: Element, label: string): HTMLInputElement | HTMLSelectEle
 }
 
 /** The host rows of the Hosts block: "name | role". */
+/** The hosts' chips in the Hosts field. */
 const rows = (within: Element) =>
-  [...within.querySelectorAll('.hosts-field li')].map((li) =>
-    [...li.querySelectorAll('.name, .role')].map((e) => e.textContent?.trim()).join(' | ')
-  );
-/** The picks of a select, without its placeholder. */
-const options = (select: HTMLInputElement | HTMLSelectElement) =>
-  [...(select as HTMLSelectElement).options].filter((o) => o.value).map((o) => o.text);
+  [...within.querySelectorAll('.hosts-field .chip-name')].map((c) => c.textContent?.trim());
+const removeButton = (within: Element, name: string) =>
+  within.querySelector(`[aria-label="Remove ${name}"]`) as HTMLButtonElement;
+/** Focus the Hosts search: the host accounts open below it. */
+async function openHosts(within: Element) {
+  (within.querySelector('[role="combobox"]') as HTMLInputElement).focus();
+  await nextTick();
+}
+/** The host accounts the open list offers. */
+const choices = (within: Element) =>
+  [...within.querySelectorAll('[role="option"]')].map((o) => o.textContent?.trim());
+const option = (within: Element, name: string) =>
+  [...within.querySelectorAll<HTMLElement>('[role="option"]')].find(
+    (o) => o.textContent?.trim() === name
+  )!;
 
 async function type(el: HTMLInputElement | HTMLSelectElement, value: string) {
   el.value = value;
@@ -297,8 +307,9 @@ describe('My Show edit mode', () => {
     );
     expect(spins).toEqual(['12', '00', 'PM', '2 h']);
     expect(field(c, 'Instagram handle').value).toBe('@brunchtime');
-    expect(rows(c)).toEqual(['lena | Owner', 'jonas | Co-host']);
-    await vi.waitFor(() => expect(options(field(c, 'Add host'))).toEqual(['mira']));
+    expect(rows(c)).toEqual(['lena', 'jonas']);
+    await openHosts(c);
+    await vi.waitFor(() => expect(choices(c)).toEqual(['mira']));
   });
 
   it('leaves edit mode on Cancel without asking when nothing changed', async () => {
@@ -506,21 +517,20 @@ describe('My Show co-hosts (#1047)', () => {
   it('lets the owner add a host at once and remove a co-host after asking', async () => {
     await mount('/shows?edit=brunchtime');
     const c = card('Brunchtime');
-    await vi.waitFor(() => expect(options(field(c, 'Add host'))).toEqual(['mira']));
-    await type(field(c, 'Add host'), '3');
-    await vi.waitFor(() =>
-      expect(rows(c)).toEqual(['lena | Owner', 'jonas | Co-host', 'mira | Co-host'])
-    );
+    await openHosts(c);
+    await vi.waitFor(() => expect(choices(c)).toEqual(['mira']));
+    option(c, 'mira').click();
+    await vi.waitFor(() => expect(rows(c)).toEqual(['lena', 'jonas', 'mira']));
     expect(hostCalls).toEqual(['POST 3']);
     expect(put).toBeUndefined();
 
-    button('Remove', c).click();
+    removeButton(c, 'jonas').click();
     expect(confirm).toHaveBeenCalledWith('Remove jonas as co-host?');
     await settle();
     expect(hostCalls).toEqual(['POST 3']);
     confirm.mockReturnValue(true);
-    button('Remove', c).click();
-    await vi.waitFor(() => expect(rows(c)).toEqual(['lena | Owner', 'mira | Co-host']));
+    removeButton(c, 'jonas').click();
+    await vi.waitFor(() => expect(rows(c)).toEqual(['lena', 'mira']));
     expect(hostCalls).toEqual(['POST 3', 'DELETE 2']);
   });
 
@@ -529,8 +539,9 @@ describe('My Show co-hosts (#1047)', () => {
     const c = card('Brunchtime');
     expect(c.querySelector('.hosts-field .names')?.textContent).toBe('lena, jonas');
     expect(rows(c)).toEqual([]);
-    expect(() => field(c, 'Add host')).toThrow();
-    expect(hasButton('Remove', c)).toBe(false);
+    expect(c.querySelector('[role="combobox"]')).toBeNull();
+    expect(c.querySelector('[aria-label^="Remove"]')).toBeNull();
+    expect(hasButton('Delete show', c)).toBe(false);
 
     confirm.mockReturnValue(true);
     button('Leave show', c).click();
@@ -563,9 +574,7 @@ describe('Delete show', () => {
 describe('flow', () => {
   it('My Show · editing matches the flow', async () => {
     await mount('/shows?edit=brunchtime');
-    await vi.waitFor(() =>
-      expect(options(field(card('Brunchtime'), 'Add host'))).toEqual(['mira'])
-    );
+    await settle();
     await expectFlow('my-show-edit', root);
   });
 });

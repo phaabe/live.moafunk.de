@@ -149,6 +149,13 @@ async function deleteShow() {
         </div>
         <div class="text about">
           <SeriesFields v-model="draft" part="about" />
+          <HostsField
+            :target="{ slug: show.slug }"
+            :hosts="show.hosts ?? []"
+            :manage="isOwner"
+            @changed="emit('hosts', $event)"
+            @left="emit('left')"
+          />
         </div>
       </div>
       <div class="details">
@@ -158,14 +165,6 @@ async function deleteShow() {
             <span class="label">Instagram handle</span>
             <input v-model="handle" type="text" class="input" placeholder="@brunchtime" />
           </label>
-          <HostsField
-            class="hosts"
-            :target="{ slug: show.slug }"
-            :hosts="show.hosts ?? []"
-            :manage="isOwner"
-            @changed="emit('hosts', $event)"
-            @left="emit('left')"
-          />
         </div>
         <p v-if="handleProblem" class="field-error">{{ handleProblem }}</p>
         <p class="hint">
@@ -538,10 +537,6 @@ async function deleteShow() {
 
 .form > .handle {
   flex-basis: 200px;
-}
-
-.form > .hosts {
-  flex-basis: 100%;
 }
 
 .form :deep(.field-error) {

@@ -1178,6 +1178,8 @@ export interface SeriesHost {
   username: string;
   /** The Show's owner, a Show co-host, or a co-host of one episode. */
   role: 'owner' | 'cohost' | 'episode';
+  /** Profile photo (a srcset); only on a Show's hosts. */
+  photo_srcset?: string | null;
 }
 
 export interface SeriesDetail extends Series {
@@ -1367,6 +1369,7 @@ export const seriesApi = {
 export interface HostAccount {
   id: number;
   username: string;
+  photo_srcset?: string | null;
 }
 
 /** Co-hosts of a Show and of one episode (#1047). Each change returns the new host list. */

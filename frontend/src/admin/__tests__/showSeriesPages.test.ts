@@ -3,6 +3,7 @@ import { createApp, h, nextTick, type App } from 'vue';
 import { createPinia, setActivePinia } from 'pinia';
 import { createMemoryHistory, createRouter, RouterView, type Router } from 'vue-router';
 import { useAuthStore } from '../stores/auth';
+import { useFlash } from '../composables/useFlash';
 import appRouter from '../router';
 import { episodeDay } from '../episodeRow';
 import ShowCreatePage from '../pages/ShowCreatePage.vue';
@@ -116,6 +117,17 @@ let slots: SeriesSlot[];
 let slotsFail: boolean;
 let streamActive: boolean;
 let overview: ShowOverviewItem[];
+/** POST /api/series/brunchtime/hosts bodies; the request fails while hostAddFails. */
+let hostPosts: unknown[];
+let hostAddFails: boolean;
+
+const JONAS_PHOTO = '/api/img?k=users%2F7%2Fphoto&w=160 160w';
+/** Every host account: whom Add host offers. jonas has a photo, mira none. */
+const ACCOUNTS = [
+  { id: 7, username: 'jonas', photo_srcset: JONAS_PHOTO },
+  { id: 1, username: 'lena' },
+  { id: 9, username: 'mira' },
+];
 
 function airing(id: number, title: string, host: string): ShowOverviewItem {
   return {
@@ -140,6 +152,8 @@ beforeEach(() => {
   slotsFail = false;
   streamActive = false;
   overview = [airing(42, 'Brunchtime #42', 'lena')];
+  hostPosts = [];
+  hostAddFails = false;
   root = document.createElement('div');
   document.body.appendChild(root);
   vi.useFakeTimers({ toFake: ['Date'] });
@@ -160,7 +174,13 @@ beforeEach(() => {
       if (url === '/api/series/brunchtime' && options?.method === 'DELETE') {
         return new Response(null, { status: 204 });
       }
-      if (url === '/api/hosts') return Response.json([]);
+      if (url === '/api/hosts') return Response.json(ACCOUNTS);
+      if (url === '/api/series/brunchtime/hosts' && options?.method === 'POST') {
+        hostPosts.push(JSON.parse(String(options.body)));
+        return hostAddFails
+          ? Response.json({ error: 'boom' }, { status: 500 })
+          : Response.json(brunchtime.hosts);
+      }
       switch (url) {
         case '/api/series/brunchtime':
           return Response.json(brunchtime);
@@ -269,6 +289,33 @@ function button(text: string): HTMLButtonElement {
 }
 
 const buttons = () => [...root.querySelectorAll('button')].map((b) => b.textContent?.trim());
+
+/** The hosts' chips in the Hosts field. */
+const hostChips = () =>
+  [...root.querySelectorAll('.hosts-field .chip-name')].map((c) => c.textContent?.trim());
+/** The Hosts search field (a combobox). */
+const combo = () => root.querySelector('[role="combobox"]') as HTMLInputElement;
+/** Focus the search: the host accounts open below it. */
+async function openHosts() {
+  combo().focus();
+  await nextTick();
+}
+async function search(text: string) {
+  combo().value = text;
+  combo().dispatchEvent(new Event('input'));
+  await nextTick();
+}
+async function key(name: string) {
+  combo().dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true }));
+  await nextTick();
+}
+const options = () => [...root.querySelectorAll('[role="option"]')];
+const choices = () => options().map((o) => o.textContent?.trim());
+function option(name: string): HTMLElement {
+  const found = options().find((o) => o.textContent?.trim() === name);
+  if (!found) throw new Error(`No host "${name}" in the list`);
+  return found as HTMLElement;
+}
 
 /** A row's parts as the flow check reads them: "So 25.10. · 12:00–14:00 · Live | Upcoming". */
 const rowParts = (row: Element | null) =>
@@ -499,6 +546,116 @@ describe('New Show', () => {
     });
   });
 
+  it('shows the hosts as chips; the search lists the others with photo and name', async () => {
+    const confirm = vi.spyOn(window, 'confirm');
+    await mount('host', '/shows/new');
+    await vi.waitFor(() => expect(hostChips()).toEqual(['lena']));
+    // Hosts sits right below Description, as a field of its own.
+    const labels = [...root.querySelectorAll('.label')].map((l) => l.textContent?.trim());
+    expect(labels.slice(0, 3)).toEqual(['Name', 'Description', 'Hosts']);
+    expect(root.querySelector('.chip .host-avatar')?.getAttribute('data-initial')).toBe('L');
+    expect(root.querySelector('[aria-label="Remove lena"]')).toBeNull();
+    expect(combo().getAttribute('aria-expanded')).toBe('false');
+
+    await openHosts();
+    expect(combo().getAttribute('aria-expanded')).toBe('true');
+    expect(choices()).toEqual(['jonas', 'mira']);
+    const [jonas, mira] = root.querySelectorAll('[role="option"] .host-avatar');
+    expect(jonas.getAttribute('srcset')).toBe(JONAS_PHOTO);
+    expect(mira.getAttribute('data-initial')).toBe('M');
+
+    option('jonas').click();
+    await settle();
+    expect(hostChips()).toEqual(['lena', 'jonas']);
+    // The list stays open for the next host.
+    expect(choices()).toEqual(['mira']);
+    option('mira').click();
+    await settle();
+    expect(choices()).toEqual([]);
+    expect(root.querySelector('.options')?.textContent?.trim()).toBe('No other hosts');
+    pick('Remove mira').click();
+    await settle();
+    expect(hostChips()).toEqual(['lena', 'jonas']);
+    // Not saved yet: nothing to confirm, nothing sent.
+    expect(confirm).not.toHaveBeenCalled();
+    expect(hostPosts).toEqual([]);
+  });
+
+  it('filters the hosts while typing: start, then inside, then letters in order', async () => {
+    await mount('host', '/shows/new');
+    await openHosts();
+    await search('MI');
+    expect(choices()).toEqual(['mira']);
+    await search('o');
+    expect(choices()).toEqual(['jonas']);
+    await search('jns');
+    expect(choices()).toEqual(['jonas']);
+    await search('a');
+    expect(choices()).toEqual(['jonas', 'mira']);
+    await search('xyz');
+    expect(choices()).toEqual([]);
+    expect(root.querySelector('.options')?.textContent?.trim()).toBe('No matching hosts');
+  });
+
+  it('works with the keyboard: arrows, Enter adds, Escape closes', async () => {
+    await mount('host', '/shows/new');
+    await openHosts();
+    const active = () => root.querySelector('[role="option"][aria-selected="true"]')?.textContent;
+    expect(active()?.trim()).toBe('jonas');
+    await key('ArrowDown');
+    expect(active()?.trim()).toBe('mira');
+    expect(combo().getAttribute('aria-activedescendant')).toBe(options()[1].id);
+    await key('ArrowDown');
+    expect(active()?.trim()).toBe('jonas');
+    await key('ArrowUp');
+    await key('Enter');
+    await settle();
+    expect(hostChips()).toEqual(['lena', 'mira']);
+    expect(combo().value).toBe('');
+    await key('Escape');
+    expect(choices()).toEqual([]);
+    expect(combo().getAttribute('aria-expanded')).toBe('false');
+    await key('ArrowDown');
+    expect(choices()).toEqual(['jonas']);
+  });
+
+  it('adds the picked co-hosts right after creating the show', async () => {
+    const router = await mount('host', '/shows/new');
+    await vi.waitFor(() => expect(root.textContent).toContain('Pick first date'));
+    input('.form-input input', 'Brunchtime');
+    await openHosts();
+    option('jonas').click();
+    await settle();
+    button('Pick first date').click();
+
+    await vi.waitFor(() =>
+      expect(router.currentRoute.value.fullPath).toBe('/shows/brunchtime/book')
+    );
+    expect(hostPosts).toEqual([{ user_id: 7 }]);
+    expect(requests.indexOf('/api/series')).toBeLessThan(
+      requests.indexOf('/api/series/brunchtime/hosts')
+    );
+  });
+
+  it('still opens Book Slot when a co-host cannot be added, and says so', async () => {
+    hostAddFails = true;
+    const flash = useFlash();
+    const router = await mount('host', '/shows/new');
+    await vi.waitFor(() => expect(root.textContent).toContain('Pick first date'));
+    input('.form-input input', 'Brunchtime');
+    await openHosts();
+    option('jonas').click();
+    await settle();
+    button('Pick first date').click();
+
+    await vi.waitFor(() =>
+      expect(router.currentRoute.value.fullPath).toBe('/shows/brunchtime/book')
+    );
+    expect(flash.messages.value.map((m) => [m.type, m.message])).toContainEqual([
+      'error',
+      'Could not add jonas as co-host. Add them on the Show page.',
+    ]);
+  });
 });
 
 describe('Show page helpers', () => {
@@ -938,9 +1095,12 @@ describe('flow', () => {
   it('New Show matches the flow', async () => {
     await mount('host', '/shows/new');
     await vi.waitFor(() => expect(root.textContent).toContain('New Show'));
-    // The flow draws the form with a rhythm picked.
+    // The flow draws the form with a rhythm picked and one co-host.
     pick('Every week').click();
-    await nextTick();
+    await openHosts();
+    option('jonas').click();
+    await settle();
+    await key('Escape');
     await expectFlow('new-show', root);
   });
 

@@ -1,35 +1,35 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, ref, useId } from 'vue';
 import { BaseButton } from '@shared/components';
 import { hostsApi, type HostAccount, type SeriesHost } from '../api';
 import { useAuthStore } from '../stores/auth';
+import HostCombobox from './HostCombobox.vue';
 import { episodeHostsText, hostGroups } from './show-page/showPage';
 
 // The Hosts of a Show or of one episode in edit mode (#1047). Who manages
 // the list adds a host account at once (no invite, no mail) and removes a
 // co-host (asks once). A co-host sees the names as text and may leave.
-// Show: one row per host and an Add host select. Episode: one Hosts row,
-// a × after each episode co-host, and an Add host button.
+// Show: a Hosts field like Description, the hosts as chips (photo, name, ×)
+// with a search to add one. Episode: one Hosts row, a × after each episode
+// co-host, and an Add host search. Without a target (New Show, not saved
+// yet) the changes stay in the list; the page saves them.
 
 const props = defineProps<{
-  /** A Show by slug, or one episode by id. */
-  target: { slug: string } | { showId: number };
+  /** A Show by slug, or one episode by id; none for a Show not saved yet. */
+  target?: { slug: string } | { showId: number };
   hosts: SeriesHost[];
   /** May add and remove: the Show's owner; for an episode, its Show's hosts. */
   manage: boolean;
 }>();
 const emit = defineEmits<{ changed: [hosts: SeriesHost[]]; left: [] }>();
 
-const ROLE = { owner: 'Owner', cohost: 'Co-host', episode: 'Episode co-host' } as const;
-
 const auth = useAuthStore();
+const labelId = useId();
 const accounts = ref<HostAccount[]>([]);
-const picking = ref(false);
-const pick = ref('');
 const busy = ref(false);
 const error = ref<string | null>(null);
 
-const isEpisode = computed(() => 'showId' in props.target);
+const isEpisode = computed(() => !!props.target && 'showId' in props.target);
 /** Who a manager may remove: the Show's co-hosts, or the episode's own co-hosts. */
 const removable = (h: SeriesHost) =>
   props.manage && h.role === (isEpisode.value ? 'episode' : 'cohost');
@@ -67,30 +67,29 @@ async function run(change: () => Promise<SeriesHost[]>): Promise<SeriesHost[] | 
   }
 }
 
-function add(id: number) {
+function add(a: HostAccount) {
   const t = props.target;
-  return 'slug' in t ? hostsApi.addToSeries(t.slug, id) : hostsApi.addToEpisode(t.showId, id);
+  if (!t) {
+    const cohost = { user_id: a.id, username: a.username, photo_srcset: a.photo_srcset };
+    return Promise.resolve([...props.hosts, { ...cohost, role: 'cohost' as const }]);
+  }
+  return 'slug' in t ? hostsApi.addToSeries(t.slug, a.id) : hostsApi.addToEpisode(t.showId, a.id);
 }
 function remove(id: number) {
   const t = props.target;
+  if (!t) return Promise.resolve(props.hosts.filter((h) => h.user_id !== id));
   return 'slug' in t
     ? hostsApi.removeFromSeries(t.slug, id)
     : hostsApi.removeFromEpisode(t.showId, id);
 }
 
-async function addPicked() {
-  const id = Number(pick.value);
-  pick.value = '';
-  if (!id) return;
-  const hosts = await run(() => add(id));
-  if (hosts) {
-    picking.value = false;
-    emit('changed', hosts);
-  }
+async function addHost(a: HostAccount) {
+  const hosts = await run(() => add(a));
+  if (hosts) emit('changed', hosts);
 }
 
 async function removeHost(h: SeriesHost) {
-  if (!window.confirm(`Remove ${h.username} as co-host?`)) return;
+  if (props.target && !window.confirm(`Remove ${h.username} as co-host?`)) return;
   const hosts = await run(() => remove(h.user_id));
   if (hosts) emit('changed', hosts);
 }
@@ -104,7 +103,7 @@ async function leave() {
 </script>
 
 <template>
-  <div :class="['hosts-field', { episode: isEpisode }]">
+  <div :class="['hosts-field', isEpisode ? 'episode' : 'field']">
     <template v-if="isEpisode">
       <dl class="hosts-row">
         <div>
@@ -132,54 +131,32 @@ async function leave() {
           </dd>
         </div>
       </dl>
-      <div v-if="manage" class="actions">
-        <BaseButton
-          v-if="!picking"
-          variant="secondary"
-          :disabled="busy || !choices.length"
-          @click="picking = true"
-          >Add host</BaseButton
-        >
-        <label v-else class="field">
-          <span class="label">Pick a host</span>
-          <select v-model="pick" class="input" :disabled="busy" @change="addPicked">
-            <option value="" disabled>Pick a host</option>
-            <option v-for="a in choices" :key="a.id" :value="String(a.id)">{{ a.username }}</option>
-          </select>
-        </label>
+      <div v-if="manage" class="field add">
+        <span :id="labelId" class="label">Add host</span>
+        <HostCombobox
+          :choices="choices"
+          :busy="busy"
+          :labelledby="labelId"
+          placeholder="Search hosts…"
+          @pick="addHost"
+        />
       </div>
     </template>
 
     <template v-else>
-      <h2 class="title">Hosts</h2>
-      <ul v-if="manage" class="rows">
-        <li v-for="h in hosts" :key="h.user_id">
-          <span class="name">{{ h.username }}</span>
-          <span class="role">{{ ROLE[h.role] }}</span>
-          <BaseButton
-            v-if="removable(h)"
-            variant="secondary"
-            class="remove"
-            :aria-label="`Remove ${h.username}`"
-            :disabled="busy"
-            @click="removeHost(h)"
-            >Remove</BaseButton
-          >
-        </li>
-      </ul>
+      <span :id="labelId" class="label">Hosts</span>
+      <HostCombobox
+        v-if="manage"
+        :chips="hosts"
+        :removable="removable"
+        :choices="choices"
+        :busy="busy"
+        :labelledby="labelId"
+        placeholder="Add host…"
+        @pick="addHost"
+        @remove="removeHost"
+      />
       <p v-else class="names">{{ names }}</p>
-      <label v-if="manage" class="field">
-        <span class="label">Add host</span>
-        <select
-          v-model="pick"
-          class="input"
-          :disabled="busy || !choices.length"
-          @change="addPicked"
-        >
-          <option value="" disabled>{{ choices.length ? 'Pick a host' : 'No other hosts' }}</option>
-          <option v-for="a in choices" :key="a.id" :value="String(a.id)">{{ a.username }}</option>
-        </select>
-      </label>
     </template>
 
     <BaseButton v-if="canLeave" variant="secondary" :disabled="busy" @click="leave">{{
@@ -190,47 +167,36 @@ async function leave() {
 </template>
 
 <style scoped>
+/* Show: a field like Description, the label above the chips. */
 .hosts-field {
   display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xs);
+  flex-basis: 100%;
+  min-width: 0;
+}
+
+.hosts-field.episode {
+  flex-direction: row;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 12px;
-  flex-basis: 100%;
 }
 
-.title {
-  flex-basis: 100%;
-  margin: 0;
-  font-size: var(--font-size-md, 1rem);
+.hosts-field > .base-button {
+  align-self: flex-start;
 }
 
-.rows {
-  flex-basis: 100%;
+.label {
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
+.add {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.rows li {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-height: 44px;
-}
-
-.rows .name {
-  font-weight: 700;
-}
-
-.rows .role {
-  color: #a0a0b4;
-}
-
-.rows .remove {
-  margin-left: auto;
+  gap: var(--spacing-xs);
+  flex: 1 1 100%;
 }
 
 .names {
@@ -273,17 +239,5 @@ async function leave() {
 .x:hover,
 .x:focus-visible {
   color: var(--color-text, #fff);
-}
-
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 200px;
-}
-
-.actions {
-  display: flex;
-  gap: 8px;
 }
 </style>

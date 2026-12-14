@@ -39,6 +39,7 @@ const TAIL_CUT = /File ended prematurely|Error parsing Opus packet header/;
 let mode = 'ok';
 
 const HOST_ID = 1;
+const JONAS_PHOTO = 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyIDIiPjxjaXJjbGUgY3g9IjEiIGN5PSIxIiByPSIxIiBmaWxsPSIjZjQ3MmI2Ii8+PC9zdmc+';
 const user = { id: HOST_ID, username: 'local-host', role: 'host', has_show: true };
 /** Moafunkbot switches on the admin Config page. */
 const botSwitches = { enabled: true, live_chat: true, onair_message: true };
@@ -216,7 +217,15 @@ const routes = {
   'POST /api/series': () => routes['GET /api/series/brunchtime'](),
   'PUT /api/series/brunchtime': () => routes['GET /api/series/brunchtime'](),
   'DELETE /api/series/brunchtime': () => null,
-  'GET /api/hosts': () => [],
+  // Add host: jonas has a photo (a pink circle), mira the initial.
+  'GET /api/hosts': () =>
+    [
+      { id: 7, username: 'jonas', photo_srcset: `${JONAS_PHOTO} 160w` },
+      { id: HOST_ID, username: 'local-host' },
+      { id: 9, username: 'mira' },
+      ...['anna', 'dj-kurt', 'nicola', 'paula', 'sam', 'tomek'].map((username, i) => ({ id: 20 + i, username })),
+    ].sort((a, b) => a.username.localeCompare(b.username)),
+  'POST /api/series/brunchtime/hosts': () => routes['GET /api/series/brunchtime']().hosts,
   'GET /api/series/brunchtime/slots': () => ({
     slots: berlinDays(14)
       .filter((d) => new Date(`${d}T12:00:00Z`).getUTCDay() === 0)

@@ -3,6 +3,7 @@ import { computed } from 'vue';
 import { BaseButton } from '@shared/components';
 import type { SeriesDetail } from '../../api';
 import { useAuthStore } from '../../stores/auth';
+import HostAvatar from '../HostAvatar.vue';
 import { initials, profilePath, rhythmText } from './showPage';
 
 // The Show's header card on its detail page (issue 1051, design D1): cover,
@@ -17,7 +18,7 @@ const props = defineProps<{
 const emit = defineEmits<{ edit: [] }>();
 
 const rhythm = computed(() => rhythmText(props.series));
-const hosts = computed(() => (props.series.hosts ?? []).map((h) => h.username));
+const hosts = computed(() => props.series.hosts ?? []);
 const hostsLabel = computed(() => (hosts.value.length === 1 ? 'Host' : 'Hosts'));
 const auth = useAuthStore();
 const handle = computed(() => props.series.instagram_handle || null);
@@ -65,12 +66,13 @@ const handle = computed(() => props.series.instagram_handle || null);
                the label for screen readers and the flow check ("Host: | lena"). -->
           <dt aria-hidden="true">{{ hostsLabel }}<span class="sep">: </span></dt>
           <dd class="hosts">
-            <template v-for="(name, i) in hosts" :key="name"
+            <template v-for="(h, i) in hosts" :key="h.user_id"
               ><span v-if="i" class="sep">, </span
-              ><router-link :to="profilePath(name, auth.user?.username)" class="host"
+              ><router-link :to="profilePath(h.username, auth.user?.username)" class="host"
                 ><span v-if="!i" class="sep">{{ hostsLabel }}: </span
-                ><span class="avatar" :data-initial="name.charAt(0).toUpperCase()"></span
-                ><span>{{ name }}</span></router-link
+                ><HostAvatar :name="h.username" :srcset="h.photo_srcset" :size="26" /><span>{{
+                  h.username
+                }}</span></router-link
               ></template
             >
           </dd>
@@ -200,24 +202,6 @@ const handle = computed(() => props.series.instagram_handle || null);
 .host:hover span:last-child {
   color: var(--color-primary);
   text-decoration: underline;
-}
-
-.avatar {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 26px;
-  height: 26px;
-  border-radius: 50%;
-  background: var(--color-primary);
-  color: #000;
-  font-size: 12px;
-  font-weight: 700;
-}
-
-/* The initial is decoration: out of the text, so the row reads "Host: lena". */
-.avatar::before {
-  content: attr(data-initial);
 }
 
 @media (max-width: 640px) {

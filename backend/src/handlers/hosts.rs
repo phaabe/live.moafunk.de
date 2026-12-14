@@ -17,14 +17,26 @@ use axum::{
 use serde::{Deserialize, Serialize};
 
 use super::api::{require_episode_access, require_show_creator, require_show_manager};
+use super::profile;
 use super::series::load_series_by_slug;
-use crate::hosts::{self, EpisodeAccess};
+use crate::hosts::{self, EpisodeAccess, Host};
 use crate::{models, AppError, AppState, Result};
 
 #[derive(Serialize)]
 pub struct HostAccount {
     id: i64,
     username: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    photo_srcset: Option<String>,
+}
+
+/// The Show's hosts with their profile photos.
+pub async fn series_hosts_with_photos(state: &AppState, series_id: i64) -> Result<Vec<Host>> {
+    let mut hosts = hosts::series_hosts(&state.db, series_id).await?;
+    for host in &mut hosts {
+        host.photo_srcset = profile::photo_srcset(state, host.user_id).await?;
+    }
+    Ok(hosts)
 }
 
 /// GET /api/hosts — every active host account by name: whom Add host offers.
@@ -37,14 +49,14 @@ pub async fn api_list_hosts(
         sqlx::query_as("SELECT * FROM users WHERE role = 'host' ORDER BY username COLLATE NOCASE")
             .fetch_all(&state.db)
             .await?;
-    let hosts: Vec<HostAccount> = users
-        .into_iter()
-        .filter(|u| !u.is_expired())
-        .map(|u| HostAccount {
+    let mut hosts = Vec::new();
+    for u in users.into_iter().filter(|u| !u.is_expired()) {
+        hosts.push(HostAccount {
+            photo_srcset: profile::photo_srcset(&state, u.id).await?,
             id: u.id,
             username: u.username,
-        })
-        .collect();
+        });
+    }
     Ok(Json(hosts))
 }
 
@@ -96,7 +108,7 @@ pub async fn api_add_series_host(
             host.username
         )));
     }
-    Ok(Json(hosts::series_hosts(&state.db, row.id).await?))
+    Ok(Json(series_hosts_with_photos(&state, row.id).await?))
 }
 
 /// DELETE /api/series/:slug/hosts/:user_id — the owner removes a co-host, or
@@ -123,7 +135,7 @@ pub async fn api_remove_series_host(
     if removed.rows_affected() == 0 {
         return Err(AppError::NotFound("Not a co-host of this Show".to_string()));
     }
-    Ok(Json(hosts::series_hosts(&state.db, row.id).await?))
+    Ok(Json(series_hosts_with_photos(&state, row.id).await?))
 }
 
 /// POST /api/shows/:id/hosts — the owner or a Show co-host adds a co-host to

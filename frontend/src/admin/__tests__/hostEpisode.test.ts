@@ -2628,12 +2628,11 @@ describe('co-hosts (#1047)', () => {
     expect(removes()).toEqual(['Remove mira']);
     expect(text()).toContain('Cancel booking');
 
-    button('Add host').click();
+    (root.querySelector('[role="combobox"]') as HTMLInputElement).focus();
     await nextTick();
-    const pick = root.querySelector('.hosts-field select') as HTMLSelectElement;
-    await vi.waitFor(() => expect([...pick.options].map((o) => o.value)).toContain('4'));
-    pick.value = '4';
-    pick.dispatchEvent(new Event('change'));
+    [...root.querySelectorAll<HTMLElement>('[role="option"]')]
+      .find((o) => o.textContent?.trim() === 'kai')!
+      .click();
     await vi.waitFor(() => expect(hostsRow()).toBe('Hosts | lena, jonas · mira, kai'));
     expect(hostRequests()).toEqual([
       { url: '/api/shows/42/hosts', method: 'POST', body: { user_id: 4 } },

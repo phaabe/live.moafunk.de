@@ -434,3 +434,35 @@ async fn dashboard_names_all_hosts() {
         json!(["lena", "jonas"])
     );
 }
+
+/// Host rows and the Add host list carry the profile photo when there is one.
+#[tokio::test]
+async fn hosts_come_with_their_profile_photo() {
+    let (state, _temp) = state().await;
+    let lena = add_user(&state, "lena", "host").await;
+    let jonas = add_user(&state, "jonas", "host").await;
+    sqlx::query("INSERT INTO user_profiles (user_id, photo_key) VALUES (?, 'users/1/photo')")
+        .bind(jonas)
+        .execute(&state.db)
+        .await
+        .unwrap();
+    create(&state, lena, BRUNCHTIME).await.unwrap();
+
+    let hosts = add_series_host(&state, lena, jonas).await.unwrap();
+    assert!(hosts[0].get("photo_srcset").is_none());
+    assert!(hosts[1]["photo_srcset"]
+        .as_str()
+        .unwrap()
+        .contains("/api/img?k=users%2F1%2Fphoto"));
+    let shown = get(&state, lena, "brunchtime").await.unwrap();
+    assert_eq!(shown["hosts"], hosts);
+
+    let response =
+        handlers::hosts::api_list_hosts(State(state.clone()), headers(&state, lena).await)
+            .await
+            .unwrap();
+    let accounts = json_of(response).await.1;
+    assert_eq!(accounts[0]["username"], "jonas");
+    assert_eq!(accounts[0]["photo_srcset"], hosts[1]["photo_srcset"]);
+    assert!(accounts[1].get("photo_srcset").is_none());
+}

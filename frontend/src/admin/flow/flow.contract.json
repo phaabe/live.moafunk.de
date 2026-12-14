@@ -2,7 +2,7 @@
   "format": "flow-contract",
   "version": 1,
   "flow": "moafunk",
-  "rev": 43,
+  "rev": 52,
   "screens": [
     {
       "id": "dashboard",
@@ -504,12 +504,12 @@
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/shows/new",
-      "hash": "bbe1a73e",
-      "notesHash": "ec4d1f03",
+      "hash": "c8674e1f",
+      "notesHash": "9fb0197c",
       "elements": [
         {
           "k": "back",
-          "text": "My Shows",
+          "text": "My Show",
           "to": "my-shows"
         },
         {
@@ -536,28 +536,120 @@
           "value": "Sunday brunch sounds, every week from 12:00."
         },
         {
+          "k": "field",
+          "text": "Hosts",
+          "value": "lena · jonas × · Add host…"
+        },
+        {
+          "k": "row",
+          "text": "lena",
+          "meta": "",
+          "to": null
+        },
+        {
+          "k": "row",
+          "text": "jonas",
+          "meta": "",
+          "to": null
+        },
+        {
+          "k": "button",
+          "text": "Remove jonas",
+          "to": null,
+          "primary": false
+        },
+        {
           "k": "h2",
           "text": "Rhythm"
         },
         {
-          "k": "field",
-          "text": "Repeats",
-          "value": "Every week ▾"
+          "k": "choice",
+          "text": "No fixed rhythm",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "choice",
+          "text": "Every week",
+          "to": null,
+          "on": true
+        },
+        {
+          "k": "choice",
+          "text": "Every 2 weeks",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "choice",
+          "text": "Every 4 weeks",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "h2",
+          "text": "Day"
+        },
+        {
+          "k": "choice",
+          "text": "Monday",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "choice",
+          "text": "Tuesday",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "choice",
+          "text": "Wednesday",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "choice",
+          "text": "Thursday",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "choice",
+          "text": "Friday",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "choice",
+          "text": "Saturday",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "choice",
+          "text": "Sunday",
+          "to": null,
+          "on": true
         },
         {
           "k": "field",
-          "text": "Day",
-          "value": "Sunday ▾"
+          "text": "Start",
+          "value": "12:00 PM"
         },
         {
           "k": "field",
-          "text": "Time",
-          "value": "12:00–14:00 ▾"
+          "text": "Length",
+          "value": "2 h"
+        },
+        {
+          "k": "notice",
+          "text": "You can change all of this later. Each episode can also get its own day and time when you book it."
         },
         {
           "k": "button",
-          "text": "Create show",
-          "to": "show",
+          "text": "Pick first date",
+          "to": "book-slot",
           "primary": true
         }
       ]
@@ -568,8 +660,8 @@
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/shows/brunchtime",
-      "hash": "106ff9fa",
-      "notesHash": "04656bea",
+      "hash": "f493d701",
+      "notesHash": "043e6157",
       "elements": [
         {
           "k": "back",
@@ -588,7 +680,7 @@
         {
           "k": "button",
           "text": "Edit",
-          "to": "my-show-edit",
+          "to": "show-edit",
           "primary": false
         },
         {
@@ -696,13 +788,192 @@
       ]
     },
     {
+      "id": "show-edit",
+      "title": "Show · editing",
+      "who": "host",
+      "lane": "plan",
+      "path": "admin.live.moafunk.de/#/shows/brunchtime",
+      "hash": "62272247",
+      "notesHash": "01c92856",
+      "elements": [
+        {
+          "k": "back",
+          "text": "My Show",
+          "to": "my-shows"
+        },
+        {
+          "k": "text",
+          "text": "Editing show details"
+        },
+        {
+          "k": "button",
+          "text": "Cancel",
+          "to": "show",
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Save",
+          "to": "show",
+          "primary": false
+        },
+        {
+          "k": "media",
+          "text": "Show cover · drop an image or pick a file",
+          "to": null
+        },
+        {
+          "k": "field",
+          "text": "Name",
+          "value": "Brunchtime"
+        },
+        {
+          "k": "field",
+          "text": "Description",
+          "value": "Sunday brunch sounds, every week from 12:00."
+        },
+        {
+          "k": "field",
+          "text": "Hosts",
+          "value": "lena · jonas × · Add host…"
+        },
+        {
+          "k": "row",
+          "text": "lena",
+          "meta": "",
+          "to": null
+        },
+        {
+          "k": "row",
+          "text": "jonas",
+          "meta": "",
+          "to": null
+        },
+        {
+          "k": "button",
+          "text": "Remove jonas",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "h2",
+          "text": "Rhythm"
+        },
+        {
+          "k": "choice",
+          "text": "No fixed rhythm",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "choice",
+          "text": "Every week",
+          "to": null,
+          "on": true
+        },
+        {
+          "k": "choice",
+          "text": "Every 2 weeks",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "choice",
+          "text": "Every 4 weeks",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "h2",
+          "text": "Day"
+        },
+        {
+          "k": "choice",
+          "text": "Monday",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "choice",
+          "text": "Tuesday",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "choice",
+          "text": "Wednesday",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "choice",
+          "text": "Thursday",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "choice",
+          "text": "Friday",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "choice",
+          "text": "Saturday",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "choice",
+          "text": "Sunday",
+          "to": null,
+          "on": true
+        },
+        {
+          "k": "field",
+          "text": "Start",
+          "value": "12:00 PM"
+        },
+        {
+          "k": "field",
+          "text": "Length",
+          "value": "2 h"
+        },
+        {
+          "k": "field",
+          "text": "Instagram handle",
+          "value": "@brunchtime"
+        },
+        {
+          "k": "button",
+          "text": "Delete show",
+          "to": "my-shows",
+          "primary": false
+        },
+        {
+          "k": "h2",
+          "text": "Schedule"
+        },
+        {
+          "k": "button",
+          "text": "Book another date",
+          "to": "book-slot",
+          "primary": false
+        },
+        {
+          "k": "h2",
+          "text": "Past episodes"
+        }
+      ]
+    },
+    {
       "id": "my-show-edit",
       "title": "My Show · editing",
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/shows?edit=brunchtime",
-      "hash": "ec62311d",
-      "notesHash": "7ea347ed",
+      "hash": "7bdb0bad",
+      "notesHash": "b3420286",
       "elements": [
         {
           "k": "back",
@@ -745,23 +1016,111 @@
           "value": "Sunday brunch sounds, every week from 12:00."
         },
         {
+          "k": "field",
+          "text": "Hosts",
+          "value": "lena · jonas × · Add host…"
+        },
+        {
+          "k": "row",
+          "text": "lena",
+          "meta": "",
+          "to": null
+        },
+        {
+          "k": "row",
+          "text": "jonas",
+          "meta": "",
+          "to": null
+        },
+        {
+          "k": "button",
+          "text": "Remove jonas",
+          "to": null,
+          "primary": false
+        },
+        {
           "k": "h2",
           "text": "Rhythm"
         },
         {
-          "k": "field",
-          "text": "Repeats",
-          "value": "Every week ▾"
+          "k": "choice",
+          "text": "No fixed rhythm",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "choice",
+          "text": "Every week",
+          "to": null,
+          "on": true
+        },
+        {
+          "k": "choice",
+          "text": "Every 2 weeks",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "choice",
+          "text": "Every 4 weeks",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "h2",
+          "text": "Day"
+        },
+        {
+          "k": "choice",
+          "text": "Monday",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "choice",
+          "text": "Tuesday",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "choice",
+          "text": "Wednesday",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "choice",
+          "text": "Thursday",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "choice",
+          "text": "Friday",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "choice",
+          "text": "Saturday",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "choice",
+          "text": "Sunday",
+          "to": null,
+          "on": true
         },
         {
           "k": "field",
-          "text": "Day",
-          "value": "Sunday ▾"
+          "text": "Start",
+          "value": "12:00 PM"
         },
         {
           "k": "field",
-          "text": "Time",
-          "value": "12:00–14:00 ▾"
+          "text": "Length",
+          "value": "2 h"
         },
         {
           "k": "field",
@@ -769,25 +1128,10 @@
           "value": "@brunchtime"
         },
         {
-          "k": "h2",
-          "text": "Hosts"
-        },
-        {
-          "k": "row",
-          "text": "lena",
-          "meta": "Owner",
-          "to": null
-        },
-        {
-          "k": "row",
-          "text": "jonas",
-          "meta": "Co-host · Remove",
-          "to": null
-        },
-        {
-          "k": "field",
-          "text": "Add host",
-          "value": "Pick a host ▾"
+          "k": "button",
+          "text": "Delete show",
+          "to": "my-shows",
+          "primary": false
         }
       ]
     },
@@ -1749,8 +2093,8 @@
       "who": "host",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/shows/42",
-      "hash": "35d8aab3",
-      "notesHash": "f604f797",
+      "hash": "71a825c6",
+      "notesHash": "1b9b5701",
       "elements": [
         {
           "k": "back",
@@ -1835,10 +2179,9 @@
           "to": null
         },
         {
-          "k": "button",
+          "k": "field",
           "text": "Add host",
-          "to": null,
-          "primary": false
+          "value": "Search hosts…"
         },
         {
           "k": "button",
@@ -2160,7 +2503,7 @@
       "lane": "promo",
       "path": "admin.live.moafunk.de/#/shows/42/announce/pre",
       "hash": "bb6c95e6",
-      "notesHash": "e2641c58",
+      "notesHash": "07e20550",
       "elements": [
         {
           "k": "back",
@@ -2267,7 +2610,7 @@
       "lane": "promo",
       "path": "admin.live.moafunk.de/#/shows/42",
       "hash": "c6a2bf8d",
-      "notesHash": "45ad4010",
+      "notesHash": "b2f902f9",
       "elements": [
         {
           "k": "back",
@@ -4556,7 +4899,7 @@
       "lane": "account",
       "path": "admin.live.moafunk.de/#/profile",
       "hash": "9339f4f6",
-      "notesHash": "92d6f1a8",
+      "notesHash": "0b94eb5e",
       "elements": [
         {
           "k": "h1",

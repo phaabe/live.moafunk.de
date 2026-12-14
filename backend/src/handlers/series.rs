@@ -113,7 +113,7 @@ async fn series_item(state: &Arc<AppState>, row: SeriesRow) -> Result<SeriesItem
         .as_deref()
         .map(|key| crate::thumbs::srcset(state, key));
     Ok(SeriesItem {
-        hosts: hosts::series_hosts(&state.db, row.id).await?,
+        hosts: super::hosts::series_hosts_with_photos(state, row.id).await?,
         id: row.id,
         rhythm_line: rhythm.as_ref().map(Rhythm::line),
         rhythm,

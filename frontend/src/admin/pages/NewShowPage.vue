@@ -2,20 +2,31 @@
 import { computed, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { BaseButton } from '@shared/components';
-import { seriesApi } from '../api';
+import { hostsApi, seriesApi, type SeriesHost } from '../api';
+import { useFlash } from '../composables/useFlash';
 import CoverDrop from '../components/CoverDrop.vue';
+import HostsField from '../components/HostsField.vue';
 import SeriesFields from '../components/SeriesFields.vue';
+import { useAuthStore } from '../stores/auth';
 import { draftValid, emptyDraft, toNewSeries } from '../seriesDraft';
 
 // Flow screen `new-show`: a host creates a Show (series) once, then picks
-// its first date in Book Slot.
+// its first date in Book Slot. Co-hosts picked here are added right after.
 
 const router = useRouter();
+const auth = useAuthStore();
+const flash = useFlash();
 
 const draft = ref(emptyDraft());
 const cover = ref<File | null>(null);
 const saving = ref(false);
 const error = ref<string | null>(null);
+const me = auth.user;
+const hosts = ref<SeriesHost[]>(
+  me
+    ? [{ user_id: me.id, username: me.username, role: 'owner', photo_srcset: me.photo_srcset }]
+    : []
+);
 
 const canSubmit = computed(() => draftValid(draft.value) && !saving.value);
 
@@ -25,6 +36,13 @@ async function createShow() {
   error.value = null;
   try {
     const created = await seriesApi.create(toNewSeries(draft.value, cover.value));
+    for (const h of hosts.value.filter((h) => h.role === 'cohost')) {
+      try {
+        await hostsApi.addToSeries(created.slug, h.user_id);
+      } catch {
+        flash.error(`Could not add ${h.username} as co-host. Add them on the Show page.`);
+      }
+    }
     await router.push(`/shows/${created.slug}/book`);
   } catch (e) {
     error.value = e instanceof Error ? e.message : 'Could not create the show';
@@ -43,7 +61,9 @@ async function createShow() {
     <section class="board-card">
       <div class="board-card-body">
         <CoverDrop v-model="cover" />
-        <SeriesFields v-model="draft" />
+        <SeriesFields v-model="draft" part="about" />
+        <HostsField :hosts="hosts" manage @changed="hosts = $event" />
+        <SeriesFields v-model="draft" part="rhythm" />
         <p class="notice tip">
           You can change all of this later. Each episode can also get its own day and time when you
           book it.
