@@ -50,6 +50,10 @@ pub struct SoundCloudTrack {
     pub sharing: Option<String>,
     /// Part of the secret link of a private track (`s-…`).
     pub secret_token: Option<String>,
+    pub title: Option<String>,
+    pub description: Option<String>,
+    /// The small (100 px) cover; `track_preview` asks for the 500 px one.
+    pub artwork_url: Option<String>,
 }
 
 impl SoundCloudTrack {
@@ -1138,6 +1142,43 @@ pub async fn sync_public_tracks(state: &Arc<AppState>) -> Result<Vec<i64>> {
         }
     }
     Ok(marked)
+}
+
+/// The show's track as it is on SoundCloud now, for the Recording tab.
+#[derive(Debug, Serialize)]
+pub struct TrackPreview {
+    pub title: Option<String>,
+    pub description: Option<String>,
+    pub artwork_url: Option<String>,
+    pub link: Option<String>,
+    pub public: bool,
+}
+
+/// Read the show's track from SoundCloud. `None` when the show has no track.
+pub async fn track_preview(state: &Arc<AppState>, show_id: i64) -> Result<Option<TrackPreview>> {
+    ensure_enabled(state).await?;
+    let track_id: Option<String> =
+        sqlx::query_scalar("SELECT soundcloud_track_id FROM shows WHERE id = ?")
+            .bind(show_id)
+            .fetch_optional(&state.db)
+            .await?
+            .flatten();
+    let Some(track_id) = track_id else {
+        return Ok(None);
+    };
+    let access_token = get_access_token(state).await?;
+    let track = fetch_track(&reqwest::Client::new(), &access_token, show_id, &track_id)
+        .await
+        .ok_or_else(|| AppError::ServiceUnavailable("SoundCloud did not answer.".to_string()))?;
+    Ok(Some(TrackPreview {
+        link: track.link(),
+        public: track.sharing.as_deref() == Some("public"),
+        artwork_url: track
+            .artwork_url
+            .map(|url| url.replace("-large.", "-t500x500.")),
+        title: track.title,
+        description: track.description,
+    }))
 }
 
 /// `GET /tracks/:id`; a refusal or an error is logged and gives `None`.

@@ -482,6 +482,16 @@ export interface AssignedArtist {
   has_pic: boolean;
 }
 
+/** A SoundCloud track as SoundCloud has it (the Recording tab preview). */
+export interface SoundCloudTrackPreview {
+  title: string | null;
+  description: string | null;
+  /** 500 px cover from SoundCloud's CDN. */
+  artwork_url: string | null;
+  link: string | null;
+  public: boolean;
+}
+
 export interface ShowDetail {
   id: number;
   title: string;
@@ -841,6 +851,10 @@ export const showsApi = {
       track_url?: string;
       error?: string;
     }>(`/api/shows/${showId}/soundcloud/upload`),
+
+  /** The show's track as it is on SoundCloud now; 404 without a track. */
+  soundCloudTrack: (showId: number) =>
+    api.get<SoundCloudTrackPreview>(`/api/shows/${showId}/soundcloud/track`),
 
   setSoundCloudPrivacy: (showId: number, isPublic: boolean) =>
     api.post<{

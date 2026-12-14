@@ -184,7 +184,9 @@ async fn fake_request(
             };
             Json(json!({
                 "id": id, "sharing": sharing,
-                "permalink_url": format!("https://soundcloud.com/radio-moafunk/t{id}"), "secret_token": SECRET
+                "permalink_url": format!("https://soundcloud.com/radio-moafunk/t{id}"), "secret_token": SECRET,
+                "title": format!("Track {id}"), "description": "Bio\nLinks",
+                "artwork_url": format!("https://i1.sndcdn.com/artworks-{id}-large.jpg")
             }))
             .into_response()
         }
@@ -1464,6 +1466,44 @@ async fn privacy_toggle_updates_the_track() {
     assert_eq!(show(&state, id).await.soundcloud_public, Some(true));
 }
 
+/// The preview shows the track as SoundCloud has it: the big cover and the
+/// link that opens it.
+#[tokio::test]
+async fn track_preview_reads_the_track_from_soundcloud() {
+    let (state, _temp, fake, _r2) = setup(json!({})).await;
+    let id = add_show(&state, "Late Night", None).await;
+    assert!(track_preview(&state, id).await.unwrap().is_none());
+
+    sqlx::query("UPDATE shows SET soundcloud_track_id = '555' WHERE id = ?")
+        .bind(id)
+        .execute(&state.db)
+        .await
+        .unwrap();
+    let preview = track_preview(&state, id).await.unwrap().unwrap();
+    assert_eq!(preview.title.as_deref(), Some("Track 555"));
+    assert_eq!(preview.description.as_deref(), Some("Bio\nLinks"));
+    assert_eq!(
+        preview.artwork_url.as_deref(),
+        Some("https://i1.sndcdn.com/artworks-555-t500x500.jpg")
+    );
+    assert_eq!(
+        preview.link.as_deref(),
+        Some("https://soundcloud.com/radio-moafunk/t555/s-Secret1")
+    );
+    assert!(!preview.public);
+    fake.public.lock().unwrap().push(555);
+    let preview = track_preview(&state, id).await.unwrap().unwrap();
+    assert!(preview.public);
+    assert_eq!(
+        preview.link.as_deref(),
+        Some("https://soundcloud.com/radio-moafunk/t555")
+    );
+
+    fake.fail("GET /tracks/555", 500);
+    let err = track_preview(&state, id).await.unwrap_err();
+    assert!(matches!(err, AppError::ServiceUnavailable(_)), "{err}");
+}
+
 /// The booking stays; the announcement tick unsets it only if the track is
 /// still private at the booked time.
 #[tokio::test]
@@ -1579,6 +1619,9 @@ fn link_drops_the_query_and_adds_the_token_once() {
         permalink_url: Some(permalink.to_string()),
         sharing: Some("private".to_string()),
         secret_token: token.map(str::to_string),
+        title: None,
+        description: None,
+        artwork_url: None,
     };
     let secret = "https://soundcloud.com/moafunk-test/e2e/s-Ab1";
     let tracked =

@@ -5,9 +5,10 @@ import type { ShowDetail } from '../api';
 import type { SlotReading } from '../promotion';
 import { expectFlow } from '../flow/expectFlow';
 
-// The Recording tab (#1082, design option C): the player of the picked file,
-// then the rows File, SoundCloud and Instagram, one open at a time. The
-// episode page around it is covered in hostEpisode.
+// The Recording tab (#1082, design option C): the rows File, SoundCloud and
+// Instagram, one open at a time. File has two tabs, Show recording and Own file,
+// with the picked file's waveform and Continue. The episode page around it is
+// covered in hostEpisode.
 
 /** The flow's example: Brunchtime #31 on So 25.10., edited, private on SoundCloud. */
 const SHOW: Partial<ShowDetail> = {
@@ -48,16 +49,26 @@ const SNIPPETS = [
   { slot: 2, start: 4296, length: 20 },
 ];
 const READY = { state: 'ok', text: 'Recording ready · 2:00:00' } as const;
+/** The track as SoundCloud has it: the preview. */
+const TRACK = {
+  title: 'Brunchtime #31 · 25.10.2026',
+  description: 'Lena plays house.\nInstagram: @lena',
+  artwork_url: 'https://i1.sndcdn.com/artworks-555-t500x500.jpg',
+  link: 'https://soundcloud.com/radio-moafunk/brunchtime-31',
+  public: false,
+};
 
 let app: App | null = null;
 let root: HTMLElement;
 let router: Router;
 let requests: { url: string; method: string; body: unknown }[];
 let snippets: typeof SNIPPETS;
+let trackError: boolean;
 
 beforeEach(() => {
   requests = [];
   snippets = structuredClone(SNIPPETS);
+  trackError = false;
   // jsdom has no media playback.
   vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
   vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {});
@@ -82,6 +93,10 @@ beforeEach(() => {
       if (url === '/api/shows/42/recording/peaks')
         return Response.json({ duration: 7200, per_second: 1, peaks: [0.4, 0.6, 0.5] });
       if (url === '/api/shows/42/recording/source' && method === 'PUT') return Response.json(body);
+      if (url === '/api/shows/42/soundcloud/track') {
+        if (trackError) return new Response('SoundCloud did not answer.', { status: 503 });
+        return Response.json(TRACK);
+      }
       if (url === '/api/shows/42/recording/snippets' && method === 'PUT') {
         snippets = (body as { snippets: typeof SNIPPETS }).snippets;
         return Response.json({ edit: EDIT, snippets });
@@ -176,22 +191,46 @@ const downloads = () =>
       a.getAttribute('href'),
     ])
   );
+/** Edit recording: a small link in the player's header. */
+const editLink = () =>
+  [...root.querySelectorAll<HTMLAnchorElement>('.rp-head a')].find(
+    (a) => a.textContent?.trim() === 'Edit recording'
+  );
 const playerReady = () => vi.waitFor(() => expect(button('Play')).toBeTruthy());
+/** The File tabs: which one is open, and a click on one. */
+const fileTab = () => root.querySelector('[role="tab"][aria-selected="true"]')?.textContent?.trim();
+const openTab = async (name: string) => {
+  [...root.querySelectorAll<HTMLButtonElement>('[role="tab"]')]
+    .find((t) => t.textContent?.trim() === name)!
+    .click();
+  await nextTick();
+};
 
 describe('Recording tab · flow', () => {
   it('matches the flow after the show, private on SoundCloud', async () => {
     await mount();
-    await playerReady();
     expect(openRows()).toEqual(['SoundCloud']);
+    // The waveform is in the File row.
+    expect(button('Play')).toBeUndefined();
     await expectFlow('episode-recording', root);
   });
 
   it('matches the flow with the File row open', async () => {
     await mount();
-    await playerReady();
     await openRow('File');
+    await playerReady();
     expect(openRows()).toEqual(['File']);
+    expect(fileTab()).toBe('Show recording');
     await expectFlow('episode-recording-file', root);
+  });
+
+  it('matches the flow on the Own file tab before an own file is uploaded', async () => {
+    await mount();
+    await openRow('File');
+    await openTab('Own file');
+    expect(fileTab()).toBe('Own file');
+    expect(text()).toContain('Drop an MP3 or WAV here');
+    await expectFlow('episode-recording-own', root);
   });
 
   it('matches the flow with the Instagram row open', async () => {
@@ -202,7 +241,6 @@ describe('Recording tab · flow', () => {
       sent_at: null,
     };
     await mount({ soundcloud_public: true }, { announcements: [scheduled] });
-    await playerReady();
     expect(openRows()).toEqual(['Instagram']);
     await vi.waitFor(() => expect(root.querySelectorAll('.sn-row')).toHaveLength(3));
     await expectFlow('episode-recording-instagram', root);
@@ -212,6 +250,7 @@ describe('Recording tab · flow', () => {
 describe('Recording tab · player', () => {
   it('shows the applied edit and plays the edited file', async () => {
     await mount();
+    await openRow('File');
     await playerReady();
     expect(root.querySelector('.rp-title')?.textContent).toBe('Show recording · edited · 1:47:40');
     expect(root.querySelectorAll('.rp-mark.cut')).toHaveLength(2);
@@ -238,6 +277,7 @@ describe('Recording tab · player', () => {
       recording_original_download_url: null,
       soundcloud_url: undefined,
     });
+    await openRow('File');
     await playerReady();
     expect(root.querySelector('.rp-title')?.textContent).toBe('Show recording');
     expect(root.querySelectorAll('.rp-mark')).toHaveLength(0);
@@ -245,20 +285,30 @@ describe('Recording tab · player', () => {
     expect(summary('File')).toBe('Show recording · 2:00:00');
   });
 
-  it('says why there is no show recording and opens File', async () => {
+  it('says why there is no show recording and opens File on Own file', async () => {
     await mount(
       { latest_recording: undefined, recording_edit_status: null, soundcloud_url: undefined },
       { recording: { state: 'failed', text: 'No usable recording · Shorter than 1 minute' } }
     );
-    expect(text()).toContain(
-      'No usable recording · Shorter than 1 minute. Upload your own file under File.'
-    );
-    expect(button('Play')).toBeUndefined();
     expect(openRows()).toEqual(['File']);
+    expect(fileTab()).toBe('Own file');
+    // The reason stays in view above the drop field.
+    expect(root.querySelector('.rec-why')?.textContent?.trim()).toBe(
+      'No usable recording · Shorter than 1 minute.'
+    );
+    expect(button('Choose file')).toBeTruthy();
+    expect(button('Continue')!.disabled).toBe(true);
     expect(summary('File')).toBe('No usable show recording · upload your own file');
     expect(summary('SoundCloud')).toBe('Needs a file first');
-    expect(button('Choose file')).toBeTruthy();
     expect(button('Upload to SoundCloud')).toBeUndefined();
+
+    // The Show recording tab says why; there is no file to pick.
+    await openTab('Show recording');
+    expect(text()).toContain(
+      'No usable recording · Shorter than 1 minute. Upload your own file under Own file.'
+    );
+    expect(button('Play')).toBeUndefined();
+    expect(requests.some((r) => r.url.endsWith('/recording/source'))).toBe(false);
   });
 
   it('waits while the recording processes', async () => {
@@ -266,24 +316,25 @@ describe('Recording tab · player', () => {
       { latest_recording: undefined, recording_edit_status: null, soundcloud_url: undefined },
       { recording: { state: 'processing', text: 'Recording processing…' } }
     );
+    // No file yet, so File opens and says why.
+    expect(openRows()).toEqual(['File']);
+    expect(fileTab()).toBe('Show recording');
     expect(text()).toContain('Processing the recording. The waveform shows up when it is ready.');
-    expect(openRows()).toEqual([]);
+    expect(button('Continue')!.disabled).toBe(true);
     expect(summary('SoundCloud')).toBe('After the recording is ready');
   });
 });
 
 describe('Recording tab · File', () => {
-  it('picks the own file', async () => {
+  it('picks the own file with its tab', async () => {
     const changed = vi.fn();
     await mount(
       { recording_filename: 'set.mp3', recording_url: 'https://r2.example/set.mp3' },
       { onChanged: changed }
     );
     await openRow('File');
-    const own = [...root.querySelectorAll('label')]
-      .find((l) => l.textContent?.trim() === 'Own file')!
-      .querySelector('input')!;
-    own.click();
+    expect(fileTab()).toBe('Show recording');
+    await openTab('Own file');
     await vi.waitFor(() => expect(changed).toHaveBeenCalled());
     expect(requests.find((r) => r.url.endsWith('/recording/source'))).toEqual({
       url: '/api/shows/42/recording/source',
@@ -292,27 +343,100 @@ describe('Recording tab · File', () => {
     });
   });
 
-  it('names the own file, edits it, and has no own file to pick without one', async () => {
-    await mount({ recording_source: 'own', recording_filename: 'set.mp3' });
+  it('names the own file, edits and replaces it on its tab', async () => {
+    await mount({
+      recording_source: 'own',
+      recording_filename: 'set.mp3',
+      recording_url: 'https://r2.example/set.mp3',
+    });
     expect(summary('File')).toBe('Own file · set.mp3 · edited · 1:47:40');
-    app!.unmount();
-    root.remove();
-    await mount({});
     await openRow('File');
-    const own = [...root.querySelectorAll('label')]
-      .find((l) => l.textContent?.trim() === 'Own file')!
-      .querySelector('input')!;
-    expect(own.disabled).toBe(true);
+    expect(fileTab()).toBe('Own file');
+    await playerReady();
+    expect(root.querySelector('.rp-title')?.textContent).toBe(
+      'Own file · set.mp3 · edited · 1:47:40'
+    );
+    expect(editLink()?.getAttribute('href')).toBe('/shows/42/edit-recording');
     const input = root.querySelector<HTMLInputElement>('input[type="file"]')!;
     const click = vi.spyOn(input, 'click').mockImplementation(() => {});
-    button('Choose file')!.click();
+    button('Replace file')!.click();
     expect(click).toHaveBeenCalled();
+    expect(button('Choose file')).toBeUndefined();
+  });
+
+  it('has a drop field on Own file without one, and picks nothing yet', async () => {
+    await mount({});
+    await openRow('File');
+    await openTab('Own file');
+    expect(requests.some((r) => r.url.endsWith('/recording/source'))).toBe(false);
+    expect(button('Play')).toBeUndefined();
+    expect(editLink()).toBeUndefined();
+    expect(button('Continue')!.disabled).toBe(true);
+    const input = root.querySelector<HTMLInputElement>('input[type="file"]')!;
+    const click = vi.spyOn(input, 'click').mockImplementation(() => {});
+    // Vue drops a bubbled click in the same millisecond its handler was added.
+    await new Promise((r) => setTimeout(r, 5));
+    button('Choose file')!.click();
+    expect(click).toHaveBeenCalledTimes(1);
+  });
+
+  it('uploads a dropped MP3 or WAV, and refuses other files', async () => {
+    const { showsApi } = await import('../api');
+    const upload = vi.spyOn(showsApi, 'uploadRecording').mockResolvedValue(undefined as never);
+    const uploaded = vi.fn();
+    await mount({});
+    app!.unmount();
+    root.remove();
+    const { default: Card } = await import('../components/EpisodeRecordingCard.vue');
+    root = document.createElement('div');
+    document.body.appendChild(root);
+    app = createApp({
+      render: () =>
+        h(Card, {
+          show: SHOW as ShowDetail,
+          phase: 'post',
+          state: 'now',
+          recording: READY,
+          onUploaded: uploaded,
+        }),
+    });
+    app.use(router);
+    app.mount(root);
+    await nextTick();
+    await openRow('File');
+    await openTab('Own file');
+    const field = root.querySelector('.rec-drop')!;
+    const dropFile = async (name: string) => {
+      const event = new Event('drop', { bubbles: true, cancelable: true });
+      Object.defineProperty(event, 'dataTransfer', {
+        value: { files: [new File(['x'], name)] },
+      });
+      field.dispatchEvent(event);
+      await nextTick();
+    };
+    await dropFile('notes.txt');
+    expect(root.querySelector('[role="alert"]')?.textContent).toBe('Only MP3 or WAV files.');
+    expect(upload).not.toHaveBeenCalled();
+    await dropFile('set.WAV');
+    await vi.waitFor(() => expect(uploaded).toHaveBeenCalled());
+    expect(upload.mock.calls[0][0]).toBe(42);
+    expect(upload.mock.calls[0][1].name).toBe('set.WAV');
+  });
+
+  it('opens SoundCloud with Continue', async () => {
+    await mount();
+    await openRow('File');
+    await playerReady();
+    button('Continue')!.click();
+    await nextTick();
+    expect(openRows()).toEqual(['SoundCloud']);
   });
 
   it('opens Edit recording for the picked file', async () => {
     await mount();
     await openRow('File');
-    button('Edit recording')!.click();
+    await playerReady();
+    editLink()!.click();
     await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/shows/42/edit-recording'));
   });
 
@@ -333,38 +457,115 @@ describe('Recording tab · File', () => {
 });
 
 describe('Recording tab · SoundCloud', () => {
-  it('names the file on SoundCloud and when it went up', async () => {
+  /** A status line of the open SoundCloud row, without its small buttons. */
+  const status = (name: string) => {
+    const row = [...root.querySelectorAll('.sc-status dl > div')].find(
+      (d) => d.querySelector('dt')?.textContent?.trim() === name
+    );
+    const dd = row?.querySelector('dd')?.cloneNode(true) as HTMLElement | undefined;
+    dd?.querySelectorAll('button').forEach((b) => b.remove());
+    return dd?.textContent?.replace(/\s+/g, ' ').trim();
+  };
+  const privacy = async (choice: 'Public' | 'Private') => {
+    button('Edit')!.click();
+    await nextTick();
+    button(choice)!.click();
+    await nextTick();
+    button('Save')!.click();
+  };
+
+  it('shows the status left and the track from SoundCloud right', async () => {
     await mount();
     expect(summary('SoundCloud')).toBe('Private · Show recording, edited · So 25.10. · 14:20');
-    expect(button('Private')!.getAttribute('aria-pressed')).toBe('true');
+    expect(status('File')).toBe('Show recording, edited (1:47:40)');
+    expect(status('Uploaded')).toBe('So 25.10. · 14:20');
+    expect(status('Privacy')).toBe('Private');
     expect(text()).not.toContain('older file');
+    // Read only until Edit.
+    expect(button('Public')).toBeUndefined();
+    expect(text()).toContain('Only people with the secret link can listen.');
+
+    await vi.waitFor(() =>
+      expect(root.querySelector('.scp-title')?.textContent).toBe('Brunchtime #31 · 25.10.2026')
+    );
+    expect(root.querySelector('.scp-desc')?.textContent).toBe(TRACK.description);
+    expect(root.querySelector('.scp img')?.getAttribute('src')).toBe(TRACK.artwork_url);
+    expect(root.querySelector('.scp a')?.getAttribute('href')).toBe(SHOW.soundcloud_url);
   });
 
-  it('offers Upload again when SoundCloud has an older file', async () => {
+  it('keeps the link when SoundCloud gives no preview', async () => {
+    trackError = true;
+    await mount();
+    await vi.waitFor(() => expect(text()).toContain('No preview right now.'));
+    expect(root.querySelector('.scp img')).toBeNull();
+    expect(root.querySelector('.scp a')?.getAttribute('href')).toBe(SHOW.soundcloud_url);
+  });
+
+  it('switches privacy only on Save, and stays in edit mode when it fails', async () => {
+    const changed = vi.fn();
+    await mount({}, { onChanged: changed });
+    button('Edit')!.click();
+    await nextTick();
+    button('Public')!.click();
+    await nextTick();
+    expect(button('Public')!.getAttribute('aria-pressed')).toBe('true');
+    expect(text()).toContain('Everyone can listen.');
+    // A click only picks.
+    expect(requests.some((r) => r.url.endsWith('/soundcloud/privacy'))).toBe(false);
+    button('Save')!.click();
+    await vi.waitFor(() => expect(button('Edit')).toBeTruthy());
+    expect(requests.filter((r) => r.url.endsWith('/soundcloud/privacy'))).toEqual([
+      { url: '/api/shows/42/soundcloud/privacy', method: 'POST', body: { public: true } },
+    ]);
+    expect(status('Privacy')).toBe('Public');
+    expect(changed).toHaveBeenCalled();
+
+    // Save without a change only leaves edit mode.
+    button('Edit')!.click();
+    await nextTick();
+    button('Save')!.click();
+    await vi.waitFor(() => expect(button('Edit')).toBeTruthy());
+    expect(requests.filter((r) => r.url.endsWith('/soundcloud/privacy'))).toHaveLength(1);
+
+    // SoundCloud refuses: the error shows and edit mode stays.
+    vi.mocked(fetch).mockImplementationOnce(async () =>
+      Response.json({ success: false, error: 'SoundCloud API error (500)' })
+    );
+    await privacy('Private');
+    await vi.waitFor(() => expect(text()).toContain('SoundCloud API error (500)'));
+    expect(button('Save')).toBeTruthy();
+    // The track stays public.
+    expect(summary('SoundCloud')).toMatch(/^Public/);
+  });
+
+  it('puts the older file and Re-upload next to Uploaded', async () => {
     const changed = vi.fn();
     await mount({ soundcloud_current: false }, { onChanged: changed });
     expect(summary('SoundCloud')).toBe(
       'Private · Show recording, edited · So 25.10. · 14:20 · older file'
     );
-    expect(text()).toContain('SoundCloud has an older file.');
-    button('Upload again')!.click();
+    expect(status('Uploaded')).toBe('So 25.10. · 14:20 Older file');
+    expect(text()).toContain('Re-upload makes a new private track and deletes the old one.');
+    button('Re-upload')!.click();
     await vi.waitFor(() => expect(changed).toHaveBeenCalled());
     expect(requests.filter((r) => r.url.endsWith('/soundcloud/upload'))).toHaveLength(1);
     expect(summary('SoundCloud')).toBe('Private');
-    expect(root.querySelector('a[href$="brunchtime-31-2/s-Secret1"]')?.textContent).toBe(
-      'Open on SoundCloud'
+    expect(root.querySelector('.scp a')?.getAttribute('href')).toBe(
+      'https://soundcloud.com/radio-moafunk/brunchtime-31-2/s-Secret1'
     );
 
-    // The link follows the sharing: plain once public, secret again once private.
-    button('Public')!.click();
+    // The link follows the privacy: plain once public, secret again once private.
+    await privacy('Public');
     await vi.waitFor(() =>
-      expect(root.querySelector('a[href$="brunchtime-31-2"]')?.textContent).toBe(
-        'Open on SoundCloud'
+      expect(root.querySelector('.scp a')?.getAttribute('href')).toBe(
+        'https://soundcloud.com/radio-moafunk/brunchtime-31-2'
       )
     );
-    button('Private')!.click();
+    await privacy('Private');
     await vi.waitFor(() =>
-      expect(root.querySelector('a[href$="brunchtime-31-2/s-Secret1"]')).not.toBeNull()
+      expect(root.querySelector('.scp a')?.getAttribute('href')).toBe(
+        'https://soundcloud.com/radio-moafunk/brunchtime-31-2/s-Secret1'
+      )
     );
   });
 
@@ -376,6 +577,19 @@ describe('Recording tab · SoundCloud', () => {
     root.remove();
     await mount({ ...legacy, soundcloud_uploaded_at: '2026-10-25 13:20:00' });
     expect(text()).not.toContain('older file');
+  });
+
+  it('opens Instagram with Continue, once there is a track', async () => {
+    await mount();
+    button('Continue')!.click();
+    await nextTick();
+    expect(openRows()).toEqual(['Instagram']);
+    app!.unmount();
+    root.remove();
+    await mount({ soundcloud_url: undefined, soundcloud_uploaded_at: undefined });
+    expect(openRows()).toEqual(['SoundCloud']);
+    expect(button('Continue')!.disabled).toBe(true);
+    expect(root.querySelector('.scp')).toBeNull();
   });
 
   it('puts Upload to SoundCloud on the row before the first upload', async () => {
@@ -496,6 +710,6 @@ describe('Recording tab · Instagram', () => {
     expect(summary('Instagram')).toBe('Goes out after the show, once the track is public');
     expect(summary('SoundCloud')).toBe('After the show');
     expect(summary('File')).toBe('Show recording · starts when you go live');
-    expect(button('Edit recording')).toBeUndefined();
+    expect(editLink()).toBeUndefined();
   });
 });

@@ -19,7 +19,8 @@
 //   (ffmpeg) and /mock/recording.mp3 with CORS and Range, like R2. Apply only pretends.
 // - MOCK_EPISODE=after (with MOCK_RECORDING, best a 30 min file): episode 1
 //   ended yesterday, its recording edited and private on SoundCloud, for the
-//   Recording tab (/admin/#/shows/1). Picking the file and Private / Public work.
+//   Recording tab (/admin/#/shows/1). Picking the file, Private / Public and
+//   the SoundCloud preview (cover at /mock/cover.svg) work.
 // - Profiles (#1117): /admin/#/profile (the host's own, kept in memory; a
 //   photo upload is served at /mock/photo) and /admin/#/profile/jonas.
 // - MOCK_EPISODE=soon: episode 1 is in 5 days at 19:00, for the Social media
@@ -581,6 +582,24 @@ const server = createServer((req, res) => {
       res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(body));
     });
     return;
+  }
+  if (AFTER && path === '/api/shows/1/soundcloud/track') {
+    return res.writeHead(200, { 'content-type': 'application/json' }).end(
+      JSON.stringify({
+        title: 'Brunchtime #1 · Show recording',
+        description: 'Lena plays house and disco for a slow Sunday.\n\nInstagram: @lena\nMixcloud: mixcloud.com/lena',
+        artwork_url: `http://localhost:${PORT}/mock/cover.svg`,
+        link: soundcloud.soundcloud_url,
+        public: soundcloud.soundcloud_public,
+      })
+    );
+  }
+  if (path === '/mock/cover.svg') {
+    return res
+      .writeHead(200, { 'content-type': 'image/svg+xml' })
+      .end(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="#fbbf24"/><circle cx="5" cy="5" r="3" fill="#111"/></svg>'
+      );
   }
   if (AFTER && req.method === 'POST' && path === '/api/shows/1/soundcloud/privacy') {
     readJson(req, (body) => {

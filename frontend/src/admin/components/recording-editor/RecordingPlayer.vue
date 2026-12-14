@@ -19,6 +19,8 @@ const props = defineProps<{
   /** The applied edit: its marks show and `src` is the edited file. */
   edit: RecordingEdit | null;
   downloads: { label: string; url: string }[];
+  /** Where Edit recording leads; a small link next to the downloads. */
+  editTo?: string | null;
 }>();
 
 const peaks = ref<RecordingPeaks | null>(null);
@@ -128,6 +130,21 @@ onBeforeUnmount(() => {
   <div class="rp">
     <div class="rp-head">
       <span class="rp-title">{{ title }}</span>
+      <RouterLink v-if="editTo" :to="editTo" class="rp-dl">
+        <svg
+          width="16"
+          height="16"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4" /></svg
+        ><span>Edit recording</span>
+      </RouterLink>
       <a v-for="d in downloads" :key="d.label" class="rp-dl" :href="d.url" download>
         <svg
           width="16"

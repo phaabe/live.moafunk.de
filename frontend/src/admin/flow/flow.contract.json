@@ -2,7 +2,7 @@
   "format": "flow-contract",
   "version": 1,
   "flow": "moafunk",
-  "rev": 60,
+  "rev": 61,
   "screens": [
     {
       "id": "dashboard",
@@ -1690,30 +1690,12 @@
       "who": "host",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/shows/42",
-      "hash": "8a94cb68",
-      "notesHash": "d788ca79",
+      "hash": "dd15b954",
+      "notesHash": "4554d6ac",
       "elements": [
         {
           "k": "h2",
           "text": "Recording & SoundCloud"
-        },
-        {
-          "k": "button",
-          "text": "Download",
-          "to": null,
-          "primary": false
-        },
-        {
-          "k": "button",
-          "text": "Download original",
-          "to": null,
-          "primary": false
-        },
-        {
-          "k": "button",
-          "text": "Play",
-          "to": null,
-          "primary": false
         },
         {
           "k": "row",
@@ -1740,6 +1722,27 @@
           "to": null
         },
         {
+          "k": "row",
+          "text": "Privacy",
+          "meta": "Private",
+          "to": null
+        },
+        {
+          "k": "button",
+          "text": "Edit",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "media",
+          "text": "Track cover",
+          "to": null
+        },
+        {
+          "k": "text",
+          "text": "Brunchtime #31 · 25.10.2026"
+        },
+        {
           "k": "button",
           "text": "Open on SoundCloud",
           "to": null,
@@ -1747,14 +1750,8 @@
         },
         {
           "k": "button",
-          "text": "Private",
-          "to": null,
-          "primary": false
-        },
-        {
-          "k": "button",
-          "text": "Public",
-          "to": null,
+          "text": "Continue",
+          "to": "episode-recording-instagram",
           "primary": false
         },
         {
@@ -1773,16 +1770,46 @@
     },
     {
       "id": "episode-recording-file",
-      "title": "Recording tab · File",
+      "title": "Recording tab · File · Show recording",
       "who": "host",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/shows/42",
-      "hash": "b86e06fa",
-      "notesHash": "e6b60141",
+      "hash": "0c1b4735",
+      "notesHash": "f0128af1",
       "elements": [
         {
           "k": "h2",
           "text": "Recording & SoundCloud"
+        },
+        {
+          "k": "row",
+          "text": "File",
+          "meta": "Show recording · edited · 1:47:40",
+          "to": null
+        },
+        {
+          "k": "button",
+          "text": "Show recording",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Own file",
+          "to": "episode-recording-own",
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Edit recording",
+          "to": "edit-recording",
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Play",
+          "to": null,
+          "primary": false
         },
         {
           "k": "button",
@@ -1798,9 +1825,42 @@
         },
         {
           "k": "button",
-          "text": "Play",
+          "text": "Continue",
+          "to": "episode-recording",
+          "primary": true
+        },
+        {
+          "k": "row",
+          "text": "SoundCloud",
+          "meta": "Private · Show recording, edited · So 25.10. · 14:20",
+          "to": null
+        },
+        {
+          "k": "row",
+          "text": "Instagram",
+          "meta": "Post-announcement waits for a public track",
+          "to": null
+        },
+        {
+          "k": "button",
+          "text": "Publish episode",
           "to": null,
-          "primary": false
+          "primary": true
+        }
+      ]
+    },
+    {
+      "id": "episode-recording-own",
+      "title": "Recording tab · File · Own file",
+      "who": "host",
+      "lane": "showday",
+      "path": "admin.live.moafunk.de/#/shows/42",
+      "hash": "a8264d2c",
+      "notesHash": "d48b7c99",
+      "elements": [
+        {
+          "k": "h2",
+          "text": "Recording & SoundCloud"
         },
         {
           "k": "row",
@@ -1809,28 +1869,32 @@
           "to": null
         },
         {
-          "k": "choice",
+          "k": "button",
           "text": "Show recording",
-          "to": null,
-          "on": true
-        },
-        {
-          "k": "choice",
-          "text": "Own file",
-          "to": null,
-          "on": false
+          "to": "episode-recording-file",
+          "primary": false
         },
         {
           "k": "button",
-          "text": "Edit recording",
-          "to": "edit-recording",
+          "text": "Own file",
+          "to": null,
           "primary": false
+        },
+        {
+          "k": "text",
+          "text": "Drop an MP3 or WAV here"
         },
         {
           "k": "button",
           "text": "Choose file",
           "to": null,
           "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Continue",
+          "to": "episode-recording",
+          "primary": true
         },
         {
           "k": "row",
@@ -1858,30 +1922,12 @@
       "who": "host",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/shows/42",
-      "hash": "611ca77e",
+      "hash": "ab692daa",
       "notesHash": "af28ac11",
       "elements": [
         {
           "k": "h2",
           "text": "Recording & SoundCloud"
-        },
-        {
-          "k": "button",
-          "text": "Download",
-          "to": null,
-          "primary": false
-        },
-        {
-          "k": "button",
-          "text": "Download original",
-          "to": null,
-          "primary": false
-        },
-        {
-          "k": "button",
-          "text": "Play",
-          "to": null,
-          "primary": false
         },
         {
           "k": "row",

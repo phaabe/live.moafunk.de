@@ -875,6 +875,10 @@ async fn main() -> anyhow::Result<()> {
             post(handlers::api::api_set_soundcloud_privacy),
         )
         .route(
+            "/api/shows/:id/soundcloud/track",
+            get(handlers::api::api_soundcloud_track),
+        )
+        .route(
             "/api/soundcloud/status",
             get(handlers::api::api_soundcloud_status),
         )
