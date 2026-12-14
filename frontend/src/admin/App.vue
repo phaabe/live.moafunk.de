@@ -24,7 +24,7 @@ const showNav = computed(() => authStore.isAuthenticated && route.name !== 'logi
     <BrowserWarning v-if="showNav" />
     <main class="main-content">
       <router-view v-slot="{ Component, route }">
-        <keep-alive :include="['ShowDetailPage', 'ArtistDetailPage']">
+        <keep-alive :include="['ShowDetailPage']">
           <component :is="Component" :key="route.fullPath" />
         </keep-alive>
       </router-view>

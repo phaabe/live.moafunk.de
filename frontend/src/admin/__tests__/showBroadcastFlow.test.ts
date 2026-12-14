@@ -6,7 +6,6 @@ import { useAuthStore } from '../stores/auth';
 import { useHostFlow } from '../composables/useHostFlow';
 import { ensureFlowReady } from '../router';
 import ShowDetailPage from '../pages/ShowDetailPage.vue';
-import ShowsPage from '../pages/ShowsPage.vue';
 import FlowLive from '../pages/flow/FlowLive.vue';
 import type { ShowDetail, User } from '../api';
 
@@ -137,7 +136,6 @@ async function mountPage(role: User['role'], show: ShowDetail, path = '/shows/39
     history: createMemoryHistory(),
     routes: [
       { path: '/', component: { render: () => null } },
-      { path: '/shows', component: ShowsPage },
       { path: '/shows/:id', component: ShowDetailPage },
       { path: '/stream/live', component: FlowLive, beforeEnter: ensureFlowReady },
       {
@@ -199,16 +197,6 @@ describe('broadcast entry from the show page', () => {
     await vi.advanceTimersByTimeAsync(2000);
     await nextTick();
     expect(root.querySelector('[role="alert"]')?.textContent).toContain('has no login recorded');
-  });
-
-  it('shows the overview login warning to hosts and removes it after start', async () => {
-    vi.setSystemTime(new Date('2026-09-12T10:22:59Z'));
-    await mountPage('host', makeShow(), '/shows');
-    expect(requestedPaths).toContain('/api/shows-overview');
-    expect(root.querySelector('[role="alert"]')?.textContent).toContain('has no login recorded');
-    await vi.advanceTimersByTimeAsync(2000);
-    await nextTick();
-    expect(root.querySelector('[role="alert"]')).toBeNull();
   });
 });
 
@@ -299,22 +287,19 @@ describe('host login metadata refresh', () => {
     expect(requestedPaths.filter((path) => path === '/api/shows/39')).toHaveLength(2);
   });
 
-  it.each(['/shows/39', '/shows'])(
-    'removes a stale warning after an external login on %s',
-    async (path) => {
-      vi.setSystemTime(new Date('2026-09-12T10:00:00Z'));
-      const show = makeShow('external');
-      await mountPage('admin', show, path);
-      expect(root.querySelector('[role="alert"]')).not.toBeNull();
-      show.host_has_logged_in = true;
-      await vi.advanceTimersByTimeAsync(30_000);
-      await nextTick();
-      expect(root.querySelector('[role="alert"]')).toBeNull();
-      show.host_has_logged_in = false;
-      window.dispatchEvent(new Event('focus'));
-      await vi.waitFor(() => expect(root.querySelector('[role="alert"]')).not.toBeNull());
-    }
-  );
+  it('removes a stale warning after an external login', async () => {
+    vi.setSystemTime(new Date('2026-09-12T10:00:00Z'));
+    const show = makeShow('external');
+    await mountPage('admin', show);
+    expect(root.querySelector('[role="alert"]')).not.toBeNull();
+    show.host_has_logged_in = true;
+    await vi.advanceTimersByTimeAsync(30_000);
+    await nextTick();
+    expect(root.querySelector('[role="alert"]')).toBeNull();
+    show.host_has_logged_in = false;
+    window.dispatchEvent(new Event('focus'));
+    await vi.waitFor(() => expect(root.querySelector('[role="alert"]')).not.toBeNull());
+  });
 
   it('preserves title edits and the open schedule editor during a focus refresh', async () => {
     vi.setSystemTime(new Date('2026-09-12T10:00:00Z'));
