@@ -804,6 +804,7 @@ WIPE = [
     "pending_submissions",  # anonymous upload sessions of the public form
     "pending_recording_chunks",
     "pending_recording_uploads",
+    "instagram_tokens",  # refreshed Instagram tokens; staging keeps its own (keep_box_settings)
 ]
 KEEP_SETTINGS = ("notifications_enabled",)  # all other app_settings rows go (SoundCloud token)
 HANDLED = {("users", "password_hash"), ("users", "must_change_password")}
@@ -927,26 +928,31 @@ PY
 }
 
 # The box's own app_settings rows (its SoundCloud login, service switches and
-# test settings) go into the new DB. The copy's rows were scrubbed, so without
-# this a seed logs staging out of SoundCloud and the release soak fails.
+# test settings) and its own Instagram token go into the new DB. The copy's
+# rows were scrubbed, so without this a seed logs staging out of SoundCloud
+# and the release soak fails.
 keep_box_settings() { # box-db new-db
   python3 - "$1" "$2" <<'PY'
 import sqlite3, sys
 
 box = sqlite3.connect(sys.argv[1], timeout=30)
 new = sqlite3.connect(sys.argv[2])
-box_cols = [r[1] for r in box.execute("PRAGMA table_info(app_settings)")]
-new_cols = [r[1] for r in new.execute("PRAGMA table_info(app_settings)")]
-cols = [c for c in box_cols if c in new_cols]
-if "key" not in cols or "value" not in cols:
-    print("no settings of the box to keep", file=sys.stderr)
-    sys.exit(0)
-names = ", ".join(f'"{c}"' for c in cols)
-rows = box.execute(f"SELECT {names} FROM app_settings").fetchall()
-new.execute("DELETE FROM app_settings")
-new.executemany(f"INSERT INTO app_settings ({names}) VALUES ({', '.join('?' * len(cols))})", rows)
+for table, needed, what in (
+    ("app_settings", ("key", "value"), "settings (SoundCloud login, switches)"),
+    ("instagram_tokens", ("account", "access_token"), "Instagram tokens"),
+):
+    box_cols = [r[1] for r in box.execute(f'PRAGMA table_info("{table}")')]
+    new_cols = [r[1] for r in new.execute(f'PRAGMA table_info("{table}")')]
+    cols = [c for c in box_cols if c in new_cols]
+    if not all(c in cols for c in needed):
+        print(f"no {what} of the box to keep", file=sys.stderr)
+        continue
+    names = ", ".join(f'"{c}"' for c in cols)
+    rows = box.execute(f'SELECT {names} FROM "{table}"').fetchall()
+    new.execute(f'DELETE FROM "{table}"')
+    new.executemany(f'INSERT INTO "{table}" ({names}) VALUES ({", ".join("?" * len(cols))})', rows)
+    print(f"kept the box's {what}: {len(rows)}", file=sys.stderr)
 new.commit()
-print(f"kept the box's settings: {len(rows)} (SoundCloud login, switches)", file=sys.stderr)
 PY
 }
 
