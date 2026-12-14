@@ -256,9 +256,7 @@ onMounted(loadUsers);
               </span>
             </td>
             <td>
-              <router-link v-if="user.linked_artist_id" :to="`/artists/${user.linked_artist_id}`" class="action-link">
-                {{ user.linked_artist_name }}
-              </router-link>
+              <span v-if="user.linked_artist_id">{{ user.linked_artist_name }}</span>
               <span v-else class="text-muted">—</span>
             </td>
             <td class="text-muted">

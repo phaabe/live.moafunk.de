@@ -6,9 +6,6 @@ import { setUnauthorizedHandler, type MyShowInfo } from './api';
 
 // Lazy-loaded route components
 const LoginPage = () => import('./pages/LoginPage.vue');
-const ArtistsPage = () => import('./pages/ArtistsPage.vue');
-const ArtistDetailPage = () => import('./pages/ArtistDetailPage.vue');
-const ShowsPage = () => import('./pages/ShowsPage.vue');
 const ShowCreatePage = () => import('./pages/ShowCreatePage.vue');
 const ShowDetailPage = () => import('./pages/ShowDetailPage.vue');
 const HostEpisodePage = () => import('./pages/HostEpisodePage.vue');
@@ -16,13 +13,10 @@ const HostAnnouncePage = () => import('./pages/HostAnnouncePage.vue');
 const HostEditRecordingPage = () => import('./pages/HostEditRecordingPage.vue');
 const ShowSeriesPage = () => import('./pages/ShowSeriesPage.vue');
 const BookSlotPage = () => import('./pages/BookSlotPage.vue');
-const RecordingPage = () => import('./pages/RecordingPage.vue');
 const UsersPage = () => import('./pages/UsersPage.vue');
 const UserEditPage = () => import('./pages/UserEditPage.vue');
 const ChangePasswordPage = () => import('./pages/ChangePasswordPage.vue');
-const OverlayEditorPage = () => import('./pages/OverlayEditorPage.vue');
 const CalendarPage = () => import('./pages/CalendarPage.vue');
-const DashboardPage = () => import('./pages/DashboardPage.vue');
 const HostDashboardPage = () => import('./pages/HostDashboardPage.vue');
 const HostMyShowsPage = () => import('./pages/HostMyShowsPage.vue');
 const ConfigPage = () => import('./pages/ConfigPage.vue');
@@ -219,7 +213,7 @@ const router = createRouter({
     {
       path: '/dashboard',
       name: 'dashboard',
-      component: hostPage(HostDashboardPage, DashboardPage),
+      component: HostDashboardPage,
       // Landing page for everyone except guests.
       meta: { requiresAuth: true, roles: ['admin', 'superadmin', 'host'] },
     },
@@ -231,23 +225,11 @@ const router = createRouter({
       redirect: '/shows',
     },
     {
-      path: '/artists',
-      name: 'artists',
-      component: ArtistsPage,
-      meta: { requiresAuth: true, roles: ['admin', 'superadmin'] },
-    },
-    {
-      path: '/artists/:id',
-      name: 'artist-detail',
-      component: ArtistDetailPage,
-      meta: { requiresAuth: true, roles: ['admin', 'superadmin'] },
-    },
-    {
       path: '/shows',
       name: 'shows',
       // My Show: the user's series as cards.
-      component: hostPage(HostMyShowsPage, ShowsPage),
-      // Merged Shows + My Shows page — everyone except guests.
+      component: HostMyShowsPage,
+      // Everyone except guests.
       meta: { requiresAuth: true, roles: ['admin', 'superadmin', 'host'] },
     },
     {
@@ -395,12 +377,6 @@ const router = createRouter({
       ],
     },
     {
-      path: '/recording',
-      name: 'recording',
-      component: RecordingPage,
-      meta: { requiresAuth: true, roles: ['admin', 'superadmin'] },
-    },
-    {
       path: '/users',
       name: 'users',
       component: UsersPage,
@@ -429,12 +405,6 @@ const router = createRouter({
       path: '/admin/instagram',
       name: 'admin-instagram',
       component: () => import('./pages/AdminInstagramPage.vue'),
-      meta: { requiresAuth: true, roles: ['admin', 'superadmin'] },
-    },
-    {
-      path: '/overlay-editor/:id?',
-      name: 'overlay-editor',
-      component: OverlayEditorPage,
       meta: { requiresAuth: true, roles: ['admin', 'superadmin'] },
     },
     {
