@@ -217,7 +217,8 @@ afterEach(() => {
 async function mount(
   role: User['role'],
   path: string,
-  username = role === 'host' ? 'lena' : 'operator'
+  username = role === 'host' ? 'lena' : 'operator',
+  id = 1
 ): Promise<Router> {
   const stub = (text: string) => ({ render: () => h('div', text) });
   const router = createRouter({
@@ -235,7 +236,7 @@ async function mount(
   const pinia = createPinia();
   app = createApp({ render: () => h(RouterView) });
   app.use(pinia).use(router);
-  useAuthStore(pinia).user = { id: 1, username, role };
+  useAuthStore(pinia).user = { id, username, role };
   await router.push(path);
   await router.isReady();
   app.mount(root);
@@ -382,8 +383,8 @@ describe('episode rows', () => {
 });
 
 describe('New Show', () => {
-  it('is the host screen at /shows/new; admins keep the wizard', async () => {
-    await mount('admin', '/shows/new');
+  it('is the host screen at /shows/new for hosts and admins; guests keep the wizard', async () => {
+    await mount('guest', '/shows/new');
     await vi.waitFor(() => expect(root.textContent).toContain('Show wizard'));
     app?.unmount();
 
@@ -406,6 +407,10 @@ describe('New Show', () => {
       expect(text).toContain(part);
     }
     expect(text).not.toContain('Show wizard');
+    app?.unmount();
+
+    await mount('admin', '/shows/new');
+    await vi.waitFor(() => expect(root.textContent).toContain('Pick first date'));
   });
 
   it('starts on No fixed rhythm; a rhythm opens Day, Start and Length at Sunday 12:00 PM · 2 h', async () => {
@@ -1124,11 +1129,17 @@ describe('Show page (another host)', () => {
   });
 
   it('lets an admin book but not edit (Edit is for the Show’s hosts)', async () => {
-    await mount('admin', '/shows/brunchtime');
+    await mount('admin', '/shows/brunchtime', 'operator', 2);
     const offered = buttons();
     expect(offered).toContain('Book another date');
     expect(offered).not.toContain('Edit');
-    expect(root.querySelector('.back-link')?.textContent).toBe('< Shows');
+    expect(root.querySelector('.back-link')?.textContent).toBe('< Dashboard');
+  });
+
+  it('lets an admin who hosts the Show edit it, as a host does', async () => {
+    await mount('admin', '/shows/brunchtime', 'lena', 1);
+    expect(buttons()).toContain('Edit');
+    expect(root.querySelector('.back-link')?.textContent).toBe('< My Show');
   });
 });
 

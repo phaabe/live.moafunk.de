@@ -2,7 +2,7 @@ import { defineAsyncComponent, defineComponent, h, type AsyncComponentLoader } f
 import { useAuthStore } from './stores/auth';
 
 /**
- * One path, two pages: hosts get the flow screen, everyone else keeps
+ * One path, two pages: hosts and admins get the flow screen, guests keep
  * today's page. Both load lazily.
  */
 export function hostPage(forHost: AsyncComponentLoader, forOthers: AsyncComponentLoader) {
@@ -12,7 +12,7 @@ export function hostPage(forHost: AsyncComponentLoader, forOthers: AsyncComponen
     name: 'HostPage',
     setup() {
       const auth = useAuthStore();
-      return () => h(auth.user?.role === 'host' ? Host : Others);
+      return () => h(auth.user?.role === 'guest' ? Others : Host);
     },
   });
 }
