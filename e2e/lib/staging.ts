@@ -12,6 +12,8 @@ const STAGING_HOST = new URL(STAGING_URL).hostname;
 export const RUN = process.env.E2E_RUN ?? String(Date.now());
 export const TONE_WAV = join(import.meta.dirname, '..', 'tone.wav');
 export const SET_MP3 = join(import.meta.dirname, '..', 'set.mp3');
+/** A square cover: New Show needs one, and a square image skips the crop dialog. */
+export const COVER_PNG = join(import.meta.dirname, '..', 'cover.png');
 /** Extra minutes on air for the soak run before a release (0: the normal run). */
 export const DURATION_MIN = Number(process.env.DURATION || 0);
 if (!Number.isInteger(DURATION_MIN) || DURATION_MIN < 0 || DURATION_MIN > 120) {
@@ -130,22 +132,35 @@ export async function login(page: Page): Promise<void> {
   await page.waitForURL(/#\/dashboard/);
 }
 
-/** Create a Show with "No fixed rhythm"; returns its id and slug. */
+/** Create a Show with "No fixed rhythm" on New Show; returns its id and slug. Ends on Book Slot. */
 export async function createShow(page: Page, name: string): Promise<{ id: number; slug: string }> {
   await page.goto('/#/shows/new');
+  await page.locator('input[type=file]').setInputFiles(COVER_PNG);
   await page.locator('.form-input:has-text("Name") input').fill(name);
-  await page.getByLabel('Repeats').selectOption('none');
+  await page.getByRole('group', { name: 'Repeats' }).getByRole('button', { name: 'No fixed rhythm' }).click();
   const created = page.waitForResponse(
     (r) => r.url().endsWith('/api/series') && r.request().method() === 'POST'
   );
-  await page.getByRole('button', { name: 'Create show' }).click();
-  const show = (await (await created).json()) as { id: number; slug: string };
-  await page.waitForURL(new RegExp(`#/shows/${show.slug}$`));
+  await page.getByRole('button', { name: 'Pick first date' }).click();
+  const res = await created;
+  if (!res.ok()) throw new Error(`POST /api/series: ${res.status()} ${await res.text()}`);
+  const show = (await res.json()) as { id: number; slug: string };
+  await page.waitForURL(new RegExp(`#/shows/${show.slug}/book$`));
   return show;
 }
 
-/** Book the open Show's slot from `start` to `end`; returns the episode id. */
-export async function bookSlot(page: Page, start: Date, end: Date): Promise<number> {
+/**
+ * Book the Show's slot from `start` to `end`, then open the episode page;
+ * returns the episode id. Book Slot's spinners move in 15-minute steps and the
+ * tests need exact minutes, so this books as the page does, over its API.
+ */
+export async function bookSlot(
+  page: Page,
+  slug: string,
+  start: Date,
+  end: Date,
+  mode: 'live' | 'prerecorded' = 'live'
+): Promise<number> {
   const from = berlinSlot(start);
   const to = berlinSlot(end);
   // shortcut: a slot that runs past midnight is cut at 23:59, because staging.sh
@@ -153,20 +168,14 @@ export async function bookSlot(page: Page, start: Date, end: Date): Promise<numb
   const endTime = to.date === from.date ? to.time : '23:59';
   // Staging has copies of production shows and people's own test shows: move the ones in this slot away.
   console.log(staging(`e2e-free-slot ${from.date} ${from.time} ${endTime}`));
-  // Book Slot's Edit manually takes typed times; an end before the start is the next day.
-  await page.getByRole('button', { name: 'Edit manually' }).click();
-  await page.getByLabel('Date', { exact: true }).fill(from.date);
-  await page.getByLabel('Start', { exact: true }).fill(from.time);
-  await page.getByLabel('End', { exact: true }).fill(endTime);
-  const booked = page.waitForResponse(
-    (r) => r.url().endsWith('/episodes') && r.request().method() === 'POST'
-  );
-  await page.getByRole('button', { name: 'Book episode' }).click();
-  // A refused booking (a taken slot) keeps the form open: fail now, not at the test timeout.
-  const res = await booked;
+  const res = await page.request.post(`/api/series/${encodeURIComponent(slug)}/episodes`, {
+    data: { date: from.date, start_time: from.time, end_time: endTime, mode },
+  });
+  // A refused booking (a taken slot): fail now, not at the test timeout.
   if (!res.ok()) throw new Error(`booking refused (${res.status()}): ${await res.text()}`);
-  await page.waitForURL(/#\/shows\/\d+$/);
-  return Number(page.url().match(/#\/shows\/(\d+)$/)![1]);
+  const { id } = (await res.json()) as { id: number };
+  await page.goto(`/#/shows/${id}`);
+  return id;
 }
 
 /**

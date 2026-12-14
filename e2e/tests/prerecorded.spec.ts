@@ -39,15 +39,17 @@ test('an uploaded set starts by itself and is published', async () => {
   // the wrap-up opens only at the slot end.
   const end = new Date(start.getTime() + MIN_LENGTH * 60_000);
 
-  await test.step('create a Show, upload a set, book it a minute ahead', async () => {
+  await test.step('create a Show, book it a minute ahead, upload the set', async () => {
     show = await createShow(page, `e2e-${RUN}-set`);
-    await page.getByRole('button', { name: 'Book another date' }).click();
-    // The Pre-recorded button switches the page to ?mode=prerecorded.
-    await page.getByRole('button', { name: 'Pre-recorded' }).click();
+    // Pre-recorded books without the set; the episode page's Upload your set adds it.
+    episode = await bookSlot(page, show.slug, start, end, 'prerecorded');
+    await page.getByRole('tab', { name: /Soundcheck/ }).click();
+    await page.getByRole('button', { name: 'Upload your set' }).click();
     await page.waitForURL(/mode=prerecorded/);
     await page.locator('input[type=file]').setInputFiles(SET_MP3);
     await expect(page.getByText(/· uploaded/)).toBeVisible({ timeout: 60_000 });
-    episode = await bookSlot(page, start, end);
+    await page.getByRole('button', { name: 'Save file' }).click();
+    await page.waitForURL(new RegExp(`#/shows/${episode}$`));
   });
 
   await test.step('the set goes on air by itself', async () => {
