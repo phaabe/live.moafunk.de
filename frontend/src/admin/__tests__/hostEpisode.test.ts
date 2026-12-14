@@ -371,6 +371,7 @@ beforeEach(() => {
         );
         return Response.json(announcements.find((a) => a.slot === slot));
       }
+      if (url === '/api/shows/42/soundcloud/track') return new Response('', { status: 404 });
       if (url === '/api/stream/status' && streamStatus) return Response.json(streamStatus);
       if (url === '/api/hosts') return Response.json(ACCOUNTS);
       const hostOf = url.match(/^\/api\/shows\/42\/hosts(?:\/(\d+))?$/);
@@ -457,6 +458,19 @@ const detailsInputs = (selector: string) =>
 /** A button by its aria-label (icon buttons have no text). */
 const aria = (label: string) =>
   root.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+
+/** Privacy on the open SoundCloud row: Edit, pick, Save. */
+async function setPrivacy(choice: 'Public' | 'Private') {
+  const inCard = (label: string) =>
+    [...root.querySelectorAll<HTMLButtonElement>('.recording button')].find(
+      (b) => b.textContent?.trim() === label
+    )!;
+  inCard('Edit').click();
+  await nextTick();
+  inCard(choice).click();
+  await nextTick();
+  inCard('Save').click();
+}
 
 function button(label: string): HTMLButtonElement {
   const found = [...root.querySelectorAll('button')].find((b) => b.textContent?.trim() === label);
@@ -1160,8 +1174,11 @@ describe('Episode · Recording', () => {
     });
     await mount();
     expect(text()).toContain('SoundCloud is temporarily not available.');
-    expect(button('Private').disabled).toBe(true);
-    expect(button('Public').disabled).toBe(true);
+    expect(
+      [...root.querySelectorAll<HTMLButtonElement>('.recording button')].find(
+        (b) => b.textContent?.trim() === 'Edit'
+      )!.disabled
+    ).toBe(true);
   });
 
   it('sends the recording to SoundCloud and shows the track link', async () => {
@@ -1183,13 +1200,15 @@ describe('Episode · Recording', () => {
     await mount();
     button('Upload to SoundCloud').click();
     await vi.waitFor(() => expect(text()).toContain('Private on SoundCloud'));
-    button('Public').click();
+    await setPrivacy('Public');
     await vi.waitFor(() => expect(text()).toContain('Public on SoundCloud'));
     expect(requests.find((r) => r.url.endsWith('/soundcloud/privacy'))?.body).toEqual({
       public: true,
     });
     // Reloaded, so the page sees the public track; the SoundCloud row stays open.
-    await vi.waitFor(() => expect(button('Public').getAttribute('aria-pressed')).toBe('true'));
+    await vi.waitFor(() =>
+      expect(root.querySelector('.sc-status .rec-vis')?.textContent).toBe('Public')
+    );
   });
 
   it('lets the host switch a public track back to private', async () => {
@@ -1204,12 +1223,12 @@ describe('Episode · Recording', () => {
       .find((b) => b.querySelector('.rec-name')?.textContent?.trim() === 'SoundCloud')!
       .click();
     await nextTick();
-    button('Private').click();
+    await setPrivacy('Private');
     await vi.waitFor(() => expect(text()).toContain('Private on SoundCloud'));
     expect(requests.find((r) => r.url.endsWith('/soundcloud/privacy'))?.body).toEqual({
       public: false,
     });
-    expect(button('Private').getAttribute('aria-pressed')).toBe('true');
+    expect(root.querySelector('.sc-status .rec-vis')?.textContent).toBe('Private');
   });
 
   it('has no switch before the track is on SoundCloud', async () => {
@@ -1455,7 +1474,7 @@ describe('Recording card after the show (no Wrap-up page)', () => {
     expect(tabs().map((t) => t.selected)).toEqual([false, false, false, true]);
     expect(shownCards()).toEqual(['Recording & SoundCloud']);
     expect(text()).not.toContain('Publish episode');
-    button('Public').click();
+    await setPrivacy('Public');
     await vi.waitFor(() => expect(text()).toContain('Public on SoundCloud'));
   });
 });

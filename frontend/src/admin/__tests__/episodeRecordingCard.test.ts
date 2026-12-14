@@ -49,16 +49,26 @@ const SNIPPETS = [
   { slot: 2, start: 4296, length: 20 },
 ];
 const READY = { state: 'ok', text: 'Recording ready · 2:00:00' } as const;
+/** The track as SoundCloud has it: the preview. */
+const TRACK = {
+  title: 'Brunchtime #31 · 25.10.2026',
+  description: 'Lena plays house.\nInstagram: @lena',
+  artwork_url: 'https://i1.sndcdn.com/artworks-555-t500x500.jpg',
+  link: 'https://soundcloud.com/radio-moafunk/brunchtime-31',
+  public: false,
+};
 
 let app: App | null = null;
 let root: HTMLElement;
 let router: Router;
 let requests: { url: string; method: string; body: unknown }[];
 let snippets: typeof SNIPPETS;
+let trackError: boolean;
 
 beforeEach(() => {
   requests = [];
   snippets = structuredClone(SNIPPETS);
+  trackError = false;
   // jsdom has no media playback.
   vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
   vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {});
@@ -83,6 +93,10 @@ beforeEach(() => {
       if (url === '/api/shows/42/recording/peaks')
         return Response.json({ duration: 7200, per_second: 1, peaks: [0.4, 0.6, 0.5] });
       if (url === '/api/shows/42/recording/source' && method === 'PUT') return Response.json(body);
+      if (url === '/api/shows/42/soundcloud/track') {
+        if (trackError) return new Response('SoundCloud did not answer.', { status: 503 });
+        return Response.json(TRACK);
+      }
       if (url === '/api/shows/42/recording/snippets' && method === 'PUT') {
         snippets = (body as { snippets: typeof SNIPPETS }).snippets;
         return Response.json({ edit: EDIT, snippets });
@@ -443,38 +457,115 @@ describe('Recording tab · File', () => {
 });
 
 describe('Recording tab · SoundCloud', () => {
-  it('names the file on SoundCloud and when it went up', async () => {
+  /** A status line of the open SoundCloud row, without its small buttons. */
+  const status = (name: string) => {
+    const row = [...root.querySelectorAll('.sc-status dl > div')].find(
+      (d) => d.querySelector('dt')?.textContent?.trim() === name
+    );
+    const dd = row?.querySelector('dd')?.cloneNode(true) as HTMLElement | undefined;
+    dd?.querySelectorAll('button').forEach((b) => b.remove());
+    return dd?.textContent?.replace(/\s+/g, ' ').trim();
+  };
+  const privacy = async (choice: 'Public' | 'Private') => {
+    button('Edit')!.click();
+    await nextTick();
+    button(choice)!.click();
+    await nextTick();
+    button('Save')!.click();
+  };
+
+  it('shows the status left and the track from SoundCloud right', async () => {
     await mount();
     expect(summary('SoundCloud')).toBe('Private · Show recording, edited · So 25.10. · 14:20');
-    expect(button('Private')!.getAttribute('aria-pressed')).toBe('true');
+    expect(status('File')).toBe('Show recording, edited (1:47:40)');
+    expect(status('Uploaded')).toBe('So 25.10. · 14:20');
+    expect(status('Privacy')).toBe('Private');
     expect(text()).not.toContain('older file');
+    // Read only until Edit.
+    expect(button('Public')).toBeUndefined();
+    expect(text()).toContain('Only people with the secret link can listen.');
+
+    await vi.waitFor(() =>
+      expect(root.querySelector('.scp-title')?.textContent).toBe('Brunchtime #31 · 25.10.2026')
+    );
+    expect(root.querySelector('.scp-desc')?.textContent).toBe(TRACK.description);
+    expect(root.querySelector('.scp img')?.getAttribute('src')).toBe(TRACK.artwork_url);
+    expect(root.querySelector('.scp a')?.getAttribute('href')).toBe(SHOW.soundcloud_url);
   });
 
-  it('offers Upload again when SoundCloud has an older file', async () => {
+  it('keeps the link when SoundCloud gives no preview', async () => {
+    trackError = true;
+    await mount();
+    await vi.waitFor(() => expect(text()).toContain('No preview right now.'));
+    expect(root.querySelector('.scp img')).toBeNull();
+    expect(root.querySelector('.scp a')?.getAttribute('href')).toBe(SHOW.soundcloud_url);
+  });
+
+  it('switches privacy only on Save, and stays in edit mode when it fails', async () => {
+    const changed = vi.fn();
+    await mount({}, { onChanged: changed });
+    button('Edit')!.click();
+    await nextTick();
+    button('Public')!.click();
+    await nextTick();
+    expect(button('Public')!.getAttribute('aria-pressed')).toBe('true');
+    expect(text()).toContain('Everyone can listen.');
+    // A click only picks.
+    expect(requests.some((r) => r.url.endsWith('/soundcloud/privacy'))).toBe(false);
+    button('Save')!.click();
+    await vi.waitFor(() => expect(button('Edit')).toBeTruthy());
+    expect(requests.filter((r) => r.url.endsWith('/soundcloud/privacy'))).toEqual([
+      { url: '/api/shows/42/soundcloud/privacy', method: 'POST', body: { public: true } },
+    ]);
+    expect(status('Privacy')).toBe('Public');
+    expect(changed).toHaveBeenCalled();
+
+    // Save without a change only leaves edit mode.
+    button('Edit')!.click();
+    await nextTick();
+    button('Save')!.click();
+    await vi.waitFor(() => expect(button('Edit')).toBeTruthy());
+    expect(requests.filter((r) => r.url.endsWith('/soundcloud/privacy'))).toHaveLength(1);
+
+    // SoundCloud refuses: the error shows and edit mode stays.
+    vi.mocked(fetch).mockImplementationOnce(async () =>
+      Response.json({ success: false, error: 'SoundCloud API error (500)' })
+    );
+    await privacy('Private');
+    await vi.waitFor(() => expect(text()).toContain('SoundCloud API error (500)'));
+    expect(button('Save')).toBeTruthy();
+    // The track stays public.
+    expect(summary('SoundCloud')).toMatch(/^Public/);
+  });
+
+  it('puts the older file and Re-upload next to Uploaded', async () => {
     const changed = vi.fn();
     await mount({ soundcloud_current: false }, { onChanged: changed });
     expect(summary('SoundCloud')).toBe(
       'Private · Show recording, edited · So 25.10. · 14:20 · older file'
     );
-    expect(text()).toContain('SoundCloud has an older file.');
-    button('Upload again')!.click();
+    expect(status('Uploaded')).toBe('So 25.10. · 14:20 Older file');
+    expect(text()).toContain('Re-upload makes a new private track and deletes the old one.');
+    button('Re-upload')!.click();
     await vi.waitFor(() => expect(changed).toHaveBeenCalled());
     expect(requests.filter((r) => r.url.endsWith('/soundcloud/upload'))).toHaveLength(1);
     expect(summary('SoundCloud')).toBe('Private');
-    expect(root.querySelector('a[href$="brunchtime-31-2/s-Secret1"]')?.textContent).toBe(
-      'Open on SoundCloud'
+    expect(root.querySelector('.scp a')?.getAttribute('href')).toBe(
+      'https://soundcloud.com/radio-moafunk/brunchtime-31-2/s-Secret1'
     );
 
-    // The link follows the sharing: plain once public, secret again once private.
-    button('Public')!.click();
+    // The link follows the privacy: plain once public, secret again once private.
+    await privacy('Public');
     await vi.waitFor(() =>
-      expect(root.querySelector('a[href$="brunchtime-31-2"]')?.textContent).toBe(
-        'Open on SoundCloud'
+      expect(root.querySelector('.scp a')?.getAttribute('href')).toBe(
+        'https://soundcloud.com/radio-moafunk/brunchtime-31-2'
       )
     );
-    button('Private')!.click();
+    await privacy('Private');
     await vi.waitFor(() =>
-      expect(root.querySelector('a[href$="brunchtime-31-2/s-Secret1"]')).not.toBeNull()
+      expect(root.querySelector('.scp a')?.getAttribute('href')).toBe(
+        'https://soundcloud.com/radio-moafunk/brunchtime-31-2/s-Secret1'
+      )
     );
   });
 
@@ -486,6 +577,19 @@ describe('Recording tab · SoundCloud', () => {
     root.remove();
     await mount({ ...legacy, soundcloud_uploaded_at: '2026-10-25 13:20:00' });
     expect(text()).not.toContain('older file');
+  });
+
+  it('opens Instagram with Continue, once there is a track', async () => {
+    await mount();
+    button('Continue')!.click();
+    await nextTick();
+    expect(openRows()).toEqual(['Instagram']);
+    app!.unmount();
+    root.remove();
+    await mount({ soundcloud_url: undefined, soundcloud_uploaded_at: undefined });
+    expect(openRows()).toEqual(['SoundCloud']);
+    expect(button('Continue')!.disabled).toBe(true);
+    expect(root.querySelector('.scp')).toBeNull();
   });
 
   it('puts Upload to SoundCloud on the row before the first upload', async () => {

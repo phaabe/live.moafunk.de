@@ -5221,6 +5221,25 @@ pub async fn api_set_soundcloud_privacy(
     Ok(Json(result))
 }
 
+/// GET /api/shows/:id/soundcloud/track
+/// The show's track as it is on SoundCloud now: the preview on the Recording tab.
+pub async fn api_soundcloud_track(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<i64>,
+    headers: HeaderMap,
+) -> Result<impl IntoResponse> {
+    require_show_editor(&state, &headers, id).await?;
+    if !crate::soundcloud::is_configured(&state) {
+        return Err(AppError::BadRequest(
+            "SoundCloud is not configured".to_string(),
+        ));
+    }
+    crate::soundcloud::track_preview(&state, id)
+        .await?
+        .map(Json)
+        .ok_or_else(|| AppError::NotFound("The show has no SoundCloud track".to_string()))
+}
+
 /// POST /api/soundcloud/disconnect
 /// Clear the stored SoundCloud OAuth token, forcing re-authorization.
 pub async fn api_soundcloud_disconnect(

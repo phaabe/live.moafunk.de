@@ -15,6 +15,7 @@ import RecordingPlayer from './recording-editor/RecordingPlayer.vue';
 import SnippetEditor from './recording-editor/SnippetEditor.vue';
 import EpisodeCard from './episode/EpisodeCard.vue';
 import EpisodeIcon from './episode/EpisodeIcon.vue';
+import SoundCloudPreview from './episode/SoundCloudPreview.vue';
 import type { EpisodePhase, Status, StepState } from './episode/phase';
 import type { RecordingPill } from './episode/useEpisode';
 
@@ -304,8 +305,9 @@ async function sendToSoundCloud() {
   }
 }
 
-async function setPublic(makePublic: boolean) {
-  if (makePublic === isPublic.value) return;
+/** True when the track has that privacy now. */
+async function setPublic(makePublic: boolean): Promise<boolean> {
+  if (makePublic === isPublic.value) return true;
   chosen.value = 'soundcloud';
   switching.value = true;
   error.value = null;
@@ -313,17 +315,31 @@ async function setPublic(makePublic: boolean) {
     const result = await showsApi.setSoundCloudPrivacy(s.value.id, makePublic);
     if (!result.success) {
       error.value = result.error || 'SoundCloud did not change the track';
-      return;
+      return false;
     }
     publicNow.value = makePublic;
     // A private track has a secret link, so the link changes with the sharing.
     if (trackUrl.value && result.track_url) trackUrl.value = result.track_url;
     emit('changed');
+    return true;
   } catch (e) {
     error.value = e instanceof Error ? e.message : 'Could not change the track on SoundCloud';
+    return false;
   } finally {
     switching.value = false;
   }
+}
+
+// Privacy is read only; Edit makes Private / Public clickable, Save switches
+// the track and leaves edit mode.
+const editingPrivacy = ref(false);
+const draftPublic = ref(false);
+function editPrivacy() {
+  draftPublic.value = isPublic.value;
+  editingPrivacy.value = true;
+}
+async function savePrivacy() {
+  if (await setPublic(draftPublic.value)) editingPrivacy.value = false;
 }
 
 // ---- Instagram ------------------------------------------------------------
@@ -650,56 +666,98 @@ async function publish() {
             >Upload to SoundCloud</BaseButton
           >
         </div>
-        <div v-if="open === 'soundcloud'" :id="rowId('soundcloud')" class="rec-detail">
-          <template v-if="link">
-            <dl class="ep-kv">
-              <div v-if="scFileLong">
-                <dt>File</dt>
-                <dd>{{ scFileLong }}</dd>
-              </div>
-              <div v-if="uploadedText">
-                <dt>Uploaded</dt>
-                <dd>{{ uploadedText }}</dd>
-              </div>
-            </dl>
-            <a :href="link" target="_blank" rel="noopener" class="rec-link">Open on SoundCloud</a>
-            <div class="rec-seg" role="group" aria-label="Who can listen">
-              <button
-                type="button"
-                :aria-pressed="!isPublic"
-                :disabled="switching || sending || soundcloudOff"
-                @click="setPublic(false)"
-              >
-                Private
-              </button>
-              <button
-                type="button"
-                :aria-pressed="isPublic"
-                :disabled="switching || sending || soundcloudOff"
-                @click="setPublic(true)"
-              >
-                Public
-              </button>
+        <div v-if="open === 'soundcloud'" :id="rowId('soundcloud')" class="rec-detail sc">
+          <!-- Left the status, right the track as it is on SoundCloud. -->
+          <div v-if="link" class="sc-halves">
+            <div class="sc-status">
+              <dl class="ep-kv">
+                <div v-if="scFileLong">
+                  <dt>File</dt>
+                  <dd>{{ scFileLong }}</dd>
+                </div>
+                <div v-if="uploadedText || stale">
+                  <dt :id="`${rowId('soundcloud')}-uploaded`">Uploaded</dt>
+                  <dd class="sc-line">
+                    {{ uploadedText }}
+                    <template v-if="stale">
+                      <span class="sc-warn">Older file</span>
+                      <button
+                        type="button"
+                        class="sc-small"
+                        :aria-describedby="`${rowId('soundcloud')}-uploaded`"
+                        :disabled="sending || switching || soundcloudOff"
+                        @click="sendToSoundCloud"
+                      >
+                        {{ sending ? 'Uploading…' : 'Re-upload' }}
+                      </button>
+                    </template>
+                  </dd>
+                </div>
+                <div>
+                  <dt :id="`${rowId('soundcloud')}-privacy`">Privacy</dt>
+                  <dd class="sc-line">
+                    <template v-if="!editingPrivacy">
+                      <span :class="['rec-vis', isPublic ? 'pub' : 'priv']">{{
+                        isPublic ? 'Public' : 'Private'
+                      }}</span>
+                      <button
+                        type="button"
+                        class="sc-small"
+                        :aria-describedby="`${rowId('soundcloud')}-privacy`"
+                        :disabled="sending || soundcloudOff"
+                        @click="editPrivacy"
+                      >
+                        Edit
+                      </button>
+                    </template>
+                    <template v-else>
+                      <span
+                        class="rec-seg"
+                        role="group"
+                        :aria-labelledby="`${rowId('soundcloud')}-privacy`"
+                      >
+                        <button
+                          type="button"
+                          :aria-pressed="!draftPublic"
+                          :disabled="switching"
+                          @click="draftPublic = false"
+                        >
+                          Private
+                        </button>
+                        <button
+                          type="button"
+                          :aria-pressed="draftPublic"
+                          :disabled="switching"
+                          @click="draftPublic = true"
+                        >
+                          Public
+                        </button>
+                      </span>
+                      <button
+                        type="button"
+                        class="sc-small save"
+                        :disabled="switching || soundcloudOff"
+                        @click="savePrivacy"
+                      >
+                        {{ switching ? 'Saving…' : 'Save' }}
+                      </button>
+                    </template>
+                  </dd>
+                </div>
+              </dl>
+              <p v-if="stale" class="rec-help warn">
+                Re-upload makes a new private track and deletes the old one.
+              </p>
+              <p class="rec-help">
+                {{
+                  (editingPrivacy ? draftPublic : isPublic)
+                    ? 'Everyone can listen. The post-announcement goes out at its time.'
+                    : 'Only people with the secret link can listen.'
+                }}
+              </p>
             </div>
-            <p class="rec-help">
-              {{
-                isPublic
-                  ? 'Everyone can listen. The post-announcement goes out at its time.'
-                  : 'Only people with the secret link can listen.'
-              }}
-            </p>
-            <div v-if="stale" class="rec-stale">
-              <p>SoundCloud has an older file. Upload again sends the picked file.</p>
-              <BaseButton
-                variant="secondary"
-                :disabled="soundcloudOff"
-                :loading="sending"
-                @click="sendToSoundCloud"
-                >Upload again</BaseButton
-              >
-              <p class="rec-help">It makes a new private track and deletes the old one.</p>
-            </div>
-          </template>
+            <SoundCloudPreview :show-id="show.id" :link="link" />
+          </div>
           <p v-else class="rec-help">
             {{
               canSend
@@ -707,6 +765,11 @@ async function publish() {
                 : 'Upload works once there is a file.'
             }}
           </p>
+          <div class="rec-foot">
+            <BaseButton variant="secondary" :disabled="!link" @click="chosen = 'instagram'"
+              >Continue</BaseButton
+            >
+          </div>
         </div>
 
         <!-- Instagram -->
@@ -862,8 +925,7 @@ async function publish() {
 }
 
 .rec-toggle:focus-visible,
-.rec-seg button:focus-visible,
-.rec-link:focus-visible {
+.rec-seg button:focus-visible {
   outline: 2px solid var(--color-primary);
   outline-offset: 2px;
 }
@@ -1087,15 +1149,6 @@ async function publish() {
   margin-left: auto;
 }
 
-.rec-link {
-  color: var(--color-primary);
-  font-size: 14px;
-}
-
-.rec-link:hover {
-  color: #fff;
-}
-
 .rec-seg {
   display: flex;
 }
@@ -1133,26 +1186,80 @@ async function publish() {
   cursor: default;
 }
 
-.rec-stale {
+.rec-detail.sc {
+  align-items: stretch;
+}
+
+.sc-halves {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px 28px;
+  align-items: start;
+}
+
+.sc-status {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.sc-line {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 12px;
-  padding: 10px 12px;
-  border: 1px solid #6b5a1e;
-  border-radius: 8px;
-  background: rgba(251, 191, 36, 0.07);
+  gap: 6px 10px;
 }
 
-.rec-stale > p:first-child {
-  flex: 1 1 220px;
-  margin: 0;
-  font-size: 14px;
+.sc-warn {
+  font-size: 13px;
+  font-weight: 600;
   color: #fcd34d;
 }
 
-.rec-stale .rec-help {
-  flex-basis: 100%;
+/* Re-upload, Edit and Save: small, next to the value they act on. */
+.sc-small {
+  min-height: 28px;
+  padding: 0 10px;
+  border: 1px solid #34344c;
+  border-radius: 6px;
+  background: transparent;
+  color: #e4e4ee;
+  font: 700 11px var(--font-family);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.sc-small:hover:not(:disabled) {
+  border-color: var(--color-primary);
+  color: #fff;
+}
+
+.sc-small.save {
+  border-color: var(--color-primary);
+  background: var(--color-primary);
+  color: #000;
+}
+
+.sc-small:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.sc-small:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.rec-help.warn {
+  color: #fcd34d;
+}
+
+@media (max-width: 760px) {
+  .sc-halves {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 @media (max-width: 640px) {

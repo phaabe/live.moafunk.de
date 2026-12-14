@@ -1690,8 +1690,8 @@
       "who": "host",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/shows/42",
-      "hash": "27f9bc3c",
-      "notesHash": "691ae18c",
+      "hash": "dd15b954",
+      "notesHash": "4554d6ac",
       "elements": [
         {
           "k": "h2",
@@ -1722,6 +1722,27 @@
           "to": null
         },
         {
+          "k": "row",
+          "text": "Privacy",
+          "meta": "Private",
+          "to": null
+        },
+        {
+          "k": "button",
+          "text": "Edit",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "media",
+          "text": "Track cover",
+          "to": null
+        },
+        {
+          "k": "text",
+          "text": "Brunchtime #31 · 25.10.2026"
+        },
+        {
           "k": "button",
           "text": "Open on SoundCloud",
           "to": null,
@@ -1729,14 +1750,8 @@
         },
         {
           "k": "button",
-          "text": "Private",
-          "to": null,
-          "primary": false
-        },
-        {
-          "k": "button",
-          "text": "Public",
-          "to": null,
+          "text": "Continue",
+          "to": "episode-recording-instagram",
           "primary": false
         },
         {
