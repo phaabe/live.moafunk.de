@@ -2,8 +2,8 @@
 import { computed, nextTick, ref, useId, watch } from 'vue';
 import { addDays } from '../bookSlot';
 
-// Month grid of Book Slot's Calendar (flow `book-calendar`, rev 60): Monday
-// first, the picked day yellow, proposed days blue with a dot, today ringed,
+// Month grid of Book Slot's Calendar (flow `book-calendar`, rev 63): Monday
+// first, the picked day yellow, proposed days light yellow, today ringed,
 // a grey dot on days with another show. A date grid as in the APG date
 // picker: one day is in the tab order, arrow keys move, Enter or Space picks.
 // Days before today cannot be picked.
@@ -204,7 +204,6 @@ const HEAD = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
             <template v-if="c">
               <span aria-hidden="true">{{ c.n }}</span>
               <span v-if="c.busy" class="bdot" aria-hidden="true"></span>
-              <span v-if="c.proposed" class="pdot" aria-hidden="true"></span>
             </template>
           </td>
         </tr>
@@ -307,9 +306,9 @@ th {
 }
 
 .cd.sug {
-  border-color: #7ea2ff;
-  background: rgb(126 162 255 / 16%);
-  color: #b4c8ff;
+  border-color: #fff09a;
+  background: rgb(255 240 154 / 10%);
+  color: #fff09a;
 }
 
 .cd.today {
@@ -326,29 +325,17 @@ th {
   box-shadow: inset 0 0 0 2px #000;
 }
 
-.bdot,
-.pdot {
+.bdot {
   position: absolute;
   width: 6px;
   height: 6px;
   border-radius: 50%;
-}
-
-.bdot {
   top: 5px;
   right: 5px;
   background: var(--color-text-muted);
 }
 
-.pdot {
-  bottom: 4px;
-  left: 50%;
-  margin-left: -3px;
-  background: #7ea2ff;
-}
-
-.cd.on .bdot,
-.cd.on .pdot {
+.cd.on .bdot {
   background: #000;
 }
 
@@ -379,8 +366,8 @@ th {
 }
 
 .sw.proposed {
-  border: 1px solid #7ea2ff;
-  background: rgb(126 162 255 / 16%);
+  border: 1px solid #fff09a;
+  background: rgb(255 240 154 / 10%);
 }
 
 .sw.ring {

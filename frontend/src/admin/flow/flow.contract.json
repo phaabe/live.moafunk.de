@@ -2,7 +2,7 @@
   "format": "flow-contract",
   "version": 1,
   "flow": "moafunk",
-  "rev": 61,
+  "rev": 63,
   "screens": [
     {
       "id": "dashboard",
@@ -1121,7 +1121,7 @@
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/shows/brunchtime/book",
       "hash": "5ef8c1c5",
-      "notesHash": "fb47599c",
+      "notesHash": "713941cb",
       "elements": [
         {
           "k": "back",
@@ -1225,7 +1225,7 @@
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/shows/brunchtime/book",
       "hash": "570952ee",
-      "notesHash": "75f51047",
+      "notesHash": "b6992bc6",
       "elements": [
         {
           "k": "back",
