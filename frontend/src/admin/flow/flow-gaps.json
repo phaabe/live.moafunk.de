@@ -359,12 +359,11 @@
         "h2: Brunchtime",
         "link: Brunchtime",
         "button: Book Slot",
-        "button: Edit",
         "row: Next episode | So 04.01. · 12:00–14:00",
         "row: Rhythm | Every week · Sundays · 12:00–14:00",
         "row: Instagram | Not set"
       ],
-      "why": "Redesign #1050 (approved in the issue, card feedback of 2026-11-21): My Show shows each Show as a card (one card, or a grid of two per row) with its name, the details as plain text in fixed places (Next episode, Rhythm, Instagram), and Book Slot and Edit across the card; the whole card opens the Show page. It replaces the title My Shows and the list row. Update the flow in Flow Lab, then pin the new rev."
+      "why": "Redesign #1050 (approved in the issue, card feedback of 2026-11-21): My Show shows each Show as a card, half the page wide also when there is only one (Flow Lab rev 66), with its name, the details as plain text in fixed places (Next episode, Rhythm, Instagram), and Book Slot across the card; the whole card opens the Show page. No Edit: a Show is edited on its Show page. It replaces the title My Shows and the list row. Update the flow in Flow Lab, then pin the new rev."
     },
     {
       "screen": "episode",
@@ -562,11 +561,6 @@
         "button: 4 · Recording"
       ],
       "why": "One episode page (Anton, 2026-11-22): another host's episode is the owner's page read-only, with the same four tab tiles above one main card. Update the flow in Flow Lab, then pin the new rev."
-    },
-    {
-      "screen": "my-show-edit",
-      "items": ["back: My Shows", "button: New show"],
-      "why": "My Show (https://github.com/phaabe/live.moafunk.de/issues/1050) is a nav page: it has no back link, New show sits in the page head. The flow drew this screen like New show. Update the flow in Flow Lab, then pin the new rev."
     },
     {
       "screen": "episode",

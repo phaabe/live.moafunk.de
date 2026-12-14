@@ -348,7 +348,8 @@ describe('My Shows', () => {
     const router = await mount(HostMyShowsPage, 'host');
     await vi.waitFor(() => expect(root.querySelectorAll('.my-show-card')).toHaveLength(1));
     expect(root.querySelector('h1')?.textContent).toBe('My Show');
-    expect(root.querySelector('.show-grid')).toBeNull();
+    // One Show sits in the same half-width grid cell as one of two (flow rev 66).
+    expect(root.querySelectorAll('.show-grid > .my-show-card.compact')).toHaveLength(1);
     const card = root.querySelector('.my-show-card')!;
     expect(card.querySelector('h2')?.textContent?.trim()).toBe('Brunchtime');
     // A Show has no description (flow rev 57).
@@ -360,10 +361,7 @@ describe('My Shows', () => {
     ]);
     expect(card.textContent).not.toContain('Read only');
     expect(card.querySelectorAll('input, select, textarea')).toHaveLength(0);
-    expect(cardButtons(card)).toEqual([
-      { text: 'Book Slot', primary: false },
-      { text: 'Edit', primary: false },
-    ]);
+    expect(cardButtons(card)).toEqual([{ text: 'Book Slot', primary: false }]);
     expect(card.querySelector('.name-link')?.getAttribute('href')).toBe('/shows/brunchtime');
     const text = root.textContent ?? '';
     for (const absent of ['UNHEARD', 'Episodes', 'Upcoming', 'Free slots']) {
@@ -378,7 +376,7 @@ describe('My Shows', () => {
     await mount(HostMyShowsPage, 'host');
     await vi.waitFor(() => expect(root.querySelectorAll('.my-show-card')).toHaveLength(2));
     expect(root.querySelector('h1')?.textContent).toBe('Your shows');
-    const cards = [...root.querySelectorAll('.show-grid > .my-show-card')];
+    const cards = [...root.querySelectorAll('.show-grid > .my-show-card.compact')];
     expect(cards.map((c) => c.querySelector('.name-link')?.getAttribute('href'))).toEqual([
       '/shows/brunchtime',
       '/shows/night',
@@ -395,10 +393,7 @@ describe('My Shows', () => {
       'Instagram | Not set',
     ]);
     for (const card of cards) {
-      expect(cardButtons(card)).toEqual([
-        { text: 'Book Slot', primary: false },
-        { text: 'Edit', primary: false },
-      ]);
+      expect(cardButtons(card)).toEqual([{ text: 'Book Slot', primary: false }]);
     }
   });
 

@@ -1,16 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
-import { createApp, h, nextTick, type App } from 'vue';
+import { createApp, h, nextTick, ref, type App } from 'vue';
 import { createPinia } from 'pinia';
 import { createMemoryHistory, createRouter, RouterView, type Router } from 'vue-router';
 import { useAuthStore } from '../stores/auth';
 import HostMyShowsPage from '../pages/HostMyShowsPage.vue';
+import MyShowCard from '../components/my-show/MyShowCard.vue';
 import { coverCountdown, showFacts } from '../components/my-show/showFacts';
 import { getBerlinNowISO } from '../showTime';
 import type { HostAccount, Series, SeriesHost, UpcomingEpisode } from '../api';
-import { expectFlow } from '../flow/expectFlow';
 
-// My Show (#1050): read mode, edit mode, the discard prompt and ?edit=<slug>.
-// The list itself and the flow check are in hostScreens.test.ts.
+// My Show (#1050): the read-only cards, and the card's edit mode as the Show
+// page uses it (the page itself, its discard prompt and the flow check of
+// Show · editing are in showSeriesPages.test.ts). The list and the flow check
+// of My Show are in hostScreens.test.ts.
 
 const BRUNCHTIME: Series = {
   id: 3,
@@ -160,6 +162,45 @@ async function mount(path = '/shows', user = { id: 1, username: 'lena' }): Promi
   return router;
 }
 
+/** What the card in edit mode told its page. */
+let told: string[];
+/** The card's `dirty` model. */
+const dirty = ref(false);
+
+/** One card in edit mode, as the Show page shows it. */
+async function mountEditing(show = BRUNCHTIME, user = { id: 1, username: 'lena' }) {
+  told = [];
+  dirty.value = false;
+  /** The page keeps the Show; a host change comes back in through it. */
+  const current = ref(show);
+  const page = {
+    render: () =>
+      h(MyShowCard, {
+        show: current.value,
+        editing: true,
+        dirty: dirty.value,
+        'onUpdate:dirty': (value: boolean) => (dirty.value = value),
+        onCancel: () => told.push('cancel'),
+        onSaved: (saved: Series) => told.push(`saved ${saved.name}`),
+        onHosts: (hosts: SeriesHost[]) => (current.value = { ...current.value, hosts }),
+        onLeft: () => told.push('left'),
+      }),
+  };
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: '/shows/:slug', component: page }],
+  });
+  const pinia = createPinia();
+  app = createApp({ render: () => h(RouterView) });
+  app.use(pinia).use(router);
+  useAuthStore(pinia).user = { ...user, role: 'host' };
+  await router.push(`/shows/${show.slug}`);
+  await router.isReady();
+  app.mount(root);
+  await vi.waitFor(() => expect(root.querySelector('.my-show-card.editing')).not.toBeNull());
+  await settle();
+}
+
 async function settle() {
   for (let i = 0; i < 3; i++) {
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -278,14 +319,18 @@ describe('My Show read mode', () => {
     expect(root.querySelector('[role="alert"]')).toBeNull();
     expect(facts(card('Brunchtime'))[0]).toBe('Next episode | Could not load');
   });
+
+  it('has no Edit: a Show is edited on its Show page', async () => {
+    await mount('/shows?edit=brunchtime');
+    expect(hasButton('Edit')).toBe(false);
+    expect(root.querySelector('.my-show-card.editing')).toBeNull();
+    expect(root.querySelectorAll('input, select, textarea')).toHaveLength(0);
+  });
 });
 
-describe('My Show edit mode', () => {
-  it('turns the card into the form, with a bar and without Book Slot', async () => {
-    const router = await mount();
-    button('Edit').click();
-    await vi.waitFor(() => expect(root.querySelector('.my-show-card.editing')).not.toBeNull());
-    expect(router.currentRoute.value.fullPath).toBe('/shows?edit=brunchtime');
+describe('My Show card in edit mode', () => {
+  it('is the form, with a bar and without Book Slot', async () => {
+    await mountEditing();
     const c = card('Brunchtime');
     expect(c.querySelector('.edit-title')?.textContent?.trim()).toBe('Editing show details');
     expect(hasButton('Book Slot')).toBe(false);
@@ -308,48 +353,27 @@ describe('My Show edit mode', () => {
     await vi.waitFor(() => expect(choices(c)).toEqual(['mira']));
   });
 
-  it('leaves edit mode on Cancel without asking when nothing changed', async () => {
-    const router = await mount();
-    button('Edit').click();
-    await vi.waitFor(() => expect(hasButton('Cancel')).toBe(true));
+  it('tells the page about Cancel and leaves the asking to it', async () => {
+    await mountEditing();
     button('Cancel').click();
-    await vi.waitFor(() => expect(hasButton('Book Slot')).toBe(true));
+    expect(told).toEqual(['cancel']);
     expect(confirm).not.toHaveBeenCalled();
-    expect(router.currentRoute.value.fullPath).toBe('/shows');
   });
 
-  it('asks once before Cancel drops changes', async () => {
-    await mount();
-    button('Edit').click();
-    await vi.waitFor(() => expect(hasButton('Cancel')).toBe(true));
+  it('is dirty only while the form differs from the saved Show', async () => {
+    await mountEditing();
+    const name = field(card('Brunchtime'), 'Name');
+    await type(name, 'Brunch Club');
+    expect(dirty.value).toBe(true);
+    await type(name, 'Brunchtime');
+    expect(dirty.value).toBe(false);
+  });
+
+  it('saves the form and hands the saved Show to the page', async () => {
+    await mountEditing();
     await type(field(card('Brunchtime'), 'Name'), 'Brunch Club');
-
-    button('Cancel').click();
-    await settle();
-    expect(confirm).toHaveBeenCalledTimes(1);
-    expect(confirm).toHaveBeenCalledWith('Discard changes?');
-    // Declined: still editing, the change is kept.
-    expect((field(card('Brunchtime'), 'Name') as HTMLInputElement).value).toBe('Brunch Club');
-
-    confirm.mockReturnValue(true);
-    button('Cancel').click();
-    await vi.waitFor(() => expect(hasButton('Book Slot')).toBe(true));
-    expect(confirm).toHaveBeenCalledTimes(2);
-    expect(card('Brunchtime').querySelector('h2')?.textContent?.trim()).toBe('Brunchtime');
-    expect(put).toBeUndefined();
-  });
-
-  it('saves the form and shows the saved details in read mode', async () => {
-    const router = await mount();
-    button('Edit').click();
-    await vi.waitFor(() => expect(hasButton('Save')).toBe(true));
-    const c = card('Brunchtime');
-    await type(field(c, 'Name'), 'Brunch Club');
     button('Save').click();
-
-    await vi.waitFor(() => expect(hasButton('Book Slot')).toBe(true));
-    expect(confirm).not.toHaveBeenCalled();
-    expect(router.currentRoute.value.fullPath).toBe('/shows');
+    await vi.waitFor(() => expect(told).toEqual(['saved Brunch Club']));
     expect(Object.fromEntries(put!.entries())).toEqual({
       name: 'Brunch Club',
       repeat_rule: 'weekly',
@@ -357,103 +381,24 @@ describe('My Show edit mode', () => {
       start_time: '12:00',
       end_time: '14:00',
     });
-    const saved = card('Brunch Club');
-    expect(saved.querySelector('h2')?.textContent?.trim()).toBe('Brunch Club');
-    expect(facts(saved)).toContain('Instagram | @brunchtime, @lena.brunch');
   });
 
   it('keeps the form open and says why when Save fails', async () => {
     putFails = true;
-    await mount();
-    button('Edit').click();
-    await vi.waitFor(() => expect(hasButton('Save')).toBe(true));
+    await mountEditing();
     await type(field(card('Brunchtime'), 'Name'), 'Brunch Club');
     button('Save').click();
     await vi.waitFor(() =>
       expect(root.querySelector('[role="alert"]')?.textContent).toBe('Show name is taken')
     );
-    expect(root.querySelector('.my-show-card.editing')).not.toBeNull();
+    expect(told).toEqual([]);
   });
 
   it('cannot save an empty name', async () => {
-    await mount();
-    button('Edit').click();
-    await vi.waitFor(() => expect(hasButton('Save')).toBe(true));
+    await mountEditing();
     expect(button('Save').disabled).toBe(false);
     await type(field(card('Brunchtime'), 'Name'), ' ');
     expect(button('Save').disabled).toBe(true);
-  });
-
-  it('asks before leaving the page with unsaved changes', async () => {
-    const router = await mount();
-    button('Edit').click();
-    await vi.waitFor(() => expect(hasButton('Save')).toBe(true));
-    await type(field(card('Brunchtime'), 'Name'), 'Brunch, but later');
-    await router.push('/dashboard');
-    expect(confirm).toHaveBeenCalledWith('Discard changes?');
-    expect(router.currentRoute.value.fullPath).toBe('/shows?edit=brunchtime');
-  });
-
-  it('does not count an edit back to the saved text as a change', async () => {
-    await mount();
-    button('Edit').click();
-    await vi.waitFor(() => expect(hasButton('Cancel')).toBe(true));
-    const name = field(card('Brunchtime'), 'Name');
-    await type(name, 'Brunch Club');
-    await type(name, 'Brunchtime');
-    button('Cancel').click();
-    await vi.waitFor(() => expect(hasButton('Book Slot')).toBe(true));
-    expect(confirm).not.toHaveBeenCalled();
-  });
-});
-
-describe('My Show ?edit=<slug>', () => {
-  it('opens that Show’s card in edit mode', async () => {
-    mySeries = [BRUNCHTIME, UNHEARD];
-    await mount('/shows?edit=unheard');
-    await vi.waitFor(() => expect(root.querySelector('.my-show-card.editing')).not.toBeNull());
-    expect(card('UNHEARD').classList.contains('editing')).toBe(true);
-    expect(card('Brunchtime').classList.contains('editing')).toBe(false);
-    expect(pressed(card('UNHEARD'), 'Repeats')).toEqual(['No fixed rhythm']);
-  });
-
-  it('drops an edit link to a Show that is not the host’s', async () => {
-    const router = await mount('/shows?edit=night-shift');
-    await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/shows'));
-    expect(root.querySelector('.my-show-card.editing')).toBeNull();
-  });
-});
-
-describe('My Show grid', () => {
-  it('edits only one card; the others stay in read mode', async () => {
-    mySeries = [BRUNCHTIME, UNHEARD];
-    await mount();
-    expect(cards()).toHaveLength(2);
-    button('Edit', card('UNHEARD')).click();
-    await vi.waitFor(() => expect(card('UNHEARD').classList.contains('editing')).toBe(true));
-    const other = card('Brunchtime');
-    expect(other.classList.contains('editing')).toBe(false);
-    expect(hasButton('Book Slot', other)).toBe(true);
-    expect(other.querySelectorAll('input, select, textarea')).toHaveLength(0);
-  });
-
-  it('asks before switching to another card with unsaved changes', async () => {
-    mySeries = [BRUNCHTIME, UNHEARD];
-    const router = await mount();
-    button('Edit', card('UNHEARD')).click();
-    await vi.waitFor(() => expect(card('UNHEARD').classList.contains('editing')).toBe(true));
-    await type(field(card('UNHEARD'), 'Name'), 'UNHEARD live');
-
-    button('Edit', card('Brunchtime')).click();
-    await settle();
-    expect(confirm).toHaveBeenCalledTimes(1);
-    expect(router.currentRoute.value.fullPath).toBe('/shows?edit=unheard');
-
-    confirm.mockReturnValue(true);
-    button('Edit', card('Brunchtime')).click();
-    await vi.waitFor(() => expect(card('Brunchtime').classList.contains('editing')).toBe(true));
-    expect(card('UNHEARD').classList.contains('editing')).toBe(false);
-    expect(card('UNHEARD').querySelector('h2')?.textContent?.trim()).toBe('UNHEARD');
   });
 });
 
@@ -503,7 +448,7 @@ describe('coverCountdown', () => {
 
 describe('My Show co-hosts (#1047)', () => {
   it('lets the owner add a host at once and remove a co-host after asking', async () => {
-    await mount('/shows?edit=brunchtime');
+    await mountEditing();
     const c = card('Brunchtime');
     await openHosts(c);
     await vi.waitFor(() => expect(choices(c)).toEqual(['mira']));
@@ -523,7 +468,7 @@ describe('My Show co-hosts (#1047)', () => {
   });
 
   it('shows a co-host the hosts as text and Leave show, which drops the Show', async () => {
-    await mount('/shows?edit=brunchtime', { id: 2, username: 'jonas' });
+    await mountEditing(BRUNCHTIME, { id: 2, username: 'jonas' });
     const c = card('Brunchtime');
     expect(c.querySelector('.hosts-field .names')?.textContent).toBe('lena, jonas');
     expect(rows(c)).toEqual([]);
@@ -534,14 +479,14 @@ describe('My Show co-hosts (#1047)', () => {
     confirm.mockReturnValue(true);
     button('Leave show', c).click();
     expect(confirm).toHaveBeenCalledWith('Leave this show?');
-    await vi.waitFor(() => expect(cards()).toHaveLength(0));
+    await vi.waitFor(() => expect(told).toEqual(['left']));
     expect(hostCalls).toEqual(['DELETE 2']);
   });
 });
 
 describe('Delete show', () => {
   it('lets the owner delete the Show after asking once', async () => {
-    const router = await mount('/shows?edit=brunchtime');
+    await mountEditing();
     const c = card('Brunchtime');
 
     button('Delete show', c).click();
@@ -553,16 +498,7 @@ describe('Delete show', () => {
 
     confirm.mockReturnValue(true);
     button('Delete show', c).click();
-    await vi.waitFor(() => expect(cards()).toHaveLength(0));
+    await vi.waitFor(() => expect(told).toEqual(['left']));
     expect(deleted).toEqual(['brunchtime']);
-    expect(router.currentRoute.value.fullPath).toBe('/shows');
-  });
-});
-
-describe('flow', () => {
-  it('My Show · editing matches the flow', async () => {
-    await mount('/shows?edit=brunchtime');
-    await settle();
-    await expectFlow('my-show-edit', root);
   });
 });

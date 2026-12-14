@@ -2,7 +2,7 @@
   "format": "flow-contract",
   "version": 1,
   "flow": "moafunk",
-  "rev": 65,
+  "rev": 66,
   "screens": [
     {
       "id": "dashboard",
@@ -418,7 +418,7 @@
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/shows",
       "hash": "a95e8f5b",
-      "notesHash": "ab9dea67",
+      "notesHash": "fd74a063",
       "elements": [
         {
           "k": "h1",
@@ -656,7 +656,7 @@
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/shows/brunchtime",
       "hash": "233a4404",
-      "notesHash": "d8a1d2c4",
+      "notesHash": "09c9a846",
       "elements": [
         {
           "k": "back",
@@ -785,7 +785,7 @@
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/shows/brunchtime",
       "hash": "5d2deed5",
-      "notesHash": "88a38c78",
+      "notesHash": "5107d658",
       "elements": [
         {
           "k": "back",
@@ -948,169 +948,6 @@
         {
           "k": "h2",
           "text": "Past episodes"
-        }
-      ]
-    },
-    {
-      "id": "my-show-edit",
-      "title": "My Show · editing",
-      "who": "host",
-      "lane": "plan",
-      "path": "admin.live.moafunk.de/#/shows?edit=brunchtime",
-      "hash": "adb0bfe9",
-      "notesHash": "39ea11ec",
-      "elements": [
-        {
-          "k": "back",
-          "text": "My Shows",
-          "to": "my-shows"
-        },
-        {
-          "k": "h1",
-          "text": "My Show"
-        },
-        {
-          "k": "text",
-          "text": "Editing show details"
-        },
-        {
-          "k": "button",
-          "text": "Cancel",
-          "to": "my-shows",
-          "primary": false
-        },
-        {
-          "k": "button",
-          "text": "Save",
-          "to": "my-shows",
-          "primary": false
-        },
-        {
-          "k": "media",
-          "text": "Show cover · drop an image or pick a file",
-          "to": null
-        },
-        {
-          "k": "field",
-          "text": "Name",
-          "value": "Brunchtime"
-        },
-        {
-          "k": "field",
-          "text": "Hosts",
-          "value": "lena · jonas × · Add host…"
-        },
-        {
-          "k": "row",
-          "text": "lena",
-          "meta": "",
-          "to": null
-        },
-        {
-          "k": "row",
-          "text": "jonas",
-          "meta": "",
-          "to": null
-        },
-        {
-          "k": "button",
-          "text": "Remove jonas",
-          "to": null,
-          "primary": false
-        },
-        {
-          "k": "h2",
-          "text": "Rhythm"
-        },
-        {
-          "k": "choice",
-          "text": "No fixed rhythm",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "Every 4 weeks",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "Every 2 weeks",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "Every week",
-          "to": null,
-          "on": true
-        },
-        {
-          "k": "h2",
-          "text": "Day"
-        },
-        {
-          "k": "choice",
-          "text": "Monday",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "Tuesday",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "Wednesday",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "Thursday",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "Friday",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "Saturday",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "Sunday",
-          "to": null,
-          "on": true
-        },
-        {
-          "k": "h2",
-          "text": "Time"
-        },
-        {
-          "k": "field",
-          "text": "Start",
-          "value": "12:00 PM"
-        },
-        {
-          "k": "field",
-          "text": "Length",
-          "value": "2 h"
-        },
-        {
-          "k": "button",
-          "text": "Delete show",
-          "to": "my-shows",
-          "primary": false
         }
       ]
     },

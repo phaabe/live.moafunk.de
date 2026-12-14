@@ -1064,7 +1064,7 @@ describe('Show page (another host)', () => {
     await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/shows/44'));
   });
 
-  it('lets an admin book but not edit (Edit lives on the host page My Show)', async () => {
+  it('lets an admin book but not edit (Edit is for the Show’s hosts)', async () => {
     await mount('admin', '/shows/brunchtime');
     const offered = buttons();
     expect(offered).toContain('Book another date');
