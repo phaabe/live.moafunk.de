@@ -8,6 +8,7 @@ import {
   type RecordingEditState,
   type RecordingFile,
   type ShowDetail,
+  type SoundCloudTrackPreview,
 } from '../api';
 import { postTime } from '../promotion';
 import { span } from './recording-editor/edit';
@@ -15,7 +16,7 @@ import RecordingPlayer from './recording-editor/RecordingPlayer.vue';
 import SnippetEditor from './recording-editor/SnippetEditor.vue';
 import EpisodeCard from './episode/EpisodeCard.vue';
 import EpisodeIcon from './episode/EpisodeIcon.vue';
-import SoundCloudPreview from './episode/SoundCloudPreview.vue';
+import ImageCropDialog from './ImageCropDialog.vue';
 import type { EpisodePhase, Status, StepState } from './episode/phase';
 import type { RecordingPill } from './episode/useEpisode';
 
@@ -269,17 +270,157 @@ async function setPublic(makePublic: boolean): Promise<boolean> {
   }
 }
 
-// Privacy is read only; Edit makes Private / Public clickable, Save switches
-// the track and leaves edit mode.
-const editingPrivacy = ref(false);
+// The track as SoundCloud has it (title, description), read when the row
+// opens and again when the link changes (privacy, a new upload).
+const track = ref<SoundCloudTrackPreview | null>(null);
+const trackState = ref<'loading' | 'ok' | 'failed'>('loading');
+let trackLoad = 0;
+async function loadTrack() {
+  const id = ++trackLoad;
+  trackState.value = 'loading';
+  try {
+    const result = await showsApi.soundCloudTrack(s.value.id);
+    if (id !== trackLoad) return;
+    track.value = result;
+    trackState.value = 'ok';
+    // A new track opens in edit mode until the host saves it once.
+    if (!result.saved && !editing.value && !props.readOnly) startEdit();
+  } catch {
+    if (id === trackLoad) trackState.value = 'failed';
+  }
+}
+
+/** "Uploaded So 25.10. · 14:20 · Show recording, edited (1:47:40)" */
+const scMeta = computed(() =>
+  [uploadedText.value && `Uploaded ${uploadedText.value}`, scFileLong.value]
+    .filter(Boolean)
+    .join(' · ')
+);
+
+/** SoundCloud's tag list (`moafunk "deep house"`) as "#moafunk #deep house". */
+const tagsLine = computed(() =>
+  [...(track.value?.tag_list ?? '').matchAll(/"([^"]+)"|(\S+)/g)]
+    .map((m) => `#${m[1] ?? m[2]}`)
+    .join(' ')
+);
+
+// The track's details are read only; Edit makes them text fields, Save changes
+// the track on SoundCloud and makes them read only again.
+const editing = ref(false);
+const draftTitle = ref('');
+const draftGenre = ref('');
+const draftTags = ref('');
+const draftDescription = ref('');
 const draftPublic = ref(false);
-function editPrivacy() {
+const savingText = ref(false);
+/** The privacy the switch shows: the picked one in edit mode. */
+const shownPublic = computed(() => (editing.value ? draftPublic.value : isPublic.value));
+function startEdit() {
+  draftTitle.value = track.value?.title ?? '';
+  draftGenre.value = track.value?.genre ?? '';
+  draftTags.value = track.value?.tag_list ?? '';
+  draftDescription.value = track.value?.description ?? '';
   draftPublic.value = isPublic.value;
-  editingPrivacy.value = true;
+  setDraftArt(null);
+  editing.value = true;
 }
-async function savePrivacy() {
-  if (await setPublic(draftPublic.value)) editingPrivacy.value = false;
+function cancelEdit() {
+  setDraftArt(null);
+  editing.value = false;
 }
+
+// A new cover for the SoundCloud track only (the episode image stays). It shows
+// at once and goes to SoundCloud on Save.
+const artInput = ref<HTMLInputElement | null>(null);
+const cropDialog = ref<InstanceType<typeof ImageCropDialog> | null>(null);
+const draftArt = ref<File | null>(null);
+const draftArtUrl = ref<string | null>(null);
+function setDraftArt(file: File | null) {
+  if (draftArtUrl.value) URL.revokeObjectURL(draftArtUrl.value);
+  draftArt.value = file;
+  draftArtUrl.value = file ? URL.createObjectURL(file) : null;
+}
+async function pickArt(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = '';
+  if (!file) return;
+  if (!['image/png', 'image/jpeg'].includes(file.type)) {
+    error.value = 'The cover must be a PNG or JPEG.';
+    return;
+  }
+  error.value = null;
+  const picked = await cropDialog.value?.crop(file, 1);
+  if (picked) setDraftArt(picked);
+}
+onBeforeUnmount(() => setDraftArt(null));
+async function saveEdit() {
+  // Without a loaded track only the privacy is editable.
+  const t = track.value;
+  const next = {
+    title: draftTitle.value.trim(),
+    genre: draftGenre.value.trim(),
+    // "#house" is a tag "house" on SoundCloud.
+    tag_list: draftTags.value.replace(/(^|\s|")#/g, '$1').trim(),
+    description: draftDescription.value.trimEnd(),
+  };
+  const changed =
+    t &&
+    (!t.saved ||
+      next.title !== (t.title ?? '') ||
+      next.genre !== (t.genre ?? '') ||
+      next.tag_list !== (t.tag_list ?? '') ||
+      next.description !== (t.description ?? ''));
+  if (t && changed) {
+    savingText.value = true;
+    error.value = null;
+    try {
+      await showsApi.setSoundCloudTrackDetails(s.value.id, next);
+      track.value = { ...t, ...next, saved: true };
+    } catch (e) {
+      error.value = e instanceof Error ? e.message : 'Could not change the track on SoundCloud';
+      return;
+    } finally {
+      savingText.value = false;
+    }
+  }
+  if (draftArt.value) {
+    savingText.value = true;
+    error.value = null;
+    try {
+      const result = await showsApi.setSoundCloudArtwork(s.value.id, draftArt.value);
+      if (track.value && result.artwork_url) {
+        track.value = { ...track.value, artwork_url: result.artwork_url };
+        setDraftArt(null);
+      } else {
+        // SoundCloud sent no new link: the picked picture stays as the preview.
+        draftArt.value = null;
+      }
+    } catch (e) {
+      error.value = e instanceof Error ? e.message : 'Could not change the cover on SoundCloud';
+      return;
+    } finally {
+      savingText.value = false;
+    }
+  }
+  if (await setPublic(draftPublic.value)) editing.value = false;
+}
+
+/** The track's cover: a picked new one, SoundCloud's, else the episode image. */
+const art = computed(
+  () =>
+    draftArtUrl.value ??
+    track.value?.artwork_url ??
+    props.show.series_cover_url ??
+    props.show.cover_url ??
+    null
+);
+const artSrcset = computed(() =>
+  draftArtUrl.value || track.value?.artwork_url
+    ? undefined
+    : ((props.show.series_cover_url ? props.show.series_cover_srcset : props.show.cover_srcset) ??
+      undefined)
+);
 
 // ---- Instagram ------------------------------------------------------------
 
@@ -300,6 +441,14 @@ function toggle(row: Row) {
   chosen.value = open.value === row ? 'none' : row;
 }
 const rowId = (row: Row) => `rec-${s.value.id}-${row}`;
+
+watch(
+  () => (open.value === 'soundcloud' && link.value ? `${s.value.id} ${link.value}` : null),
+  (key) => {
+    if (key) void loadTrack();
+  },
+  { immediate: true }
+);
 
 // ---- Status, upload, publish ----------------------------------------------
 
@@ -588,96 +737,170 @@ async function publish() {
           >
         </div>
         <div v-if="open === 'soundcloud'" :id="rowId('soundcloud')" class="rec-detail sc">
-          <!-- Left the status, right the track as it is on SoundCloud. -->
-          <div v-if="link" class="sc-halves">
-            <div class="sc-status">
-              <dl class="ep-kv">
-                <div v-if="scFileLong">
-                  <dt>File</dt>
-                  <dd>{{ scFileLong }}</dd>
-                </div>
-                <div v-if="uploadedText || stale">
-                  <dt :id="`${rowId('soundcloud')}-uploaded`">Uploaded</dt>
-                  <dd class="sc-line">
-                    {{ uploadedText }}
-                    <template v-if="stale">
-                      <span class="sc-warn">Older file</span>
-                      <button
-                        type="button"
-                        class="sc-small"
-                        :aria-describedby="`${rowId('soundcloud')}-uploaded`"
-                        :disabled="sending || switching || soundcloudOff"
-                        @click="sendToSoundCloud"
-                      >
-                        {{ sending ? 'Uploading…' : 'Re-upload' }}
-                      </button>
-                    </template>
-                  </dd>
+          <!-- One column: the track as it is on SoundCloud, its cover on top. -->
+          <div v-if="link" class="sc-col">
+            <p class="sc-meta">
+              <span>{{ scMeta }}</span>
+              <template v-if="stale">
+                <span class="sc-warn">Older file</span>
+                <button
+                  type="button"
+                  class="sc-small"
+                  :disabled="sending || switching || editing || soundcloudOff"
+                  @click="sendToSoundCloud"
+                >
+                  {{ sending ? 'Uploading…' : 'Re-upload' }}
+                </button>
+              </template>
+            </p>
+            <div class="sc-art">
+              <img
+                v-if="art"
+                class="sc-cover"
+                :src="art"
+                :srcset="artSrcset"
+                sizes="200px"
+                alt="Track cover"
+              />
+              <span v-else class="sc-cover none" aria-hidden="true">
+                <EpisodeIcon name="cloud" :size="40" />
+              </span>
+              <template v-if="editing">
+                <button
+                  type="button"
+                  class="sc-small sc-replace"
+                  :disabled="savingText || switching"
+                  @click="artInput?.click()"
+                >
+                  Replace image
+                </button>
+                <input
+                  ref="artInput"
+                  type="file"
+                  class="rec-file"
+                  accept="image/png,image/jpeg"
+                  aria-label="Track cover"
+                  @change="pickArt"
+                />
+              </template>
+            </div>
+            <template v-if="!editing">
+              <p v-if="trackState !== 'ok' || !track" class="sc-note">
+                {{ trackState === 'loading' ? 'Loading the track…' : 'No preview right now.' }}
+              </p>
+              <dl v-else class="sc-fields">
+                <div>
+                  <dt>Title</dt>
+                  <dd>{{ track.title || 'None' }}</dd>
                 </div>
                 <div>
-                  <dt :id="`${rowId('soundcloud')}-privacy`">Privacy</dt>
-                  <dd class="sc-line">
-                    <template v-if="!editingPrivacy">
-                      <span :class="['rec-vis', isPublic ? 'pub' : 'priv']">{{
-                        isPublic ? 'Public' : 'Private'
-                      }}</span>
-                      <button
-                        type="button"
-                        class="sc-small"
-                        :aria-describedby="`${rowId('soundcloud')}-privacy`"
-                        :disabled="sending || soundcloudOff"
-                        @click="editPrivacy"
-                      >
-                        Edit
-                      </button>
-                    </template>
-                    <template v-else>
-                      <span
-                        class="rec-seg"
-                        role="group"
-                        :aria-labelledby="`${rowId('soundcloud')}-privacy`"
-                      >
-                        <button
-                          type="button"
-                          :aria-pressed="!draftPublic"
-                          :disabled="switching"
-                          @click="draftPublic = false"
-                        >
-                          Private
-                        </button>
-                        <button
-                          type="button"
-                          :aria-pressed="draftPublic"
-                          :disabled="switching"
-                          @click="draftPublic = true"
-                        >
-                          Public
-                        </button>
-                      </span>
-                      <button
-                        type="button"
-                        class="sc-small save"
-                        :disabled="switching || soundcloudOff"
-                        @click="savePrivacy"
-                      >
-                        {{ switching ? 'Saving…' : 'Save' }}
-                      </button>
-                    </template>
+                  <dt>Genre</dt>
+                  <dd :class="{ none: !track.genre }">{{ track.genre || 'None' }}</dd>
+                </div>
+                <div>
+                  <dt>Additional tags</dt>
+                  <dd :class="{ none: !tagsLine }">{{ tagsLine || 'None' }}</dd>
+                </div>
+                <div>
+                  <dt>Description</dt>
+                  <dd :class="['sc-desc', { none: !track.description }]">
+                    {{ track.description || 'None' }}
                   </dd>
                 </div>
               </dl>
-              <p v-if="stale" class="rec-help warn">
-                Re-upload makes a new private track and deletes the old one.
-              </p>
-              <p class="rec-help">
-                {{
-                  (editingPrivacy ? draftPublic : isPublic)
-                    ? 'Everyone can listen. The post-announcement goes out at its time.'
-                    : 'Only people with the secret link can listen.'
-                }}
-              </p>
+            </template>
+            <template v-else-if="track">
+              <label class="sc-field">
+                <span class="label">Title</span>
+                <input
+                  v-model="draftTitle"
+                  class="sc-input"
+                  type="text"
+                  required
+                  :disabled="savingText || switching"
+                />
+              </label>
+              <label class="sc-field">
+                <span class="label">Genre</span>
+                <input
+                  v-model="draftGenre"
+                  class="sc-input"
+                  type="text"
+                  :disabled="savingText || switching"
+                />
+              </label>
+              <label class="sc-field">
+                <span class="label">Additional tags</span>
+                <input
+                  v-model="draftTags"
+                  class="sc-input"
+                  type="text"
+                  :disabled="savingText || switching"
+                />
+                <span class="sc-hint"
+                  >Separate tags with spaces. Put a tag with spaces in quotes.</span
+                >
+              </label>
+              <label class="sc-field">
+                <span class="label">Description</span>
+                <textarea
+                  v-model="draftDescription"
+                  class="sc-input"
+                  rows="6"
+                  :disabled="savingText || switching"
+                ></textarea>
+              </label>
+            </template>
+            <!-- The same small switch read only and in edit mode; only edit mode can click it. -->
+            <div class="sc-field">
+              <span :id="`${rowId('soundcloud')}-privacy`" class="sc-sub">Privacy</span>
+              <span
+                class="sc-priv"
+                role="group"
+                :aria-labelledby="`${rowId('soundcloud')}-privacy`"
+              >
+                <button
+                  type="button"
+                  :class="['priv', { on: !shownPublic }]"
+                  :aria-pressed="!shownPublic"
+                  :disabled="!editing || savingText || switching"
+                  @click="draftPublic = false"
+                >
+                  Private
+                </button>
+                <button
+                  type="button"
+                  :class="['pub', { on: shownPublic }]"
+                  :aria-pressed="shownPublic"
+                  :disabled="!editing || savingText || switching"
+                  @click="draftPublic = true"
+                >
+                  Public
+                </button>
+              </span>
             </div>
-            <SoundCloudPreview :show-id="show.id" :link="link" />
+            <div v-if="!editing" class="sc-acts">
+              <button
+                type="button"
+                class="sc-small"
+                :disabled="sending || soundcloudOff"
+                @click="startEdit"
+              >
+                Edit
+              </button>
+              <a :href="link" target="_blank" rel="noopener" class="sc-link">Open on SoundCloud</a>
+            </div>
+            <p v-if="stale" class="rec-help warn">
+              Re-upload makes a new private track and deletes the old one.
+            </p>
+            <p class="rec-help">
+              {{
+                shownPublic
+                  ? 'Everyone can listen. The post-announcement goes out at its time.'
+                  : 'Only people with the secret link can listen.'
+              }}
+            </p>
+            <ImageCropDialog ref="cropDialog" title="Crop cover" />
           </div>
           <p v-else class="rec-help">
             {{
@@ -687,7 +910,18 @@ async function publish() {
             }}
           </p>
           <div class="rec-foot">
-            <BaseButton variant="secondary" :disabled="!link" @click="chosen = 'instagram'"
+            <span v-if="editing" class="sc-save">
+              <BaseButton variant="ghost" :disabled="savingText || switching" @click="cancelEdit"
+                >Cancel</BaseButton
+              >
+              <BaseButton
+                :loading="savingText || switching"
+                :disabled="soundcloudOff || (!!track && !draftTitle.trim())"
+                @click="saveEdit"
+                >Save</BaseButton
+              >
+            </span>
+            <BaseButton v-else variant="secondary" :disabled="!link" @click="chosen = 'instagram'"
               >Continue</BaseButton
             >
           </div>
@@ -876,7 +1110,7 @@ async function publish() {
 }
 
 .rec-toggle:focus-visible,
-.rec-seg button:focus-visible {
+.sc-priv button:focus-visible {
   outline: 2px solid var(--color-primary);
   outline-offset: 2px;
 }
@@ -1074,66 +1308,193 @@ async function publish() {
   margin-left: auto;
 }
 
-.rec-seg {
-  display: flex;
+/* Privacy: a small, light switch; the picked side tinted orange or green. */
+.sc-priv {
+  display: inline-flex;
+  align-self: flex-start;
+  padding: 2px;
+  border: 1px solid #34344c;
+  border-radius: 999px;
 }
 
-.rec-seg button {
-  min-width: 104px;
-  min-height: 44px;
-  padding: 0 14px;
-  border: 1px solid #34344c;
+.sc-priv button {
+  min-height: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
   background: transparent;
-  color: #c4c4d4;
-  font: 700 12px var(--font-family);
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
+  color: #8a8aa3;
+  font: 600 13px var(--font-ui);
   cursor: pointer;
 }
 
-.rec-seg button:first-child {
-  border-radius: 8px 0 0 8px;
+.sc-priv button.priv.on {
+  background: #3b2410;
+  color: #fb923c;
 }
 
-.rec-seg button:last-child {
-  border-left: 0;
-  border-radius: 0 8px 8px 0;
+.sc-priv button.pub.on {
+  background: #183b18;
+  color: #4ade80;
 }
 
-.rec-seg button[aria-pressed='true'] {
-  border-color: var(--color-primary);
-  background: var(--color-primary);
-  color: #000;
-}
-
-.rec-seg button:disabled {
-  opacity: 0.4;
+/* Read only it shows the privacy, it cannot be clicked. */
+.sc-priv button:disabled {
   cursor: default;
+}
+
+.sc-priv button:hover:not(:disabled):not(.on) {
+  color: #e4e4ee;
 }
 
 .rec-detail.sc {
   align-items: stretch;
 }
 
-.sc-halves {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px 28px;
-  align-items: start;
-}
-
-.sc-status {
+.sc-col {
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
   gap: 12px;
-  min-width: 0;
+  max-width: 640px;
 }
 
-.sc-line {
+/* Uploaded and file: small and grey, at the top. */
+.sc-meta {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px 10px;
+  gap: 4px 10px;
+  margin: 0;
+  font-size: 12px;
+  color: #8a8aa3;
+}
+
+/* Read only: each value under a small heading, like the fields of edit mode. */
+.sc-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin: 0;
+}
+
+.sc-fields > div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.sc-fields dt,
+.sc-field .label,
+.sc-sub {
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
+.sc-fields dd {
+  margin: 0;
+  font-size: 15px;
+  color: #fff;
+  overflow-wrap: anywhere;
+}
+
+.sc-fields dd.none {
+  color: #6f6f88;
+}
+
+/* The description keeps its line breaks. */
+.sc-fields dd.sc-desc {
+  line-height: 1.5;
+  white-space: pre-line;
+}
+
+.sc-hint {
+  font-size: 12px;
+  color: #8a8aa3;
+}
+
+.sc-note {
+  margin: 0;
+  font-size: 14px;
+  color: #a8a8bc;
+}
+
+.sc-acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+
+.sc-link {
+  color: var(--color-primary);
+  font-size: 14px;
+}
+
+.sc-link:hover {
+  color: #fff;
+}
+
+.sc-link:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.sc-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-self: stretch;
+}
+
+.sc-input {
+  width: 100%;
+  min-height: 44px;
+  padding: var(--spacing-sm) var(--spacing-md);
+  border: 1px solid #34344c;
+  border-radius: var(--radius-lg);
+  background: #06060f;
+  color: var(--color-text);
+  font: 15px var(--font-ui);
+}
+
+textarea.sc-input {
+  resize: vertical;
+  line-height: 1.4;
+}
+
+.sc-art {
+  position: relative;
+}
+
+.sc-cover {
+  display: block;
+  width: 200px;
+  aspect-ratio: 1;
+  border-radius: 10px;
+  object-fit: cover;
+}
+
+/* Replace image sits on the cover, like on soundcloud.com. */
+.sc-replace {
+  position: absolute;
+  bottom: 10px;
+  left: 10px;
+  background: rgb(0 0 0 / 75%);
+  color: #fff;
+}
+
+.sc-save {
+  display: flex;
+  gap: 10px;
+}
+
+.sc-cover.none {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #151530;
+  color: #ff8a3d;
 }
 
 .sc-warn {
@@ -1142,7 +1503,7 @@ async function publish() {
   color: #fcd34d;
 }
 
-/* Re-upload, Edit and Save: small, next to the value they act on. */
+/* Re-upload and Edit: small, next to what they act on. */
 .sc-small {
   min-height: 28px;
   padding: 0 10px;
@@ -1161,12 +1522,6 @@ async function publish() {
   color: #fff;
 }
 
-.sc-small.save {
-  border-color: var(--color-primary);
-  background: var(--color-primary);
-  color: #000;
-}
-
 .sc-small:disabled {
   opacity: 0.4;
   cursor: default;
@@ -1179,12 +1534,6 @@ async function publish() {
 
 .rec-help.warn {
   color: #fcd34d;
-}
-
-@media (max-width: 760px) {
-  .sc-halves {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 
 @media (max-width: 640px) {

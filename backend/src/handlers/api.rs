@@ -5240,6 +5240,61 @@ pub async fn api_soundcloud_track(
         .ok_or_else(|| AppError::NotFound("The show has no SoundCloud track".to_string()))
 }
 
+/// PUT /api/shows/:id/soundcloud/track
+/// Change title, genre, tags and description of the show's track on SoundCloud.
+pub async fn api_update_soundcloud_track(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<i64>,
+    headers: HeaderMap,
+    Json(req): Json<crate::soundcloud::TrackDetails>,
+) -> Result<impl IntoResponse> {
+    require_show_editor(&state, &headers, id).await?;
+    if !crate::soundcloud::is_configured(&state) {
+        return Err(AppError::BadRequest(
+            "SoundCloud is not configured".to_string(),
+        ));
+    }
+    crate::soundcloud::set_track_details(&state, id, &req).await?;
+    Ok(Json(serde_json::json!({ "success": true })))
+}
+
+/// POST /api/shows/:id/soundcloud/artwork
+/// Replace the cover of the show's SoundCloud track (field `file`, PNG or JPEG).
+pub async fn api_soundcloud_artwork(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<i64>,
+    headers: HeaderMap,
+    mut multipart: axum::extract::Multipart,
+) -> Result<impl IntoResponse> {
+    require_show_editor(&state, &headers, id).await?;
+    if !crate::soundcloud::is_configured(&state) {
+        return Err(AppError::BadRequest(
+            "SoundCloud is not configured".to_string(),
+        ));
+    }
+    while let Some(field) = multipart
+        .next_field()
+        .await
+        .map_err(|e| AppError::BadRequest(format!("Failed to read multipart field: {}", e)))?
+    {
+        if field.name() != Some("file") {
+            continue;
+        }
+        let content_type = field.content_type().unwrap_or("").to_string();
+        let bytes = field
+            .bytes()
+            .await
+            .map_err(|e| AppError::BadRequest(format!("Failed to read file: {}", e)))?
+            .to_vec();
+        let artwork_url =
+            crate::soundcloud::set_track_artwork(&state, id, bytes, &content_type).await?;
+        return Ok(Json(
+            serde_json::json!({ "success": true, "artwork_url": artwork_url }),
+        ));
+    }
+    Err(AppError::BadRequest("No file provided".to_string()))
+}
+
 /// POST /api/soundcloud/disconnect
 /// Clear the stored SoundCloud OAuth token, forcing re-authorization.
 pub async fn api_soundcloud_disconnect(

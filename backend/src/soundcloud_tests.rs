@@ -172,7 +172,8 @@ async fn fake_request(
         // A track as its owner sees it: with the secret token, public or not.
         ("PUT", ["tracks", id]) => Json(json!({
             "id": id.parse::<i64>().unwrap(), "sharing": body["track"]["sharing"],
-            "permalink_url": format!("https://soundcloud.com/radio-moafunk/t{id}"), "secret_token": SECRET
+            "permalink_url": format!("https://soundcloud.com/radio-moafunk/t{id}"), "secret_token": SECRET,
+            "artwork_url": format!("https://i1.sndcdn.com/artworks-{id}-new-large.jpg")
         }))
         .into_response(),
         ("GET", ["tracks", id]) => {
@@ -186,6 +187,7 @@ async fn fake_request(
                 "id": id, "sharing": sharing,
                 "permalink_url": format!("https://soundcloud.com/radio-moafunk/t{id}"), "secret_token": SECRET,
                 "title": format!("Track {id}"), "description": "Bio\nLinks",
+                "genre": "House", "tag_list": "moafunk radio \"deep house\"",
                 "artwork_url": format!("https://i1.sndcdn.com/artworks-{id}-large.jpg")
             }))
             .into_response()
@@ -1312,7 +1314,7 @@ async fn upload_errors() {
 async fn reupload_deletes_the_old_track_first() {
     let (state, _temp, fake, r2) = setup(json!({})).await;
     let id = show_with_recording(&state, &r2).await;
-    sqlx::query("UPDATE shows SET soundcloud_track_id = '111', soundcloud_public = 1 WHERE id = ?")
+    sqlx::query("UPDATE shows SET soundcloud_track_id = '111', soundcloud_public = 1, soundcloud_details_saved_at = datetime('now') WHERE id = ?")
         .bind(id)
         .execute(&state.db)
         .await
@@ -1320,6 +1322,8 @@ async fn reupload_deletes_the_old_track_first() {
     *fake.permalink.lock().unwrap() = None;
 
     upload_track(&state, id).await.unwrap();
+    // A new track: the host checks its details again.
+    assert!(!track_preview(&state, id).await.unwrap().unwrap().saved);
     let routes = fake.routes();
     assert_eq!(&routes[..2], &["DELETE /tracks/111", "POST /tracks"]);
     let stored = show(&state, id).await;
@@ -1466,6 +1470,108 @@ async fn privacy_toggle_updates_the_track() {
     assert_eq!(show(&state, id).await.soundcloud_public, Some(true));
 }
 
+/// Edit mode on the Recording tab: title, description, genre and tags go to
+/// the track, and the track counts as saved.
+#[tokio::test]
+async fn track_details_go_to_soundcloud_and_count_as_saved() {
+    let (state, _temp, fake, _r2) = setup(json!({})).await;
+    let id = add_show(&state, "Late Night", None).await;
+    let details = |title: &str| TrackDetails {
+        title: title.to_string(),
+        description: "Line 1\nLine 2\n\n".to_string(),
+        genre: " House ".to_string(),
+        tag_list: "moafunk \"deep house\" ".to_string(),
+    };
+    let err = set_track_details(&state, id, &details("New"))
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("has not been uploaded"), "{err}");
+
+    sqlx::query("UPDATE shows SET soundcloud_track_id = '555' WHERE id = ?")
+        .bind(id)
+        .execute(&state.db)
+        .await
+        .unwrap();
+    let err = set_track_details(&state, id, &details("  "))
+        .await
+        .unwrap_err();
+    assert!(matches!(err, AppError::BadRequest(_)), "{err}");
+    assert!(!fake.routes().contains(&"PUT /tracks/555".to_string()));
+    assert!(!track_preview(&state, id).await.unwrap().unwrap().saved);
+
+    set_track_details(&state, id, &details("  Late Night #2  "))
+        .await
+        .unwrap();
+    assert_eq!(
+        fake.call("PUT /tracks/555").body,
+        json!({"track": {
+            "title": "Late Night #2",
+            "description": "Line 1\nLine 2",
+            "genre": "House",
+            "tag_list": "moafunk \"deep house\""
+        }})
+    );
+    assert!(track_preview(&state, id).await.unwrap().unwrap().saved);
+
+    // Refused: an error, and nothing else changes.
+    sqlx::query("UPDATE shows SET soundcloud_details_saved_at = NULL WHERE id = ?")
+        .bind(id)
+        .execute(&state.db)
+        .await
+        .unwrap();
+    fake.fail("PUT /tracks/555", 422);
+    let err = set_track_details(&state, id, &details("Late Night"))
+        .await
+        .unwrap_err();
+    assert!(matches!(err, AppError::ServiceUnavailable(_)), "{err}");
+    assert!(err.to_string().contains("422"), "{err}");
+    assert!(!track_preview(&state, id).await.unwrap().unwrap().saved);
+}
+
+/// Replace image on the Recording tab: only the track's cover changes.
+#[tokio::test]
+async fn track_artwork_goes_to_soundcloud() {
+    let (state, _temp, fake, _r2) = setup(json!({})).await;
+    let id = add_show(&state, "Late Night", None).await;
+    let err = set_track_artwork(&state, id, vec![1, 2, 3], "image/png")
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("has not been uploaded"), "{err}");
+
+    sqlx::query("UPDATE shows SET soundcloud_track_id = '555' WHERE id = ?")
+        .bind(id)
+        .execute(&state.db)
+        .await
+        .unwrap();
+    let err = set_track_artwork(&state, id, vec![1, 2, 3], "image/gif")
+        .await
+        .unwrap_err();
+    assert!(matches!(err, AppError::BadRequest(_)), "{err}");
+    let err = set_track_artwork(&state, id, vec![], "image/jpeg")
+        .await
+        .unwrap_err();
+    assert!(matches!(err, AppError::BadRequest(_)), "{err}");
+    assert!(!fake.routes().contains(&"PUT /tracks/555".to_string()));
+
+    let artwork = set_track_artwork(&state, id, vec![1, 2, 3], "image/jpeg")
+        .await
+        .unwrap();
+    assert_eq!(
+        artwork.as_deref(),
+        Some("https://i1.sndcdn.com/artworks-555-new-t500x500.jpg")
+    );
+    assert_eq!(
+        fake.call("PUT /tracks/555").body,
+        json!({"track[artwork_data]": {"file": "cover.jpg", "len": 3}})
+    );
+
+    fake.fail("PUT /tracks/555", 403);
+    let err = set_track_artwork(&state, id, vec![1], "image/png")
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("403"), "{err}");
+}
+
 /// The preview shows the track as SoundCloud has it: the big cover and the
 /// link that opens it.
 #[tokio::test]
@@ -1482,6 +1588,12 @@ async fn track_preview_reads_the_track_from_soundcloud() {
     let preview = track_preview(&state, id).await.unwrap().unwrap();
     assert_eq!(preview.title.as_deref(), Some("Track 555"));
     assert_eq!(preview.description.as_deref(), Some("Bio\nLinks"));
+    assert_eq!(preview.genre.as_deref(), Some("House"));
+    assert_eq!(
+        preview.tag_list.as_deref(),
+        Some("moafunk radio \"deep house\"")
+    );
+    assert!(!preview.saved);
     assert_eq!(
         preview.artwork_url.as_deref(),
         Some("https://i1.sndcdn.com/artworks-555-t500x500.jpg")
@@ -1621,6 +1733,8 @@ fn link_drops_the_query_and_adds_the_token_once() {
         secret_token: token.map(str::to_string),
         title: None,
         description: None,
+        genre: None,
+        tag_list: None,
         artwork_url: None,
     };
     let secret = "https://soundcloud.com/moafunk-test/e2e/s-Ab1";
@@ -1740,6 +1854,20 @@ async fn turned_off_refuses_every_write() {
     );
     assert!(matches!(
         set_track_privacy(&state, id, true).await,
+        Err(AppError::ServiceUnavailable(_))
+    ));
+    let details = TrackDetails {
+        title: "Title".to_string(),
+        description: String::new(),
+        genre: String::new(),
+        tag_list: String::new(),
+    };
+    assert!(matches!(
+        set_track_details(&state, id, &details).await,
+        Err(AppError::ServiceUnavailable(_))
+    ));
+    assert!(matches!(
+        set_track_artwork(&state, id, vec![1], "image/png").await,
         Err(AppError::ServiceUnavailable(_))
     ));
     auto_upload_on_finalize(&state, id).await;

@@ -52,6 +52,9 @@ pub struct SoundCloudTrack {
     pub secret_token: Option<String>,
     pub title: Option<String>,
     pub description: Option<String>,
+    pub genre: Option<String>,
+    /// Tags separated by spaces, a tag with spaces in double quotes.
+    pub tag_list: Option<String>,
     /// The small (100 px) cover; `track_preview` asks for the 500 px one.
     pub artwork_url: Option<String>,
 }
@@ -549,7 +552,7 @@ pub async fn upload_track(state: &Arc<AppState>, show_id: i64) -> Result<SoundCl
     // Store in database, with the file the track was made from.
     sqlx::query(
         "UPDATE shows SET soundcloud_track_id = ?, soundcloud_url = ?, soundcloud_uploaded_at = datetime('now'), soundcloud_public = 0, \
-             soundcloud_source = ?, soundcloud_source_key = ?, soundcloud_edited = ? WHERE id = ?"
+             soundcloud_source = ?, soundcloud_source_key = ?, soundcloud_edited = ?, soundcloud_details_saved_at = NULL WHERE id = ?"
     )
     .bind(&track_id)
     .bind(&track_url)
@@ -1149,21 +1152,26 @@ pub async fn sync_public_tracks(state: &Arc<AppState>) -> Result<Vec<i64>> {
 pub struct TrackPreview {
     pub title: Option<String>,
     pub description: Option<String>,
+    pub genre: Option<String>,
+    pub tag_list: Option<String>,
     pub artwork_url: Option<String>,
     pub link: Option<String>,
     pub public: bool,
+    /// The host saved the details of this track once (edit mode on the
+    /// Recording tab). A new upload clears it.
+    pub saved: bool,
 }
 
 /// Read the show's track from SoundCloud. `None` when the show has no track.
 pub async fn track_preview(state: &Arc<AppState>, show_id: i64) -> Result<Option<TrackPreview>> {
     ensure_enabled(state).await?;
-    let track_id: Option<String> =
-        sqlx::query_scalar("SELECT soundcloud_track_id FROM shows WHERE id = ?")
-            .bind(show_id)
-            .fetch_optional(&state.db)
-            .await?
-            .flatten();
-    let Some(track_id) = track_id else {
+    let row: Option<(Option<String>, Option<String>)> = sqlx::query_as(
+        "SELECT soundcloud_track_id, soundcloud_details_saved_at FROM shows WHERE id = ?",
+    )
+    .bind(show_id)
+    .fetch_optional(&state.db)
+    .await?;
+    let Some((Some(track_id), saved_at)) = row else {
         return Ok(None);
     };
     let access_token = get_access_token(state).await?;
@@ -1178,6 +1186,9 @@ pub async fn track_preview(state: &Arc<AppState>, show_id: i64) -> Result<Option
             .map(|url| url.replace("-large.", "-t500x500.")),
         title: track.title,
         description: track.description,
+        genre: track.genre,
+        tag_list: track.tag_list,
+        saved: saved_at.is_some(),
     }))
 }
 
@@ -1330,6 +1341,127 @@ pub async fn set_track_privacy(
         track_url: link,
         error: None,
     })
+}
+
+/// What the host can change about the show's track (edit mode on the
+/// Recording tab). SoundCloud's API has no caption.
+#[derive(Debug, Deserialize)]
+pub struct TrackDetails {
+    pub title: String,
+    pub description: String,
+    pub genre: String,
+    /// Tags separated by spaces, a tag with spaces in double quotes.
+    pub tag_list: String,
+}
+
+/// Change the details of the show's track on SoundCloud and mark them saved.
+/// A re-upload makes a new track with the details built again.
+pub async fn set_track_details(
+    state: &Arc<AppState>,
+    show_id: i64,
+    details: &TrackDetails,
+) -> Result<()> {
+    ensure_enabled(state).await?;
+    let title = details.title.trim();
+    if title.is_empty() {
+        return Err(AppError::BadRequest(
+            "The title must not be empty.".to_string(),
+        ));
+    }
+    let track_id = stored_track_id(state, show_id).await?;
+    let access_token = get_access_token(state).await?;
+    let request = reqwest::Client::new()
+        .put(format!("{}/tracks/{}", api_base(), track_id))
+        .header("Authorization", format!("OAuth {}", access_token))
+        .json(&serde_json::json!({
+            "track": {
+                "title": title,
+                "description": details.description.trim_end(),
+                "genre": details.genre.trim(),
+                "tag_list": details.tag_list.trim(),
+            }
+        }));
+    send_track_change(request, show_id, &track_id).await?;
+    sqlx::query("UPDATE shows SET soundcloud_details_saved_at = datetime('now') WHERE id = ?")
+        .bind(show_id)
+        .execute(&state.db)
+        .await?;
+    tracing::info!(show_id, track_id, "SoundCloud track details updated");
+    Ok(())
+}
+
+/// Replace the cover of the show's track on SoundCloud. Only the track's
+/// cover changes; the episode image stays. Returns the new 500 px cover.
+pub async fn set_track_artwork(
+    state: &Arc<AppState>,
+    show_id: i64,
+    bytes: Vec<u8>,
+    content_type: &str,
+) -> Result<Option<String>> {
+    ensure_enabled(state).await?;
+    let file_name = match content_type {
+        "image/png" => "cover.png",
+        "image/jpeg" => "cover.jpg",
+        _ => {
+            return Err(AppError::BadRequest(
+                "The cover must be a PNG or JPEG.".to_string(),
+            ))
+        }
+    };
+    if bytes.is_empty() {
+        return Err(AppError::BadRequest("The cover is empty.".to_string()));
+    }
+    let track_id = stored_track_id(state, show_id).await?;
+    let access_token = get_access_token(state).await?;
+    let part = reqwest::multipart::Part::bytes(bytes)
+        .file_name(file_name)
+        .mime_str(content_type)
+        .map_err(|e| AppError::Internal(format!("Failed to set artwork MIME type: {e}")))?;
+    let request = reqwest::Client::new()
+        .put(format!("{}/tracks/{}", api_base(), track_id))
+        .header("Authorization", format!("OAuth {}", access_token))
+        .multipart(reqwest::multipart::Form::new().part("track[artwork_data]", part));
+    let resp = send_track_change(request, show_id, &track_id).await?;
+    tracing::info!(show_id, track_id, "SoundCloud track cover replaced");
+    Ok(resp
+        .json::<SoundCloudTrack>()
+        .await
+        .ok()
+        .and_then(|t| t.artwork_url)
+        .map(|url| url.replace("-large.", "-t500x500.")))
+}
+
+/// The show's SoundCloud track id; an error without a track.
+async fn stored_track_id(state: &Arc<AppState>, show_id: i64) -> Result<String> {
+    let track_id: Option<String> =
+        sqlx::query_scalar("SELECT soundcloud_track_id FROM shows WHERE id = ?")
+            .bind(show_id)
+            .fetch_optional(&state.db)
+            .await?
+            .flatten();
+    track_id
+        .ok_or_else(|| AppError::BadRequest("Show has not been uploaded to SoundCloud".to_string()))
+}
+
+/// Send a `PUT /tracks/:id`; a refusal is logged and becomes an error.
+async fn send_track_change(
+    request: reqwest::RequestBuilder,
+    show_id: i64,
+    track_id: &str,
+) -> Result<reqwest::Response> {
+    let resp = request
+        .send()
+        .await
+        .map_err(|e| AppError::ServiceUnavailable(format!("SoundCloud did not answer: {e}")))?;
+    if !resp.status().is_success() {
+        let status = resp.status();
+        let body = resp.text().await.unwrap_or_default();
+        tracing::warn!(show_id, track_id, %status, body, "SoundCloud track change refused");
+        return Err(AppError::ServiceUnavailable(format!(
+            "SoundCloud refused the change ({status})."
+        )));
+    }
+    Ok(resp)
 }
 
 // ============================================================================

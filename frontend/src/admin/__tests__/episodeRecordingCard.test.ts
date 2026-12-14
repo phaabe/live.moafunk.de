@@ -3,6 +3,9 @@ import { createApp, h, nextTick, type App } from 'vue';
 import { createMemoryHistory, createRouter, type Router } from 'vue-router';
 import type { ShowDetail } from '../api';
 import { expectFlow } from '../flow/expectFlow';
+import { stubImages } from './cropFakes';
+
+vi.mock('cropperjs', () => import('./cropFakes'));
 
 // The Recording tab (#1082, design option C): the rows File, SoundCloud and
 // Instagram, one open at a time. File has two tabs, Show recording and Own file,
@@ -51,10 +54,13 @@ const READY = { state: 'ok', text: 'Recording ready · 2:00:00' } as const;
 /** The track as SoundCloud has it: the preview. */
 const TRACK = {
   title: 'Brunchtime #31 · 25.10.2026',
-  description: 'Lena plays house.\nInstagram: @lena',
-  artwork_url: 'https://i1.sndcdn.com/artworks-555-t500x500.jpg',
+  description: 'Brunchtime with lena. Sunday tunes from the moafunk studio.',
+  genre: 'House',
+  tag_list: 'moafunk radio live',
+  artwork_url: 'https://i1.sndcdn.com/artworks-555-t500x500.jpg' as string | null,
   link: 'https://soundcloud.com/radio-moafunk/brunchtime-31',
   public: false,
+  saved: true,
 };
 
 let app: App | null = null;
@@ -63,11 +69,13 @@ let router: Router;
 let requests: { url: string; method: string; body: unknown }[];
 let snippets: typeof SNIPPETS;
 let trackError: boolean;
+let track: typeof TRACK;
 
 beforeEach(() => {
   requests = [];
   snippets = structuredClone(SNIPPETS);
   trackError = false;
+  track = { ...TRACK };
   // jsdom has no media playback.
   vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
   vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {});
@@ -75,7 +83,12 @@ beforeEach(() => {
     'fetch',
     vi.fn(async (url: string, options?: RequestInit) => {
       const method = options?.method ?? 'GET';
-      const body = typeof options?.body === 'string' ? JSON.parse(options.body) : undefined;
+      const body =
+        typeof options?.body === 'string'
+          ? JSON.parse(options.body)
+          : options?.body instanceof FormData
+            ? Object.fromEntries(options.body)
+            : undefined;
       requests.push({ url, method, body });
       if (url === '/api/shows/42/recording/edit')
         return Response.json({
@@ -94,8 +107,17 @@ beforeEach(() => {
       if (url === '/api/shows/42/recording/source' && method === 'PUT') return Response.json(body);
       if (url === '/api/shows/42/soundcloud/track') {
         if (trackError) return new Response('SoundCloud did not answer.', { status: 503 });
-        return Response.json(TRACK);
+        if (method === 'PUT') {
+          track = { ...track, ...(body as object), saved: true };
+          return Response.json({ success: true });
+        }
+        return Response.json(track);
       }
+      if (url === '/api/shows/42/soundcloud/artwork' && method === 'POST')
+        return Response.json({
+          success: true,
+          artwork_url: 'https://i1.sndcdn.com/artworks-555-new-t500x500.jpg',
+        });
       if (url === '/api/shows/42/recording/snippets' && method === 'PUT') {
         snippets = (body as { snippets: typeof SNIPPETS }).snippets;
         return Response.json({ edit: EDIT, snippets });
@@ -202,6 +224,7 @@ describe('Recording tab · flow', () => {
     expect(openRows()).toEqual(['SoundCloud']);
     // The waveform is in the File row.
     expect(button('Play')).toBeUndefined();
+    await vi.waitFor(() => expect(root.querySelector('.sc-fields dt')?.textContent).toBe('Title'));
     await expectFlow('episode-recording', root);
   });
 
@@ -221,6 +244,14 @@ describe('Recording tab · flow', () => {
     expect(fileTab()).toBe('Own file');
     expect(text()).toContain('Drop an MP3 or WAV here');
     await expectFlow('episode-recording-own', root);
+  });
+
+  it('matches the flow in SoundCloud edit mode', async () => {
+    await mount();
+    await vi.waitFor(() => expect(root.querySelector('.sc-fields dt')?.textContent).toBe('Title'));
+    button('Edit')!.click();
+    await nextTick();
+    await expectFlow('episode-recording-sc-edit', root);
   });
 
   it('matches the flow with the Instagram row open', async () => {
@@ -440,15 +471,42 @@ describe('Recording tab · File', () => {
 });
 
 describe('Recording tab · SoundCloud', () => {
-  /** A status line of the open SoundCloud row, without its small buttons. */
-  const status = (name: string) => {
-    const row = [...root.querySelectorAll('.sc-status dl > div')].find(
-      (d) => d.querySelector('dt')?.textContent?.trim() === name
-    );
-    const dd = row?.querySelector('dd')?.cloneNode(true) as HTMLElement | undefined;
-    dd?.querySelectorAll('button').forEach((b) => b.remove());
-    return dd?.textContent?.replace(/\s+/g, ' ').trim();
+  /** The small meta line at the top left of the open SoundCloud row, without its buttons. */
+  const meta = () => {
+    const p = root.querySelector('.sc-meta')?.cloneNode(true) as HTMLElement | undefined;
+    p?.querySelectorAll('button').forEach((b) => b.remove());
+    return p?.textContent?.replace(/\s+/g, ' ').trim();
   };
+  /** Read only: the values under their small headings. */
+  const values = () =>
+    Object.fromEntries(
+      [...root.querySelectorAll('.sc-fields > div')].map((d) => [
+        d.querySelector('dt')?.textContent?.trim(),
+        d.querySelector('dd')?.textContent?.trim(),
+      ])
+    );
+  const trackLink = () => root.querySelector('.sc-link')?.getAttribute('href');
+  /** The picked side of the privacy switch. */
+  const priv = () => root.querySelector('.sc-priv .on')?.textContent?.trim();
+  const cover = () => root.querySelector('.sc-cover')?.getAttribute('src');
+  /** The buttons at the bottom of the section. */
+  const foot = () =>
+    [...root.querySelectorAll('.rec-detail.sc > .rec-foot button')].map((b) =>
+      b.textContent?.trim()
+    );
+  const field = (name: string) =>
+    [...root.querySelectorAll('label')]
+      .find((l) => l.querySelector('.label')?.textContent?.trim() === name)
+      ?.querySelector<HTMLInputElement | HTMLTextAreaElement>('input, textarea');
+  const type = async (name: string, value: string) => {
+    const el = field(name)!;
+    el.value = value;
+    el.dispatchEvent(new Event('input'));
+    await nextTick();
+  };
+  const loaded = () => vi.waitFor(() => expect(values().Title).toBe(track.title));
+  const puts = () =>
+    requests.filter((r) => r.method === 'PUT' && r.url.endsWith('/soundcloud/track'));
   const privacy = async (choice: 'Public' | 'Private') => {
     button('Edit')!.click();
     await nextTick();
@@ -457,35 +515,143 @@ describe('Recording tab · SoundCloud', () => {
     button('Save')!.click();
   };
 
-  it('shows the status left and the track from SoundCloud right', async () => {
-    await mount();
-    expect(status('File')).toBe('Show recording, edited (1:47:40)');
-    expect(status('Uploaded')).toBe('So 25.10. · 14:20');
-    expect(status('Privacy')).toBe('Private');
+  it('shows the track read only: cover on top, details under small headings, the privacy', async () => {
+    await mount({ cover_url: 'https://r2.example/cover.png' });
+    expect(meta()).toBe('Uploaded So 25.10. · 14:20 · Show recording, edited (1:47:40)');
+    expect(text()).toContain('Loading the track…');
+    await loaded();
+    expect(values()).toEqual({
+      Title: TRACK.title,
+      Genre: 'House',
+      'Additional tags': '#moafunk #radio #live',
+      Description: TRACK.description,
+    });
+    expect(trackLink()).toBe(SHOW.soundcloud_url);
     expect(text()).not.toContain('Older file');
-    // Read only until Edit.
-    expect(button('Public')).toBeUndefined();
-    expect(text()).toContain('Only people with the secret link can listen.');
-
-    await vi.waitFor(() =>
-      expect(root.querySelector('.scp-title')?.textContent).toBe('Brunchtime #31 · 25.10.2026')
+    // The cover is SoundCloud's own, above the title.
+    expect(cover()).toBe(TRACK.artwork_url);
+    const art = root.querySelector('.sc-art')!;
+    expect(art.compareDocumentPosition(root.querySelector('.sc-fields')!)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING
     );
-    expect(root.querySelector('.scp-desc')?.textContent).toBe(TRACK.description);
-    expect(root.querySelector('.scp img')?.getAttribute('src')).toBe(TRACK.artwork_url);
-    expect(root.querySelector('.scp a')?.getAttribute('href')).toBe(SHOW.soundcloud_url);
+    // Read only until Edit: the switch shows the privacy but cannot be clicked.
+    expect(root.querySelector('.sc-col input, .sc-col textarea')).toBeNull();
+    expect(button('Replace image')).toBeUndefined();
+    expect(priv()).toBe('Private');
+    expect(button('Public')!.disabled).toBe(true);
+    expect(foot()).toEqual(['Continue']);
+    expect(text()).toContain('Only people with the secret link can listen.');
   });
 
-  it('keeps the link when SoundCloud gives no preview', async () => {
-    trackError = true;
+  it('reads empty values as None and quoted tags as one tag', async () => {
+    track = { ...TRACK, genre: '', tag_list: 'moafunk "deep house"', description: '' };
     await mount();
+    await loaded();
+    expect(values()).toMatchObject({
+      Genre: 'None',
+      'Additional tags': '#moafunk #deep house',
+      Description: 'None',
+    });
+  });
+
+  it('opens a new track in edit mode until the first Save', async () => {
+    track = { ...TRACK, saved: false };
+    await mount();
+    await vi.waitFor(() => expect(field('Title')?.value).toBe(TRACK.title));
+    expect(field('Genre')!.value).toBe('House');
+    expect(field('Additional tags')!.value).toBe('moafunk radio live');
+    expect(field('Description')!.value).toBe(TRACK.description);
+    expect(button('Private')!.getAttribute('aria-pressed')).toBe('true');
+    // The first Save sends the details even without a change.
+    button('Save')!.click();
+    await vi.waitFor(() => expect(button('Edit')).toBeTruthy());
+    expect(puts()).toHaveLength(1);
+    expect(values().Title).toBe(TRACK.title);
+    // Saved now: the next Save without a change sends nothing.
+    button('Edit')!.click();
+    await nextTick();
+    button('Save')!.click();
+    await vi.waitFor(() => expect(button('Edit')).toBeTruthy());
+    expect(puts()).toHaveLength(1);
+  });
+
+  it('keeps the link when SoundCloud gives no preview, and edits only the privacy then', async () => {
+    trackError = true;
+    await mount({ cover_url: 'https://r2.example/cover.png' });
     await vi.waitFor(() => expect(text()).toContain('No preview right now.'));
-    expect(root.querySelector('.scp img')).toBeNull();
-    expect(root.querySelector('.scp a')?.getAttribute('href')).toBe(SHOW.soundcloud_url);
+    expect(root.querySelector('.sc-fields')).toBeNull();
+    expect(priv()).toBe('Private');
+    // Without SoundCloud's answer the cover is the episode image.
+    expect(cover()).toBe('https://r2.example/cover.png');
+    expect(trackLink()).toBe(SHOW.soundcloud_url);
+    button('Edit')!.click();
+    await nextTick();
+    expect(field('Title')).toBeUndefined();
+    expect(button('Public')).toBeTruthy();
+  });
+
+  it('changes the details on Save, and Cancel drops the changes', async () => {
+    await mount();
+    await loaded();
+    button('Edit')!.click();
+    await nextTick();
+    expect(field('Title')!.value).toBe(TRACK.title);
+    // Cancel and Save take the place of Continue at the bottom of the section.
+    expect(foot()).toEqual(['Cancel', 'Save']);
+
+    await type('Title', 'Something else');
+    button('Cancel')!.click();
+    await nextTick();
+    expect(values().Title).toBe(TRACK.title);
+
+    button('Edit')!.click();
+    await nextTick();
+    expect(field('Title')!.value).toBe(TRACK.title);
+    await type('Title', '  ');
+    expect(button('Save')!.disabled).toBe(true);
+    await type('Title', ' Brunchtime #31 · with lena ');
+    await type('Genre', ' Deep House ');
+    await type('Additional tags', '#moafunk "#deep house" sunday ');
+    await type('Description', 'New text.\nLine 2\n\n');
+    button('Save')!.click();
+    await vi.waitFor(() => expect(button('Edit')).toBeTruthy());
+    expect(puts()).toEqual([
+      {
+        url: '/api/shows/42/soundcloud/track',
+        method: 'PUT',
+        body: {
+          title: 'Brunchtime #31 · with lena',
+          genre: 'Deep House',
+          tag_list: 'moafunk "deep house" sunday',
+          description: 'New text.\nLine 2',
+        },
+      },
+    ]);
+    expect(values()).toMatchObject({
+      Title: 'Brunchtime #31 · with lena',
+      Genre: 'Deep House',
+      'Additional tags': '#moafunk #deep house #sunday',
+      Description: 'New text.\nLine 2',
+    });
+    // The privacy did not change, so it was not sent.
+    expect(requests.some((r) => r.url.endsWith('/soundcloud/privacy'))).toBe(false);
+
+    // SoundCloud refuses: the error shows and edit mode stays.
+    button('Edit')!.click();
+    await nextTick();
+    await type('Title', 'Refused');
+    vi.mocked(fetch).mockImplementationOnce(
+      async () => new Response('SoundCloud refused the change (422).', { status: 503 })
+    );
+    button('Save')!.click();
+    await vi.waitFor(() => expect(root.querySelector('[role="alert"]')).toBeTruthy());
+    expect(field('Title')!.value).toBe('Refused');
   });
 
   it('switches privacy only on Save, and stays in edit mode when it fails', async () => {
     const changed = vi.fn();
     await mount({}, { onChanged: changed });
+    await loaded();
     button('Edit')!.click();
     await nextTick();
     button('Public')!.click();
@@ -499,10 +665,13 @@ describe('Recording tab · SoundCloud', () => {
     expect(requests.filter((r) => r.url.endsWith('/soundcloud/privacy'))).toEqual([
       { url: '/api/shows/42/soundcloud/privacy', method: 'POST', body: { public: true } },
     ]);
-    expect(status('Privacy')).toBe('Public');
+    expect(priv()).toBe('Public');
     expect(changed).toHaveBeenCalled();
+    // The details did not change, so they were not sent.
+    expect(puts()).toHaveLength(0);
 
     // Save without a change only leaves edit mode.
+    await loaded();
     button('Edit')!.click();
     await nextTick();
     button('Save')!.click();
@@ -520,31 +689,73 @@ describe('Recording tab · SoundCloud', () => {
     expect(text()).toContain('Public on SoundCloud');
   });
 
-  it('puts the older file and Re-upload next to Uploaded', async () => {
+  it('replaces only the SoundCloud cover, on Save after the details', async () => {
+    // jsdom has no object URLs; the preview needs one. A square picture skips the crop.
+    URL.createObjectURL = () => 'blob:art';
+    URL.revokeObjectURL = () => {};
+    stubImages();
+    await mount({ cover_url: 'https://r2.example/cover.png' });
+    await loaded();
+    button('Edit')!.click();
+    await nextTick();
+    const input = root.querySelector<HTMLInputElement>('input[aria-label="Track cover"]')!;
+    const pick = (file: File) => {
+      Object.defineProperty(input, 'files', { value: [file], configurable: true });
+      input.dispatchEvent(new Event('change'));
+    };
+    pick(new File(['gif'], 'a.gif', { type: 'image/gif' }));
+    await vi.waitFor(() => expect(text()).toContain('The cover must be a PNG or JPEG.'));
+
+    // Cancel drops the picked cover.
+    pick(new File(['jpg'], 'cover.jpg', { type: 'image/jpeg' }));
+    await vi.waitFor(() => expect(cover()).toBe('blob:art'));
+    button('Cancel')!.click();
+    await nextTick();
+    expect(cover()).toBe(TRACK.artwork_url);
+
+    button('Edit')!.click();
+    await nextTick();
+    pick(new File(['jpg'], 'cover.jpg', { type: 'image/jpeg' }));
+    await vi.waitFor(() => expect(cover()).toBe('blob:art'));
+    await type('Title', 'New title');
+    button('Public')!.click();
+    await nextTick();
+    button('Save')!.click();
+    await vi.waitFor(() => expect(button('Edit')).toBeTruthy());
+    // Details first, then the cover, then the privacy. The episode image stays.
+    const changes = requests.filter((r) => r.method !== 'GET');
+    expect(changes.map((r) => `${r.method} ${r.url}`)).toEqual([
+      'PUT /api/shows/42/soundcloud/track',
+      'POST /api/shows/42/soundcloud/artwork',
+      'POST /api/shows/42/soundcloud/privacy',
+    ]);
+    expect((changes[1].body as { file: File }).file.name).toBe('cover.jpg');
+    expect(cover()).toBe('https://i1.sndcdn.com/artworks-555-new-t500x500.jpg');
+  });
+
+  it('puts the older file and Re-upload into the meta line', async () => {
     const changed = vi.fn();
     await mount({ soundcloud_current: false }, { onChanged: changed });
-    expect(status('Uploaded')).toBe('So 25.10. · 14:20 Older file');
+    expect([...root.querySelectorAll('.sc-meta > span')].map((s) => s.textContent)).toEqual([
+      'Uploaded So 25.10. · 14:20 · Show recording, edited',
+      'Older file',
+    ]);
     expect(text()).toContain('Re-upload makes a new private track and deletes the old one.');
+    await loaded();
     button('Re-upload')!.click();
     await vi.waitFor(() => expect(changed).toHaveBeenCalled());
     expect(requests.filter((r) => r.url.endsWith('/soundcloud/upload'))).toHaveLength(1);
     expect(text()).not.toContain('Older file');
-    expect(root.querySelector('.scp a')?.getAttribute('href')).toBe(
-      'https://soundcloud.com/radio-moafunk/brunchtime-31-2/s-Secret1'
-    );
+    expect(trackLink()).toBe('https://soundcloud.com/radio-moafunk/brunchtime-31-2/s-Secret1');
 
     // The link follows the privacy: plain once public, secret again once private.
     await privacy('Public');
     await vi.waitFor(() =>
-      expect(root.querySelector('.scp a')?.getAttribute('href')).toBe(
-        'https://soundcloud.com/radio-moafunk/brunchtime-31-2'
-      )
+      expect(trackLink()).toBe('https://soundcloud.com/radio-moafunk/brunchtime-31-2')
     );
     await privacy('Private');
     await vi.waitFor(() =>
-      expect(root.querySelector('.scp a')?.getAttribute('href')).toBe(
-        'https://soundcloud.com/radio-moafunk/brunchtime-31-2/s-Secret1'
-      )
+      expect(trackLink()).toBe('https://soundcloud.com/radio-moafunk/brunchtime-31-2/s-Secret1')
     );
   });
 
@@ -568,7 +779,7 @@ describe('Recording tab · SoundCloud', () => {
     await mount({ soundcloud_url: undefined, soundcloud_uploaded_at: undefined });
     expect(openRows()).toEqual(['SoundCloud']);
     expect(button('Continue')!.disabled).toBe(true);
-    expect(root.querySelector('.scp')).toBeNull();
+    expect(root.querySelector('.sc-col')).toBeNull();
   });
 
   it('puts Upload to SoundCloud on the row before the first upload', async () => {

@@ -486,10 +486,23 @@ export interface AssignedArtist {
 export interface SoundCloudTrackPreview {
   title: string | null;
   description: string | null;
+  genre: string | null;
+  /** Tags separated by spaces, a tag with spaces in double quotes. */
+  tag_list: string | null;
   /** 500 px cover from SoundCloud's CDN. */
   artwork_url: string | null;
   link: string | null;
   public: boolean;
+  /** The host saved the details once; a new upload clears it. */
+  saved: boolean;
+}
+
+/** What the host can change about the SoundCloud track (no caption in SoundCloud's API). */
+export interface SoundCloudTrackDetails {
+  title: string;
+  description: string;
+  genre: string;
+  tag_list: string;
 }
 
 export interface ShowDetail {
@@ -855,6 +868,26 @@ export const showsApi = {
   /** The show's track as it is on SoundCloud now; 404 without a track. */
   soundCloudTrack: (showId: number) =>
     api.get<SoundCloudTrackPreview>(`/api/shows/${showId}/soundcloud/track`),
+
+  /** Replace the cover of the SoundCloud track only (PNG or JPEG). */
+  setSoundCloudArtwork: async (
+    showId: number,
+    file: File
+  ): Promise<{ success: boolean; artwork_url?: string | null }> => {
+    const form = new FormData();
+    form.append('file', file);
+    const resp = await apiFetch(`/api/shows/${showId}/soundcloud/artwork`, {
+      method: 'POST',
+      credentials: 'include',
+      body: form,
+    });
+    if (!resp.ok) throw await errorOf(resp);
+    return resp.json();
+  },
+
+  /** Change the track's title, genre, tags and description on SoundCloud. */
+  setSoundCloudTrackDetails: (showId: number, details: SoundCloudTrackDetails) =>
+    api.put<{ success: boolean }>(`/api/shows/${showId}/soundcloud/track`, details),
 
   setSoundCloudPrivacy: (showId: number, isPublic: boolean) =>
     api.post<{
