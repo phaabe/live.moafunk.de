@@ -2,7 +2,7 @@
   "format": "flow-contract",
   "version": 1,
   "flow": "moafunk",
-  "rev": 72,
+  "rev": 74,
   "screens": [
     {
       "id": "dashboard",
@@ -1318,8 +1318,8 @@
       "who": "host",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/shows/42",
-      "hash": "f932fdcc",
-      "notesHash": "54153d49",
+      "hash": "a86bdac8",
+      "notesHash": "f861e14f",
       "elements": [
         {
           "k": "back",
@@ -1336,18 +1336,10 @@
           "text": "Upcoming · Live · 12:00–14:00"
         },
         {
-          "k": "h2",
-          "text": "Next step"
-        },
-        {
-          "k": "text",
-          "text": "Test your audio in the Studio before air time."
-        },
-        {
           "k": "button",
-          "text": "Open Studio",
+          "text": "1 · Soundcheck",
           "to": "studio",
-          "primary": true
+          "primary": false
         },
         {
           "k": "button",
@@ -1516,6 +1508,12 @@
           "text": "Invited as collaborators on each post."
         },
         {
+          "k": "button",
+          "text": "Done",
+          "to": null,
+          "primary": false
+        },
+        {
           "k": "h2",
           "text": "Recording"
         }
@@ -1528,7 +1526,7 @@
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/shows/42",
       "hash": "489cd0b1",
-      "notesHash": "065c2d35",
+      "notesHash": "b15d2db3",
       "elements": [
         {
           "k": "h2",
@@ -2307,7 +2305,7 @@
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/shows/44",
       "hash": "351c9885",
-      "notesHash": "ea214c86",
+      "notesHash": "b7f731d8",
       "elements": [
         {
           "k": "back",
@@ -2531,7 +2529,7 @@
       "who": "shared",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/stream/live",
-      "hash": "7cacbc04",
+      "hash": "2f30bd60",
       "notesHash": "0680801e",
       "elements": [
         {
@@ -2602,13 +2600,13 @@
         {
           "k": "row",
           "text": "Server",
-          "meta": "Not checked yet",
+          "meta": "Not checked yet | Checks that your audio reaches the Moafunk server.",
           "to": null
         },
         {
           "k": "row",
           "text": "Return feed",
-          "meta": "Not checked yet",
+          "meta": "Not checked yet | Checks that your audio comes back from the radio stream, as listeners hear it.",
           "to": null
         },
         {
@@ -2631,7 +2629,7 @@
       "who": "shared",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/stream/live",
-      "hash": "2c8fb6f2",
+      "hash": "76cd3a96",
       "notesHash": "54b583db",
       "elements": [
         {
@@ -2702,13 +2700,13 @@
         {
           "k": "row",
           "text": "Server",
-          "meta": "Not checked yet",
+          "meta": "Not checked yet | Checks that your audio reaches the Moafunk server.",
           "to": null
         },
         {
           "k": "row",
           "text": "Return feed",
-          "meta": "Not checked yet",
+          "meta": "Not checked yet | Checks that your audio comes back from the radio stream, as listeners hear it.",
           "to": null
         },
         {
@@ -2731,7 +2729,7 @@
       "who": "shared",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/stream/live",
-      "hash": "fe757ba5",
+      "hash": "6877db77",
       "notesHash": "68027fd9",
       "elements": [
         {
@@ -2802,13 +2800,13 @@
         {
           "k": "row",
           "text": "Server",
-          "meta": "Received your audio",
+          "meta": "Received your audio | Checks that your audio reaches the Moafunk server.",
           "to": null
         },
         {
           "k": "row",
           "text": "Return feed",
-          "meta": "Your audio comes back",
+          "meta": "Your audio comes back | Checks that your audio comes back from the radio stream, as listeners hear it.",
           "to": null
         },
         {
@@ -2842,7 +2840,7 @@
       "who": "shared",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/stream/live",
-      "hash": "3497c902",
+      "hash": "245e7cb0",
       "notesHash": "eacaa2a2",
       "elements": [
         {
@@ -2913,13 +2911,13 @@
         {
           "k": "row",
           "text": "Server",
-          "meta": "Received your audio",
+          "meta": "Received your audio | Checks that your audio reaches the Moafunk server.",
           "to": null
         },
         {
           "k": "row",
           "text": "Return feed",
-          "meta": "Your audio comes back",
+          "meta": "Your audio comes back | Checks that your audio comes back from the radio stream, as listeners hear it.",
           "to": null
         },
         {

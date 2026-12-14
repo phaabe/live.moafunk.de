@@ -139,10 +139,10 @@ import { expectFlow } from '../flow/expectFlow';
 let app: App | null = null;
 let root: HTMLElement;
 
-async function mountPage(page: Component) {
+async function mountPage(page: Component, props?: Record<string, unknown>) {
   root = document.createElement('div');
   document.body.appendChild(root);
-  app = createApp(page);
+  app = createApp(page, props);
   app.component(
     'RouterLink',
     defineComponent({
@@ -239,10 +239,10 @@ afterEach(() => {
 });
 
 describe('Studio', () => {
-  async function mountStudio(at: string) {
+  async function mountStudio(at: string, props?: Record<string, unknown>) {
     vi.setSystemTime(new Date(at));
     const { default: FlowLive } = await import('../pages/flow/FlowLive.vue');
-    await mountPage(FlowLive);
+    await mountPage(FlowLive, props);
   }
 
   it('shows the soundcheck and the countdown before the start, no Go Live and no record choice', async () => {
@@ -271,6 +271,14 @@ describe('Studio', () => {
     await mountStudio('2026-11-13T15:00:00Z');
     expect(text()).toContain('Soundcheck · show starts So 15.11. · 12:00');
     // Go Live comes at the start, from the countdown.
+    expect(goLiveButton()).toBeUndefined();
+  });
+
+  it('has no countdown pill as the Soundcheck tab of the episode page (flow rev 74)', async () => {
+    await mountStudio('2026-11-13T15:00:00Z', { embedded: true });
+    expect(text()).toContain('Audio input');
+    expect(text()).not.toContain('show starts');
+    expect(root.querySelector('.countdown')).toBeNull();
     expect(goLiveButton()).toBeUndefined();
   });
 

@@ -362,7 +362,6 @@
       "items": [
         "h1: So 25.10. · Brunchtime",
         "pill: Upcoming · Live · 12:00–14:00",
-        "h2: Next step",
         "h2: Details",
         "field: Title",
         "field: Description",
@@ -441,13 +440,8 @@
     },
     {
       "screen": "episode",
-      "items": [
-        "button: 1 · Soundcheck",
-        "button: 2 · On air · in 5 days · until 12:00",
-        "button: 3 · Recording",
-        "button: 4 · Instagram"
-      ],
-      "why": "Episode icon tabs (#1052, icon draft, built on Anton's go 2026-11-22): the step strip goes. Four icon tiles (Social media, Soundcheck, Show time, Recording) act as tabs above one main card, so only the selected step's card shows; the page opens on the current step. The Studio (soundcheck and Go Live) opens inside the page as the Soundcheck tab; the live panel is the Show time tab while live. See https://github.com/phaabe/live.moafunk.de/issues/1052. Update the flow in Flow Lab, then pin the new rev. Flow rev 69 (reviewer notes, 2026-12-14) keeps the tabs, in the order Soundcheck, On air, Recording, Instagram, so the page opens on Soundcheck before the show; the flow's pre-recorded and read-only screens still show the old one-page layout."
+      "items": ["button: Instagram"],
+      "why": "Episode icon tabs (#1052, icon draft, built on Anton's go 2026-11-22): the step strip goes. Four icon tiles (Social media, Soundcheck, Show time, Recording) act as tabs above one main card, so only the selected step's card shows; the page opens on the current step. The Studio (soundcheck and Go Live) opens inside the page as the Soundcheck tab; the live panel is the Show time tab while live. See https://github.com/phaabe/live.moafunk.de/issues/1052. Update the flow in Flow Lab, then pin the new rev. Flow rev 69 (reviewer notes, 2026-12-14) keeps the tabs, in the order Soundcheck, On air, Recording, Instagram, so the page opens on Soundcheck before the show; the flow's pre-recorded and read-only screens still show the old one-page layout. Flow rev 73 (design proposal B): the three steps are one arrow bar, and Instagram is a box in the heading under Edit, a button that opens and closes the Instagram view (flow rev 74)."
     },
     {
       "screen": "episode-pre",
@@ -455,10 +449,10 @@
         "button: 1 · Soundcheck",
         "button: 2 · On air · in 7 days · until 12:00",
         "button: 3 · Recording",
-        "button: 4 · Instagram",
+        "button: Instagram",
         "button: Continue to On air"
       ],
-      "why": "Episode icon tabs (#1052, icon draft, built on Anton's go 2026-11-22): the step strip goes. Four icon tiles (Social media, Soundcheck, Show time, Recording) act as tabs above one main card, so only the selected step's card shows; the page opens on the current step. The Studio (soundcheck and Go Live) opens inside the page as the Soundcheck tab; the live panel is the Show time tab while live. See https://github.com/phaabe/live.moafunk.de/issues/1052. Update the flow in Flow Lab, then pin the new rev. Flow rev 69 (reviewer notes, 2026-12-14) keeps the tabs, in the order Soundcheck, On air, Recording, Instagram, so the page opens on Soundcheck before the show; the flow's pre-recorded and read-only screens still show the old one-page layout."
+      "why": "Episode icon tabs (#1052, icon draft, built on Anton's go 2026-11-22): the step strip goes. Four icon tiles (Social media, Soundcheck, Show time, Recording) act as tabs above one main card, so only the selected step's card shows; the page opens on the current step. The Studio (soundcheck and Go Live) opens inside the page as the Soundcheck tab; the live panel is the Show time tab while live. See https://github.com/phaabe/live.moafunk.de/issues/1052. Update the flow in Flow Lab, then pin the new rev. Flow rev 69 (reviewer notes, 2026-12-14) keeps the tabs, in the order Soundcheck, On air, Recording, Instagram, so the page opens on Soundcheck before the show; the flow's pre-recorded and read-only screens still show the old one-page layout. Flow rev 73 (design proposal B): the three steps are one arrow bar, and Instagram is a box in the heading under Edit, a button that opens and closes the Instagram view (flow rev 74)."
     },
     {
       "screen": "episode-pre-nofile",
@@ -466,10 +460,10 @@
         "button: 1 · Soundcheck",
         "button: 2 · On air · in 7 days · until 12:00",
         "button: 3 · Recording",
-        "button: 4 · Instagram",
+        "button: Instagram",
         "button: Continue to On air"
       ],
-      "why": "Episode icon tabs (#1052, icon draft, built on Anton's go 2026-11-22): the step strip goes. Four icon tiles (Social media, Soundcheck, Show time, Recording) act as tabs above one main card, so only the selected step's card shows; the page opens on the current step. The Studio (soundcheck and Go Live) opens inside the page as the Soundcheck tab; the live panel is the Show time tab while live. See https://github.com/phaabe/live.moafunk.de/issues/1052. Update the flow in Flow Lab, then pin the new rev. Flow rev 69 (reviewer notes, 2026-12-14) keeps the tabs, in the order Soundcheck, On air, Recording, Instagram, so the page opens on Soundcheck before the show; the flow's pre-recorded and read-only screens still show the old one-page layout."
+      "why": "Episode icon tabs (#1052, icon draft, built on Anton's go 2026-11-22): the step strip goes. Four icon tiles (Social media, Soundcheck, Show time, Recording) act as tabs above one main card, so only the selected step's card shows; the page opens on the current step. The Studio (soundcheck and Go Live) opens inside the page as the Soundcheck tab; the live panel is the Show time tab while live. See https://github.com/phaabe/live.moafunk.de/issues/1052. Update the flow in Flow Lab, then pin the new rev. Flow rev 69 (reviewer notes, 2026-12-14) keeps the tabs, in the order Soundcheck, On air, Recording, Instagram, so the page opens on Soundcheck before the show; the flow's pre-recorded and read-only screens still show the old one-page layout. Flow rev 73 (design proposal B): the three steps are one arrow bar, and Instagram is a box in the heading under Edit, a button that opens and closes the Instagram view (flow rev 74)."
     },
     {
       "screen": "studio",
@@ -493,23 +487,22 @@
     },
     {
       "screen": "episode",
-      "items": ["button: Open Studio"],
-      "why": "The flow's Episode case shows the Instagram tab, so the Soundcheck tab with Open Studio is hidden there. Since flow rev 70, Open Studio shows on the Soundcheck tab until 30 min before the start, because the Studio asks for the microphone; from then on the Studio opens at once."
+      "items": ["button: 1 · Soundcheck", "button: Continue to On air"],
+      "why": "The flow's Episode case shows Instagram open (flow rev 74): the step bar hides and the main card shows only Instagram, with Done at the bottom. Continue to On air sits only under the Soundcheck tab. So the bar's Soundcheck step and Continue to On air are hidden there."
     },
     {
       "screen": "episode-view",
       "items": [
-        "pill: Soundcheck · show startsDi 27.10. · 20:00",
         "button: 1 · Soundcheck",
         "button: 2 · On air · in 7 days · until 20:00",
         "button: 3 · Recording",
-        "button: 4 · Instagram",
+        "button: Instagram",
         "row: Music | Not checked yet",
         "row: Mic | Not checked yet",
-        "row: Server | Not checked yet",
-        "row: Return feed | Not checked yet"
+        "row: Server | Not checked yet | Checks that your audio reaches the Moafunk server.",
+        "row: Return feed | Not checked yet | Checks that your audio comes back from the radio stream, as listeners hear it."
       ],
-      "why": "One episode page (Anton, 2026-11-22): another host's episode is the owner's page read-only, with the same four tab tiles above one main card. Update the flow in Flow Lab, then pin the new rev. Flow rev 69 (reviewer notes, 2026-12-14) keeps the tabs, in the order Soundcheck, On air, Recording, Instagram, so the page opens on Soundcheck before the show; the flow's pre-recorded and read-only screens still show the old one-page layout. Another host's episode opens on Soundcheck too, with the Studio card read-only."
+      "why": "One episode page (Anton, 2026-11-22): another host's episode is the owner's page read-only, with the same four tab tiles above one main card. Update the flow in Flow Lab, then pin the new rev. Flow rev 69 (reviewer notes, 2026-12-14) keeps the tabs, in the order Soundcheck, On air, Recording, Instagram, so the page opens on Soundcheck before the show; the flow's pre-recorded and read-only screens still show the old one-page layout. Another host's episode opens on Soundcheck too, with the Studio card read-only. Flow rev 73 (design proposal B): the three steps are one arrow bar, and Instagram is a box in the heading under Edit, a button that opens and closes the Instagram view (flow rev 74)."
     },
     {
       "screen": "episode",

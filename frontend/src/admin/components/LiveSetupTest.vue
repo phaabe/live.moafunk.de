@@ -373,6 +373,11 @@ const HINTS: Partial<Record<SoundcheckStep['id'], string>> = {
 };
 const rowDetail = (step: SoundcheckStep) =>
   (!props.readOnly && step.state === 'pending' && HINTS[step.id]) || step.detail;
+/** A small line under the row: what the check is for (flow rev 74). */
+const ABOUT: Partial<Record<SoundcheckStep['id'], string>> = {
+  server: 'Checks that your audio reaches the Moafunk server.',
+  return: 'Checks that your audio comes back from the radio stream, as listeners hear it.',
+};
 /** No audio input yet: the picker is framed and the tests wait for it (flow rev 69). */
 const needsInput = computed(
   () => props.studio && !props.readOnly && !props.inputOnly && !selectedDevice.value
@@ -458,6 +463,7 @@ onUnmounted(() => {
             <span class="sc-state" role="img" :aria-label="STATE_LABELS[step.state]"></span>
             <span :id="`sc-name-${step.id}`" class="sc-name">{{ step.name }}</span>
             <span class="sc-detail">{{ rowDetail(step) }}</span>
+            <span v-if="ABOUT[step.id]" class="sc-about">{{ ABOUT[step.id] }}</span>
             <span v-if="isSource(step.id) && !readOnly" class="sc-buttons">
               <button
                 v-if="step.state === 'running'"
@@ -1118,6 +1124,12 @@ onUnmounted(() => {
 .sc-name {
   font-weight: 700;
   color: var(--color-text);
+}
+
+.sc-about {
+  grid-column: 2 / -1;
+  margin-top: -6px;
+  font-size: 12px;
 }
 
 /* The state is a shape and a colour; its name is the aria-label. */

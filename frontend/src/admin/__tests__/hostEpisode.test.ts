@@ -508,14 +508,25 @@ const yellow = () =>
 
 const cardStatus = (title: string) => card(title).querySelector('.ep-status')?.textContent?.trim();
 
-/** The four step tabs: name, state (now, done, next) and whether it is selected. */
+/** The tabs in order: the three steps of the bar, then the Instagram box in
+ * the heading (flow rev 73). While Instagram is open the bar is gone (rev 74). */
+const tabEls = () =>
+  [...root.querySelectorAll<HTMLButtonElement>('.ep-step')].sort((a, b) =>
+    a.id.localeCompare(b.id)
+  );
+/** Each tab: name, state (now, done, next) and whether it is selected (Instagram: open). */
 const tabs = () =>
-  [...root.querySelectorAll('.ep-tabs [role="tab"]')].map((t) => ({
+  tabEls().map((t) => ({
     name: t.querySelector('.tn')?.textContent?.trim(),
     state: ['done', 'now', 'next'].find((c) => t.classList.contains(c)),
-    selected: t.getAttribute('aria-selected') === 'true',
+    selected: (t.getAttribute('aria-selected') ?? t.getAttribute('aria-expanded')) === 'true',
   }));
-const tab = (i: number) => root.querySelectorAll<HTMLButtonElement>('.ep-tabs [role="tab"]')[i];
+/** Tab `i` (0–2 the steps, 3 the Instagram box). */
+const tab = (i: number) => {
+  const found = tabEls().find((t) => t.id.endsWith(`-tab-${i}`));
+  if (!found) throw new Error(`No tab ${i}: is Instagram open?`);
+  return found;
+};
 /** What the icons of tab `i` say: each item and its status. */
 const badges = (i: number) =>
   [...tab(i).querySelectorAll('[role="img"]')].map((e) => e.getAttribute('aria-label'));
@@ -587,12 +598,20 @@ describe('Episode', () => {
       { name: '1 · Soundcheck', state: 'now', selected: true },
       { name: '2 · On air', state: 'next', selected: false },
       { name: '3 · Recording', state: 'next', selected: false },
-      { name: '4 · Instagram', state: 'next', selected: false },
+      { name: 'Instagram', state: 'next', selected: false },
     ]);
+    // Flow rev 73: the bar holds the three steps; Instagram is a box in the
+    // heading. Rev 74: the box opens and closes the Instagram view.
+    expect(root.querySelectorAll('.ep-tabs [role="tab"]')).toHaveLength(3);
+    const igBox = root.querySelector('.ep-head .ep-ig');
+    expect(igBox?.getAttribute('role')).toBeNull();
+    expect(igBox?.getAttribute('aria-expanded')).toBe('false');
     expect(root.querySelector('.segs')).toBeNull();
-    // Days before the start the Studio waits for a click: it asks for the microphone.
+    // Flow rev 74: the Studio opens at once, also days before the start.
     expect(shownCards()).toEqual([]);
-    expect(shown('.ep-open-studio')).toBe(true);
+    await vi.waitFor(() => expect(shown('.studio-stub')).toBe(true));
+    expect(root.querySelector('.ep-open-studio')).toBeNull();
+    expect(text()).not.toContain('Test your audio in the Studio');
     expect(button('Continue to On air')).toBeTruthy();
     // One icon per item, its status in the badge.
     expect(badges(3)).toEqual([
@@ -600,9 +619,10 @@ describe('Episode', () => {
       'On-air story: Not set up',
       'Post-announcement: Not set up',
     ]);
+    // The Soundcheck step shows each check of the open Studio.
     expect(badges(0)).toEqual([
-      'Music: Not checked yet',
-      'Mic: Not checked yet',
+      'Music: Good · peak −9 dB',
+      'Mic: Now talk into the mic.',
       'Server: Not checked yet',
       'Return feed: Not checked yet',
     ]);
@@ -630,13 +650,38 @@ describe('Episode', () => {
       expect(text()).not.toContain(part);
     }
     expect(root.querySelector('a')?.getAttribute('href')).toBe('/shows/brunchtime');
-    // Days before the start the Studio is open too. It asks for the
-    // microphone, so it opens only on a click: the tab, or Open Studio.
-    expect(root.querySelector('.studio-stub')).toBeNull();
+    // Back on Soundcheck the Studio is still there.
     tab(0).click();
     await settle();
-    await vi.waitFor(() => expect(shown('.studio-stub')).toBe(true));
-    expect(root.querySelector('.ep-open-studio')).toBeNull();
+    expect(shown('.studio-stub')).toBe(true);
+  });
+
+  it('opens Instagram without the bar; Done or the box closes it again', async () => {
+    await mount();
+    tab(2).click();
+    await settle();
+    // Instagram open: the bar hides and the main card shows only Instagram.
+    tab(3).click();
+    await settle();
+    expect(root.querySelector('.ep-tabs')).toBeNull();
+    expect(shownCards()).toEqual(['Instagram']);
+    expect(tab(3).getAttribute('aria-expanded')).toBe('true');
+    expect(root.querySelector('.ep-main')?.getAttribute('role')).toBe('region');
+    expect(text()).not.toContain('Continue to On air');
+    // Done closes it: the bar is back, on the step from before.
+    button('Done').click();
+    await settle();
+    expect(tabs().map((t) => t.selected)).toEqual([false, false, true, false]);
+    expect(shownCards()).toEqual(['Recording']);
+    expect(text()).not.toContain('Done');
+    // A second click on the box closes it too.
+    tab(3).click();
+    await settle();
+    expect(root.querySelector('.ep-tabs')).toBeNull();
+    tab(3).click();
+    await settle();
+    expect(tabs()[2].selected).toBe(true);
+    expect(root.querySelector('.ep-main')?.getAttribute('role')).toBe('tabpanel');
   });
 
   it('opens the Studio in the Soundcheck tab, with this episode selected, from 30 min before the start', async () => {
@@ -711,8 +756,10 @@ describe('Episode', () => {
       expect(shown('.onair-stub')).toBe(false);
       expect(root.querySelector('.onair-stub')).not.toBeNull();
       expect(root.querySelector('.onair-stub')?.getAttribute('data-shown')).toBe('false');
-      tab(1).click();
+      // Closing Instagram goes back to On air.
+      tab(3).click();
       await settle();
+      expect(tabs()[1].selected).toBe(true);
       live.showId = null;
       button('End Episode').click();
       await settle();
@@ -730,8 +777,12 @@ describe('Episode', () => {
     await flow.fetchMyShow();
     flow.selectShow(flow.shows.value.find((s) => s.id === 42)!);
     flow.setLiveTestPassed(true);
+    // 12:01 on the show day: On air is open, so the Studio (with its own checks) is not.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(`${FUTURE}T11:01:00Z`));
     try {
       await mount();
+      expect(root.querySelector('.studio-stub')).toBeNull();
       expect(badges(0)).toEqual([
         'Music: Passed',
         'Mic: Passed',
@@ -739,6 +790,7 @@ describe('Episode', () => {
         'Return feed: Passed',
       ]);
     } finally {
+      vi.useRealTimers();
       flow.reset();
     }
   });
@@ -989,10 +1041,10 @@ describe('Episode · phases', () => {
     ]);
     // More than a day before the start, the clock says the days.
     expect(tabClock()).toEqual({ clock: 'in 2 days', sub: 'until 12:00' });
-    // The Studio waits for a click, so no card is current. Go Live waits.
+    // The Studio opens at once (flow rev 74), so no card is current. Go Live waits.
     expect(currentCards()).toEqual([]);
-    expect(shown('.ep-open-studio')).toBe(true);
-    expect(yellow()).toEqual(['Open Studio']);
+    await vi.waitFor(() => expect(shown('.studio-stub')).toBe(true));
+    expect(yellow()).toEqual([]);
     expect(button('Go Live').disabled).toBe(true);
   });
 
@@ -1120,7 +1172,7 @@ describe('Episode · phone', () => {
   });
   it('shows the main card open, with no fold toggle; the tabs switch it', async () => {
     await mount();
-    expect(shown('.ep-open-studio')).toBe(true);
+    await vi.waitFor(() => expect(shown('.studio-stub')).toBe(true));
     tab(3).click();
     await nextTick();
     expect(shownCards()).toEqual(['Instagram']);
@@ -1128,9 +1180,9 @@ describe('Episode · phone', () => {
     expect((card('Instagram').querySelector('.ep-card-content') as HTMLElement).style.display).toBe(
       ''
     );
-    tab(0).click();
+    // The box closes Instagram: back to Soundcheck with the Studio.
+    tab(3).click();
     await nextTick();
-    // Soundcheck opens the Studio in the main card.
     await vi.waitFor(() => expect(shown('.studio-stub')).toBe(true));
     expect(shownCards()).toEqual([]);
     expect(tabs()[0].selected).toBe(true);
@@ -2384,9 +2436,9 @@ describe('who sees what', () => {
     expect(studioView()?.textContent).toContain('MusicNot checked yet');
     // Show time: the live panel without values.
     expect(panel()).toContain('Not on air · --:--:--');
-    expect(root.querySelectorAll('button:not([role="tab"]), input, select, textarea')).toHaveLength(
-      0
-    );
+    expect(
+      root.querySelectorAll('button:not([role="tab"]):not(.ep-ig), input, select, textarea')
+    ).toHaveLength(0);
     expect(text()).not.toContain('Edit');
     expect(root.querySelector('a')?.getAttribute('href')).toBe('/shows/brunchtime');
     expect(router.currentRoute.value.fullPath).toBe('/shows/42');
@@ -2420,7 +2472,7 @@ describe('who sees what', () => {
     expect(listen.textContent?.trim()).toBe('Listen live');
     expect(listen.getAttribute('href')).toBe('https://live.moafunk.de');
     expect(text()).not.toContain('Back to On Air');
-    expect(root.querySelectorAll('button:not([role="tab"])')).toHaveLength(0);
+    expect(root.querySelectorAll('button:not([role="tab"]):not(.ep-ig)')).toHaveLength(0);
   });
 
   it("shows what another host's browser saved: the soundcheck and the live panel, read-only", async () => {
@@ -2475,7 +2527,7 @@ describe('who sees what', () => {
       expect(panel()).toContain('00:12:30');
       // Read-only: no fader, quality buttons, reply or Mark moment.
       expect(
-        root.querySelectorAll('button:not([role="tab"]), input, select, textarea')
+        root.querySelectorAll('button:not([role="tab"]):not(.ep-ig), input, select, textarea')
       ).toHaveLength(0);
       // The Soundcheck tab: what the host went live with.
       expect(badges(0)).toEqual([

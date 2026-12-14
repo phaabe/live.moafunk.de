@@ -39,9 +39,9 @@ import { openReplaceFile } from '../replaceFile';
 import { useLiveSession } from '../liveSession';
 import { SLOT_NAMES } from '../promotion';
 
-// The one episode page (/shows/<id>), #1052: a heading box, then four tab
-// tiles (Soundcheck, On air, Recording, Instagram; flow rev 69: radio first)
-// above one main card, in one layout for upcoming, on air and ended episodes.
+// The one episode page (/shows/<id>), #1052: a heading box with the Instagram
+// box, then the three steps as one arrow bar (Soundcheck, On air, Recording;
+// flow rev 73) above one main card, in one layout for upcoming, on air and ended episodes.
 // The Studio (soundcheck and Go Live) opens inside the page as the Soundcheck
 // tab. On air has no soundcheck: it starts the show with the Studio's Go Live, or
 // warns and leads to Soundcheck, then shows the live panel. After the show the
@@ -177,6 +177,8 @@ async function composed() {
 const panelId = useId();
 /** The tab the host picked (0–3); null follows the current step. */
 const picked = ref<number | null>(null);
+/** The step to go back to when Instagram closes (flow rev 74). */
+const igReturn = ref<number | null>(null);
 
 /** While the recording is processing after the show, look again every 10 s.
  * While another tab sends the episode (or it may start), every 15 s: the
@@ -238,20 +240,26 @@ const studioOpenNow = computed(() => {
   const openMs = show.value ? episodeTimes(show.value).openMs : null;
   return openMs !== null && now.value >= openMs;
 });
+/** The Studio opens at once on the Soundcheck tab, also days before the show:
+ * the browser then asks for the microphone (flow rev 74). */
 const studioTab = computed(() => studioAllowed.value && tab.value === TAB.soundcheck);
-/** The Studio asks for the microphone when it mounts. Before the soundcheck time it
- * mounts only when the host picks the tab or clicks Open Studio, not when the page
- * opens on Soundcheck by itself. */
-const studioWanted = computed(
-  () => studioTab.value && (picked.value !== null || studioOpenNow.value)
-);
-/** Radio first (flow rev 69): Soundcheck and Instagram lead on to On air until the show ends. */
+/** Radio first (flow rev 69): Soundcheck leads on to On air until the show ends. */
 const showContinue = computed(
-  () =>
-    isMine.value &&
-    phase.value !== 'post' &&
-    (tab.value === TAB.soundcheck || tab.value === TAB.instagram)
+  () => isMine.value && phase.value !== 'post' && tab.value === TAB.soundcheck
 );
+/** Instagram is open: the step bar hides and the main card shows only Instagram. */
+const igOpen = computed(() => tab.value === TAB.instagram);
+function openInstagram() {
+  if (igOpen.value) return;
+  igReturn.value = picked.value;
+  picked.value = TAB.instagram;
+}
+/** Done, or another click on the Instagram box: back to the step from before. */
+function closeInstagram() {
+  picked.value = igReturn.value;
+  igReturn.value = null;
+}
+const toggleInstagram = () => (igOpen.value ? closeInstagram() : openInstagram());
 /** The live panel is the On air page while this browser tab is live. */
 const onAirHere = computed(() => liveHere.value && hostFlow.showId.value === show.value?.id);
 
@@ -265,7 +273,7 @@ const studio = ref<{
   goLive: () => Promise<void>;
 } | null>(null);
 watch(
-  studioWanted,
+  studioTab,
   async (want) => {
     if (want && !studioMounted.value && (await selectForStudio())) studioMounted.value = true;
   },
@@ -325,6 +333,17 @@ const tabRecording = computed(() =>
       )
     : []
 );
+
+/** The step bar and the Instagram box in the heading share their data. */
+const tabsProps = computed(() => ({
+  segments: segments.value,
+  selected: tab.value,
+  social: tabSocial.value,
+  soundcheck: tabSoundcheck.value,
+  clock: tabClock.value,
+  recording: tabRecording.value,
+  panelId,
+}));
 
 /** Select this episode for the Studio, so it uses it even when the host has several. */
 async function selectForStudio(): Promise<boolean> {
@@ -388,7 +407,7 @@ function replaceFile() {
 
 <template>
   <div v-if="show" class="episode-page host-page">
-    <!-- Heading box, the four step tabs and one main card -->
+    <!-- Heading box with the Instagram box, the step bar and one main card -->
     <router-link :to="backTo" class="back-link"
       ><BoardIcon name="back" :size="16" /><span class="sep">&lt; </span>{{ showName }}</router-link
     >
@@ -405,19 +424,18 @@ function replaceFile() {
           <BoardIcon name="close" :size="16" />Cancel booking
         </BaseButton>
       </template>
+      <template #side>
+        <EpisodeTabs instagram v-bind="tabsProps" @select="toggleInstagram" />
+      </template>
     </EpisodeHeading>
     <p v-if="error" class="field-error" role="alert">{{ error }}</p>
-    <EpisodeTabs
-      :segments="segments"
-      :selected="tab"
-      :social="tabSocial"
-      :soundcheck="tabSoundcheck"
-      :clock="tabClock"
-      :recording="tabRecording"
-      :panel-id="panelId"
-      @select="picked = $event"
-    />
-    <div :id="panelId" class="ep-main" role="tabpanel" :aria-labelledby="`${panelId}-tab-${tab}`">
+    <EpisodeTabs v-if="!igOpen" v-bind="tabsProps" @select="picked = $event" />
+    <div
+      :id="panelId"
+      class="ep-main"
+      :role="igOpen ? 'region' : 'tabpanel'"
+      :aria-labelledby="`${panelId}-tab-${tab}`"
+    >
       <PromotionCard
         v-show="tab === TAB.instagram"
         :show="show"
@@ -458,21 +476,8 @@ function replaceFile() {
         :read-only="!isMine"
         @uploaded="load(false)"
         @changed="load(false)"
-        @social="picked = TAB.instagram"
+        @social="openInstagram"
       />
-      <section
-        v-if="studioAllowed && !studioMounted"
-        v-show="studioTab"
-        :class="['ep-embed', 'ep-open-studio', step(TAB.soundcheck)]"
-        aria-label="Studio"
-      >
-        <p>Test your audio in the Studio before air time.</p>
-        <BaseButton
-          :variant="step(TAB.soundcheck) === 'now' ? 'primary' : 'secondary'"
-          @click="picked = TAB.soundcheck"
-          ><BoardIcon name="mic" />Open Studio</BaseButton
-        >
-      </section>
       <section
         v-if="studioMounted"
         v-show="studioTab"
@@ -554,6 +559,9 @@ function replaceFile() {
         <BoardIcon name="broadcast" />Continue to On air
       </BaseButton>
     </div>
+    <div v-if="igOpen" class="ep-continue">
+      <BaseButton variant="secondary" @click="closeInstagram">Done</BaseButton>
+    </div>
     <BaseModal
       :open="!!composing"
       :title="composing ? SLOT_NAMES[composing] : ''"
@@ -577,18 +585,6 @@ function replaceFile() {
 .ep-main {
   display: flex;
   flex-direction: column;
-}
-
-.ep-open-studio {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--spacing-md);
-}
-
-.ep-open-studio p {
-  margin: 0;
 }
 
 .ep-continue {
