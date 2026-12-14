@@ -791,13 +791,25 @@ async function publish() {
           </button>
         </div>
         <div v-if="open === 'instagram'" :id="rowId('instagram')" class="rec-detail">
-          <p class="rec-text">
-            The post-announcement goes out at its booked time once the SoundCloud track is public.
-            You set it up in step 1 Social media.
-          </p>
-          <p class="rec-help">
-            Snippets are up to 3 short clips from your set, 5 to 30 s each. They go into the post as
-            video slides after the image, so pick the moments that make people want to listen.
+          <p class="notice info">
+            <svg
+              class="info-icon"
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              aria-hidden="true"
+            >
+              <circle cx="12" cy="12" r="9" />
+              <path d="M12 11v6M12 7.5v.5" />
+            </svg>
+            <span
+              >Up to 3 snippets of 5–30 s. They go into the post as video slides after the
+              image.</span
+            >
           </p>
           <SnippetEditor v-if="fileKey" :key="fileKey" :show-id="show.id" />
           <p v-else class="rec-help">Snippets can be placed once the recording is ready.</p>
@@ -826,6 +838,25 @@ async function publish() {
   border: 1px solid #6b5a1e;
   border-radius: var(--radius-lg);
   color: #f3d77a;
+}
+
+.notice.info {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  max-width: 640px;
+  padding: 10px 14px;
+  border-color: rgba(96, 165, 250, 0.45);
+  background: rgba(96, 165, 250, 0.08);
+  color: #c7ddfb;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.info-icon {
+  flex: none;
+  margin-top: 1px;
+  color: #60a5fa;
 }
 
 .wrap {
@@ -1020,18 +1051,12 @@ async function publish() {
   padding: 4px 10px 20px 58px;
 }
 
-.rec-help,
-.rec-text {
+.rec-help {
   margin: 0;
   max-width: 640px;
   font-size: 13px;
   line-height: 1.5;
   color: #a8a8bc;
-}
-
-.rec-text {
-  font-size: 14px;
-  color: #e4e4ee;
 }
 
 .rec-help.bad {

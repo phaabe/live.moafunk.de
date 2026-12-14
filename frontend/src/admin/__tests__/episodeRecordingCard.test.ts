@@ -609,6 +609,56 @@ describe('Recording tab · Instagram', () => {
     expect(social).toHaveBeenCalled();
   });
 
+  it('starts with one unsaved snippet; its check button saves it and adds the next', async () => {
+    snippets = [];
+    await mount({ soundcloud_public: true });
+    await vi.waitFor(() => expect(root.querySelectorAll('.sn-row')).toHaveLength(1));
+    expect(text()).toContain(
+      'Up to 3 snippets of 5–30 s. They go into the post as video slides after the image.'
+    );
+    expect(root.querySelector('.notice.info svg')).toBeTruthy();
+    // Not placed yet: nothing to save.
+    expect(button('Save snippet 1')!.disabled).toBe(true);
+    expect(button('Remove snippet 1')).toBeUndefined();
+
+    const first = root.querySelector<HTMLInputElement>('.sn-time')!;
+    first.value = '0:10:00';
+    first.dispatchEvent(new Event('input'));
+    first.dispatchEvent(new Event('blur'));
+    await nextTick();
+    button('Snippet 1 1 second later')!.click();
+    await nextTick();
+    expect(first.value).toBe('0:10:01.0');
+    // Placed, but kept on the page until the check button.
+    expect(text()).not.toContain('Saving…');
+    expect(requests.filter((r) => r.url === '/api/shows/42/recording/snippets')).toEqual([]);
+
+    button('Save snippet 1')!.click();
+    await nextTick();
+    expect(root.querySelectorAll('.sn-row')).toHaveLength(2);
+    expect(button('Remove snippet 1')).toBeTruthy();
+    expect(button('Save snippet 2')!.disabled).toBe(true);
+    expect(text()).toContain('Click the waveform to place snippet 2.');
+    await vi.waitFor(() => expect(text()).toContain('Saved.'), { timeout: 2000 });
+    expect(snippets).toEqual([{ slot: 1, start: 601, length: 30 }]);
+  });
+
+  it('shows no new row once 3 snippets are saved', async () => {
+    snippets = [...SNIPPETS, { slot: 3, start: 600, length: 10 }];
+    await mount({ soundcloud_public: true });
+    await vi.waitFor(() => expect(root.querySelectorAll('.sn-row')).toHaveLength(3));
+    expect(root.querySelectorAll('.sn-keep')).toHaveLength(0);
+    button('Remove snippet 1')!.click();
+    await nextTick();
+    // The rest move up a slot; a new row comes back at the end.
+    expect([...root.querySelectorAll<HTMLInputElement>('.sn-time')].map((i) => i.value)).toEqual([
+      '1:11:36.0',
+      '0:10:00.0',
+      '',
+    ]);
+    expect(button('Save snippet 3')).toBeTruthy();
+  });
+
   it('places, moves and removes snippets and saves each change', async () => {
     await mount({ soundcloud_public: true });
     await vi.waitFor(() => expect(root.querySelectorAll('.sn-row')).toHaveLength(3));
@@ -617,7 +667,7 @@ describe('Recording tab · Instagram', () => {
     expect(times()).toEqual(['0:45:12.0', '1:11:36.0', '']);
     expect(text()).toContain('Click the waveform to place snippet 3.');
 
-    // Snippet 3 is empty, so it is picked: a click on the whole set places it there.
+    // Snippet 3 is new, so it is picked: a click on the whole set places it there.
     const map = root.querySelector('.sn-map')!;
     vi.spyOn(map, 'getBoundingClientRect').mockReturnValue({ left: 0, width: 1000 } as DOMRect);
     map.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 500 }));
@@ -630,11 +680,16 @@ describe('Recording tab · Instagram', () => {
     zoom.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 600 }));
     await nextTick();
     expect(times()[2]).toBe('1:00:15.0');
+    expect(text()).not.toContain('Saving…');
 
     button('Snippet 2 1 second longer')!.click();
     button('Remove snippet 1')!.click();
     await nextTick();
-    expect(times()).toEqual(['', '1:11:36.0', '1:00:15.0']);
+    // Snippet 2 moves up to 1, the new one up to 2.
+    expect(times()).toEqual(['1:11:36.0', '1:00:15.0']);
+    button('Save snippet 2')!.click();
+    await nextTick();
+    expect(times()).toEqual(['1:11:36.0', '1:00:15.0', '']);
     expect(text()).toContain('Saving…');
     // One save for the row of clicks.
     await vi.waitFor(() => expect(text()).toContain('Saved.'), { timeout: 2000 });
@@ -645,8 +700,8 @@ describe('Recording tab · Instagram', () => {
         method: 'PUT',
         body: {
           snippets: [
-            { slot: 2, start: 4296, length: 21 },
-            { slot: 3, start: 3615, length: 30 },
+            { slot: 1, start: 4296, length: 21 },
+            { slot: 2, start: 3615, length: 30 },
           ],
         },
       },
@@ -668,7 +723,7 @@ describe('Recording tab · Instagram', () => {
     await nextTick();
     expect(first.value).toBe('0:50:00.0');
     expect(button('Snippet 1 1 second longer')!.disabled).toBe(true);
-    expect(button('Snippet 3 0.1 seconds later')!.disabled).toBe(true);
+    expect(button('Snippet 3 1 second later')!.disabled).toBe(true);
   });
 
   it('says snippets wait for the recording', async () => {

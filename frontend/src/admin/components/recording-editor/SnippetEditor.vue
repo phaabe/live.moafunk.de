@@ -28,8 +28,10 @@ import {
 
 // The snippets of the picked file (flow screen `episode-recording-instagram`,
 // and the post slot of `announce`): up to 3 clips that go into the
-// post-announcement as video slides. Placed on the original recording; every
-// change is saved at once and leaves the edit and its file alone.
+// post-announcement as video slides. Placed on the original recording and
+// leave the edit and its file alone. One new snippet at a time: it stays on
+// this page until its check button saves it; a saved one keeps every change
+// at once.
 
 const props = defineProps<{ showId: number }>();
 const emit = defineEmits<{ change: [snippets: Snippet[]] }>();
@@ -47,12 +49,13 @@ const edit = ref<RecordingEdit | null>(null);
 const peaks = shallowRef<Float32Array | null>(null);
 const perSecond = ref(20);
 const duration = ref(0);
+/** The saved snippets. */
 const snippets = ref<Snippet[]>([]);
+/** The new snippet, not saved yet: start is null until it is placed. */
+const draft = reactive<{ start: number | null; length: number }>({ start: null, length: 30 });
 const slot = ref(1);
-/** Length of each slot, also while it is not placed. */
-const lengths = reactive<Record<number, number>>({ 1: 30, 2: 30, 3: 30 });
 /** Typed times that are not set yet, by slot. */
-const drafts = reactive<Record<number, string>>({});
+const typed = reactive<Record<number, string>>({});
 const saveState = ref<'idle' | 'saving' | 'saved' | 'error'>('idle');
 const saveError = ref<string | null>(null);
 
@@ -65,7 +68,7 @@ const drawEdit = computed(() => edit.value ?? newEdit(duration.value));
 const playingSlot = ref<number | null>(null);
 /** The clip's filter: the edit's volume and sections, fades at the snippet's edges. */
 const playEdit = computed<RecordingEdit>(() => {
-  const s = snippet(playingSlot.value ?? 0);
+  const s = clip(playingSlot.value ?? 0);
   const whole = { ...drawEdit.value, start: 0, end: duration.value };
   return s ? { ...whole, start: s.start, end: s.start + s.length } : whole;
 });
@@ -81,7 +84,7 @@ watch(nowPlaying, (who) => {
 
 function togglePlay(n: number) {
   if (playingSlot.value === n) return player.pause();
-  const s = snippet(n);
+  const s = clip(n);
   if (!s) return;
   playingSlot.value = n;
   nowPlaying.value = me;
@@ -130,8 +133,7 @@ void load(props.showId);
 
 function setSnippets(list: Snippet[]) {
   snippets.value = [...list].sort((a, b) => a.slot - b.slot);
-  for (const s of snippets.value) lengths[s.slot] = s.length;
-  slot.value = SNIPPET_SLOTS.find((n) => !snippet(n)) ?? 1;
+  slot.value = draftSlot.value ?? 1;
 }
 
 // Another editor of this episode saved: show its snippets, unless ours wait.
@@ -177,49 +179,78 @@ onBeforeUnmount(() => {
 // ---- place ----------------------------------------------------------------
 
 const snippet = (n: number) => snippets.value.find((s) => s.slot === n);
+/** The slot of the new snippet: the first free one, none once all are saved. */
+const draftSlot = computed(() => SNIPPET_SLOTS.find((n) => !snippet(n)) ?? null);
+/** A saved snippet, or the new one once it is placed. */
+function clip(n: number): Snippet | undefined {
+  const s = snippet(n);
+  if (s) return s;
+  if (n === draftSlot.value && draft.start !== null)
+    return { slot: n, start: draft.start, length: draft.length };
+}
+const lengthOf = (n: number) => snippet(n)?.length ?? draft.length;
+
+/** Puts snippet `n` at `t`; only a saved one is saved. */
+function moveTo(n: number, t: number) {
+  const start = Math.round(clamp(t, 0, lastEnd.value - lengthOf(n)) * 10) / 10;
+  const s = snippet(n);
+  if (s) {
+    s.start = start;
+    changed();
+  } else if (n === draftSlot.value) draft.start = start;
+  return start;
+}
 
 function place(n: number, t: number) {
-  const length = lengths[n];
-  const start = Math.round(clamp(t, 0, lastEnd.value - length) * 10) / 10;
-  const s = snippet(n);
-  if (s) s.start = start;
-  else
-    snippets.value = [...snippets.value, { slot: n, start, length }].sort(
-      (a, b) => a.slot - b.slot
-    );
-  delete drafts[n];
-  player.seek(start);
-  slot.value = SNIPPET_SLOTS.find((k) => !snippet(k)) ?? n;
-  changed();
+  delete typed[n];
+  player.seek(moveTo(n, t));
 }
 
 function nudge(n: number, by: number) {
-  const s = snippet(n);
-  if (!s) return;
-  s.start = Math.round(clamp(s.start + by, 0, lastEnd.value - s.length) * 10) / 10;
-  changed();
+  const c = clip(n);
+  if (c) moveTo(n, c.start + by);
 }
 
 function setLength(n: number, length: number) {
-  lengths[n] = clamp(length, SNIPPET_MIN, SNIPPET_MAX);
+  const len = clamp(length, SNIPPET_MIN, SNIPPET_MAX);
   const s = snippet(n);
-  if (!s) return;
-  s.length = lengths[n];
-  s.start = clamp(s.start, 0, lastEnd.value - s.length);
+  if (s) {
+    s.length = len;
+    s.start = clamp(s.start, 0, lastEnd.value - len);
+    changed();
+  } else {
+    draft.length = len;
+    if (draft.start !== null) draft.start = clamp(draft.start, 0, lastEnd.value - len);
+  }
+}
+
+/** The check button: saves the new snippet and opens the next one. */
+function keep() {
+  const n = draftSlot.value;
+  if (n === null || draft.start === null) return;
+  snippets.value = [...snippets.value, { slot: n, start: draft.start, length: draft.length }].sort(
+    (a, b) => a.slot - b.slot
+  );
+  if (playingSlot.value === n) player.pause();
+  Object.assign(draft, { start: null, length: 30 });
+  slot.value = draftSlot.value ?? n;
   changed();
 }
 
+/** Removes a saved snippet; the ones after it move up a slot. */
 function remove(n: number) {
-  if (playingSlot.value === n) player.pause();
-  snippets.value = snippets.value.filter((s) => s.slot !== n);
-  slot.value = n;
+  if (playingSlot.value !== null) player.pause();
+  snippets.value = snippets.value
+    .filter((s) => s.slot !== n)
+    .map((s, i) => ({ ...s, slot: i + 1 }));
+  slot.value = draftSlot.value ?? 1;
   changed();
 }
 
 /** A typed time counts on Enter or when the field loses focus; a wrong one goes back. */
 function commitTime(n: number) {
-  const text = drafts[n];
-  delete drafts[n];
+  const text = typed[n];
+  delete typed[n];
   if (text === undefined) return;
   const t = parseTime(text);
   if (t !== null) place(n, t);
@@ -237,21 +268,23 @@ const pctAll = (t: number) => `${(t / (duration.value || 1)) * 100}%`;
 
 /** The zoom shows 2 minutes around the picked snippet, else around the playhead. */
 const z0 = computed(() => {
-  const s = snippet(slot.value);
+  const s = clip(slot.value);
   const centre = s ? s.start + s.length / 2 : now.value;
   return clamp(centre - ZOOM / 2, 0, Math.max(0, duration.value - ZOOM));
 });
 const z1 = computed(() => Math.min(duration.value, z0.value + ZOOM));
 const pctZoom = (t: number) => ((t - z0.value) / (z1.value - z0.value || 1)) * 100;
 
+/** The saved snippets and the new one once it is placed. */
+const clips = computed(() => SNIPPET_SLOTS.map(clip).filter((c): c is Snippet => c !== undefined));
 const mapMarks = computed(() =>
-  snippets.value.map((s) => ({
+  clips.value.map((s) => ({
     slot: s.slot,
     style: { left: pctAll(s.start), width: pctAll(s.length) },
   }))
 );
 const zoomMarks = computed(() =>
-  snippets.value
+  clips.value
     .filter((s) => s.start + s.length > z0.value && s.start < z1.value)
     .map((s) => {
       const l = pctZoom(Math.max(s.start, z0.value));
@@ -262,15 +295,17 @@ const zoomMarks = computed(() =>
     })
 );
 
+/** The saved snippets, then the new one while a slot is free. */
 const rows = computed(() =>
-  SNIPPET_SLOTS.map((n) => {
-    const s = snippet(n);
+  SNIPPET_SLOTS.filter((n) => snippet(n) || n === draftSlot.value).map((n) => {
+    const s = clip(n);
     const picked = slot.value === n;
     return {
       n,
       s,
+      saved: !!snippet(n),
       picked,
-      length: s?.length ?? lengths[n],
+      length: lengthOf(n),
       sub: picked
         ? s
           ? 'Click the waveform to move it'
@@ -362,7 +397,7 @@ const saveLine = computed(() =>
           :aria-label="`Select snippet ${r.n}`"
           @click="slot = r.n"
         >
-          <span :class="['sn-badge', { set: r.s }]">{{ r.n }}</span>
+          <span :class="['sn-badge', { set: r.saved }]">{{ r.n }}</span>
           <span class="sn-text">
             <span class="sn-name">Snippet {{ r.n }}</span>
             <span class="sn-mut">{{ r.sub }}</span>
@@ -372,11 +407,11 @@ const saveLine = computed(() =>
           <button
             type="button"
             class="icon-btn"
-            :aria-label="`Snippet ${r.n} 0.1 seconds earlier`"
+            :aria-label="`Snippet ${r.n} 1 second earlier`"
             :disabled="!r.s"
-            @click="nudge(r.n, -0.1)"
+            @click="nudge(r.n, -1)"
           >
-            −.1
+            −1
           </button>
           <input
             class="sn-time"
@@ -386,20 +421,20 @@ const saveLine = computed(() =>
             autocomplete="off"
             placeholder="not placed"
             :aria-label="`Start time of snippet ${r.n}`"
-            :value="drafts[r.n] ?? (r.s ? fmt(r.s.start) : '')"
+            :value="typed[r.n] ?? (r.s ? fmt(r.s.start) : '')"
             @focus="slot = r.n"
-            @input="drafts[r.n] = ($event.target as HTMLInputElement).value"
+            @input="typed[r.n] = ($event.target as HTMLInputElement).value"
             @keydown.enter="($event.target as HTMLInputElement).blur()"
             @blur="commitTime(r.n)"
           />
           <button
             type="button"
             class="icon-btn"
-            :aria-label="`Snippet ${r.n} 0.1 seconds later`"
+            :aria-label="`Snippet ${r.n} 1 second later`"
             :disabled="!r.s"
-            @click="nudge(r.n, 0.1)"
+            @click="nudge(r.n, 1)"
           >
-            +.1
+            +1
           </button>
         </div>
         <div class="sn-step sn-len" role="group" :aria-label="`Length of snippet ${r.n}`">
@@ -444,10 +479,32 @@ const saveLine = computed(() =>
           </svg>
         </button>
         <button
+          v-if="!r.saved"
+          type="button"
+          class="icon-btn sn-keep"
+          :aria-label="`Save snippet ${r.n}`"
+          :disabled="!r.s"
+          @click="keep"
+        >
+          <svg
+            width="18"
+            height="18"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2.5"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M5 12.5l4.5 4.5L19 7.5" />
+          </svg>
+        </button>
+        <button
+          v-else
           type="button"
           class="icon-btn"
           :aria-label="`Remove snippet ${r.n}`"
-          :disabled="!r.s"
           @click="remove(r.n)"
         >
           <svg
@@ -587,6 +644,17 @@ const saveLine = computed(() =>
 .icon-btn:disabled {
   opacity: 0.3;
   cursor: default;
+}
+
+.sn-keep:not(:disabled) {
+  border-color: #f472b6;
+  background: #f472b6;
+  color: #1a0010;
+}
+
+.sn-keep:hover:not(:disabled) {
+  background: #f9a8d4;
+  color: #1a0010;
 }
 
 .sn-row {

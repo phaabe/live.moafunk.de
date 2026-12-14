@@ -1922,8 +1922,8 @@
       "who": "host",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/shows/42",
-      "hash": "ab692daa",
-      "notesHash": "af28ac11",
+      "hash": "bfb0d10a",
+      "notesHash": "2b1b2e16",
       "elements": [
         {
           "k": "h2",
@@ -1948,12 +1948,8 @@
           "to": null
         },
         {
-          "k": "text",
-          "text": "The post-announcement goes out at its booked time once the SoundCloud track is public. You set it up in step 1 Social media."
-        },
-        {
-          "k": "text",
-          "text": "Snippets are up to 3 short clips from your set, 5 to 30 s each. They go into the post as video slides after the image, so pick the moments that make people want to listen."
+          "k": "notice",
+          "text": "Up to 3 snippets of 5–30 s. They go into the post as video slides after the image."
         },
         {
           "k": "button",
@@ -1976,7 +1972,7 @@
       "lane": "promo",
       "path": "admin.live.moafunk.de/#/shows/42/announce/pre",
       "hash": "5eb2ff5d",
-      "notesHash": "8e2f36f9",
+      "notesHash": "cd35734e",
       "elements": [
         {
           "k": "back",
