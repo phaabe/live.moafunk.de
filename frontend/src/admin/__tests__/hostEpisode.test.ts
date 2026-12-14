@@ -143,6 +143,7 @@ function episode(overrides: Partial<ShowDetail> = {}): ShowDetail {
     stream_mode: 'live',
     series_slug: 'brunchtime',
     series_name: 'Brunchtime',
+    series_instagram_handles: ['brunchtime', 'lena.brunch'],
     episode_status: 'upcoming',
     on_air: false,
     ...overrides,
@@ -157,7 +158,7 @@ const BRUNCHTIME_SERIES = {
   cover_url: null,
   rhythm: { repeat_rule: 'weekly', weekday: 7, start_time: '12:00', end_time: '14:00' },
   rhythm_line: 'Sundays · 12:00–14:00',
-  instagram_handle: 'brunchtime',
+  instagram_handles: ['brunchtime'],
 };
 
 function announcement(slot: AnnouncementSlot, overrides: Partial<Announcement> = {}): Announcement {
@@ -217,6 +218,12 @@ let recordingEdit: RecordingEdit | null;
 let recordingSource: { url: string; duration: number | null } | null;
 /** Its snippets for the post (PUT /api/shows/42/recording/snippets saves them). */
 let recordingSnippets: Snippet[];
+/** GET /api/instagram-handles: whom the Social media card's Instagram field offers. */
+const KNOWN_HANDLES = [
+  { handle: 'jonas.dj', username: 'jonas' },
+  { handle: 'lena.brunch', username: 'lena' },
+  { handle: 'brunchtime', show: 'Brunchtime' },
+];
 const ACCOUNTS = [
   { id: 2, username: 'jonas' },
   { id: 4, username: 'kai' },
@@ -258,6 +265,13 @@ beforeEach(() => {
       }
       if (url === '/api/shows/42/booking')
         return Response.json({ success: true, series_slug: 'brunchtime' });
+      if (url === '/api/instagram-handles') return Response.json(KNOWN_HANDLES);
+      if (url === '/api/series/brunchtime/instagram' && method === 'PUT') {
+        if (saveError) return saveError;
+        const list = (body as { handles: string[] }).handles;
+        current = { ...current, series_instagram_handles: list };
+        return Response.json(list);
+      }
       if (url === '/api/shows/42/publish') {
         current = { ...current, episode_status: 'finished' };
         return Response.json({ id: 42, status: 'finished', status_label: 'Finished' });
@@ -437,6 +451,9 @@ async function settle() {
 }
 
 const text = () => root.textContent ?? '';
+/** Form fields outside the Social media card (it has the Instagram search). */
+const detailsInputs = (selector: string) =>
+  [...root.querySelectorAll(selector)].filter((e) => !e.closest('.promotion'));
 
 /** A button by its aria-label (icon buttons have no text). */
 const aria = (label: string) =>
@@ -585,7 +602,7 @@ describe('Episode', () => {
     expect(shownCards()).toEqual(['Recording & SoundCloud']);
     expect(tabs().map((t) => t.selected)).toEqual([false, false, false, true]);
     // Read-only details: no form until Edit.
-    expect(root.querySelector('input[type="text"], textarea, select')).toBeNull();
+    expect(detailsInputs('input[type="text"], textarea, select')).toEqual([]);
     expect(text()).not.toContain('Cancel booking');
     // Show time is the live panel without values; Go Live waits for air time.
     expect(panel()).toContain('Not on air · --:--:--');
@@ -811,7 +828,7 @@ describe('Episode', () => {
     await vi.waitFor(() =>
       expect(root.querySelector('h1')?.textContent).toBe('Brunchtime #31 · Guest special')
     );
-    expect(root.querySelector('input[type="text"]')).toBeNull();
+    expect(detailsInputs('input[type="text"]')).toEqual([]);
   });
 
   it('leaves the form with Cancel and saves nothing', async () => {
@@ -1643,7 +1660,7 @@ describe('Episode · Social media card', () => {
     const popup = dialog()!;
     expect(popup.querySelector('h2')?.textContent).toBe('On-air story');
     expect(popup.querySelector('textarea')).toBeNull();
-    expect(popup.textContent).not.toContain('More collaborators');
+    expect(popup.textContent).not.toContain('Collaborators');
     expect(popup.textContent).toContain('Goes out when you go live.');
     expect(requests.some((r) => r.url.includes('/slots?'))).toBe(false);
 
@@ -1753,6 +1770,72 @@ describe('Episode · Social media card', () => {
     expect(tileButton('Pre-announcement', 'Book a time').disabled).toBe(true);
   });
 
+  it("keeps the Show's Instagram handles under the tiles; × and “Use” save at once", async () => {
+    await mount();
+    tab(0).click();
+    await settle();
+    const field = () => root.querySelector('.promotion .instagram-field')!;
+    const chips = () =>
+      [...field().querySelectorAll('.chip-name')].map((c) => c.textContent?.trim());
+    const saves = () =>
+      requests.filter((r) => r.url === '/api/series/brunchtime/instagram').map((r) => r.body);
+    expect(chips()).toEqual(['@brunchtime', '@lena.brunch']);
+    expect(root.querySelector('.promotion .people')?.textContent).toContain(
+      'Invited as collaborators on each post.'
+    );
+
+    (field().querySelector('[aria-label="Remove @lena.brunch"]') as HTMLButtonElement).click();
+    await settle();
+    expect(saves()).toEqual([{ handles: ['brunchtime'] }]);
+    expect(chips()).toEqual(['@brunchtime']);
+
+    // A handle nobody has yet: the last row is "Use @…".
+    const input = field().querySelector('[role="combobox"]') as HTMLInputElement;
+    input.focus();
+    input.value = 'Guest.Star';
+    input.dispatchEvent(new Event('input'));
+    await nextTick();
+    expect([...field().querySelectorAll('[role="option"]')].map((o) => o.textContent)).toEqual([
+      'Use @guest.star',
+    ]);
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await settle();
+    expect(saves()).toEqual([
+      { handles: ['brunchtime'] },
+      { handles: ['brunchtime', 'guest.star'] },
+    ]);
+    expect(chips()).toEqual(['@brunchtime', '@guest.star']);
+  });
+
+  it('keeps the Instagram handles and says why when saving them fails', async () => {
+    await mount();
+    saveError = Response.json({ error: 'Instagram is down' }, { status: 500 });
+    const field = root.querySelector('.promotion .instagram-field')!;
+    (field.querySelector('[aria-label="Remove @lena.brunch"]') as HTMLButtonElement).click();
+    await settle();
+    expect(root.querySelector('.promotion .people [role="alert"]')?.textContent).toBe(
+      'Instagram is down'
+    );
+    expect([...field.querySelectorAll('.chip-name')].map((c) => c.textContent?.trim())).toEqual([
+      '@brunchtime',
+      '@lena.brunch',
+    ]);
+  });
+
+  it('shows an episode co-host the Instagram handles as text, without search', async () => {
+    current = episode({ can_edit: true, can_manage: false });
+    await mount();
+    const people = root.querySelector('.promotion .people')!;
+    expect(people.querySelector('.instagram-field')).toBeNull();
+    expect(people.querySelector('.field')?.textContent).toBe('Instagram@brunchtime, @lena.brunch');
+  });
+
+  it('has no Instagram handles on an episode without a Show', async () => {
+    current = episode({ series_slug: null, series_name: null });
+    await mount();
+    expect(root.querySelector('.promotion .people')).toBeNull();
+  });
+
   it('has no paused note while posting runs', async () => {
     await mount();
     expect(text()).not.toContain('Posting is paused by the station.');
@@ -1851,8 +1934,9 @@ describe('Pre-announcement composer', () => {
         caption: 'Guest mix with Juno Park.',
         image_source: 'cover',
         layout: 'band',
-        collaborator: true,
-        extra_collaborators: [],
+        // A new post starts with the Show's handles as collaborators.
+        collaborator: false,
+        extra_collaborators: ['brunchtime'],
         user_tags: [],
         scheduled_at: FR_2310_1800,
       },
@@ -1962,7 +2046,7 @@ describe('Pre-announcement composer', () => {
     });
   });
 
-  it('invites more collaborators and tags people, up to the limits', async () => {
+  it('starts with the Show handles, invites more and tags people, up to the limits', async () => {
     const router = await open();
     const add = async (name: string, value: string, label: string) => {
       type(name, value);
@@ -1971,34 +2055,35 @@ describe('Pre-announcement composer', () => {
       await nextTick();
     };
     const chips = () => [...root.querySelectorAll('.chips li')].map((li) => li.textContent?.trim());
-    // @brunchtime is invited already: two more fit.
-    await add('More collaborators', '@Juno.Park', 'Invite');
-    await add('More collaborators', 'juno.park', 'Invite');
-    await add('More collaborators', 'dj_two', 'Invite');
-    expect(chips()).toEqual(['@juno.park', '@dj_two']);
-    expect(field('More collaborators').disabled).toBe(true);
+    // The Show's @brunchtime is in already: two more fit.
+    expect(chips()).toEqual(['@brunchtime']);
+    await add('Collaborators', '@Juno.Park', 'Invite');
+    await add('Collaborators', 'juno.park', 'Invite');
+    await add('Collaborators', 'dj_two', 'Invite');
+    expect(chips()).toEqual(['@brunchtime', '@juno.park', '@dj_two']);
+    expect(field('Collaborators').disabled).toBe(true);
     await add('Tag people', 'not a handle', 'Tag');
     expect(text()).toContain('Use up to 30 letters, numbers, dots or underscores.');
     await add('Tag people', '@label', 'Tag');
-    expect(chips()).toEqual(['@juno.park', '@dj_two', '@label']);
+    expect(chips()).toEqual(['@brunchtime', '@juno.park', '@dj_two', '@label']);
 
     (root.querySelector('[aria-label="Remove @dj_two"]') as HTMLButtonElement).click();
     await nextTick();
-    expect(chips()).toEqual(['@juno.park', '@label']);
-    expect(field('More collaborators').disabled).toBe(false);
+    expect(chips()).toEqual(['@brunchtime', '@juno.park', '@label']);
+    expect(field('Collaborators').disabled).toBe(false);
 
     type('Headline on the image', 'Sunday brunch');
     await nextTick();
     button('Schedule post').click();
     await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/shows/42'));
     expect(requests.find((r) => r.method === 'PUT')?.body).toMatchObject({
-      collaborator: true,
-      extra_collaborators: ['juno.park'],
+      collaborator: false,
+      extra_collaborators: ['brunchtime', 'juno.park'],
       user_tags: ['label'],
     });
   });
 
-  it('opens a set-up slot with its people', async () => {
+  it('opens a set-up slot with its people; the old Show check moves into Collaborators', async () => {
     announcements = [
       announcement('pre', {
         scheduled_at: FR_2310_1800,
@@ -2008,6 +2093,7 @@ describe('Pre-announcement composer', () => {
     ];
     await open();
     expect([...root.querySelectorAll('.chips li')].map((li) => li.textContent?.trim())).toEqual([
+      '@brunchtime',
       '@juno.park',
       '@label',
     ]);

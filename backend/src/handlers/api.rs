@@ -2053,6 +2053,8 @@ pub struct ShowDetailResponse {
     series_name: Option<String>,
     /// The Show's description and cover, for hosts who view another host's episode.
     series_description: Option<String>,
+    /// The Show's Instagram handles (Social media card).
+    series_instagram_handles: Vec<String>,
     series_cover_url: Option<String>,
     series_cover_srcset: Option<String>,
     /// "upcoming" | "wrapup_open" | "finished", the same rule as the Show page.
@@ -2978,6 +2980,7 @@ pub async fn api_show_detail(
     let view: EpisodeViewRow = sqlx::query_as(
         "SELECT t.slug AS series_slug, t.name AS series_name, t.end_time AS rhythm_end, \
                 t.description AS series_description, t.cover_key AS series_cover_key, \
+                t.instagram_handles AS series_instagram_handles, \
                 s.wrapup_published_at, s.prerecorded_duration_secs, s.live_ended_at, \
                 s.live_recorded, s.studio_log \
          FROM shows s LEFT JOIN show_templates t ON t.id = s.template_id WHERE s.id = ?",
@@ -3056,6 +3059,9 @@ pub async fn api_show_detail(
         series_slug: view.series_slug,
         series_name: view.series_name,
         series_description: view.series_description,
+        series_instagram_handles: crate::announcements::handles(
+            view.series_instagram_handles.as_deref().unwrap_or_default(),
+        ),
         series_cover_url,
         series_cover_srcset,
         episode_status,
@@ -3085,6 +3091,7 @@ struct EpisodeViewRow {
     series_slug: Option<String>,
     series_name: Option<String>,
     series_description: Option<String>,
+    series_instagram_handles: Option<String>,
     series_cover_key: Option<String>,
     rhythm_end: Option<String>,
     wrapup_published_at: Option<String>,

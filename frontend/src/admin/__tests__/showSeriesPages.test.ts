@@ -64,7 +64,7 @@ const BRUNCHTIME: SeriesDetail = {
   cover_url: null,
   rhythm: { repeat_rule: 'weekly', weekday: 7, start_time: '12:00', end_time: '14:00' },
   rhythm_line: 'Sundays · 12:00–14:00',
-  instagram_handle: 'brunchtime',
+  instagram_handles: ['brunchtime'],
   can_edit: true,
   hosts: [{ user_id: 1, username: 'lena', role: 'owner' }],
   episodes: [
@@ -82,7 +82,7 @@ const NIGHT: SeriesDetail = {
   slug: 'night-shift',
   name: 'Night Shift',
   description: null,
-  instagram_handle: null,
+  instagram_handles: [],
   rhythm: { repeat_rule: 'biweekly', weekday: 2, start_time: '20:00', end_time: '22:00' },
   rhythm_line: 'Every other Tuesday · 20:00–22:00',
   can_edit: false,
@@ -641,6 +641,8 @@ describe('New Show', () => {
     expect(requests.indexOf('/api/series')).toBeLessThan(
       requests.indexOf('/api/series/brunchtime/hosts')
     );
+    // Instagram is on the episode's Social media card; the server adds the hosts' handles.
+    expect(posted!.has('instagram_handles')).toBe(false);
   });
 
   it('still opens Book Slot when a co-host cannot be added, and says so', async () => {
@@ -1112,6 +1114,7 @@ describe('flow', () => {
 
   it('Show · editing matches the flow (owner, one co-host)', async () => {
     brunchtime.hosts = [...BRUNCHTIME.hosts!, { user_id: 7, username: 'jonas', role: 'cohost' }];
+    brunchtime.instagram_handles = ['brunchtime', 'lena.brunch'];
     // No episodes: Schedule and Past episodes show only their headings and Book another date.
     brunchtime.episodes = [];
     slots = [];

@@ -713,7 +713,7 @@ async fn collaborators_and_tags_rules() {
     let (series, _) = crate::series::insert_series(&state.db, host, "Brunchtime", None, None)
         .await
         .unwrap();
-    sqlx::query("UPDATE show_templates SET instagram_handle = 'brunchtime' WHERE id = ?")
+    sqlx::query("UPDATE show_templates SET instagram_handles = '[\"brunchtime\"]' WHERE id = ?")
         .bind(series)
         .execute(&state.db)
         .await
@@ -846,62 +846,32 @@ async fn form(fields: &[(&str, &str)]) -> Multipart {
     Multipart::from_request(request, &()).await.unwrap()
 }
 
+/// The single handle of before moves into the list once, at start.
 #[tokio::test]
-async fn series_instagram_handle_is_validated_kept_and_cleared() {
+async fn the_old_single_handle_moves_into_the_list() {
     let (state, _t) = state().await;
     let host = add_user(&state, "host", "host").await;
-    let base = [("name", "Brunchtime"), ("repeat_rule", "none")];
-
-    let bad = [&base[..], &[("instagram_handle", "bad handle!")]].concat();
+    let fields = [("name", "Brunchtime"), ("repeat_rule", "none")];
     let result = handlers::series::api_create_series(
         State(state.clone()),
         headers(&state, host).await,
-        form(&bad).await,
+        form(&fields).await,
     )
     .await;
-    assert_eq!(outcome(result).await.0, StatusCode::BAD_REQUEST);
-    let too_long = "a".repeat(31);
-    let bad = [&base[..], &[("instagram_handle", too_long.as_str())]].concat();
-    let result = handlers::series::api_create_series(
-        State(state.clone()),
-        headers(&state, host).await,
-        form(&bad).await,
+    assert_eq!(outcome(result).await.0, StatusCode::CREATED);
+    sqlx::query(
+        "UPDATE show_templates SET instagram_handle = 'brunchtime', instagram_handles = NULL",
     )
-    .await;
-    assert_eq!(outcome(result).await.0, StatusCode::BAD_REQUEST);
+    .execute(&state.db)
+    .await
+    .unwrap();
 
-    let good = [&base[..], &[("instagram_handle", " @moa.funk_ ")]].concat();
-    let result = handlers::series::api_create_series(
-        State(state.clone()),
-        headers(&state, host).await,
-        form(&good).await,
-    )
-    .await;
-    let (status, body) = outcome(result).await;
-    assert_eq!(status, StatusCode::CREATED, "{body}");
-    assert_eq!(body["instagram_handle"], "moa.funk_");
-    let slug = body["slug"].as_str().unwrap().to_string();
-
-    let update = |fields: Vec<(&'static str, &'static str)>| {
-        let state = state.clone();
-        let slug = slug.clone();
-        async move {
-            let result = handlers::series::api_update_series(
-                State(state.clone()),
-                Path(slug),
-                headers(&state, host).await,
-                form(&fields).await,
-            )
-            .await;
-            outcome(result).await
-        }
-    };
-    // Missing field keeps it.
-    let (_, body) = update(base.to_vec()).await;
-    assert_eq!(body["instagram_handle"], "moa.funk_");
-    // Empty clears it.
-    let (_, body) = update([&base[..], &[("instagram_handle", "")]].concat()).await;
-    assert_eq!(body["instagram_handle"], Value::Null);
+    crate::db::run_migrations(&state.db).await.unwrap();
+    let list: Option<String> = sqlx::query_scalar("SELECT instagram_handles FROM show_templates")
+        .fetch_one(&state.db)
+        .await
+        .unwrap();
+    assert_eq!(list.as_deref(), Some(r#"["brunchtime"]"#));
 }
 
 #[tokio::test]

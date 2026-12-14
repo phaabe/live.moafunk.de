@@ -344,7 +344,7 @@ describe('My Shows', () => {
       {
         ...BRUNCHTIME,
         description: 'Sunday brunch sounds, every week from 12:00.',
-        instagram_handle: 'brunchtime',
+        instagram_handles: ['brunchtime'],
       },
     ];
     const router = await mount(HostMyShowsPage, 'host');

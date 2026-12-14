@@ -82,6 +82,9 @@ function idleShow() {
   };
 }
 
+/** The Show's Instagram handles (PUT /api/series/brunchtime/instagram). */
+let showHandles = ['brunchtime', 'local.host'];
+
 function show() {
   const berlin = (date) =>
     new Intl.DateTimeFormat('sv-SE', {
@@ -112,6 +115,10 @@ function show() {
     can_edit: user.role === 'admin' || user.id === HOST_ID,
     can_manage: user.role === 'admin' || user.id === HOST_ID,
     episode_status: 'upcoming',
+    // Its Show: the Social media card edits the Show's Instagram handles.
+    series_slug: 'brunchtime',
+    series_name: 'Brunchtime',
+    series_instagram_handles: showHandles,
     studio_log: studioLog,
     listener_samples: [],
     ...(AFTER ? after(berlin(new Date(Date.now() - 86_400_000))[0]) : {}),
@@ -208,7 +215,7 @@ const routes = {
     cover_url: null,
     rhythm: { repeat_rule: 'weekly', weekday: 7, start_time: '12:00', end_time: '14:00' },
     rhythm_line: 'Sundays · 12:00–14:00',
-    instagram_handle: 'brunchtime',
+    instagram_handles: showHandles,
     hosts: [{ user_id: HOST_ID, username: 'local-host', role: 'owner' }],
     can_edit: true,
     episodes: [],
@@ -226,6 +233,15 @@ const routes = {
       ...['anna', 'dj-kurt', 'nicola', 'paula', 'sam', 'tomek'].map((username, i) => ({ id: 20 + i, username })),
     ].sort((a, b) => a.username.localeCompare(b.username)),
   'POST /api/series/brunchtime/hosts': () => routes['GET /api/series/brunchtime']().hosts,
+  // Instagram on the Social media card: local-host and jonas have profile handles.
+  'GET /api/instagram-handles': () => [
+    { handle: 'jonas.dj', username: 'jonas' },
+    { handle: 'jonas.edits', username: 'jonas' },
+    { handle: 'local.host', username: 'local-host' },
+    { handle: 'mira.sounds', username: 'mira' },
+    { handle: 'brunchtime', show: 'Brunchtime' },
+    { handle: 'nightshift.radio', show: 'Night Shift' },
+  ],
   'GET /api/series/brunchtime/slots': () => ({
     slots: berlinDays(14)
       .filter((d) => new Date(`${d}T12:00:00Z`).getUTCDay() === 0)
@@ -558,6 +574,13 @@ const server = createServer((req, res) => {
   if (path === '/api/shows/1/announcements/slots') {
     const slot = new URL(req.url, 'http://x').searchParams.get('slot');
     res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(feedTimes(slot)));
+    return;
+  }
+  if (path === '/api/series/brunchtime/instagram' && req.method === 'PUT') {
+    readJson(req, (body) => {
+      showHandles = body.handles.map((h) => h.replace(/^@/, '').trim().toLowerCase());
+      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(showHandles));
+    });
     return;
   }
   const booked = path.match(/^\/api\/shows\/1\/announcements\/(pre|post)\/time$/);

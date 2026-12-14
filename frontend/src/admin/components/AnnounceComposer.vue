@@ -44,7 +44,6 @@ const props = defineProps<{ showId: number; slot: AnnouncementSlot }>();
 const emit = defineEmits<{ done: []; cancel: [] }>();
 
 const show = ref<ShowDetail | null>(null);
-const handle = ref<string | null>(null);
 const list = ref<Announcement[]>([]);
 const times = ref<AnnouncementTime[]>([]);
 const error = ref<string | null>(null);
@@ -66,7 +65,7 @@ const uploading = ref(false);
 const photoError = ref<string | null>(null);
 const headline = ref('');
 const caption = ref('');
-const collaborator = ref(true);
+/** Collaborator accounts; a new post starts with the Show's Instagram handles. */
 const extras = ref<string[]>([]);
 const tags = ref<string[]>([]);
 const extraDraft = ref('');
@@ -102,10 +101,7 @@ const whenAt = computed(() =>
   when.value === NOW ? 'Now' : when.value ? postTime(when.value) : ''
 );
 const whenRel = computed(() => (when.value && when.value !== NOW ? untilText(when.value) : ''));
-/** The show account counts as one of the collaborators when it is invited. */
-const collaborators = computed(
-  () => extras.value.length + (handle.value && collaborator.value ? 1 : 0)
-);
+const collaborators = computed(() => extras.value.length);
 
 const headlineError = computed(() =>
   headline.value.length > HEADLINE_MAX ? `Headline: max ${HEADLINE_MAX} characters.` : null
@@ -165,7 +161,7 @@ async function load() {
     list.value = announcements;
     times.value = offered;
     const series = loaded.series_slug ? await seriesApi.get(loaded.series_slug) : null;
-    handle.value = series?.instagram_handle || null;
+    const showHandles = series?.instagram_handles ?? [];
 
     const a = current.value;
     image.value = a?.image_source ?? 'cover';
@@ -173,8 +169,11 @@ async function load() {
     headline.value = a?.headline ?? '';
     // The caption draft comes from the episode description.
     caption.value = a?.caption ?? loaded.description ?? '';
-    collaborator.value = a ? a.collaborator : !!handle.value;
-    extras.value = [...(a?.extra_collaborators ?? [])];
+    // A post saved with the old "Invite @show" check gets that account in front.
+    const people = a
+      ? [...(a.collaborator && showHandles[0] ? [showHandles[0]] : []), ...a.extra_collaborators]
+      : showHandles;
+    extras.value = [...new Set(people.map((h) => h.toLowerCase()))].slice(0, COLLABORATORS_MAX);
     tags.value = [...(a?.user_tags ?? [])];
     layout.value = a?.layout ?? 'band';
     const free = offered.filter((t) => t.free);
@@ -219,10 +218,7 @@ onUnmounted(() => {
 });
 const previewAlt = computed(() => {
   if (!feed.value) return 'Preview · 9:16 story by moafunk_radio';
-  const names = [
-    ...(handle.value && collaborator.value ? [handle.value] : []),
-    ...extras.value,
-  ].join(' and ');
+  const names = extras.value.join(' and ');
   return `Preview · 4:5 post by moafunk_radio${names ? ` and ${names}` : ''}`;
 });
 
@@ -263,8 +259,7 @@ function addHandle(draft: string, into: string[], others: string[]): string | nu
 
 function addExtra() {
   if (collaborators.value >= COLLABORATORS_MAX) return;
-  const own = handle.value && collaborator.value ? [handle.value.toLowerCase()] : [];
-  extraError.value = addHandle(extraDraft.value, extras.value, own);
+  extraError.value = addHandle(extraDraft.value, extras.value, []);
   if (!extraError.value) extraDraft.value = '';
 }
 
@@ -292,7 +287,8 @@ async function schedule() {
             image_source: image.value,
             ...photo,
             layout: layout.value,
-            collaborator: !!handle.value && collaborator.value,
+            // The Show's handles are in extra_collaborators now (flow rev 55).
+            collaborator: false,
             extra_collaborators: extras.value,
             user_tags: tags.value,
             ...(when.value === NOW
@@ -418,16 +414,9 @@ function picked(value: string) {
 
         <fieldset v-if="feed" class="group" :disabled="sent || loading">
           <h2 class="board-card-title"><BoardIcon name="users" />People</h2>
-          <label v-if="handle" class="check"
-            ><input
-              v-model="collaborator"
-              type="checkbox"
-              :disabled="!collaborator && collaborators >= COLLABORATORS_MAX"
-            />Invite @{{ handle }} as collaborator</label
-          >
           <div class="people">
             <label class="field">
-              <span class="label">More collaborators</span>
+              <span class="label">Collaborators</span>
               <span class="add">
                 <input
                   v-model="extraDraft"

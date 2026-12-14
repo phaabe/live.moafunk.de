@@ -20,7 +20,7 @@ const BRUNCHTIME: Series = {
   cover_url: null,
   rhythm: { repeat_rule: 'weekly', weekday: 7, start_time: '12:00', end_time: '14:00' },
   rhythm_line: 'Sundays · 12:00–14:00',
-  instagram_handle: 'brunchtime',
+  instagram_handles: ['brunchtime', 'lena.brunch'],
   hosts: [
     { user_id: 1, username: 'lena', role: 'owner' },
     { user_id: 2, username: 'jonas', role: 'cohost' },
@@ -34,7 +34,7 @@ const UNHEARD: Series = {
   cover_url: null,
   rhythm: null,
   rhythm_line: null,
-  instagram_handle: null,
+  instagram_handles: [],
 };
 
 /** Brunchtime's next episode. */
@@ -124,7 +124,6 @@ beforeEach(() => {
           ...show,
           name: form.name,
           description: form.description,
-          instagram_handle: form.instagram_handle || null,
         } satisfies Series);
       }
       throw new Error(`Unexpected API request: ${options?.method ?? 'GET'} ${url}`);
@@ -306,7 +305,8 @@ describe('My Show edit mode', () => {
       v.textContent?.trim()
     );
     expect(spins).toEqual(['12', '00', 'PM', '2 h']);
-    expect(field(c, 'Instagram handle').value).toBe('@brunchtime');
+    // Instagram is on the episode's Social media card, not in the form.
+    expect(c.querySelector('.instagram-field')).toBeNull();
     expect(rows(c)).toEqual(['lena', 'jonas']);
     await openHosts(c);
     await vi.waitFor(() => expect(choices(c)).toEqual(['mira']));
@@ -349,7 +349,6 @@ describe('My Show edit mode', () => {
     await vi.waitFor(() => expect(hasButton('Save')).toBe(true));
     const c = card('Brunchtime');
     await type(field(c, 'Name'), 'Brunch Club');
-    await type(field(c, 'Instagram handle'), '@brunch.club');
     button('Save').click();
 
     await vi.waitFor(() => expect(hasButton('Book Slot')).toBe(true));
@@ -362,11 +361,10 @@ describe('My Show edit mode', () => {
       weekday: '7',
       start_time: '12:00',
       end_time: '14:00',
-      instagram_handle: 'brunch.club',
     });
     const saved = card('Brunch Club');
     expect(saved.querySelector('h2')?.textContent?.trim()).toBe('Brunch Club');
-    expect(facts(saved)).toContain('Instagram | @brunch.club');
+    expect(facts(saved)).toContain('Instagram | @brunchtime, @lena.brunch');
   });
 
   it('keeps the form open and says why when Save fails', async () => {
@@ -382,17 +380,12 @@ describe('My Show edit mode', () => {
     expect(root.querySelector('.my-show-card.editing')).not.toBeNull();
   });
 
-  it('cannot save a bad Instagram handle or an empty name', async () => {
+  it('cannot save an empty name', async () => {
     await mount();
     button('Edit').click();
     await vi.waitFor(() => expect(hasButton('Save')).toBe(true));
-    const c = card('Brunchtime');
-    await type(field(c, 'Instagram handle'), '@not a handle');
-    expect(button('Save').disabled).toBe(true);
-    expect(c.textContent).toContain('Use up to 30 letters, numbers, dots or underscores.');
-    await type(field(c, 'Instagram handle'), '@brunchtime');
     expect(button('Save').disabled).toBe(false);
-    await type(field(c, 'Name'), ' ');
+    await type(field(card('Brunchtime'), 'Name'), ' ');
     expect(button('Save').disabled).toBe(true);
   });
 
@@ -474,7 +467,7 @@ describe('showFacts', () => {
     expect(showFacts(BRUNCHTIME, BRUNCH_31)).toEqual([
       { label: 'Next episode', value: 'So 04.01. · 12:00–14:00', tone: 'accent' },
       { label: 'Rhythm', value: 'Every week · Sundays · 12:00–14:00' },
-      { label: 'Instagram', value: '@brunchtime' },
+      { label: 'Instagram', value: '@brunchtime, @lena.brunch' },
     ]);
     expect(showFacts(UNHEARD, null)).toEqual([
       { label: 'Next episode', value: 'None booked', tone: 'muted' },
@@ -539,8 +532,8 @@ describe('My Show co-hosts (#1047)', () => {
     const c = card('Brunchtime');
     expect(c.querySelector('.hosts-field .names')?.textContent).toBe('lena, jonas');
     expect(rows(c)).toEqual([]);
-    expect(c.querySelector('[role="combobox"]')).toBeNull();
-    expect(c.querySelector('[aria-label^="Remove"]')).toBeNull();
+    expect(c.querySelector('.hosts-field [role="combobox"]')).toBeNull();
+    expect(c.querySelector('.hosts-field [aria-label^="Remove"]')).toBeNull();
     expect(hasButton('Delete show', c)).toBe(false);
 
     confirm.mockReturnValue(true);

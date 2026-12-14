@@ -4,7 +4,6 @@ import { useRouter } from 'vue-router';
 import { BaseButton } from '@shared/components';
 import { seriesApi, type Series, type SeriesHost, type UpcomingEpisode } from '../../api';
 import { draftOf, draftValid, toNewSeries, type SeriesDraft } from '../../seriesDraft';
-import { cleanHandle, handleError } from '../../promotion';
 import { getBerlinNowISO } from '../../showTime';
 import { useAuthStore } from '../../stores/auth';
 import BoardIcon from '../BoardIcon.vue';
@@ -56,8 +55,6 @@ const isOwner = computed(() =>
 
 const draft = ref<SeriesDraft>(draftOf(props.show));
 const cover = ref<File | null>(null);
-/** The host's Instagram account; announcements invite it as collaborator. */
-const handle = ref('');
 const saving = ref(false);
 const error = ref<string | null>(null);
 
@@ -65,16 +62,13 @@ const showPath = computed(() => `/shows/${props.show.slug}`);
 const facts = computed(() => showFacts(props.show, props.next));
 const soon = computed(() => coverCountdown(props.next, today));
 const coverSize = computed(() => (props.compact ? 120 : 180));
-const handleProblem = computed(() => handleError(cleanHandle(handle.value)));
-const canSave = computed(() => draftValid(draft.value) && !handleProblem.value);
+const canSave = computed(() => draftValid(draft.value));
 
 /** What Save would send, so an edit that ends where it started is no change. */
-const sent = (d: SeriesDraft, h: string) =>
-  JSON.stringify({ ...toNewSeries(d, null), instagram_handle: cleanHandle(h) });
-const savedForm = computed(() => sent(draftOf(props.show), props.show.instagram_handle ?? ''));
+const sent = (d: SeriesDraft) => JSON.stringify(toNewSeries(d, null));
+const savedForm = computed(() => sent(draftOf(props.show)));
 const changed = computed(
-  () =>
-    props.editing && (cover.value !== null || sent(draft.value, handle.value) !== savedForm.value)
+  () => props.editing && (cover.value !== null || sent(draft.value) !== savedForm.value)
 );
 watch(changed, (now) => (dirty.value = now));
 
@@ -84,7 +78,6 @@ watch(
   (on) => {
     if (!on) return;
     draft.value = draftOf(props.show);
-    handle.value = props.show.instagram_handle ? `@${props.show.instagram_handle}` : '';
     cover.value = null;
     error.value = null;
   },
@@ -96,10 +89,7 @@ async function save() {
   saving.value = true;
   error.value = null;
   try {
-    const saved = await seriesApi.update(props.show.slug, {
-      ...toNewSeries(draft.value, cover.value),
-      instagram_handle: cleanHandle(handle.value),
-    });
+    const saved = await seriesApi.update(props.show.slug, toNewSeries(draft.value, cover.value));
     emit('saved', saved);
   } catch (e) {
     error.value = e instanceof Error ? e.message : 'Could not save the show';
@@ -161,12 +151,7 @@ async function deleteShow() {
       <div class="details">
         <div class="form">
           <SeriesFields v-model="draft" part="rhythm" />
-          <label class="field handle">
-            <span class="label">Instagram handle</span>
-            <input v-model="handle" type="text" class="input" placeholder="@brunchtime" />
-          </label>
         </div>
-        <p v-if="handleProblem" class="field-error">{{ handleProblem }}</p>
         <p class="hint">
           Booked episodes keep their date and time. A new rhythm only changes the free dates in Book
           Slot.
@@ -535,10 +520,6 @@ async function deleteShow() {
   flex: 1 1 170px;
 }
 
-.form > .handle {
-  flex-basis: 200px;
-}
-
 .form :deep(.field-error) {
   flex-basis: 100%;
 }
@@ -548,18 +529,6 @@ async function deleteShow() {
   flex-direction: column;
   gap: 6px;
   min-width: 0;
-}
-
-/* The Instagram handle (SeriesFields styles its own inputs). */
-.field > .input {
-  width: 100%;
-  padding: 0 12px;
-  color: var(--color-text);
-}
-
-.field > .input:focus {
-  outline: none;
-  border-color: var(--color-primary);
 }
 
 .static {

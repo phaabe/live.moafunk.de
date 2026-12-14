@@ -2,8 +2,10 @@
 import { computed, onMounted, ref, useId } from 'vue';
 import { BaseButton } from '@shared/components';
 import { hostsApi, type HostAccount, type SeriesHost } from '../api';
+import { searchHosts } from '../hostSearch';
 import { useAuthStore } from '../stores/auth';
-import HostCombobox from './HostCombobox.vue';
+import ChipCombobox from './ChipCombobox.vue';
+import HostAvatar from './HostAvatar.vue';
 import { episodeHostsText, hostGroups } from './show-page/showPage';
 
 // The Hosts of a Show or of one episode in edit mode (#1047). Who manages
@@ -40,6 +42,11 @@ const canLeave = computed(
 const choices = computed(() =>
   accounts.value.filter((a) => !props.hosts.some((h) => h.user_id === a.id))
 );
+const text = ref('');
+const matches = computed(() => searchHosts(choices.value, text.value));
+const empty = computed(() => (text.value.trim() ? 'No matching hosts' : 'No other hosts'));
+const accountKey = (a: HostAccount) => a.id;
+const hostName = (h: SeriesHost) => h.username;
 const groups = computed(() => hostGroups(props.hosts));
 const names = computed(() =>
   isEpisode.value ? episodeHostsText(props.hosts) : props.hosts.map((h) => h.username).join(', ')
@@ -133,29 +140,52 @@ async function leave() {
       </dl>
       <div v-if="manage" class="field add">
         <span :id="labelId" class="label">Add host</span>
-        <HostCombobox
-          :choices="choices"
+        <ChipCombobox
+          v-model:text="text"
+          :matches="matches"
+          :option-key="accountKey"
+          :chip-name="hostName"
+          :empty="empty"
           :busy="busy"
           :labelledby="labelId"
+          list-label="Host accounts"
           placeholder="Search hosts…"
           @pick="addHost"
-        />
+        >
+          <template #option="{ option }">
+            <HostAvatar :name="option.username" :srcset="option.photo_srcset" :size="28" />
+            <span>{{ option.username }}</span>
+          </template>
+        </ChipCombobox>
       </div>
     </template>
 
     <template v-else>
       <span :id="labelId" class="label">Hosts</span>
-      <HostCombobox
+      <ChipCombobox
         v-if="manage"
+        v-model:text="text"
         :chips="hosts"
+        :chip-name="hostName"
         :removable="removable"
-        :choices="choices"
+        :matches="matches"
+        :option-key="accountKey"
+        :empty="empty"
         :busy="busy"
         :labelledby="labelId"
+        list-label="Host accounts"
         placeholder="Add host…"
         @pick="addHost"
         @remove="removeHost"
-      />
+      >
+        <template #chip="{ chip }">
+          <HostAvatar :name="chip.username" :srcset="chip.photo_srcset" :size="22" />
+        </template>
+        <template #option="{ option }">
+          <HostAvatar :name="option.username" :srcset="option.photo_srcset" :size="28" />
+          <span>{{ option.username }}</span>
+        </template>
+      </ChipCombobox>
       <p v-else class="names">{{ names }}</p>
     </template>
 

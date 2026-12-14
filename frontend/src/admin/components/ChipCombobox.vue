@@ -1,59 +1,73 @@
-<script setup lang="ts">
-// Hosts as small chips (photo or initial, name, × to remove) followed by a
-// search field. A click into the field opens every other host account below
-// it; typing filters them (searchHosts). A pick adds the host, clears the
-// text and keeps the list open. WAI-ARIA editable combobox with list
-// autocomplete: focus stays in the field, arrow keys move the active option.
-import { computed, nextTick, ref, useId, watch } from 'vue';
-import type { HostAccount, SeriesHost } from '../api';
-import { searchHosts } from '../hostSearch';
-import HostAvatar from './HostAvatar.vue';
+<script setup lang="ts" generic="T, C">
+// Chips (an optional picture, the name, × to remove) followed by a search
+// field. A click into the field opens the options below it (fixed height,
+// scrolls); typing filters them: the parent gets the text and passes the
+// `matches`. A pick clears the text and keeps the list open. WAI-ARIA
+// editable combobox with list autocomplete: focus stays in the field, arrow
+// keys move the active option. Hosts (HostsField) and Instagram handles
+// (InstagramField) use it.
+import { nextTick, ref, useId, watch } from 'vue';
 
 const props = withDefaults(
   defineProps<{
-    choices: HostAccount[];
+    /** The options for the typed text, best first. */
+    matches: T[];
+    optionKey: (option: T) => string | number;
     placeholder: string;
     /** Id of the visible label. */
     labelledby: string;
-    chips?: SeriesHost[];
-    removable?: (h: SeriesHost) => boolean;
+    /** Name of the options list for screen readers. */
+    listLabel: string;
+    /** Shown in the list when nothing matches. */
+    empty: string;
+    chips?: C[];
+    /** The chip's text; also its key and in "Remove <name>". */
+    chipName: (chip: C) => string;
+    removable?: (chip: C) => boolean;
     busy?: boolean;
   }>(),
   { chips: () => [], removable: () => false, busy: false }
 );
-const emit = defineEmits<{ pick: [account: HostAccount]; remove: [host: SeriesHost] }>();
+const emit = defineEmits<{ pick: [option: T]; remove: [chip: C] }>();
+defineSlots<{
+  /** Before the chip's name, e.g. a photo. */
+  chip?(props: { chip: C }): unknown;
+  option(props: { option: T }): unknown;
+}>();
+const text = defineModel<string>('text', { default: '' });
 
 const listId = useId();
 const root = ref<HTMLElement | null>(null);
 const input = ref<HTMLInputElement | null>(null);
-const text = ref('');
 const open = ref(false);
 const active = ref(0);
 
-const matches = computed(() => searchHosts(props.choices, text.value));
 const optionId = (i: number) => `${listId}-${i}`;
 
-watch(matches, () => (active.value = 0));
+watch(
+  () => props.matches,
+  () => (active.value = 0)
+);
 watch(active, async (i) => {
   await nextTick();
   document.getElementById(optionId(i))?.scrollIntoView?.({ block: 'nearest' });
 });
 
-function choose(account: HostAccount) {
+function choose(option: T) {
   if (props.busy) return;
   text.value = '';
-  emit('pick', account);
+  emit('pick', option);
 }
 
 function onKey(e: KeyboardEvent) {
-  const n = matches.value.length;
+  const n = props.matches.length;
   if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
     e.preventDefault();
     if (!open.value) open.value = true;
     else if (n) active.value = (active.value + (e.key === 'ArrowDown' ? 1 : n - 1)) % n;
-  } else if (e.key === 'Enter' && open.value && matches.value[active.value]) {
+  } else if (e.key === 'Enter' && open.value && props.matches[active.value] !== undefined) {
     e.preventDefault();
-    choose(matches.value[active.value]);
+    choose(props.matches[active.value]);
   } else if (e.key === 'Escape' && open.value) {
     e.preventDefault();
     open.value = false;
@@ -66,19 +80,19 @@ function onFocusOut(e: FocusEvent) {
 </script>
 
 <template>
-  <div ref="root" class="host-combobox" @focusout="onFocusOut">
+  <div ref="root" class="chip-combobox" @focusout="onFocusOut">
     <div class="box" @click="input?.focus()">
       <ul v-if="chips.length" class="chips">
-        <li v-for="h in chips" :key="h.user_id" class="chip">
-          <HostAvatar :name="h.username" :srcset="h.photo_srcset" :size="22" />
-          <span class="chip-name">{{ h.username }}</span>
+        <li v-for="c in chips" :key="chipName(c)" :class="['chip', { bare: !$slots.chip }]">
+          <slot name="chip" :chip="c" />
+          <span class="chip-name">{{ chipName(c) }}</span>
           <button
-            v-if="removable(h)"
+            v-if="removable(c)"
             type="button"
             class="x"
-            :aria-label="`Remove ${h.username}`"
+            :aria-label="`Remove ${chipName(c)}`"
             :disabled="busy"
-            @click.stop="emit('remove', h)"
+            @click.stop="emit('remove', c)"
           >
             ×
           </button>
@@ -104,30 +118,27 @@ function onFocusOut(e: FocusEvent) {
         @keydown="onKey"
       />
     </div>
-    <ul v-if="open" :id="listId" class="options" role="listbox" aria-label="Host accounts">
+    <ul v-if="open" :id="listId" class="options" role="listbox" :aria-label="listLabel">
       <li
-        v-for="(a, i) in matches"
+        v-for="(o, i) in matches"
         :id="optionId(i)"
-        :key="a.id"
+        :key="optionKey(o)"
         role="option"
         :aria-selected="i === active"
         :class="['option', { active: i === active }]"
         @mousedown.prevent
         @mousemove="active = i"
-        @click="choose(a)"
+        @click="choose(o)"
       >
-        <HostAvatar :name="a.username" :srcset="a.photo_srcset" :size="28" />
-        <span>{{ a.username }}</span>
+        <slot name="option" :option="o" />
       </li>
-      <li v-if="!matches.length" class="none" role="presentation">
-        {{ text.trim() ? 'No matching hosts' : 'No other hosts' }}
-      </li>
+      <li v-if="!matches.length" class="none" role="presentation">{{ empty }}</li>
     </ul>
   </div>
 </template>
 
 <style scoped>
-.host-combobox {
+.chip-combobox {
   position: relative;
 }
 
@@ -168,6 +179,10 @@ function onFocusOut(e: FocusEvent) {
   background: var(--color-surface-hover);
   font-size: var(--font-size-sm);
   font-weight: 600;
+}
+
+.chip.bare {
+  padding-left: 10px;
 }
 
 .chip-name {

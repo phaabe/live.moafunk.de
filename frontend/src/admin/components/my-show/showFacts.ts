@@ -27,8 +27,8 @@ export function showFacts(show: Series, next: UpcomingEpisode | null | undefined
   return [
     nextFact,
     { label: 'Rhythm', value: rhythmText(show) },
-    show.instagram_handle
-      ? { label: 'Instagram', value: `@${show.instagram_handle}` }
+    show.instagram_handles?.length
+      ? { label: 'Instagram', value: show.instagram_handles.map((h) => `@${h}`).join(', ') }
       : { label: 'Instagram', value: 'Not set', tone: 'muted' },
   ];
 }

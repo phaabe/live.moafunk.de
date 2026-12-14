@@ -481,6 +481,16 @@ pub async fn run_migrations(pool: &SqlitePool) -> Result<(), sqlx::Error> {
     crate::hosts::migrate(pool).await?;
     // The host's own Instagram account, without '@'.
     add_column_if_missing(pool, "show_templates", "instagram_handle", "TEXT").await?;
+    // The Show's Instagram accounts: a JSON list of handles without '@'. The
+    // single handle above moves over once and is not written any more; it
+    // stays for a rollback.
+    add_column_if_missing(pool, "show_templates", "instagram_handles", "TEXT").await?;
+    sqlx::query(
+        "UPDATE show_templates SET instagram_handles = json_array(instagram_handle) \
+         WHERE instagram_handles IS NULL AND COALESCE(instagram_handle, '') != ''",
+    )
+    .execute(pool)
+    .await?;
     // Announcements of an episode: one per (episode, slot, channel).
     // scheduled_at is UTC RFC 3339; anchor_offset_minutes is relative to the
     // episode start.

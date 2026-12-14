@@ -5,6 +5,8 @@
 //! - The owner, a Show co-host (or an admin) changes an episode's co-hosts.
 //!   An episode co-host may leave.
 //! - Only host accounts can be added: no guests, no admins.
+//! - A Show host's profile Instagram handles join the Show's list and leave
+//!   it with them; episode co-hosts do not change it.
 
 use std::sync::Arc;
 
@@ -15,12 +17,13 @@ use axum::{
     Json,
 };
 use serde::{Deserialize, Serialize};
+use sqlx::SqlitePool;
 
 use super::api::{require_episode_access, require_show_creator, require_show_manager};
 use super::profile;
-use super::series::load_series_by_slug;
+use super::series::{load_series_by_slug, MAX_SHOW_HANDLES};
 use crate::hosts::{self, EpisodeAccess, Host};
-use crate::{models, AppError, AppState, Result};
+use crate::{announcements, models, AppError, AppState, Result};
 
 #[derive(Serialize)]
 pub struct HostAccount {
@@ -58,6 +61,110 @@ pub async fn api_list_hosts(
         });
     }
     Ok(Json(hosts))
+}
+
+/// An Instagram handle the station knows, from a host's profile (`username`)
+/// or from a Show (`show`). The Social media card offers them.
+#[derive(Serialize)]
+pub struct KnownHandle {
+    handle: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    username: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    show: Option<String>,
+}
+
+/// GET /api/instagram-handles — every Instagram handle on a profile or a Show:
+/// the hosts' first (by username), then the Shows' (by name). Each handle
+/// once. A profile link Instagram would refuse (a dash, say) is left out.
+pub async fn api_list_instagram_handles(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+) -> Result<impl IntoResponse> {
+    require_show_creator(&state, &headers).await?;
+    let links: Vec<(String, String)> = sqlx::query_as(
+        "SELECT l.value, u.username FROM user_links l JOIN users u ON u.id = l.user_id \
+         WHERE l.platform = 'instagram' ORDER BY u.username COLLATE NOCASE, l.position",
+    )
+    .fetch_all(&state.db)
+    .await?;
+    let shows: Vec<(String, String)> = sqlx::query_as(
+        "SELECT name, instagram_handles FROM show_templates \
+         WHERE instagram_handles IS NOT NULL ORDER BY name COLLATE NOCASE",
+    )
+    .fetch_all(&state.db)
+    .await?;
+    let from_hosts = links.into_iter().map(|(h, u)| (h, Some(u), None));
+    let from_shows = shows.into_iter().flat_map(|(name, raw)| {
+        announcements::handles(&raw)
+            .into_iter()
+            .map(move |h| (h, None, Some(name.clone())))
+    });
+    let mut list: Vec<KnownHandle> = Vec::new();
+    for (raw, username, show) in from_hosts.chain(from_shows) {
+        let Some(handle) = announcements::clean_handles(&[raw])
+            .ok()
+            .and_then(|mut l| l.pop())
+        else {
+            continue;
+        };
+        if !list.iter().any(|k| k.handle == handle) {
+            list.push(KnownHandle {
+                handle,
+                username,
+                show,
+            });
+        }
+    }
+    Ok(Json(list))
+}
+
+/// Adds a host's profile Instagram handles to the Show's list (`add`), or
+/// takes them off when the host leaves. A host without handles changes
+/// nothing; the list keeps at most [`MAX_SHOW_HANDLES`].
+pub(super) async fn follow_host_handles(
+    db: &SqlitePool,
+    series_id: i64,
+    user_id: i64,
+    add: bool,
+) -> Result<()> {
+    let links: Vec<String> = sqlx::query_scalar(
+        "SELECT value FROM user_links WHERE user_id = ? AND platform = 'instagram' \
+         ORDER BY position",
+    )
+    .bind(user_id)
+    .fetch_all(db)
+    .await?;
+    // A link Instagram would refuse (a dash, say) is left out.
+    let theirs: Vec<String> = links
+        .into_iter()
+        .filter_map(|l| announcements::clean_handles(&[l]).ok()?.pop())
+        .collect();
+    if theirs.is_empty() {
+        return Ok(());
+    }
+    let raw: Option<String> =
+        sqlx::query_scalar("SELECT instagram_handles FROM show_templates WHERE id = ?")
+            .bind(series_id)
+            .fetch_one(db)
+            .await?;
+    let mut list = announcements::handles(raw.as_deref().unwrap_or_default());
+    if add {
+        for h in theirs {
+            if !list.contains(&h) {
+                list.push(h);
+            }
+        }
+        list.truncate(MAX_SHOW_HANDLES);
+    } else {
+        list.retain(|h| !theirs.contains(h));
+    }
+    sqlx::query("UPDATE show_templates SET instagram_handles = ? WHERE id = ?")
+        .bind(serde_json::to_string(&list).unwrap_or_default())
+        .bind(series_id)
+        .execute(db)
+        .await?;
+    Ok(())
 }
 
 #[derive(Deserialize)]
@@ -108,6 +215,7 @@ pub async fn api_add_series_host(
             host.username
         )));
     }
+    follow_host_handles(&state.db, row.id, host.id, true).await?;
     Ok(Json(series_hosts_with_photos(&state, row.id).await?))
 }
 
@@ -135,6 +243,7 @@ pub async fn api_remove_series_host(
     if removed.rows_affected() == 0 {
         return Err(AppError::NotFound("Not a co-host of this Show".to_string()));
     }
+    follow_host_handles(&state.db, row.id, user_id, false).await?;
     Ok(Json(series_hosts_with_photos(&state, row.id).await?))
 }
 

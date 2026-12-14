@@ -21,7 +21,9 @@ const rhythm = computed(() => rhythmText(props.series));
 const hosts = computed(() => props.series.hosts ?? []);
 const hostsLabel = computed(() => (hosts.value.length === 1 ? 'Host' : 'Hosts'));
 const auth = useAuthStore();
-const handle = computed(() => props.series.instagram_handle || null);
+const handles = computed(() =>
+  (props.series.instagram_handles ?? []).map((h) => `@${h}`).join(', ')
+);
 </script>
 
 <template>
@@ -79,7 +81,7 @@ const handle = computed(() => props.series.instagram_handle || null);
         </div>
         <div class="fact">
           <dt>Instagram<span class="sep">: </span></dt>
-          <dd :class="{ muted: !handle }">{{ handle ? `@${handle}` : 'Not linked' }}</dd>
+          <dd :class="{ muted: !handles }">{{ handles || 'Not linked' }}</dd>
         </div>
       </dl>
     </div>
