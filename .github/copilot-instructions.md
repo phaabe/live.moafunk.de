@@ -29,7 +29,7 @@ Live streaming web radio from Moabit, Berlin. Artists submit tracks → schedule
 
 - Vue 3 Composition API with `<script setup lang="ts">` — no Options API or class components.
 - State management: Pinia store in `admin/stores/auth.ts`.
-- Reusable logic: composables in `admin/composables/` (e.g., `useStreamSocket`, `useAudioCapture`, `useRecordingSession`).
+- Reusable logic: composables in `admin/composables/` (e.g., `useStreamSocket`, `useAudioCapture`, `useSoundcheck`).
 - API calls: centralized `ApiClient` class in `admin/api/index.ts` — uses `credentials: 'include'` for cookie auth.
 - Shared code between public pages and admin in `src/shared/` — import with `@shared/` alias.
 - Routes lazy-loaded: `const Page = () => import('./pages/Page.vue')`.
