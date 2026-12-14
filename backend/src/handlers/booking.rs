@@ -6,6 +6,7 @@
 //! (`require_show_editor`). Cancel booking also refuses an episode
 //! co-host (`require_show_manager`). Everyone else gets 403.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use axum::{
@@ -14,7 +15,10 @@ use axum::{
     response::IntoResponse,
     Json,
 };
-use chrono::{DateTime, NaiveDate, Utc};
+use chrono::{
+    DateTime, Datelike, Duration, Months, NaiveDate, NaiveDateTime, TimeZone, Timelike, Utc,
+    Weekday,
+};
 use chrono_tz::Europe::Berlin;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -86,6 +90,26 @@ async fn is_taken(state: &AppState, slot: &Slot) -> Result<bool> {
         .is_some())
 }
 
+/// The series whose slots Book Slot shows: for its editors, and for an
+/// episode co-host too (they may move their episode).
+async fn series_for_slots(
+    state: &Arc<AppState>,
+    headers: &HeaderMap,
+    slug: &str,
+) -> Result<SeriesRow> {
+    let user = require_show_creator(state, headers).await?;
+    match load_series_for_editor(state, &user, slug).await {
+        Err(AppError::Forbidden(message)) => {
+            let series = load_series_by_slug(state, slug).await?;
+            if !crate::hosts::cohosts_an_episode_of(&state.db, series.id, user.id).await? {
+                return Err(AppError::Forbidden(message));
+            }
+            Ok(series)
+        }
+        other => other,
+    }
+}
+
 /// GET /api/series/:slug/slots — free slots of the rhythm for the next
 /// 12 weeks. Empty for a series without a rhythm: it books a free date and
 /// time instead. An episode co-host sees them too: they may move their episode.
@@ -94,17 +118,7 @@ pub async fn api_series_slots(
     Path(slug): Path<String>,
     headers: HeaderMap,
 ) -> Result<impl IntoResponse> {
-    let user = require_show_creator(&state, &headers).await?;
-    let series = match load_series_for_editor(&state, &user, &slug).await {
-        Err(AppError::Forbidden(message)) => {
-            let series = load_series_by_slug(&state, &slug).await?;
-            if !crate::hosts::cohosts_an_episode_of(&state.db, series.id, user.id).await? {
-                return Err(AppError::Forbidden(message));
-            }
-            series
-        }
-        other => other?,
-    };
+    let series = series_for_slots(&state, &headers, &slug).await?;
     let mut free = Vec::new();
     for slot in rhythm_slots(&state, &series, Utc::now()).await? {
         if !is_taken(&state, &slot).await? {
@@ -112,6 +126,290 @@ pub async fn api_series_slots(
         }
     }
     Ok(Json(json!({ "slots": free })))
+}
+
+// ============================================================================
+// Proposals
+// ============================================================================
+
+// First guesses for the proposal score: tune them with real data.
+/// Weight of each older own episode against the next newer one.
+const OWN_DECAY: f64 = 0.8;
+/// Own episodes at which the series' history counts as much as Moafunk's.
+/// Also the fewest own episodes for "Your usual".
+const TRUST_EPISODES: f64 = 3.0;
+/// History slots are proposed from today up to this many days ahead.
+const PROPOSAL_DAYS: i64 = 21;
+/// Moafunk-wide history: shows of the last this many months.
+const GLOBAL_MONTHS: u32 = 6;
+/// "Your usual": at least this share of the own history at a weekday and hour.
+const USUAL_SHARE: f64 = 0.4;
+
+/// How many rhythm dates Book Slot proposes.
+const RHYTHM_PROPOSALS: usize = 3;
+/// A taken rhythm start moves in these steps, the same day.
+const SHIFT_STEP_MINUTES: i64 = 15;
+/// Slot length without own history and without a rhythm.
+const DEFAULT_LENGTH_MINUTES: i64 = 120;
+const TAG_RHYTHM: &str = "Rhythm";
+const TAG_USUAL: &str = "Your usual";
+const TAG_OFTEN: &str = "Often on air";
+
+/// A show's time window in Berlin wall-clock time (see `api::show_window`).
+pub(crate) type Window = (NaiveDateTime, NaiveDateTime);
+
+/// What the proposals are made from. Times are Berlin wall-clock time.
+pub(crate) struct ProposalInput {
+    pub now: DateTime<Utc>,
+    /// The next rhythm slots whose start is ahead, free or not. Empty for a
+    /// series without a rhythm.
+    pub rhythm: Vec<Window>,
+    /// Past episodes of this series, newest first.
+    pub own: Vec<Window>,
+    /// Starts of all shows on air in the last `GLOBAL_MONTHS`.
+    pub global: Vec<NaiveDateTime>,
+    /// Booked shows on and around the proposed days.
+    pub taken: Vec<Window>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub(crate) struct Proposal {
+    pub date: String,
+    pub start_time: String,
+    pub end_time: String,
+    pub tag: String,
+    pub picked: bool,
+}
+
+/// Book Slot's proposals, sorted by start, each free and ahead of now.
+///
+/// With a rhythm: the next 3 rhythm dates ("Rhythm"; a taken one moves to the
+/// nearest free start that day, "12:00 taken", or is left out), then at most
+/// one history slot on another date. The first rhythm date is picked.
+///
+/// Without a rhythm: 3 history slots on different dates. "Your usual" is
+/// picked, else the best score.
+///
+/// History score per weekday and full hour: the own episodes (newer ones
+/// weigh more) mixed with all of Moafunk's, trusting the own history more the
+/// more episodes it has, and lower the further away the day is.
+pub(crate) fn proposals(input: &ProposalInput) -> Vec<Proposal> {
+    let now = input.now;
+    let free = |w: Window| {
+        // Same start check as booking (`scheduler::show_start_utc`).
+        Berlin
+            .from_local_datetime(&w.0)
+            .single()
+            .is_some_and(|start| start > now)
+            && !input.taken.iter().any(|t| api::windows_overlap(w, *t))
+    };
+
+    let mut picks: Vec<(Window, String)> = Vec::new();
+    for &(start, end) in input.rhythm.iter().take(RHYTHM_PROPOSALS) {
+        if free((start, end)) {
+            picks.push(((start, end), TAG_RHYTHM.to_string()));
+            continue;
+        }
+        // Nearest free start that day; on a tie the later one (+ before -).
+        let length = end - start;
+        let shifted = (1..=24 * 60 / SHIFT_STEP_MINUTES)
+            .flat_map(|k| [k, -k])
+            .map(|k| start + Duration::minutes(k * SHIFT_STEP_MINUTES))
+            .filter(|s| s.date() == start.date())
+            .map(|s| (s, s + length))
+            .find(|&w| free(w));
+        if let Some(window) = shifted {
+            picks.push((window, format!("{} taken", start.format("%H:%M"))));
+        }
+    }
+    let rhythm_picks = picks.len();
+
+    // History slots.
+    let n = input.own.len() as f64;
+    let mut own: HashMap<(Weekday, u32), f64> = HashMap::new();
+    let mut weight = 1.0;
+    for (start, _) in &input.own {
+        *own.entry((start.weekday(), start.hour())).or_default() += weight;
+        weight *= OWN_DECAY;
+    }
+    let own_total: f64 = own.values().sum();
+    let mut global: HashMap<(Weekday, u32), f64> = HashMap::new();
+    for start in &input.global {
+        *global.entry((start.weekday(), start.hour())).or_default() += 1.0;
+    }
+    let global_total = input.global.len() as f64;
+    let share = |map: &HashMap<(Weekday, u32), f64>, total: f64, key| {
+        if total > 0.0 {
+            map.get(&key).copied().unwrap_or(0.0) / total
+        } else {
+            0.0
+        }
+    };
+    let trust = n / (n + TRUST_EPISODES);
+
+    let mut lengths: Vec<Duration> = input
+        .own
+        .iter()
+        .map(|(start, end)| *end - *start)
+        .filter(|l| *l > Duration::zero())
+        .collect();
+    lengths.sort();
+    let length = lengths
+        .get(lengths.len() / 2)
+        .copied()
+        .or_else(|| input.rhythm.first().map(|(start, end)| *end - *start))
+        .unwrap_or(Duration::minutes(DEFAULT_LENGTH_MINUTES))
+        .clamp(
+            Duration::minutes(api::MIN_SHOW_MINUTES),
+            Duration::hours(api::MAX_SHOW_HOURS),
+        );
+
+    let today = now.with_timezone(&Berlin).date_naive();
+    let mut candidates: Vec<(f64, f64, Window)> = Vec::new();
+    for day in 0..=PROPOSAL_DAYS {
+        let date = today + Duration::days(day);
+        for hour in 0..24 {
+            let Some(start) = date.and_hms_opt(hour, 0, 0) else {
+                continue;
+            };
+            let window = (start, start + length);
+            if !free(window) {
+                continue;
+            }
+            let key = (date.weekday(), hour);
+            let own_share = share(&own, own_total, key);
+            let mix = trust * own_share + (1.0 - trust) * share(&global, global_total, key);
+            let score = mix / (1.0 + day as f64 / 7.0);
+            if score > 0.0 {
+                candidates.push((score, own_share, window));
+            }
+        }
+    }
+    let history = if input.rhythm.is_empty() { 3 } else { 1 };
+    for _ in 0..history {
+        let best = candidates
+            .iter()
+            .filter(|(_, _, w)| {
+                !picks
+                    .iter()
+                    .any(|(p, _)| p.0.date() == w.0.date() || api::windows_overlap(*p, *w))
+            })
+            // Best score; on a tie the earlier start.
+            .max_by(|a, b| a.0.total_cmp(&b.0).then(b.2 .0.cmp(&a.2 .0)));
+        let Some(&(_, own_share, window)) = best else {
+            break;
+        };
+        let usual = n >= TRUST_EPISODES && own_share >= USUAL_SHARE;
+        picks.push((
+            window,
+            if usual { TAG_USUAL } else { TAG_OFTEN }.to_string(),
+        ));
+    }
+
+    // Rhythm picks come first, by date; history picks follow, best first.
+    let picked = if rhythm_picks > 0 {
+        0
+    } else {
+        picks
+            .iter()
+            .position(|(_, tag)| tag == TAG_USUAL)
+            .unwrap_or(0)
+    };
+    let mut list: Vec<(Window, String, bool)> = picks
+        .into_iter()
+        .enumerate()
+        .map(|(i, (window, tag))| (window, tag, i == picked))
+        .collect();
+    list.sort_by_key(|(window, _, _)| window.0);
+    list.into_iter()
+        .map(|((start, end), tag, picked)| Proposal {
+            date: start.format("%Y-%m-%d").to_string(),
+            start_time: start.format("%H:%M").to_string(),
+            end_time: end.format("%H:%M").to_string(),
+            tag,
+            picked,
+        })
+        .collect()
+}
+
+/// Time windows of `(date, start_time, end_time)` rows; bad rows are skipped.
+fn show_windows(rows: Vec<(String, String, Option<String>)>) -> Vec<Window> {
+    rows.iter()
+        .filter_map(|(date, start, end)| api::show_window(date, start, end.as_deref()))
+        .collect()
+}
+
+/// GET /api/series/:slug/proposals — up to 4 free slots ahead for Book Slot,
+/// one of them picked (see [`proposals`]). The same access as the slots.
+pub async fn api_series_proposals(
+    State(state): State<Arc<AppState>>,
+    Path(slug): Path<String>,
+    headers: HeaderMap,
+) -> Result<impl IntoResponse> {
+    let series = series_for_slots(&state, &headers, &slug).await?;
+    let now = Utc::now();
+    let today = now.with_timezone(&Berlin).date_naive();
+    let day = |d: NaiveDate| d.format("%Y-%m-%d").to_string();
+    let rhythm: Vec<Window> = rhythm_slots(&state, &series, now)
+        .await?
+        .iter()
+        .take(RHYTHM_PROPOSALS)
+        .filter_map(|s| api::show_window(&s.date, &s.start_time, Some(&s.end_time)))
+        .collect();
+    let last = rhythm
+        .iter()
+        .map(|(start, _)| start.date())
+        .fold(today + Duration::days(PROPOSAL_DAYS), NaiveDate::max);
+
+    // An overnight show the day before reaches in; a slot may pass midnight.
+    let taken = show_windows(
+        sqlx::query_as(
+            "SELECT date, start_time, end_time FROM shows \
+             WHERE date BETWEEN ? AND ? AND start_time IS NOT NULL",
+        )
+        .bind(day(today - Duration::days(1)))
+        .bind(day(last + Duration::days(1)))
+        .fetch_all(&state.db)
+        .await?,
+    );
+    // A past show counts as on air: a cancelled one is deleted, and the
+    // on-air columns are too new to cover older shows.
+    let own = show_windows(
+        sqlx::query_as(
+            "SELECT date, start_time, end_time FROM shows \
+             WHERE template_id = ? AND date < ? AND start_time IS NOT NULL \
+             ORDER BY date DESC, start_time DESC",
+        )
+        .bind(series.id)
+        .bind(day(today))
+        .fetch_all(&state.db)
+        .await?,
+    );
+    let since = today
+        .checked_sub_months(Months::new(GLOBAL_MONTHS))
+        .unwrap_or(today);
+    let global = show_windows(
+        sqlx::query_as(
+            "SELECT date, start_time, end_time FROM shows \
+             WHERE date >= ? AND date < ? AND start_time IS NOT NULL",
+        )
+        .bind(day(since))
+        .bind(day(today))
+        .fetch_all(&state.db)
+        .await?,
+    )
+    .into_iter()
+    .map(|(start, _)| start)
+    .collect();
+
+    let list = proposals(&ProposalInput {
+        now,
+        rhythm,
+        own,
+        global,
+        taken,
+    });
+    Ok(Json(json!({ "proposals": list })))
 }
 
 // ============================================================================
