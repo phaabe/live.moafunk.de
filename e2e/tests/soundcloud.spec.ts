@@ -77,8 +77,13 @@ test('a host uploads a recording and sends it to SoundCloud', async () => {
 
   await test.step('Upload to SoundCloud gives a track link', async () => {
     await send.click();
+    // A new track opens in edit mode until the host saves it once; Save sends
+    // the details to SoundCloud and shows the link.
+    const save = page.getByRole('button', { name: 'Save', exact: true });
+    await expect(save).toBeEnabled({ timeout: 3 * 60_000 });
+    await save.click();
     const link = page.getByRole('link', { name: 'Open on SoundCloud' });
-    await expect(link).toBeVisible({ timeout: 3 * 60_000 });
+    await expect(link).toBeVisible({ timeout: 60_000 });
     // The track is private: only its secret link opens it.
     await expect(link).toHaveAttribute('href', /^https:\/\/soundcloud\.com\/.+\/s-[A-Za-z0-9]+$/);
     await expect(page.getByRole('alert')).toHaveCount(0);
