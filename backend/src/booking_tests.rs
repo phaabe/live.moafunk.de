@@ -708,11 +708,7 @@ async fn a_set_is_uploaded_first_then_booked_as_prerecorded() {
         Err(AppError::BadRequest(_))
     ));
 
-    // Without a finished upload there is no pre-recorded booking.
-    assert!(matches!(
-        book(&state, host, &slug, &free[0], "prerecorded", None).await,
-        Err(AppError::BadRequest(_))
-    ));
+    // An unfinished upload cannot be booked.
     assert!(matches!(
         book(&state, host, &slug, &free[0], "prerecorded", Some(&partial)).await,
         Err(AppError::BadRequest(_))
@@ -754,6 +750,35 @@ async fn a_set_is_uploaded_first_then_booked_as_prerecorded() {
         book(&state, host, &slug, &free[1], "prerecorded", Some(&upload)).await,
         Err(AppError::BadRequest(_))
     ));
+}
+
+/// A pre-recorded episode may be booked before its set exists. The first
+/// file comes later through Replace file and confirms the set.
+#[tokio::test]
+async fn a_prerecorded_episode_is_booked_without_a_file_and_gets_it_later() {
+    let (state, _temp, _r2) = booking_state().await;
+    let host = add_user(&state, "host", "host").await;
+    let (_, slug) = series(&state, host).await;
+    let free = slots(&state, host, &slug).await.unwrap();
+
+    let booked = book(&state, host, &slug, &free[0], "prerecorded", None)
+        .await
+        .unwrap();
+    assert_eq!(booked["mode"], "prerecorded");
+    assert_eq!(booked["prerecorded_filename"], Value::Null);
+    let id = booked["id"].as_i64().unwrap();
+    let row = episode(&state, id).await.unwrap();
+    assert_eq!(row.stream_mode.as_deref(), Some("prerecorded"));
+    assert_eq!(row.prerecorded_key, None);
+    assert_eq!(row.prerecorded_filename, None);
+    assert_eq!(row.prerecorded_confirmed_at, None);
+
+    let set = upload_set(&state, host, &slug, "set.wav").await;
+    replace_file(&state, host, id, &set).await.unwrap();
+    let uploaded = episode(&state, id).await.unwrap();
+    assert!(uploaded.prerecorded_key.is_some());
+    assert_eq!(uploaded.prerecorded_filename.as_deref(), Some("set.wav"));
+    assert!(uploaded.prerecorded_confirmed_at.is_some());
 }
 
 #[tokio::test]

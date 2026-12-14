@@ -125,7 +125,8 @@ pub struct BookRequest {
     end_time: String,
     /// "live" | "prerecorded"
     mode: String,
-    /// A finished upload of this series; required for "prerecorded".
+    /// A finished upload of this series for "prerecorded". Without it the
+    /// host uploads the set later (PUT /api/shows/:id/prerecorded).
     upload_id: Option<String>,
     /// The host confirmed to book over idle shows (`api::can_take_over`).
     #[serde(default)]
@@ -143,13 +144,8 @@ struct FinishedUpload {
 async fn finished_upload(
     conn: &mut sqlx::SqliteConnection,
     series_id: i64,
-    upload_id: Option<&str>,
+    upload_id: &str,
 ) -> Result<FinishedUpload> {
-    let Some(upload_id) = upload_id else {
-        return Err(AppError::BadRequest(
-            "Upload the set before you book a pre-recorded episode".to_string(),
-        ));
-    };
     sqlx::query_as(
         "SELECT session_id, filename, file_key, duration_secs FROM series_uploads \
          WHERE session_id = ? AND series_id = ? AND file_key IS NOT NULL \
@@ -225,7 +221,9 @@ async fn shows_to_take_over(
 }
 
 /// POST /api/series/:slug/episodes — book a free date and time as a live or
-/// a pre-recorded episode. Returns the new episode. Any free time ahead
+/// a pre-recorded episode. Returns the new episode. A pre-recorded episode
+/// takes a finished upload, or none: then it waits for its first file
+/// (PUT /api/shows/:id/prerecorded). Any free time ahead
 /// works, also for a series with a rhythm (its slots are only the preset),
 /// and also one that starts now or passes midnight. With `take_over` it may
 /// book over idle shows: each one then ends where the new episode starts.
@@ -259,10 +257,11 @@ pub async fn api_book_episode(
     };
 
     let mut tx = state.db.begin().await?;
-    let upload = if prerecorded {
-        Some(finished_upload(&mut tx, series.id, req.upload_id.as_deref()).await?)
-    } else {
-        None
+    let upload = match req.upload_id.as_deref() {
+        Some(upload_id) if prerecorded => {
+            Some(finished_upload(&mut tx, series.id, upload_id).await?)
+        }
+        _ => None,
     };
     // An idle show started earlier, so it now ends where this one starts
     // (an end at or before its start reads as the next day).
@@ -707,7 +706,7 @@ pub async fn api_replace_prerecorded(
     })?;
 
     let mut tx = state.db.begin().await?;
-    let upload = finished_upload(&mut tx, series_id, Some(&req.upload_id)).await?;
+    let upload = finished_upload(&mut tx, series_id, &req.upload_id).await?;
     sqlx::query(
         "UPDATE shows SET prerecorded_key = ?, prerecorded_filename = ?, \
          prerecorded_duration_secs = ?, \
