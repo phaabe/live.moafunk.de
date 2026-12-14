@@ -839,6 +839,15 @@ pub async fn auto_upload_on_finalize(state: &Arc<AppState>, show_id: i64) {
         );
         return;
     }
+    // A part saved after the finalize grace while the host is on air again:
+    // the next part joins all of them and uploads the whole show.
+    if state.stream_state.lock().await.on_air_show_id() == Some(show_id) {
+        tracing::info!(
+            show_id,
+            "Skipping SoundCloud auto-upload (the show is on air again)"
+        );
+        return;
+    }
 
     let show: models::Show = match sqlx::query_as("SELECT * FROM shows WHERE id = ?")
         .bind(show_id)

@@ -1946,6 +1946,25 @@ async fn auto_upload_runs_only_when_switched_on() {
     );
 }
 
+/// Show 66 (12.12.2026): part 1 was saved after the grace while the host was
+/// on air again, and SoundCloud got only part 1. Now the part waits; the last
+/// part uploads the whole show.
+#[tokio::test]
+async fn auto_upload_waits_while_the_show_is_on_air_again() {
+    let (state, _temp, fake, r2) = setup(json!({ "soundcloud_auto_upload": true })).await;
+    let id = show_with_take(&state, &r2).await;
+    let other = show_with_take(&state, &r2).await;
+
+    state.stream_state.lock().await.note_dropped_show(id);
+    auto_upload_on_finalize(&state, id).await;
+    assert!(fake.routes().is_empty(), "{:?}", fake.routes());
+    assert!(show(&state, id).await.soundcloud_track_id.is_none());
+
+    // Another show on air holds nothing back.
+    auto_upload_on_finalize(&state, other).await;
+    assert!(fake.routes().contains(&"POST /tracks".to_string()));
+}
+
 /// SoundCloud turned off by an admin: uploads and privacy changes are refused,
 /// auto-upload is skipped, and nothing reaches SoundCloud.
 #[tokio::test]

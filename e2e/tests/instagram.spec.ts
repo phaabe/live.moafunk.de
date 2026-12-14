@@ -127,7 +127,7 @@ test('a host announces an episode on Instagram', async () => {
   await test.step('set up the on-air story', async () => {
     // A booking no longer arms it: the host sets it up on the Instagram tab.
     await page.goto(`/#/shows/${episode}`);
-    await page.getByRole('tab', { name: /Instagram/ }).click();
+    await page.getByRole('button', { name: /^Instagram/ }).click();
     await page
       .getByRole('group', { name: 'On-air story' })
       .getByRole('button', { name: 'Set up' })

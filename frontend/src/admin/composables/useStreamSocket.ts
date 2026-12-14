@@ -32,6 +32,17 @@ let bytesQueued = 0;
 const PING_INTERVAL_MS = 2000;
 let pingInterval: ReturnType<typeof setInterval> | null = null;
 let rttMs: number | null = null;
+// A network blip can leave the socket open while it carries nothing, for
+// many minutes (show 66, 12.12.2026). While live, no pong and no upload
+// progress for this long means stuck: drop it and reconnect. Upload progress
+// counts too, because pings wait behind the backlog a reconnect re-sends.
+export const STALL_TIMEOUT_MS = 10_000;
+/** Close code of a stuck connection: not 1000, so it reconnects. */
+const STALL_CLOSE_CODE = 4000;
+let lastProgressAt = 0;
+let lastEgress = 0;
+// Set by connect(): drops the current connection as stuck.
+let onStall: (() => void) | null = null;
 let serverStats = { chunks: 0, bytes: 0, late: 0 };
 // Remembered across reconnects so the backend keeps auto-recording the same show.
 let currentShowId: number | null = null;
@@ -154,10 +165,23 @@ export function parsePong(msg: string): PongStats | null {
 
 function startPings(): void {
   stopPings();
+  lastProgressAt = performance.now();
+  lastEgress = 0;
   pingInterval = setInterval(() => {
-    if (socket && socket.readyState === WebSocket.OPEN) {
-      socket.send(`ping:${performance.now()}`);
+    if (!socket || socket.readyState !== WebSocket.OPEN) return;
+    const now = performance.now();
+    // Bytes that left the browser. A stuck socket stops taking them once the
+    // OS buffer is full.
+    const egress = bytesQueued - socket.bufferedAmount;
+    if (egress > lastEgress) {
+      lastEgress = egress;
+      lastProgressAt = now;
     }
+    if (state.value === 'live' && now - lastProgressAt > STALL_TIMEOUT_MS) {
+      onStall?.();
+      return;
+    }
+    socket.send(`ping:${now}`);
   }, PING_INTERVAL_MS);
 }
 
@@ -377,6 +401,7 @@ export function useStreamSocket(options: UseStreamSocketOptions = {}) {
         } else if (typeof msg === 'string' && msg.startsWith('pong:')) {
           const pong = parsePong(msg);
           if (pong) {
+            lastProgressAt = performance.now();
             rttMs = Math.max(0, Math.round(performance.now() - pong.echoMs));
             serverStats = { chunks: pong.chunks, bytes: pong.bytes, late: pong.late };
             confirmWebm(pong);
@@ -402,8 +427,8 @@ export function useStreamSocket(options: UseStreamSocketOptions = {}) {
         reject(new Error('Connection error'));
       };
 
-      ws.onclose = (event) => {
-        console.log('[StreamSocket] Closed:', event.code, event.reason);
+      const closed = (code: number, reason: string) => {
+        console.log('[StreamSocket] Closed:', code, reason);
         if (ws !== socket) return;
         stopPings();
         const wasLive = state.value === 'live';
@@ -412,7 +437,7 @@ export function useStreamSocket(options: UseStreamSocketOptions = {}) {
         autoReconnecting = false;
 
         if (
-          event.code !== 1000 &&
+          code !== 1000 &&
           reconnectAttempts.value < maxReconnectAttempts &&
           (wasLive || wasReconnecting)
         ) {
@@ -439,6 +464,19 @@ export function useStreamSocket(options: UseStreamSocketOptions = {}) {
         }
 
         currentCallbacks.onDisconnected?.();
+      };
+      // A stuck socket's own close can take long on a dead link, so do not
+      // wait for it: handle it as closed now and ignore its later close.
+      let stalled = false;
+      ws.onclose = (event) => {
+        if (!stalled) closed(event.code, event.reason);
+      };
+      onStall = () => {
+        if (ws !== socket || stalled) return;
+        console.warn('[StreamSocket] No progress; dropping the connection');
+        stalled = true;
+        ws.close(STALL_CLOSE_CODE, 'Stalled');
+        closed(STALL_CLOSE_CODE, 'Stalled');
       };
     });
   }

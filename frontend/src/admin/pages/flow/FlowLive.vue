@@ -26,7 +26,7 @@ import { episodeDay } from '@admin/episodeRow';
  *
  * Studio · Back on air (`studio-backonair`): the episode is still on air but
  * no tab sends audio, e.g. after a reload. The server keeps it on air for
- * 5 minutes after a drop. Going back on air needs only an input: the show
+ * 10 minutes after a drop. Going back on air needs only an input: the show
  * passed its soundcheck before.
  *
  * `embedded`: the Studio as a tab of the host's episode page (#1052). It has
@@ -148,7 +148,7 @@ async function goLive() {
   if (backOnAir.value) {
     // This click is a user gesture: resume audio before the request.
     audioCapture.resumeAudioContext();
-    // The 5 minutes ran out: the normal soundcheck. If the server cannot say, go on.
+    // The 10 minutes ran out: the normal soundcheck. If the server cannot say, go on.
     if ((await onAirNow(showId)) === false) {
       backOnAir.value = false;
       goingLive.value = false;
