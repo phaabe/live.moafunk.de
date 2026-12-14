@@ -174,6 +174,7 @@ onUnmounted(() => {
           :upcoming-error="upcomingError"
           :loaded="episodesLoaded"
           :username="username"
+          :covers="bySlug"
         />
       </div>
       <aside class="dash-side">
