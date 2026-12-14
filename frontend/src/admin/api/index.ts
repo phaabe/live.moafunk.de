@@ -559,8 +559,9 @@ export interface ShowDetail {
   /** The Show (series) of this episode, when it is linked to one. */
   series_slug?: string | null;
   series_name?: string | null;
-  /** The Show's description and cover, for hosts who view another host's episode. */
-  series_description?: string | null;
+  /** The Show's Instagram handles, without "@" (Social media card). */
+  series_instagram_handles?: string[];
+  /** The Show's cover, for hosts who view another host's episode. */
   series_cover_url?: string | null;
   series_cover_srcset?: string | null;
   /** Same rule as the Show page: upcoming, wrap-up open or finished. */
@@ -1125,7 +1126,7 @@ export const showTemplatesApi = {
 };
 
 // Show series: a host's "Show" in the flow, with dated episodes.
-export type RepeatRule = 'weekly' | 'biweekly';
+export type RepeatRule = 'weekly' | 'biweekly' | 'fourweekly';
 
 export interface SeriesRhythm {
   repeat_rule: RepeatRule;
@@ -1139,15 +1140,14 @@ export interface Series {
   id: number;
   slug: string;
   name: string;
-  description: string | null;
   cover_url: string | null;
   /** `srcset` of small copies of the image (signed `/api/img` links). */
   cover_srcset?: string | null;
   rhythm: SeriesRhythm | null;
   /** e.g. "Sundays · 12:00–14:00" */
   rhythm_line: string | null;
-  /** The host's own Instagram account, without "@"; announcements invite it as collaborator. */
-  instagram_handle?: string | null;
+  /** The Show's Instagram accounts, without "@"; its posts start with them as collaborators. */
+  instagram_handles?: string[];
   /** The owner first, then the co-hosts (#1047). */
   hosts?: SeriesHost[];
 }
@@ -1178,6 +1178,8 @@ export interface SeriesHost {
   username: string;
   /** The Show's owner, a Show co-host, or a co-host of one episode. */
   role: 'owner' | 'cohost' | 'episode';
+  /** Profile photo (a srcset); only on a Show's hosts. */
+  photo_srcset?: string | null;
 }
 
 export interface SeriesDetail extends Series {
@@ -1228,12 +1230,9 @@ export interface SeriesOverviewItem {
 
 export interface NewSeries {
   name: string;
-  description: string;
   cover: File | null;
   /** null: "No fixed rhythm"; each episode books a free date and time. */
   rhythm: SeriesRhythm | null;
-  /** Only the Show page sends it (without "@"); empty means no collaborator. */
-  instagram_handle?: string;
 }
 
 /** A bookable date and time of a series' rhythm. */
@@ -1353,6 +1352,13 @@ export const seriesApi = {
   /** The owner edits a Show. The slug stays; a missing cover keeps the old one. */
   update: (slug: string, input: NewSeries) => sendSeries('PUT', seriesPath(slug), input),
 
+  /** Delete a Show with all its episodes (owner only). */
+  remove: (slug: string) => api.delete<void>(seriesPath(slug)),
+
+  /** Set the Show's Instagram handles (owner, co-host); returns the cleaned list. */
+  setInstagram: (slug: string, handles: string[]) =>
+    api.put<string[]>(`${seriesPath(slug)}/instagram`, { handles }),
+
   /** All hosts' past episodes (wrap-up open or finished), newest first, at most 50. */
   past: () => api.get<{ episodes: PastEpisode[] }>('/api/past-episodes'),
 
@@ -1364,12 +1370,24 @@ export const seriesApi = {
 export interface HostAccount {
   id: number;
   username: string;
+  photo_srcset?: string | null;
+}
+
+/** An Instagram handle the station knows: on a host's profile or on a Show. */
+export interface KnownHandle {
+  handle: string;
+  /** The host whose profile links it. */
+  username?: string;
+  /** The Show that lists it (when no host profile does). */
+  show?: string;
 }
 
 /** Co-hosts of a Show and of one episode (#1047). Each change returns the new host list. */
 export const hostsApi = {
   /** Every active host account (no guests, no admins). */
   list: () => api.get<HostAccount[]>('/api/hosts'),
+  /** Every Instagram handle on a host profile or a Show, for the Social media card. */
+  instagramHandles: () => api.get<KnownHandle[]>('/api/instagram-handles'),
   addToSeries: (slug: string, userId: number) =>
     api.post<SeriesHost[]>(`${seriesPath(slug)}/hosts`, { user_id: userId }),
   /** The owner removes a co-host, or a co-host leaves (their own id). */
@@ -1399,7 +1417,6 @@ export const chalkboardApi = {
 async function sendSeries(method: 'POST' | 'PUT', url: string, input: NewSeries): Promise<Series> {
   const form = new FormData();
   form.append('name', input.name);
-  form.append('description', input.description);
   if (input.rhythm) {
     form.append('repeat_rule', input.rhythm.repeat_rule);
     form.append('weekday', String(input.rhythm.weekday));
@@ -1408,7 +1425,6 @@ async function sendSeries(method: 'POST' | 'PUT', url: string, input: NewSeries)
   } else {
     form.append('repeat_rule', 'none');
   }
-  if (input.instagram_handle !== undefined) form.append('instagram_handle', input.instagram_handle);
   if (input.cover) form.append('cover', input.cover);
   const resp = await apiFetch(url, { method, credentials: 'include', body: form });
   if (!resp.ok) throw await errorOf(resp);

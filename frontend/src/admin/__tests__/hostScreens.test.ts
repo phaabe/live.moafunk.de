@@ -32,7 +32,6 @@ const BRUNCHTIME: Series = {
   id: 3,
   slug: 'brunchtime',
   name: 'Brunchtime',
-  description: null,
   cover_url: null,
   rhythm: { repeat_rule: 'weekly', weekday: 7, start_time: '12:00', end_time: '14:00' },
   rhythm_line: 'Sundays · 12:00–14:00',
@@ -343,8 +342,7 @@ describe('My Shows', () => {
     mySeries = [
       {
         ...BRUNCHTIME,
-        description: 'Sunday brunch sounds, every week from 12:00.',
-        instagram_handle: 'brunchtime',
+        instagram_handles: ['brunchtime'],
       },
     ];
     const router = await mount(HostMyShowsPage, 'host');
@@ -353,9 +351,8 @@ describe('My Shows', () => {
     expect(root.querySelector('.show-grid')).toBeNull();
     const card = root.querySelector('.my-show-card')!;
     expect(card.querySelector('h2')?.textContent?.trim()).toBe('Brunchtime');
-    expect(card.querySelector('.description')?.textContent).toBe(
-      'Sunday brunch sounds, every week from 12:00.'
-    );
+    // A Show has no description (flow rev 57).
+    expect(card.querySelector('.description')).toBeNull();
     expect(facts(card)).toEqual([
       'Next episode | So 04.01. · 12:00–14:00',
       'Rhythm | Every week · Sundays · 12:00–14:00',

@@ -16,11 +16,10 @@ const BRUNCHTIME: Series = {
   id: 3,
   slug: 'brunchtime',
   name: 'Brunchtime',
-  description: 'Sunday brunch sounds, every week from 12:00.',
   cover_url: null,
   rhythm: { repeat_rule: 'weekly', weekday: 7, start_time: '12:00', end_time: '14:00' },
   rhythm_line: 'Sundays · 12:00–14:00',
-  instagram_handle: 'brunchtime',
+  instagram_handles: ['brunchtime', 'lena.brunch'],
   hosts: [
     { user_id: 1, username: 'lena', role: 'owner' },
     { user_id: 2, username: 'jonas', role: 'cohost' },
@@ -30,11 +29,10 @@ const UNHEARD: Series = {
   id: 4,
   slug: 'unheard',
   name: 'UNHEARD',
-  description: 'New artists from the UNHEARD pool, once a month.',
   cover_url: null,
   rhythm: null,
   rhythm_line: null,
-  instagram_handle: null,
+  instagram_handles: [],
 };
 
 /** Brunchtime's next episode. */
@@ -68,6 +66,8 @@ const ACCOUNTS: HostAccount[] = [
 ];
 /** The host requests: POST and DELETE /api/series/:slug/hosts. */
 let hostCalls: string[];
+/** The Shows deleted with DELETE /api/series/:slug. */
+let deleted: string[];
 
 beforeEach(() => {
   mySeries = [BRUNCHTIME];
@@ -75,6 +75,7 @@ beforeEach(() => {
   put = undefined;
   putFails = false;
   hostCalls = [];
+  deleted = [];
   root = document.createElement('div');
   document.body.appendChild(root);
   confirm = vi.fn((_message?: string) => false);
@@ -108,6 +109,11 @@ beforeEach(() => {
       }
       const slug = url.match(/^\/api\/series\/([^/]+)$/)?.[1];
       const show = mySeries.find((s) => s.slug === slug);
+      if (show && options?.method === 'DELETE') {
+        deleted.push(show.slug);
+        mySeries = mySeries.filter((s) => s.slug !== show.slug);
+        return new Response(null, { status: 204 });
+      }
       if (show && options?.method === 'PUT') {
         if (putFails) return Response.json({ error: 'Show name is taken' }, { status: 400 });
         put = options.body as FormData;
@@ -115,8 +121,6 @@ beforeEach(() => {
         return Response.json({
           ...show,
           name: form.name,
-          description: form.description,
-          instagram_handle: form.instagram_handle || null,
         } satisfies Series);
       }
       throw new Error(`Unexpected API request: ${options?.method ?? 'GET'} ${url}`);
@@ -179,6 +183,12 @@ function button(text: string, within: Element = root): HTMLButtonElement {
 const hasButton = (text: string, within: Element = root) =>
   [...within.querySelectorAll('button')].some((b) => b.textContent?.trim() === text);
 
+/** The picked buttons of a rhythm group ("Repeats", "Day"), by name. */
+const pressed = (within: Element, group: string) =>
+  [...within.querySelectorAll(`[aria-label="${group}"] [aria-pressed="true"]`)].map(
+    (b) => b.getAttribute('aria-label') ?? b.textContent?.trim()
+  );
+
 /** A form field by its label text, inside one card. */
 function field(within: Element, label: string): HTMLInputElement | HTMLSelectElement {
   for (const box of within.querySelectorAll('.form-input, .field')) {
@@ -190,13 +200,23 @@ function field(within: Element, label: string): HTMLInputElement | HTMLSelectEle
 }
 
 /** The host rows of the Hosts block: "name | role". */
+/** The hosts' chips in the Hosts field. */
 const rows = (within: Element) =>
-  [...within.querySelectorAll('.hosts-field li')].map((li) =>
-    [...li.querySelectorAll('.name, .role')].map((e) => e.textContent?.trim()).join(' | ')
-  );
-/** The picks of a select, without its placeholder. */
-const options = (select: HTMLInputElement | HTMLSelectElement) =>
-  [...(select as HTMLSelectElement).options].filter((o) => o.value).map((o) => o.text);
+  [...within.querySelectorAll('.hosts-field .chip-name')].map((c) => c.textContent?.trim());
+const removeButton = (within: Element, name: string) =>
+  within.querySelector(`[aria-label="Remove ${name}"]`) as HTMLButtonElement;
+/** Focus the Hosts search: the host accounts open below it. */
+async function openHosts(within: Element) {
+  (within.querySelector('[role="combobox"]') as HTMLInputElement).focus();
+  await nextTick();
+}
+/** The host accounts the open list offers. */
+const choices = (within: Element) =>
+  [...within.querySelectorAll('[role="option"]')].map((o) => o.textContent?.trim());
+const option = (within: Element, name: string) =>
+  [...within.querySelectorAll<HTMLElement>('[role="option"]')].find(
+    (o) => o.textContent?.trim() === name
+  )!;
 
 async function type(el: HTMLInputElement | HTMLSelectElement, value: string) {
   el.value = value;
@@ -274,12 +294,18 @@ describe('My Show edit mode', () => {
     expect(hasButton('Save')).toBe(true);
     expect(c.querySelector('.read-only')).toBeNull();
     expect((field(c, 'Name') as HTMLInputElement).value).toBe('Brunchtime');
-    expect(field(c, 'Description').value).toBe('Sunday brunch sounds, every week from 12:00.');
-    expect(field(c, 'Repeats').value).toBe('weekly');
-    expect(field(c, 'Day').value).toBe('7');
-    expect(field(c, 'Instagram handle').value).toBe('@brunchtime');
-    expect(rows(c)).toEqual(['lena | Owner', 'jonas | Co-host']);
-    await vi.waitFor(() => expect(options(field(c, 'Add host'))).toEqual(['mira']));
+    expect(pressed(c, 'Repeats')).toEqual(['Every week']);
+    expect(pressed(c, 'Day')).toEqual(['Sunday']);
+    // The saved 12:00–14:00 opens as 12:00 PM plus 2 h.
+    const spins = [...c.querySelectorAll('[role="spinbutton"] .value')].map((v) =>
+      v.textContent?.trim()
+    );
+    expect(spins).toEqual(['12', '00', 'PM', '2 h']);
+    // Instagram is on the episode's Social media card, not in the form.
+    expect(c.querySelector('.instagram-field')).toBeNull();
+    expect(rows(c)).toEqual(['lena', 'jonas']);
+    await openHosts(c);
+    await vi.waitFor(() => expect(choices(c)).toEqual(['mira']));
   });
 
   it('leaves edit mode on Cancel without asking when nothing changed', async () => {
@@ -319,7 +345,6 @@ describe('My Show edit mode', () => {
     await vi.waitFor(() => expect(hasButton('Save')).toBe(true));
     const c = card('Brunchtime');
     await type(field(c, 'Name'), 'Brunch Club');
-    await type(field(c, 'Instagram handle'), '@brunch.club');
     button('Save').click();
 
     await vi.waitFor(() => expect(hasButton('Book Slot')).toBe(true));
@@ -327,16 +352,14 @@ describe('My Show edit mode', () => {
     expect(router.currentRoute.value.fullPath).toBe('/shows');
     expect(Object.fromEntries(put!.entries())).toEqual({
       name: 'Brunch Club',
-      description: 'Sunday brunch sounds, every week from 12:00.',
       repeat_rule: 'weekly',
       weekday: '7',
       start_time: '12:00',
       end_time: '14:00',
-      instagram_handle: 'brunch.club',
     });
     const saved = card('Brunch Club');
     expect(saved.querySelector('h2')?.textContent?.trim()).toBe('Brunch Club');
-    expect(facts(saved)).toContain('Instagram | @brunch.club');
+    expect(facts(saved)).toContain('Instagram | @brunchtime, @lena.brunch');
   });
 
   it('keeps the form open and says why when Save fails', async () => {
@@ -352,17 +375,12 @@ describe('My Show edit mode', () => {
     expect(root.querySelector('.my-show-card.editing')).not.toBeNull();
   });
 
-  it('cannot save a bad Instagram handle or an empty name', async () => {
+  it('cannot save an empty name', async () => {
     await mount();
     button('Edit').click();
     await vi.waitFor(() => expect(hasButton('Save')).toBe(true));
-    const c = card('Brunchtime');
-    await type(field(c, 'Instagram handle'), '@not a handle');
-    expect(button('Save').disabled).toBe(true);
-    expect(c.textContent).toContain('Use up to 30 letters, numbers, dots or underscores.');
-    await type(field(c, 'Instagram handle'), '@brunchtime');
     expect(button('Save').disabled).toBe(false);
-    await type(field(c, 'Name'), ' ');
+    await type(field(card('Brunchtime'), 'Name'), ' ');
     expect(button('Save').disabled).toBe(true);
   });
 
@@ -370,7 +388,7 @@ describe('My Show edit mode', () => {
     const router = await mount();
     button('Edit').click();
     await vi.waitFor(() => expect(hasButton('Save')).toBe(true));
-    await type(field(card('Brunchtime'), 'Description'), 'Brunch, but later.');
+    await type(field(card('Brunchtime'), 'Name'), 'Brunch, but later');
     await router.push('/dashboard');
     expect(confirm).toHaveBeenCalledWith('Discard changes?');
     expect(router.currentRoute.value.fullPath).toBe('/shows?edit=brunchtime');
@@ -396,7 +414,7 @@ describe('My Show ?edit=<slug>', () => {
     await vi.waitFor(() => expect(root.querySelector('.my-show-card.editing')).not.toBeNull());
     expect(card('UNHEARD').classList.contains('editing')).toBe(true);
     expect(card('Brunchtime').classList.contains('editing')).toBe(false);
-    expect(field(card('UNHEARD'), 'Repeats').value).toBe('none');
+    expect(pressed(card('UNHEARD'), 'Repeats')).toEqual(['No fixed rhythm']);
   });
 
   it('drops an edit link to a Show that is not the host’s', async () => {
@@ -444,7 +462,7 @@ describe('showFacts', () => {
     expect(showFacts(BRUNCHTIME, BRUNCH_31)).toEqual([
       { label: 'Next episode', value: 'So 04.01. · 12:00–14:00', tone: 'accent' },
       { label: 'Rhythm', value: 'Every week · Sundays · 12:00–14:00' },
-      { label: 'Instagram', value: '@brunchtime' },
+      { label: 'Instagram', value: '@brunchtime, @lena.brunch' },
     ]);
     expect(showFacts(UNHEARD, null)).toEqual([
       { label: 'Next episode', value: 'None booked', tone: 'muted' },
@@ -487,21 +505,20 @@ describe('My Show co-hosts (#1047)', () => {
   it('lets the owner add a host at once and remove a co-host after asking', async () => {
     await mount('/shows?edit=brunchtime');
     const c = card('Brunchtime');
-    await vi.waitFor(() => expect(options(field(c, 'Add host'))).toEqual(['mira']));
-    await type(field(c, 'Add host'), '3');
-    await vi.waitFor(() =>
-      expect(rows(c)).toEqual(['lena | Owner', 'jonas | Co-host', 'mira | Co-host'])
-    );
+    await openHosts(c);
+    await vi.waitFor(() => expect(choices(c)).toEqual(['mira']));
+    option(c, 'mira').click();
+    await vi.waitFor(() => expect(rows(c)).toEqual(['lena', 'jonas', 'mira']));
     expect(hostCalls).toEqual(['POST 3']);
     expect(put).toBeUndefined();
 
-    button('Remove', c).click();
+    removeButton(c, 'jonas').click();
     expect(confirm).toHaveBeenCalledWith('Remove jonas as co-host?');
     await settle();
     expect(hostCalls).toEqual(['POST 3']);
     confirm.mockReturnValue(true);
-    button('Remove', c).click();
-    await vi.waitFor(() => expect(rows(c)).toEqual(['lena | Owner', 'mira | Co-host']));
+    removeButton(c, 'jonas').click();
+    await vi.waitFor(() => expect(rows(c)).toEqual(['lena', 'mira']));
     expect(hostCalls).toEqual(['POST 3', 'DELETE 2']);
   });
 
@@ -510,8 +527,9 @@ describe('My Show co-hosts (#1047)', () => {
     const c = card('Brunchtime');
     expect(c.querySelector('.hosts-field .names')?.textContent).toBe('lena, jonas');
     expect(rows(c)).toEqual([]);
-    expect(() => field(c, 'Add host')).toThrow();
-    expect(hasButton('Remove', c)).toBe(false);
+    expect(c.querySelector('.hosts-field [role="combobox"]')).toBeNull();
+    expect(c.querySelector('.hosts-field [aria-label^="Remove"]')).toBeNull();
+    expect(hasButton('Delete show', c)).toBe(false);
 
     confirm.mockReturnValue(true);
     button('Leave show', c).click();
@@ -521,12 +539,30 @@ describe('My Show co-hosts (#1047)', () => {
   });
 });
 
+describe('Delete show', () => {
+  it('lets the owner delete the Show after asking once', async () => {
+    const router = await mount('/shows?edit=brunchtime');
+    const c = card('Brunchtime');
+
+    button('Delete show', c).click();
+    expect(confirm).toHaveBeenCalledWith(
+      'Delete Brunchtime and all its episodes? This cannot be undone.'
+    );
+    await settle();
+    expect(deleted).toEqual([]);
+
+    confirm.mockReturnValue(true);
+    button('Delete show', c).click();
+    await vi.waitFor(() => expect(cards()).toHaveLength(0));
+    expect(deleted).toEqual(['brunchtime']);
+    expect(router.currentRoute.value.fullPath).toBe('/shows');
+  });
+});
+
 describe('flow', () => {
   it('My Show · editing matches the flow', async () => {
     await mount('/shows?edit=brunchtime');
-    await vi.waitFor(() =>
-      expect(options(field(card('Brunchtime'), 'Add host'))).toEqual(['mira'])
-    );
+    await settle();
     await expectFlow('my-show-edit', root);
   });
 });

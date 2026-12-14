@@ -4,7 +4,6 @@ import { useRouter } from 'vue-router';
 import { BaseButton } from '@shared/components';
 import { seriesApi, type Series, type SeriesHost, type UpcomingEpisode } from '../../api';
 import { draftOf, draftValid, toNewSeries, type SeriesDraft } from '../../seriesDraft';
-import { cleanHandle, handleError } from '../../promotion';
 import { getBerlinNowISO } from '../../showTime';
 import { useAuthStore } from '../../stores/auth';
 import BoardIcon from '../BoardIcon.vue';
@@ -41,7 +40,7 @@ const emit = defineEmits<{
   saved: [show: Series];
   /** The co-hosts changed (saved at once, apart from Save). */
   hosts: [hosts: SeriesHost[]];
-  /** The signed-in co-host left the Show. */
+  /** The Show is no longer the host's: a co-host left it, or the owner deleted it. */
   left: [];
 }>();
 /** The form has changes that are not saved. */
@@ -56,8 +55,6 @@ const isOwner = computed(() =>
 
 const draft = ref<SeriesDraft>(draftOf(props.show));
 const cover = ref<File | null>(null);
-/** The host's Instagram account; announcements invite it as collaborator. */
-const handle = ref('');
 const saving = ref(false);
 const error = ref<string | null>(null);
 
@@ -65,16 +62,13 @@ const showPath = computed(() => `/shows/${props.show.slug}`);
 const facts = computed(() => showFacts(props.show, props.next));
 const soon = computed(() => coverCountdown(props.next, today));
 const coverSize = computed(() => (props.compact ? 120 : 180));
-const handleProblem = computed(() => handleError(cleanHandle(handle.value)));
-const canSave = computed(() => draftValid(draft.value) && !handleProblem.value);
+const canSave = computed(() => draftValid(draft.value));
 
 /** What Save would send, so an edit that ends where it started is no change. */
-const sent = (d: SeriesDraft, h: string) =>
-  JSON.stringify({ ...toNewSeries(d, null), instagram_handle: cleanHandle(h) });
-const savedForm = computed(() => sent(draftOf(props.show), props.show.instagram_handle ?? ''));
+const sent = (d: SeriesDraft) => JSON.stringify(toNewSeries(d, null));
+const savedForm = computed(() => sent(draftOf(props.show)));
 const changed = computed(
-  () =>
-    props.editing && (cover.value !== null || sent(draft.value, handle.value) !== savedForm.value)
+  () => props.editing && (cover.value !== null || sent(draft.value) !== savedForm.value)
 );
 watch(changed, (now) => (dirty.value = now));
 
@@ -84,7 +78,6 @@ watch(
   (on) => {
     if (!on) return;
     draft.value = draftOf(props.show);
-    handle.value = props.show.instagram_handle ? `@${props.show.instagram_handle}` : '';
     cover.value = null;
     error.value = null;
   },
@@ -96,15 +89,30 @@ async function save() {
   saving.value = true;
   error.value = null;
   try {
-    const saved = await seriesApi.update(props.show.slug, {
-      ...toNewSeries(draft.value, cover.value),
-      instagram_handle: cleanHandle(handle.value),
-    });
+    const saved = await seriesApi.update(props.show.slug, toNewSeries(draft.value, cover.value));
     emit('saved', saved);
   } catch (e) {
     error.value = e instanceof Error ? e.message : 'Could not save the show';
   } finally {
     saving.value = false;
+  }
+}
+
+const deleting = ref(false);
+
+/** Delete show: the owner deletes the Show and all its episodes, after asking once. */
+async function deleteShow() {
+  const ask = `Delete ${props.show.name} and all its episodes? This cannot be undone.`;
+  if (deleting.value || !window.confirm(ask)) return;
+  deleting.value = true;
+  error.value = null;
+  try {
+    await seriesApi.remove(props.show.slug);
+    emit('left');
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : 'Could not delete the show';
+  } finally {
+    deleting.value = false;
   }
 }
 </script>
@@ -131,17 +139,7 @@ async function save() {
         </div>
         <div class="text about">
           <SeriesFields v-model="draft" part="about" />
-        </div>
-      </div>
-      <div class="details">
-        <div class="form">
-          <SeriesFields v-model="draft" part="rhythm" />
-          <label class="field handle">
-            <span class="label">Instagram handle</span>
-            <input v-model="handle" type="text" class="input" placeholder="@brunchtime" />
-          </label>
           <HostsField
-            class="hosts"
             :target="{ slug: show.slug }"
             :hosts="show.hosts ?? []"
             :manage="isOwner"
@@ -149,11 +147,24 @@ async function save() {
             @left="emit('left')"
           />
         </div>
-        <p v-if="handleProblem" class="field-error">{{ handleProblem }}</p>
+      </div>
+      <div class="details">
+        <div class="form">
+          <SeriesFields v-model="draft" part="rhythm" />
+        </div>
         <p class="hint">
           Booked episodes keep their date and time. A new rhythm only changes the free dates in Book
           Slot.
         </p>
+        <BaseButton
+          v-if="isOwner"
+          variant="danger"
+          class="quiet-danger delete"
+          :disabled="saving"
+          :loading="deleting"
+          @click="deleteShow"
+          ><BoardIcon name="close" :size="16" />Delete show</BaseButton
+        >
         <p v-if="error" class="field-error" role="alert">{{ error }}</p>
       </div>
     </template>
@@ -178,7 +189,6 @@ async function save() {
             ><BoardIcon name="chevron" :size="compact ? 22 : 28"
           /></router-link>
         </h2>
-        <p v-if="show.description" class="description">{{ show.description }}</p>
         <dl class="facts">
           <div v-for="fact in facts" :key="fact.label" :class="fact.tone">
             <dt>{{ fact.label }}</dt>
@@ -349,16 +359,6 @@ async function save() {
   text-underline-offset: 4px;
 }
 
-.description {
-  margin: -6px 0 0;
-  font-size: 16px;
-  color: #c8c8d4;
-}
-
-.compact .description {
-  font-size: 15px;
-}
-
 /* Fixed rows: Next episode, Rhythm, Instagram. */
 .facts {
   display: flex;
@@ -492,8 +492,8 @@ async function save() {
   color: #fff;
 }
 
-/* One row on desktop, like the details in read mode; Time needs room for
-   two time inputs. Fields wrap on narrow cards and phones. */
+/* The rhythm pickers take the full width; the fields below share a row on
+   desktop and wrap on narrow cards and phones. */
 .form {
   display: flex;
   flex-wrap: wrap;
@@ -501,42 +501,16 @@ async function save() {
   color-scheme: dark;
 }
 
-/* SeriesFields' Repeats, Day and Time sit in the same row as the fields below. */
 .form :deep(.rhythm) {
-  display: contents;
+  flex-basis: 100%;
 }
 
-.form :deep(.rhythm > .field),
 .form > .field {
   flex: 1 1 170px;
 }
 
-.form :deep(.rhythm > div.field) {
-  flex-basis: 260px;
-}
-
-.form > .handle {
-  flex-basis: 200px;
-}
-
-.form > .hosts {
-  flex-basis: 100%;
-}
-
 .form :deep(.field-error) {
   flex-basis: 100%;
-}
-
-.form :deep(.time-range) {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.form :deep(.time-range .input) {
-  flex: 1 1 0;
-  min-width: 0;
-  padding: 0 8px;
 }
 
 .field {
@@ -544,18 +518,6 @@ async function save() {
   flex-direction: column;
   gap: 6px;
   min-width: 0;
-}
-
-/* The Instagram handle (SeriesFields styles its own inputs). */
-.field > .input {
-  width: 100%;
-  padding: 0 12px;
-  color: var(--color-text);
-}
-
-.field > .input:focus {
-  outline: none;
-  border-color: var(--color-primary);
 }
 
 .static {
@@ -568,6 +530,7 @@ async function save() {
 }
 
 .details > .field-error,
+.details > .delete,
 .hint {
   margin: 16px 0 0;
 }

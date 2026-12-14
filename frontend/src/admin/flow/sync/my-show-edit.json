@@ -1,16 +1,12 @@
 {
   "screen": "my-show-edit",
-  "hash": "ec62311d",
+  "hash": "adb0bfe9",
   "status": "drift",
   "leftOut": [],
   "missing": [
-    "back: My Shows",
-    "h2: Rhythm",
-    "row: jonas | Co-host · Remove"
+    "back: My Shows"
   ],
   "extra": [
-    "button: New show",
-    "button: Remove jonas",
-    "row: jonas | Co-host"
+    "button: New show"
   ]
 }

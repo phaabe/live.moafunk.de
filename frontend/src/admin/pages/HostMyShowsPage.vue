@@ -61,7 +61,7 @@ function onHosts(slug: string, hosts: SeriesHost[]) {
   shows.value = shows.value.map((s) => (s.slug === slug ? { ...s, hosts } : s));
 }
 
-/** Leave show: the Show is no longer the host's. */
+/** Leave show or Delete show: the Show is no longer the host's. */
 function onLeft(slug: string) {
   shows.value = shows.value.filter((s) => s.slug !== slug);
   dirty.value = false;

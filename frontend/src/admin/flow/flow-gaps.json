@@ -448,14 +448,6 @@
       "why": "Redesign #1052 (approved in the issue): another host's episode is the same page read-only: the heading box with the host and \"Read only\", the step icons and the four cards with every status and the public links, no Edit and no buttons. The title is the heading; the Details card and its Host row go. Update the flow in Flow Lab, then pin the new rev."
     },
     {
-      "screen": "new-show",
-      "items": [
-        "back: My Shows",
-        "link: < My Show"
-      ],
-      "why": "Redesign #1050 (approved in the issue): the host page is called My Show, so the back link reads < My Show. Update the flow in Flow Lab, then pin the new rev."
-    },
-    {
       "screen": "episode-pre",
       "items": [
         "button: Book a time",
@@ -463,9 +455,14 @@
         "row: Pre-announcement | Not set up",
         "row: On-air story | Not set up",
         "row: Goes out | So 08.11. · 12:00 · when you go live",
-        "row: Post-announcement | Not set up"
+        "row: Post-announcement | Not set up",
+        "button: Remove @brunchtime",
+        "button: Remove @lena.brunch",
+        "field: Instagram",
+        "row: @brunchtime",
+        "row: @lena.brunch"
       ],
-      "why": "Social media tiles (#1091, flow rev 35 on the Episode screen): one tile per slot with its status, a GOES OUT box (Book a time, or the time; the on-air story shows the show start) and one button (Set up, Edit). See https://github.com/phaabe/live.moafunk.de/issues/1091. This flow screen still has the old rows: update it in Flow Lab, then pin the new rev."
+      "why": "Social media tiles (#1091, flow rev 35 on the Episode screen): one tile per slot with its status, a GOES OUT box (Book a time, or the time; the on-air story shows the show start) and one button (Set up, Edit). Under the tiles, the Show's Instagram handles (flow rev 56 on the Episode screen). See https://github.com/phaabe/live.moafunk.de/issues/1091. This flow screen still has the old rows: update it in Flow Lab, then pin the new rev."
     },
     {
       "screen": "episode-pre-nofile",
@@ -475,9 +472,14 @@
         "row: Pre-announcement | Not set up",
         "row: On-air story | Not set up",
         "row: Goes out | So 08.11. · 12:00 · when you go live",
-        "row: Post-announcement | Not set up"
+        "row: Post-announcement | Not set up",
+        "button: Remove @brunchtime",
+        "button: Remove @lena.brunch",
+        "field: Instagram",
+        "row: @brunchtime",
+        "row: @lena.brunch"
       ],
-      "why": "Social media tiles (#1091, flow rev 35 on the Episode screen): one tile per slot with its status, a GOES OUT box (Book a time, or the time; the on-air story shows the show start) and one button (Set up, Edit). See https://github.com/phaabe/live.moafunk.de/issues/1091. This flow screen still has the old rows: update it in Flow Lab, then pin the new rev."
+      "why": "Social media tiles (#1091, flow rev 35 on the Episode screen): one tile per slot with its status, a GOES OUT box (Book a time, or the time; the on-air story shows the show start) and one button (Set up, Edit). Under the tiles, the Show's Instagram handles (flow rev 56 on the Episode screen). See https://github.com/phaabe/live.moafunk.de/issues/1091. This flow screen still has the old rows: update it in Flow Lab, then pin the new rev."
     },
     {
       "screen": "episode-view",
@@ -485,9 +487,10 @@
         "row: Pre-announcement | Not set up",
         "row: On-air story | Not set up",
         "row: Goes out | Di 27.10. · 20:00 · when you go live",
-        "row: Post-announcement | Not set up"
+        "row: Post-announcement | Not set up",
+        "field: Instagram"
       ],
-      "why": "Social media tiles (#1091): another host sees the same tiles without buttons, and only the pictures of sent posts. See https://github.com/phaabe/live.moafunk.de/issues/1091. This flow screen still has the old rows: update it in Flow Lab, then pin the new rev."
+      "why": "Social media tiles (#1091): another host sees the same tiles without buttons, and only the pictures of sent posts. Under the tiles, the Show's Instagram handles as text (flow rev 56). See https://github.com/phaabe/live.moafunk.de/issues/1091. This flow screen still has the old rows: update it in Flow Lab, then pin the new rev."
     },
     {
       "screen": "book-time",
@@ -496,17 +499,6 @@
         "notice: It goes out only if your SoundCloud track is public by then. If not, the time is unset and you book a new one."
       ],
       "why": "Book a time is a popup (#1091): Close and Cancel take the host back, so it has no back link. The notice shows only for the post-announcement, as its flow note says; this check is the pre-announcement."
-    },
-    {
-      "screen": "announce",
-      "items": [
-        "h2: People",
-        "button: Invite",
-        "button: Tag",
-        "field: More collaborators",
-        "field: Tag people"
-      ],
-      "why": "Post widget (approved, see https://github.com/phaabe/live.moafunk.de/issues/1052#issuecomment-7070453001): a People group with More collaborators (Invite, up to 3 with the show account) and Tag people (Tag). Update the flow in Flow Lab, then pin the new rev."
     },
     {
       "screen": "episode",
@@ -579,18 +571,13 @@
     },
     {
       "screen": "my-show-edit",
-      "items": ["back: My Shows", "button: New show", "h2: Rhythm"],
-      "why": "My Show (https://github.com/phaabe/live.moafunk.de/issues/1050) is a nav page: it has no back link, New show sits in the page head, and the form has no Rhythm heading (Repeats, Day and Time sit in one row). The flow drew this screen like New show. Update the flow in Flow Lab, then pin the new rev."
-    },
-    {
-      "screen": "my-show-edit",
-      "items": ["row: jonas | Co-host · Remove", "row: jonas | Co-host", "button: Remove jonas"],
-      "why": "Co-hosts (https://github.com/phaabe/live.moafunk.de/issues/1047): Remove is the row's own button, so the row reads jonas | Co-host and the button Remove jonas. Update the flow in Flow Lab (a row plus a button), then pin the new rev."
+      "items": ["back: My Shows", "button: New show"],
+      "why": "My Show (https://github.com/phaabe/live.moafunk.de/issues/1050) is a nav page: it has no back link, New show sits in the page head. The flow drew this screen like New show. Update the flow in Flow Lab, then pin the new rev."
     },
     {
       "screen": "episode",
-      "items": ["row: Hosts | lena, jonas · mira · DJ Lumen (guest)", "button: Add host"],
-      "why": "Co-hosts (https://github.com/phaabe/live.moafunk.de/issues/1047): the Hosts row and Add host sit in the heading box's Edit form, like Save and Cancel booking. The read-only heading says “Hosts: lena, jonas · mira”. Guests (DJ Lumen) come with https://github.com/phaabe/live.moafunk.de/issues/739."
+      "items": ["row: Hosts | lena, jonas · mira · DJ Lumen (guest)", "field: Add host"],
+      "why": "Co-hosts (https://github.com/phaabe/live.moafunk.de/issues/1047): the Hosts row and the Add host search sit in the heading box's Edit form, like Save and Cancel booking. The read-only heading says “Hosts: lena, jonas · mira”. Guests (DJ Lumen) come with https://github.com/phaabe/live.moafunk.de/issues/739."
     }
   ]
 }

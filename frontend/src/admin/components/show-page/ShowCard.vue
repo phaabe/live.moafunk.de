@@ -3,11 +3,12 @@ import { computed } from 'vue';
 import { BaseButton } from '@shared/components';
 import type { SeriesDetail } from '../../api';
 import { useAuthStore } from '../../stores/auth';
+import HostAvatar from '../HostAvatar.vue';
 import { initials, profilePath, rhythmText } from './showPage';
 
 // The Show's header card on its detail page (issue 1051, design D1): cover,
-// name, Edit, description and the facts rhythm, hosts and Instagram.
-// Read-only; its owner edits it on My Show.
+// name, Edit and the facts rhythm, hosts and Instagram.
+// Read-only; Edit turns it into the Show form on the same page.
 
 const props = defineProps<{
   series: SeriesDetail;
@@ -17,10 +18,12 @@ const props = defineProps<{
 const emit = defineEmits<{ edit: [] }>();
 
 const rhythm = computed(() => rhythmText(props.series));
-const hosts = computed(() => (props.series.hosts ?? []).map((h) => h.username));
+const hosts = computed(() => props.series.hosts ?? []);
 const hostsLabel = computed(() => (hosts.value.length === 1 ? 'Host' : 'Hosts'));
 const auth = useAuthStore();
-const handle = computed(() => props.series.instagram_handle || null);
+const handles = computed(() =>
+  (props.series.instagram_handles ?? []).map((h) => `@${h}`).join(', ')
+);
 </script>
 
 <template>
@@ -54,7 +57,6 @@ const handle = computed(() => props.series.instagram_handle || null);
           >Edit</BaseButton
         >
       </div>
-      <p v-if="series.description" class="description">{{ series.description }}</p>
       <dl class="facts">
         <div class="fact">
           <dt>Rhythm<span class="sep">: </span></dt>
@@ -65,19 +67,20 @@ const handle = computed(() => props.series.instagram_handle || null);
                the label for screen readers and the flow check ("Host: | lena"). -->
           <dt aria-hidden="true">{{ hostsLabel }}<span class="sep">: </span></dt>
           <dd class="hosts">
-            <template v-for="(name, i) in hosts" :key="name"
+            <template v-for="(h, i) in hosts" :key="h.user_id"
               ><span v-if="i" class="sep">, </span
-              ><router-link :to="profilePath(name, auth.user?.username)" class="host"
+              ><router-link :to="profilePath(h.username, auth.user?.username)" class="host"
                 ><span v-if="!i" class="sep">{{ hostsLabel }}: </span
-                ><span class="avatar" :data-initial="name.charAt(0).toUpperCase()"></span
-                ><span>{{ name }}</span></router-link
+                ><HostAvatar :name="h.username" :srcset="h.photo_srcset" :size="26" /><span>{{
+                  h.username
+                }}</span></router-link
               ></template
             >
           </dd>
         </div>
         <div class="fact">
           <dt>Instagram<span class="sep">: </span></dt>
-          <dd :class="{ muted: !handle }">{{ handle ? `@${handle}` : 'Not linked' }}</dd>
+          <dd :class="{ muted: !handles }">{{ handles || 'Not linked' }}</dd>
         </div>
       </dl>
     </div>
@@ -138,19 +141,6 @@ const handle = computed(() => props.series.instagram_handle || null);
   margin-left: auto;
 }
 
-/* Long descriptions stop after three lines; the card keeps its height. */
-.description {
-  margin: 0;
-  max-width: 60ch;
-  font-size: var(--font-size-md);
-  color: #c8c8d4;
-  white-space: pre-line;
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-
 .facts {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
@@ -200,24 +190,6 @@ const handle = computed(() => props.series.instagram_handle || null);
 .host:hover span:last-child {
   color: var(--color-primary);
   text-decoration: underline;
-}
-
-.avatar {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 26px;
-  height: 26px;
-  border-radius: 50%;
-  background: var(--color-primary);
-  color: #000;
-  font-size: 12px;
-  font-weight: 700;
-}
-
-/* The initial is decoration: out of the text, so the row reads "Host: lena". */
-.avatar::before {
-  content: attr(data-initial);
 }
 
 @media (max-width: 640px) {

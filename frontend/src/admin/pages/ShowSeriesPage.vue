@@ -1,9 +1,16 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
-import { seriesApi, type SeriesDetail, type SeriesEpisode, type SeriesSlot } from '../api';
+import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router';
+import {
+  seriesApi,
+  type SeriesDetail,
+  type SeriesEpisode,
+  type SeriesHost,
+  type SeriesSlot,
+} from '../api';
 import { useAuthStore } from '../stores/auth';
 import BoardIcon from '../components/BoardIcon.vue';
+import MyShowCard from '../components/my-show/MyShowCard.vue';
 import EpisodeRowsCard from '../components/show-page/EpisodeRowsCard.vue';
 import OnAirStrip from '../components/show-page/OnAirStrip.vue';
 import ScheduleCard from '../components/show-page/ScheduleCard.vue';
@@ -13,8 +20,8 @@ import { scheduleItems, splitEpisodes } from '../components/show-page/showPage';
 // Flow screen `show` (#/shows/<slug>, issue 1051, design D1): one Show
 // (series) with what is on air, its Show card, one Schedule card (upcoming
 // episodes and, for its owner, the free slots) and the past episodes. Every
-// host may open it: other hosts read it, only the owner edits (on My Show)
-// and books.
+// host may open it: other hosts read it, only the owner books and edits.
+// Edit turns the Show card into the Show form in place (flow `show-edit`).
 
 /** Free slots shown; Book another date books any other date. */
 const SLOTS_SHOWN = 3;
@@ -34,8 +41,11 @@ onUnmounted(() => clearInterval(clock));
 const slug = computed(() => String(route.params.slug));
 /** The owner, or an admin: books and manages the episodes. */
 const canEdit = computed(() => series.value?.can_edit === true);
-/** Edit lives on My Show, a host page: the owner gets it there. */
+/** Edit is for the owner on the host pages. */
 const editable = computed(() => canEdit.value && auth.user?.role === 'host');
+/** The Show card is the Show form; `dirty`: it has unsaved changes. */
+const editing = ref(false);
+const dirty = ref(false);
 const episodes = computed(() => splitEpisodes(series.value?.episodes ?? []));
 /** Upcoming episodes and, for whoever may book, the free slots. */
 const schedule = computed(() =>
@@ -77,9 +87,44 @@ async function load() {
   }
 }
 
-function edit() {
-  if (series.value) router.push({ path: '/shows', query: { edit: series.value.slug } });
+/** Leaving the form with unsaved changes asks once. */
+const mayLeave = () => !dirty.value || window.confirm('Discard changes?');
+
+function stopEditing() {
+  editing.value = false;
+  dirty.value = false;
 }
+
+function cancelEdit() {
+  if (mayLeave()) stopEditing();
+}
+
+/** Saved: the card shows the new details; a new rhythm changes the free slots. */
+async function onSaved() {
+  stopEditing();
+  await load();
+}
+
+function onHosts(hosts: SeriesHost[]) {
+  if (series.value) series.value = { ...series.value, hosts };
+}
+
+/** Delete show, or a co-host left: the Show is no longer the host's. */
+function onLeft() {
+  stopEditing();
+  void router.push('/shows');
+}
+
+onBeforeRouteLeave(() => mayLeave());
+
+/** A reload or a closed tab with unsaved changes asks too (the browser's own prompt). */
+function onBeforeUnload(event: BeforeUnloadEvent) {
+  if (!dirty.value) return;
+  event.preventDefault();
+  event.returnValue = '';
+}
+window.addEventListener('beforeunload', onBeforeUnload);
+onUnmounted(() => window.removeEventListener('beforeunload', onBeforeUnload));
 
 function openEpisode(episode: SeriesEpisode) {
   router.push(`/shows/${episode.id}`);
@@ -94,7 +139,14 @@ function book(slot: SeriesSlot | null) {
   });
 }
 
-watch(slug, load, { immediate: true });
+watch(
+  slug,
+  () => {
+    stopEditing();
+    return load();
+  },
+  { immediate: true }
+);
 </script>
 
 <template>
@@ -106,7 +158,17 @@ watch(slug, load, { immediate: true });
     <p v-if="error" class="field-error" role="alert">{{ error }}</p>
     <template v-if="series">
       <OnAirStrip :series="series" :owner="canEdit" />
-      <ShowCard :series="series" :editable="editable" @edit="edit" />
+      <MyShowCard
+        v-if="editing"
+        v-model:dirty="dirty"
+        :show="series"
+        editing
+        @cancel="cancelEdit"
+        @saved="onSaved"
+        @hosts="onHosts"
+        @left="onLeft"
+      />
+      <ShowCard v-else :series="series" :editable="editable" @edit="editing = true" />
 
       <ScheduleCard
         :items="schedule"

@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, reactive, ref, useId } from 'vue';
+import { computed, reactive, ref, useId, watch } from 'vue';
 import { BaseButton, BaseModal } from '@shared/components';
 import {
   announcementsApi,
+  seriesApi,
   type Announcement,
   type AnnouncementSlot,
   type AnnouncementStatus,
@@ -23,6 +24,7 @@ import {
 } from '../promotion';
 import BoardIcon from './BoardIcon.vue';
 import BookTime from './BookTime.vue';
+import InstagramField from './InstagramField.vue';
 import EpisodeCard from './episode/EpisodeCard.vue';
 import EpisodeIcon from './episode/EpisodeIcon.vue';
 import { episodeTimes, type EpisodePhase, type StepState, type Tone } from './episode/phase';
@@ -33,6 +35,9 @@ import { episodeTimes, type EpisodePhase, type StepState, type Tone } from './ep
 // books or changes the time of a feed post, also before the post is set up;
 // the post itself is set up in the post widget (`compose`). Other hosts see
 // the same tiles without buttons, and pictures only of sent posts.
+// Under the tiles, the Show's Instagram handles (flow rev 56): the owner and
+// its co-hosts change them, each change saved at once; the list also follows
+// the Show's hosts (server side).
 
 type Row = Announcement | AnnouncementStatus;
 
@@ -67,6 +72,32 @@ const broken = reactive(new Set<AnnouncementSlot>());
 /** The feed slot whose time the host is booking (the Book a time popup). */
 const booking = ref<'pre' | 'post' | null>(null);
 const bookError = ref<string | null>(null);
+
+/** The Show's Instagram handles, as last saved. */
+const handles = ref<string[]>([]);
+watch(
+  () => props.show.series_instagram_handles,
+  (h) => (handles.value = [...(h ?? [])]),
+  { immediate: true }
+);
+const savingHandles = ref(false);
+const handlesError = ref<string | null>(null);
+/** Only the owner and the Show's co-hosts change the list (not an episode co-host). */
+const editHandles = computed(() => !props.readOnly && !!props.show.can_manage);
+
+async function saveHandles(list: string[]) {
+  const slug = props.show.series_slug;
+  if (!slug || savingHandles.value) return;
+  savingHandles.value = true;
+  handlesError.value = null;
+  try {
+    handles.value = await seriesApi.setInstagram(slug, list);
+  } catch (e) {
+    handlesError.value = e instanceof Error ? e.message : 'Could not save the Instagram handles';
+  } finally {
+    savingHandles.value = false;
+  }
+}
 
 const trackPublic = computed(() => !!props.show.soundcloud_public);
 const upcoming = computed(() => props.show.episode_status === 'upcoming' && !props.show.on_air);
@@ -318,6 +349,21 @@ async function book(value: string) {
       </div>
     </div>
 
+    <div v-if="show.series_slug && (editHandles || handles.length)" class="people">
+      <InstagramField
+        v-if="editHandles"
+        :model-value="handles"
+        :busy="savingHandles"
+        @update:model-value="saveHandles"
+      />
+      <p v-else class="field">
+        <span class="label">Instagram</span>
+        <span>{{ handles.map((h) => `@${h}`).join(', ') }}</span>
+      </p>
+      <p class="hint">Invited as collaborators on each post.</p>
+      <p v-if="handlesError" class="field-error" role="alert">{{ handlesError }}</p>
+    </div>
+
     <BaseModal :open="!!booking" size="lg" @close="booking = null">
       <div v-if="booking" class="host-page">
         <BookTime
@@ -336,6 +382,44 @@ async function book(value: string) {
 </template>
 
 <style scoped>
+/* The Show's Instagram handles under the tiles. */
+.people {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xs);
+  margin-top: var(--spacing-lg);
+}
+
+/* The card clips what sticks out, so the handle list opens inside it. */
+.people :deep(.options) {
+  position: static;
+  margin-top: 4px;
+}
+
+.people > .field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xs);
+  margin: 0;
+}
+
+.people .label {
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
+.people .hint {
+  margin: 0;
+  color: #a8a8bc;
+  font-size: 13px;
+}
+
+.people .field-error {
+  margin: 0;
+  color: var(--color-error);
+  font-size: var(--font-size-sm);
+}
+
 .handle {
   margin: 0 0 var(--spacing-md);
   color: #a8a8bc;

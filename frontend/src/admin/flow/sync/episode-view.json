@@ -1,6 +1,6 @@
 {
   "screen": "episode-view",
-  "hash": "fc7f14af",
+  "hash": "351c9885",
   "status": "drift",
   "leftOut": [],
   "missing": [
@@ -16,6 +16,7 @@
     "button: 2 · Soundcheck",
     "button: 3 · Show time · in 7 days · until 20:00",
     "button: 4 · Recording",
+    "field: Instagram",
     "row: Pre-announcement | Not set up",
     "row: On-air story | Not set up",
     "row: Goes out | Di 27.10. · 20:00 · when you go live",

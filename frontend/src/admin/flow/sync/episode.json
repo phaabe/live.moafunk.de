@@ -1,6 +1,6 @@
 {
   "screen": "episode",
-  "hash": "35d8aab3",
+  "hash": "427e17de",
   "status": "drift",
   "leftOut": [
     {
@@ -23,7 +23,7 @@
     "button: Save",
     "button: Cancel booking",
     "row: Hosts | lena, jonas · mira · DJ Lumen (guest)",
-    "button: Add host",
+    "field: Add host",
     "h2: Recording"
   ],
   "extra": [

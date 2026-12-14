@@ -611,10 +611,20 @@ async fn main() -> anyhow::Result<()> {
         )
         .route(
             "/api/series/:slug",
-            get(handlers::series::api_get_series).put(handlers::series::api_update_series),
+            get(handlers::series::api_get_series)
+                .put(handlers::series::api_update_series)
+                .delete(handlers::series::api_delete_series),
         )
         // Co-hosts of a Show and of one episode; the host accounts to add
         .route("/api/hosts", get(handlers::hosts::api_list_hosts))
+        .route(
+            "/api/instagram-handles",
+            get(handlers::hosts::api_list_instagram_handles),
+        )
+        .route(
+            "/api/series/:slug/instagram",
+            axum::routing::put(handlers::series::api_set_series_instagram),
+        )
         .route(
             "/api/series/:slug/hosts",
             post(handlers::hosts::api_add_series_host),

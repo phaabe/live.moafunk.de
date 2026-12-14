@@ -41,7 +41,7 @@ const auth = useAuthStore();
 const when = computed(() =>
   [episodeDay(props.show.date), timeRange(props.show)].filter(Boolean).join(' · ')
 );
-const description = computed(() => props.show.description || props.show.series_description);
+const description = computed(() => props.show.description);
 const cover = computed(() => props.show.series_cover_url ?? props.show.cover_url ?? null);
 const coverSrcset = computed(
   () =>

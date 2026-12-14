@@ -28,7 +28,6 @@ function series(slug: string, name: string): Series {
     id: slug.length,
     slug,
     name,
-    description: null,
     cover_url: null,
     rhythm: { repeat_rule: 'weekly', weekday: 7, start_time: '12:00', end_time: '14:00' },
     rhythm_line: 'Sundays · 12:00–14:00',
