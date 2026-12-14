@@ -94,7 +94,12 @@ const empty = computed(() =>
   <section class="board-card schedule" aria-labelledby="schedule-title">
     <div class="board-card-head">
       <h2 id="schedule-title" class="board-card-title"><BoardIcon name="clock" />Schedule</h2>
-      <BaseButton v-if="mine" variant="ghost" class="book-any" @click="emit('book', null)"
+      <BaseButton
+        v-if="mine"
+        data-tour="book-another"
+        variant="ghost"
+        class="book-any"
+        @click="emit('book', null)"
         >Book another date</BaseButton
       >
       <slot name="switch" />

@@ -55,6 +55,7 @@ function onDrop(event: DragEvent) {
 
 <template>
   <div
+    data-tour="cover"
     class="cover-drop"
     :class="{ dragging, 'has-error': error }"
     :style="{ width: `${size}px`, height: `${size}px` }"

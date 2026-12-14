@@ -427,12 +427,12 @@ onUnmounted(() => {
       <span class="step-icon" aria-hidden="true"><BoardIcon name="mic" :size="18" /></span>
       <div class="step-body">
         <!-- After the gain: the level that is sent and tested. -->
-        <DbMeter :media-stream="sentStream" label="Input level" />
-        <div v-if="readOnly" class="ls-field">
+        <DbMeter data-tour="studio-level" :media-stream="sentStream" label="Input level" />
+        <div v-if="readOnly" data-tour="studio-input" class="ls-field">
           <span class="ls-label">Audio input</span>
           <p class="ls-select ls-value">{{ log?.input ?? 'Not chosen yet' }}</p>
         </div>
-        <label v-else :class="['ls-field', { 'ls-start': needsInput }]">
+        <label v-else data-tour="studio-input" :class="['ls-field', { 'ls-start': needsInput }]">
           <span class="ls-label">Audio input</span>
           <select v-model="selectedDevice" class="ls-select" @change="handleInputSelect">
             <option value="">Select audio input</option>
@@ -458,7 +458,7 @@ onUnmounted(() => {
         <p v-if="audioCapture.error.value && !readOnly" class="ls-error">
           {{ audioCapture.error.value }}
         </p>
-        <ol v-if="!inputOnly" class="sc-steps" aria-live="polite">
+        <ol v-if="!inputOnly" data-tour="studio-checks" class="sc-steps" aria-live="polite">
           <li v-for="step in shownSteps" :key="step.id" :class="['sc-step', step.state]">
             <span class="sc-state" role="img" :aria-label="STATE_LABELS[step.state]"></span>
             <span :id="`sc-name-${step.id}`" class="sc-name">{{ step.name }}</span>

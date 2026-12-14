@@ -75,7 +75,7 @@ async function createShow() {
       <div class="board-card-body">
         <CoverDrop v-model="cover" :error="coverError" />
         <SeriesFields v-model="draft" part="about" :name-error="nameError" />
-        <HostsField :hosts="hosts" manage @changed="hosts = $event" />
+        <HostsField data-tour="hosts" :hosts="hosts" manage @changed="hosts = $event" />
         <SeriesFields v-model="draft" part="rhythm" />
         <p class="notice tip">
           You can change all of this later. Each episode can also get its own day and time when you
@@ -83,7 +83,12 @@ async function createShow() {
         </p>
         <p v-if="error" class="field-error" role="alert">{{ error }}</p>
 
-        <BaseButton :aria-disabled="!canSubmit" :loading="saving" @click="createShow">
+        <BaseButton
+          data-tour="pick-first-date"
+          :aria-disabled="!canSubmit"
+          :loading="saving"
+          @click="createShow"
+        >
           Pick first date
         </BaseButton>
       </div>

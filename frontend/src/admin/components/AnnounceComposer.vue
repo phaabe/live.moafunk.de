@@ -342,7 +342,7 @@ function picked(value: string) {
   <div class="composer cols">
     <section class="board-card main">
       <div class="board-card-body">
-        <fieldset class="group" :disabled="sent || loading">
+        <fieldset data-tour="post-image" class="group" :disabled="sent || loading">
           <h2 class="board-card-title"><BoardIcon name="image" />Image</h2>
           <div class="choices">
             <label class="check"
@@ -398,7 +398,7 @@ function picked(value: string) {
           </template>
         </fieldset>
 
-        <div v-if="slot === 'post'" class="group">
+        <div v-if="slot === 'post'" data-tour="post-snippets" class="group">
           <h2 class="board-card-title"><BoardIcon name="music" />Snippets</h2>
           <SnippetEditor :key="showId" :show-id="showId" @change="snippets = [...$event]" />
           <p class="hint">
@@ -410,7 +410,7 @@ function picked(value: string) {
           </p>
         </div>
 
-        <fieldset v-if="feed" class="group" :disabled="sent || loading">
+        <fieldset v-if="feed" data-tour="post-people" class="group" :disabled="sent || loading">
           <h2 class="board-card-title"><BoardIcon name="users" />People</h2>
           <div class="people">
             <label class="field">
@@ -489,7 +489,7 @@ function picked(value: string) {
           </div>
         </fieldset>
 
-        <fieldset class="group" :disabled="sent || loading">
+        <fieldset data-tour="post-when" class="group" :disabled="sent || loading">
           <h2 class="board-card-title"><BoardIcon name="calendar" />When</h2>
           <!-- Read by the flow check as "Goes out | <time> · <in n days>". -->
           <button v-if="feed && whenAt" type="button" class="goes-out" @click="picking = true">
@@ -520,7 +520,7 @@ function picked(value: string) {
       </div>
     </section>
 
-    <section class="board-card side">
+    <section data-tour="post-preview" class="board-card side">
       <div class="board-card-head">
         <h2 class="board-card-title"><BoardIcon name="eye" />Preview</h2>
       </div>

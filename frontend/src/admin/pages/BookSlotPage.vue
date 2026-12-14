@@ -404,7 +404,12 @@ async function book() {
       </div>
     </header>
 
-    <section v-if="replacing" class="board-card upload" aria-label="Upload your set">
+    <section
+      v-if="replacing"
+      data-tour="upload-set"
+      class="board-card upload"
+      aria-label="Upload your set"
+    >
       <div
         class="drop-zone"
         :class="{ dragging }"
@@ -440,7 +445,7 @@ async function book() {
       >
     </section>
 
-    <section v-else class="board-card when" aria-labelledby="when-title">
+    <section v-else data-tour="when" class="board-card when" aria-labelledby="when-title">
       <div class="when-head">
         <h2 id="when-title" class="part-title">When</h2>
         <div class="switch" role="group" aria-label="View">
@@ -558,6 +563,7 @@ async function book() {
         </div>
         <template v-else>
           <div
+            data-tour="book-mode"
             class="modes"
             :class="{ 'has-error': modeMissing && !mode }"
             role="radiogroup"
@@ -597,6 +603,7 @@ async function book() {
             </label>
           </div>
           <BaseButton
+            data-tour="book-button"
             class="book-button"
             :aria-disabled="!canBook"
             :loading="booking"

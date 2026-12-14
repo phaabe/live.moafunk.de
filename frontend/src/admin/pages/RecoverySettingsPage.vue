@@ -20,7 +20,7 @@ async function clear() {
 <template>
   <div class="recovery-settings">
     <h1 class="page-title">Recovery Email</h1>
-    <div class="card">
+    <div data-tour="recovery-form" class="card">
       <p v-if="error" class="flash-message error" role="alert">{{ error }}</p>
       <p v-if="message" role="status">{{ message }}</p>
       <p v-if="!status && loading">Loading…</p>

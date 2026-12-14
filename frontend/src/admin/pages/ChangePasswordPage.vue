@@ -62,7 +62,7 @@ async function changePassword() {
       <h1 class="page-title">{{ forced ? 'Set Your Password' : 'Change Password' }}</h1>
     </div>
 
-    <div class="card">
+    <div data-tour="password-form" class="card">
       <p v-if="forced" class="forced-notice">
         You're signed in with a temporary password. Choose your own password to continue.
       </p>

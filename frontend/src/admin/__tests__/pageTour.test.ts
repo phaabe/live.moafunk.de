@@ -3,6 +3,7 @@ import { createApp, h, nextTick, type App } from 'vue';
 import { createPinia } from 'pinia';
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router';
 import NavBar from '@shared/components/NavBar.vue';
+import appRouter from '../router';
 import { useAuthStore } from '../stores/auth';
 import TourOverlay from '../tour/TourOverlay.vue';
 import { place, tourFor, TOURS } from '../tour/tours';
@@ -43,10 +44,18 @@ describe('place', () => {
 });
 
 describe('tourFor', () => {
-  it('has a tour for the three host pages: what the page is for first, the ? button last', () => {
-    for (const name of ['dashboard', 'shows', 'show-detail']) {
+  it('has a tour on every page a host can open: what the page is for first, the ? button last', () => {
+    // Pages with no role list are open to every signed-in user, hosts too.
+    const open = ['show-create', 'stream-live', 'stream-on-air', 'change-password'];
+    const pages = appRouter
+      .getRoutes()
+      .filter((r) => (r.meta.roles as string[] | undefined)?.includes('host'))
+      .map((r) => String(r.name))
+      .concat(open);
+    expect(pages.length).toBeGreaterThan(10);
+    for (const name of pages) {
       const tour = tourFor(name, 'host');
-      expect(tour).not.toBeNull();
+      expect(tour, name).not.toBeNull();
       expect(tour!.steps[0].title).toBe('What this page is for');
       expect(tour!.steps[0].target).toBeUndefined();
       expect(tour!.steps.at(-1)!.target).toBe('[data-tour="help"]');
@@ -55,7 +64,7 @@ describe('tourFor', () => {
 
   it('has none for other roles or other pages', () => {
     expect(tourFor('dashboard', 'admin')).toBeNull();
-    expect(tourFor('profile', 'host')).toBeNull();
+    expect(tourFor('users', 'host')).toBeNull();
     expect(tourFor(undefined, 'host')).toBeNull();
   });
 });
@@ -103,7 +112,7 @@ describe('page help tour', () => {
       history: createMemoryHistory(),
       routes: [
         { path: '/', name, component: Page },
-        { path: '/other', name: 'profile', component: { render: () => h('p', 'Profile') } },
+        { path: '/other', name: 'users', component: { render: () => h('p', 'Users') } },
       ],
     });
     const pinia = createPinia();
@@ -259,6 +268,21 @@ describe('page help tour', () => {
   });
 
   it('every page tour names its page', () => {
-    expect(Object.values(TOURS).map((t) => t.page)).toEqual(['Dashboard', 'Episode', 'My Show']);
+    expect(Object.values(TOURS).map((t) => t.page)).toEqual([
+      'Dashboard',
+      'Episode',
+      'My Show',
+      'Show',
+      'New Show',
+      'Book Slot',
+      'Announcement',
+      'Edit recording',
+      'Studio',
+      'Studio',
+      'Profile',
+      'Profile',
+      'Recovery Email',
+      'Password',
+    ]);
   });
 });

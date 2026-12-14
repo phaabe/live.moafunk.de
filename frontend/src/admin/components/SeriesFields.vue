@@ -55,7 +55,6 @@ function pickRepeat(value: SeriesDraft['repeatRule']) {
     setTime(DEFAULT_START, DEFAULT_LENGTH);
   }
 }
-
 </script>
 
 <template>
@@ -67,7 +66,7 @@ function pickRepeat(value: SeriesDraft['repeatRule']) {
     :error="nameError"
   />
 
-  <div v-if="showRhythm" class="rhythm">
+  <div v-if="showRhythm" data-tour="rhythm" class="rhythm">
     <h2 class="section-title">Rhythm</h2>
     <div class="repeats" role="group" aria-label="Repeats">
       <button
