@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onUnmounted, ref, watch } from 'vue';
+import { computed, nextTick, onUnmounted, ref, watch } from 'vue';
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router';
 import {
   seriesApi,
@@ -12,14 +12,16 @@ import { useAuthStore } from '../stores/auth';
 import BoardIcon from '../components/BoardIcon.vue';
 import MyShowCard from '../components/my-show/MyShowCard.vue';
 import EpisodeRowsCard from '../components/show-page/EpisodeRowsCard.vue';
+import ListSwitch from '../components/show-page/ListSwitch.vue';
 import OnAirStrip from '../components/show-page/OnAirStrip.vue';
 import ScheduleCard from '../components/show-page/ScheduleCard.vue';
 import ShowCard from '../components/show-page/ShowCard.vue';
 import { scheduleItems, splitEpisodes } from '../components/show-page/showPage';
 
 // Flow screen `show` (#/shows/<slug>, issue 1051, design D1): one Show
-// (series) with what is on air, its Show card, one Schedule card (upcoming
-// episodes and, for its owner, the free slots) and the past episodes. Every
+// (series) with what is on air, its Show card and one episode card: the
+// Schedule (upcoming episodes and, for its owner, the free slots) or, by the
+// Upcoming / Past switch at its top right, the past episodes (rev 71). Every
 // host may open it: other hosts read it, only the owner books and edits.
 // Edit turns the Show card into the Show form in place (flow `show-edit`).
 
@@ -51,6 +53,16 @@ const episodes = computed(() => splitEpisodes(series.value?.episodes ?? []));
 const schedule = computed(() =>
   scheduleItems(episodes.value.upcoming, canEdit.value ? slots.value : [])
 );
+/** The episode card's list: the Schedule or the past episodes. */
+const list = ref<'upcoming' | 'past'>('upcoming');
+const listSwitch = ref<InstanceType<typeof ListSwitch> | null>(null);
+
+/** The switch moves into the other card: keep the keyboard focus on it. */
+async function pickList(next: 'upcoming' | 'past') {
+  list.value = next;
+  await nextTick();
+  listSwitch.value?.focus();
+}
 
 const back = computed(() => {
   if (auth.user?.role !== 'host') return { to: '/shows', label: 'Shows' };
@@ -143,6 +155,7 @@ watch(
   slug,
   () => {
     stopEditing();
+    list.value = 'upcoming';
     return load();
   },
   { immediate: true }
@@ -171,6 +184,7 @@ watch(
       <ShowCard v-else :series="series" :editable="editable" @edit="editing = true" />
 
       <ScheduleCard
+        v-if="list === 'upcoming'"
         :items="schedule"
         :mine="canEdit"
         :now="now"
@@ -178,14 +192,23 @@ watch(
         :no-rhythm="!series.rhythm"
         @open="openEpisode"
         @book="book"
-      />
+      >
+        <template #switch
+          ><ListSwitch ref="listSwitch" :model-value="list" @update:model-value="pickList"
+        /></template>
+      </ScheduleCard>
       <EpisodeRowsCard
+        v-else
         title="Past episodes"
         kind="past"
         :episodes="episodes.past"
         :mine="canEdit"
         empty="No past episodes yet."
-      />
+      >
+        <template #switch
+          ><ListSwitch ref="listSwitch" :model-value="list" @update:model-value="pickList"
+        /></template>
+      </EpisodeRowsCard>
     </template>
   </div>
 </template>

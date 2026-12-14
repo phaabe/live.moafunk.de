@@ -304,6 +304,12 @@ function button(text: string): HTMLButtonElement {
 
 const buttons = () => [...root.querySelectorAll('button')].map((b) => b.textContent?.trim());
 
+/** Flip the episode card's Upcoming / Past switch. */
+async function showList(name: 'Upcoming' | 'Past') {
+  button(name).click();
+  await settle();
+}
+
 /** The hosts' chips in the Hosts field. */
 const hostChips = () =>
   [...root.querySelectorAll('.hosts-field .chip-name')].map((c) => c.textContent?.trim());
@@ -839,8 +845,9 @@ describe('Show page (owner)', () => {
     await vi.waitFor(() => expect(root.textContent).toContain('Editing show details'));
     expect(router.currentRoute.value.fullPath).toBe('/shows/brunchtime');
     expect(root.querySelector('.show-card')).toBeNull();
-    // The rest of the page stays.
-    expect(root.textContent).toContain('Past episodes');
+    // The rest of the page stays: the Schedule card with its switch.
+    expect(root.querySelector('.schedule')).not.toBeNull();
+    expect(pressed('Episodes')).toEqual(['Upcoming']);
   });
 
   it('saves the form on the Show page and shows the card again', async () => {
@@ -959,6 +966,7 @@ describe('Show page (owner)', () => {
       { slot: 'onair', state: 'failed', scheduled_at: null, sent_at: null },
     ];
     await mount('host', '/shows/brunchtime');
+    await showList('Past');
     expect(rows('past')).toEqual([
       {
         text: 'So 18.10. · 12:00–14:00 · Live | Finished · wrap-up open',
@@ -976,6 +984,32 @@ describe('Show page (owner)', () => {
       'On-air story: Failed · Instagram did not take the post. [fail]',
       'Post-announcement: Not set up [todo]',
     ]);
+  });
+
+  it('switches the episode card between Upcoming and Past at its top right', async () => {
+    await mount('host', '/shows/brunchtime');
+    const card = () => root.querySelector('.list-switch')?.closest('.board-card');
+    // Upcoming first: the Schedule card, the switch last in its head.
+    expect(pressed('Episodes')).toEqual(['Upcoming']);
+    expect(card()?.classList.contains('schedule')).toBe(true);
+    expect(card()?.querySelector('.board-card-head')?.lastElementChild?.className).toContain(
+      'list-switch'
+    );
+    expect(root.querySelector('.past-episodes')).toBeNull();
+
+    await showList('Past');
+    expect(pressed('Episodes')).toEqual(['Past']);
+    expect(card()?.querySelector('h2')?.textContent?.trim()).toBe('Past episodes');
+    expect(root.querySelector('.schedule')).toBeNull();
+    expect(buttons()).not.toContain('Book another date');
+    expect(rows('past')).toHaveLength(2);
+    // The card is swapped; the keyboard stays on the switch.
+    expect(document.activeElement?.textContent?.trim()).toBe('Past');
+
+    await showList('Upcoming');
+    expect(root.querySelector('.schedule')).not.toBeNull();
+    expect(root.querySelector('.past-episodes')).toBeNull();
+    expect(document.activeElement?.textContent?.trim()).toBe('Upcoming');
   });
 
   it('shows at most three free slots', async () => {
@@ -1000,6 +1034,7 @@ describe('Show page (owner)', () => {
     expect(tiles()).toEqual(['So 01.11. · Free', 'So 15.11. · Free']);
     expect(shown('.eyebrow')).toBe('Free slot');
     expect(shown('.day')).toBe('So 01.11.');
+    await showList('Past');
     expect(rows('past')).toHaveLength(2);
   });
 
@@ -1074,6 +1109,7 @@ describe('Show page (another host)', () => {
     expect(shown('.hint')).toBeNull();
     expect(root.querySelectorAll('button.variant-primary')).toHaveLength(0);
 
+    await showList('Past');
     expect(rows('past')).toEqual([
       {
         text: 'Di 13.10. · 20:00–22:00 · Live | Finished · Private on SoundCloud',
@@ -1082,6 +1118,7 @@ describe('Show page (another host)', () => {
     ]);
     expect(root.querySelectorAll('.past-episodes .row-icon.read-only')).toHaveLength(1);
 
+    await showList('Upcoming');
     button('View episode').click();
     await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/shows/44'));
   });
@@ -1161,7 +1198,7 @@ describe('flow', () => {
   it('Show · editing matches the flow (owner, one co-host)', async () => {
     brunchtime.hosts = [...BRUNCHTIME.hosts!, { user_id: 7, username: 'jonas', role: 'cohost' }];
     brunchtime.instagram_handles = ['brunchtime', 'lena.brunch'];
-    // No episodes: Schedule and Past episodes show only their headings and Book another date.
+    // No episodes: the Schedule card shows only its heading, the switch and Book another date.
     brunchtime.episodes = [];
     slots = [];
     await mount('host', '/shows/brunchtime');
