@@ -98,6 +98,8 @@ watch(
 // A new pick drops the server's last "no".
 watch([date, start, length, pickedNow, mode], () => (error.value = null));
 const canBook = computed(() => !booking.value && !!mode.value && !problem.value);
+/** A click on the grey Book without a mode marks Live / Pre-recorded. */
+const modeMissing = ref(false);
 const bookText = computed(() =>
   pickedNow.value ? 'Start show now' : `Book ${episodeDay(date.value)} · ${hhmm(start.value)}`
 );
@@ -267,6 +269,7 @@ async function load() {
     const prerecorded = route.query.mode === 'prerecorded';
     replacing.value = prerecorded ? currentReplaceTarget(router) : null;
     mode.value = prerecorded ? 'prerecorded' : null;
+    modeMissing.value = false;
     if (!replacing.value) {
       proposals.value = (await seriesApi.proposals(found.slug)).proposals;
       preset(found);
@@ -335,7 +338,11 @@ async function saveFile() {
 // ─── Book ───────────────────────────────────────────────────────────────────
 
 async function book() {
-  if (!canBook.value || !mode.value) return;
+  if (!mode.value) {
+    modeMissing.value = true;
+    return;
+  }
+  if (!canBook.value) return;
   if (takeOver.value && !confirming.value) {
     confirming.value = true;
     return;
@@ -528,7 +535,14 @@ async function book() {
 
       <div class="bottom-bar">
         <p v-if="problem || error" class="status bad" role="alert">{{ problem ?? error }}</p>
-        <p v-else-if="!mode" class="status">Pick Live or Pre-recorded.</p>
+        <p
+          v-else-if="!mode"
+          class="status"
+          :class="{ bad: modeMissing }"
+          :role="modeMissing ? 'alert' : undefined"
+        >
+          Pick Live or Pre-recorded.
+        </p>
         <p v-else class="status"></p>
 
         <div v-if="confirming && takeOver" class="take-over">
@@ -543,7 +557,12 @@ async function book() {
           </div>
         </div>
         <template v-else>
-          <div class="modes" role="radiogroup" aria-label="Mode">
+          <div
+            class="modes"
+            :class="{ 'has-error': modeMissing && !mode }"
+            role="radiogroup"
+            aria-label="Mode"
+          >
             <label class="mode" :class="{ on: mode === 'live' }">
               <input
                 type="radio"
@@ -577,9 +596,13 @@ async function book() {
               Pre-recorded
             </label>
           </div>
-          <BaseButton class="book-button" :disabled="!canBook" :loading="booking" @click="book">{{
-            bookText
-          }}</BaseButton>
+          <BaseButton
+            class="book-button"
+            :aria-disabled="!canBook"
+            :loading="booking"
+            @click="book"
+            >{{ bookText }}</BaseButton
+          >
         </template>
       </div>
     </section>
@@ -967,6 +990,10 @@ button:disabled {
   stroke: currentColor;
   stroke-width: 2;
   stroke-linecap: round;
+}
+
+.modes.has-error .mode {
+  border-color: var(--color-error);
 }
 
 .mode.on {
