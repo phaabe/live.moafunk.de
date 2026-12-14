@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// The Show's Instagram accounts (flow rev 56, Social media card): chips
+// The Show's Instagram accounts (flow rev 56, Instagram card): chips
 // "@handle ×" and a search over every handle the station knows (host profiles
 // and Shows). The last option is "Use @<text>" for a handle nobody has yet.
 import { computed, onMounted, ref, useId } from 'vue';

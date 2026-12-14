@@ -551,14 +551,7 @@ async function publish() {
 </script>
 
 <template>
-  <EpisodeCard
-    title="Recording & SoundCloud"
-    short="Recording"
-    :step="4"
-    :state="state"
-    :status="status"
-    class="recording"
-  >
+  <EpisodeCard title="Recording" :step="3" :state="state" :status="status" class="recording">
     <template #icon><EpisodeIcon name="cloud" /></template>
 
     <p v-if="lead" class="ep-lead">{{ lead }}</p>
@@ -967,7 +960,7 @@ async function publish() {
           </p>
           <SnippetEditor v-if="fileKey" :key="fileKey" :show-id="show.id" />
           <p v-else class="rec-help">Snippets can be placed once the recording is ready.</p>
-          <BaseButton variant="ghost" @click="emit('social')">Go to Social media</BaseButton>
+          <BaseButton variant="ghost" @click="emit('social')">Go to Instagram</BaseButton>
         </div>
       </div>
     </template>

@@ -123,10 +123,8 @@ const valid = computed(
     !loading.value &&
     (!needsTime.value || when.value !== '')
 );
-const action = computed(() => {
-  if (needsApproval.value) return 'Send for approval';
-  return feed.value ? 'Schedule post' : 'Schedule story';
-});
+/** Also for a post that waits for an admin: the approval shows only as its status (flow rev 69). */
+const action = computed(() => (feed.value ? 'Schedule post' : 'Schedule story'));
 /** When the post goes out, in one line. */
 const whenLine = computed(() => {
   if (props.slot === 'onair')

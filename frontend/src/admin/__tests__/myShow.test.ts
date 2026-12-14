@@ -346,7 +346,7 @@ describe('My Show card in edit mode', () => {
       v.textContent?.trim()
     );
     expect(spins).toEqual(['12', '00', 'PM', '2 h']);
-    // Instagram is on the episode's Social media card, not in the form.
+    // Instagram is on the episode's Instagram tab, not in the form.
     expect(c.querySelector('.instagram-field')).toBeNull();
     expect(rows(c)).toEqual(['lena', 'jonas']);
     await openHosts(c);

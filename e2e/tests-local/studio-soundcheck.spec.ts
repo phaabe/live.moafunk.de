@@ -85,7 +85,7 @@ test('a passed soundcheck stays across admin pages; a lost input clears it', asy
   await open(page, '/dashboard');
   await open(page, '/shows/1');
   await soundcheckTab.click();
-  await expect(soundcheckRow(page, 'Music')).toContainText('Not checked yet');
+  await expect(soundcheckRow(page, 'Music')).toContainText('Play music through your audio input');
   await expect(ready).toBeHidden();
   await expect(page.getByLabel('Audio input')).toHaveValue('');
 });

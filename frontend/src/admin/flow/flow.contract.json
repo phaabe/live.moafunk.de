@@ -2,7 +2,7 @@
   "format": "flow-contract",
   "version": 1,
   "flow": "moafunk",
-  "rev": 68,
+  "rev": 70,
   "screens": [
     {
       "id": "dashboard",
@@ -501,7 +501,7 @@
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/shows/new",
       "hash": "3026cd71",
-      "notesHash": "635fbce0",
+      "notesHash": "15401fd8",
       "elements": [
         {
           "k": "back",
@@ -1171,7 +1171,7 @@
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/shows/brunchtime/book",
       "hash": "4cd4094b",
-      "notesHash": "7932c918",
+      "notesHash": "52a7d10a",
       "elements": [
         {
           "k": "back",
@@ -1324,8 +1324,8 @@
       "who": "host",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/shows/42",
-      "hash": "427e17de",
-      "notesHash": "32b0fdda",
+      "hash": "f932fdcc",
+      "notesHash": "54153d49",
       "elements": [
         {
           "k": "back",
@@ -1354,6 +1354,12 @@
           "text": "Open Studio",
           "to": "studio",
           "primary": true
+        },
+        {
+          "k": "button",
+          "text": "Continue to On air",
+          "to": null,
+          "primary": false
         },
         {
           "k": "h2",
@@ -1422,7 +1428,7 @@
         },
         {
           "k": "h2",
-          "text": "Social media"
+          "text": "Instagram"
         },
         {
           "k": "text",
@@ -1438,7 +1444,7 @@
           "k": "row",
           "text": "Goes out",
           "meta": "Fr 23.10. · 18:00 · in 3 days",
-          "to": "book-time"
+          "to": null
         },
         {
           "k": "button",
@@ -1472,9 +1478,9 @@
         },
         {
           "k": "row",
-          "text": "Book a time",
-          "meta": "",
-          "to": "book-time"
+          "text": "Goes out",
+          "meta": "No time yet",
+          "to": null
         },
         {
           "k": "button",
@@ -1527,12 +1533,12 @@
       "who": "host",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/shows/42",
-      "hash": "28b8be0b",
-      "notesHash": "fd0fa5e5",
+      "hash": "489cd0b1",
+      "notesHash": "065c2d35",
       "elements": [
         {
           "k": "h2",
-          "text": "Recording & SoundCloud"
+          "text": "Recording"
         },
         {
           "k": "row",
@@ -1629,12 +1635,12 @@
       "who": "host",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/shows/42",
-      "hash": "dbba3b66",
+      "hash": "c25e95a0",
       "notesHash": "dc94eebc",
       "elements": [
         {
           "k": "h2",
-          "text": "Recording & SoundCloud"
+          "text": "Recording"
         },
         {
           "k": "row",
@@ -1710,12 +1716,12 @@
       "who": "host",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/shows/42",
-      "hash": "efff6653",
+      "hash": "d29e842d",
       "notesHash": "0dd8f6e4",
       "elements": [
         {
           "k": "h2",
-          "text": "Recording & SoundCloud"
+          "text": "Recording"
         },
         {
           "k": "row",
@@ -1777,12 +1783,12 @@
       "who": "host",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/shows/42",
-      "hash": "acb36580",
+      "hash": "a0a603c6",
       "notesHash": "6a55b441",
       "elements": [
         {
           "k": "h2",
-          "text": "Recording & SoundCloud"
+          "text": "Recording"
         },
         {
           "k": "row",
@@ -1875,12 +1881,12 @@
       "who": "host",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/shows/42",
-      "hash": "95816bd8",
+      "hash": "f854c4db",
       "notesHash": "daa30172",
       "elements": [
         {
           "k": "h2",
-          "text": "Recording & SoundCloud"
+          "text": "Recording"
         },
         {
           "k": "row",
@@ -1906,7 +1912,7 @@
         },
         {
           "k": "button",
-          "text": "Go to Social media",
+          "text": "Go to Instagram",
           "to": "episode",
           "primary": false
         },
@@ -1925,7 +1931,7 @@
       "lane": "promo",
       "path": "admin.live.moafunk.de/#/shows/42/announce/pre",
       "hash": "5eb2ff5d",
-      "notesHash": "cd35734e",
+      "notesHash": "ddef0a84",
       "elements": [
         {
           "k": "back",
@@ -2063,8 +2069,8 @@
       "who": "host",
       "lane": "promo",
       "path": "admin.live.moafunk.de/#/shows/42",
-      "hash": "c6a2bf8d",
-      "notesHash": "b2f902f9",
+      "hash": "c3bb4065",
+      "notesHash": "a54ef4c4",
       "elements": [
         {
           "k": "back",
@@ -2122,7 +2128,7 @@
         {
           "k": "button",
           "text": "Book this time",
-          "to": "episode",
+          "to": "announce",
           "primary": true
         },
         {
@@ -2307,7 +2313,7 @@
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/shows/44",
       "hash": "351c9885",
-      "notesHash": "9f59f383",
+      "notesHash": "ea214c86",
       "elements": [
         {
           "k": "back",
@@ -2531,8 +2537,8 @@
       "who": "shared",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/stream/live",
-      "hash": "c4c59017",
-      "notesHash": "c1bc1e25",
+      "hash": "7cacbc04",
+      "notesHash": "0680801e",
       "elements": [
         {
           "k": "back",
@@ -2564,13 +2570,9 @@
           "value": "100 %"
         },
         {
-          "k": "text",
-          "text": "Music and mic use this one input. You do not need two: test them one after the other below."
-        },
-        {
           "k": "row",
           "text": "Music",
-          "meta": "Not checked yet",
+          "meta": "Play music through your audio input",
           "to": null
         },
         {
@@ -2588,7 +2590,7 @@
         {
           "k": "row",
           "text": "Mic",
-          "meta": "Not checked yet",
+          "meta": "Talk into your mic",
           "to": null
         },
         {
@@ -2635,7 +2637,7 @@
       "who": "shared",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/stream/live",
-      "hash": "dee37f5a",
+      "hash": "2c8fb6f2",
       "notesHash": "54b583db",
       "elements": [
         {
@@ -2668,10 +2670,6 @@
           "value": "100 %"
         },
         {
-          "k": "text",
-          "text": "Music and mic use this one input. You do not need two: test them one after the other below."
-        },
-        {
           "k": "row",
           "text": "Music",
           "meta": "Good · peak −9 dB · average −21 dB",
@@ -2692,7 +2690,7 @@
         {
           "k": "row",
           "text": "Mic",
-          "meta": "Not checked yet",
+          "meta": "Talk into your mic",
           "to": null
         },
         {
@@ -2739,8 +2737,8 @@
       "who": "shared",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/stream/live",
-      "hash": "5a4c62e9",
-      "notesHash": "f0534f9e",
+      "hash": "fe757ba5",
+      "notesHash": "68027fd9",
       "elements": [
         {
           "k": "back",
@@ -2770,10 +2768,6 @@
           "k": "field",
           "text": "Input gain",
           "value": "100 %"
-        },
-        {
-          "k": "text",
-          "text": "Music and mic use this one input. You do not need two: test them one after the other below."
         },
         {
           "k": "row",
@@ -2830,7 +2824,7 @@
         },
         {
           "k": "button",
-          "text": "Not OK",
+          "text": "Sounds wrong",
           "to": null,
           "primary": false
         },
@@ -2854,7 +2848,7 @@
       "who": "shared",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/stream/live",
-      "hash": "9d7596b2",
+      "hash": "3497c902",
       "notesHash": "eacaa2a2",
       "elements": [
         {
@@ -2885,10 +2879,6 @@
           "k": "field",
           "text": "Input gain",
           "value": "100 %"
-        },
-        {
-          "k": "text",
-          "text": "Music and mic use this one input. You do not need two: test them one after the other below."
         },
         {
           "k": "row",
@@ -2969,7 +2959,7 @@
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/stream/on-air",
       "hash": "06b0ad1a",
-      "notesHash": "fa499aec",
+      "notesHash": "6a233a6f",
       "elements": [
         {
           "k": "h1",
@@ -3366,7 +3356,7 @@
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/dashboard",
       "hash": "38437603",
-      "notesHash": "81863d4a",
+      "notesHash": "12188f26",
       "elements": [
         {
           "k": "pill",

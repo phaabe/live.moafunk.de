@@ -366,6 +366,17 @@ const shownSteps = computed<SoundcheckStep[]>(() =>
 
 // Music and Mic have their buttons in the row; the host starts each test.
 const isSource = (id: SoundcheckStep['id']) => id === 'music' || id === 'mic';
+/** Before its test a source row says what to play (flow rev 69); read-only keeps "Not checked yet". */
+const HINTS: Partial<Record<SoundcheckStep['id'], string>> = {
+  music: 'Play music through your audio input',
+  mic: 'Talk into your mic',
+};
+const rowDetail = (step: SoundcheckStep) =>
+  (!props.readOnly && step.state === 'pending' && HINTS[step.id]) || step.detail;
+/** No audio input yet: the picker is framed and the tests wait for it (flow rev 69). */
+const needsInput = computed(
+  () => props.studio && !props.readOnly && !props.inputOnly && !selectedDevice.value
+);
 const testSource = (id: SoundcheckStep['id']) => void soundcheck.test(id as SoundcheckSource);
 const skipSource = (id: SoundcheckStep['id']) => void soundcheck.skip(id as SoundcheckSource);
 
@@ -416,7 +427,7 @@ onUnmounted(() => {
           <span class="ls-label">Audio input</span>
           <p class="ls-select ls-value">{{ log?.input ?? 'Not chosen yet' }}</p>
         </div>
-        <label v-else class="ls-field">
+        <label v-else :class="['ls-field', { 'ls-start': needsInput }]">
           <span class="ls-label">Audio input</span>
           <select v-model="selectedDevice" class="ls-select" @change="handleInputSelect">
             <option value="">Select audio input</option>
@@ -430,6 +441,7 @@ onUnmounted(() => {
             <option value="screen">Screen audio</option>
           </select>
         </label>
+        <p v-if="needsInput" class="ls-start-hint">Start here: pick your audio input.</p>
         <!-- The value is a span, not <output>: the label would name it instead of the slider. -->
         <label v-if="!readOnly && !inputOnly" class="ls-field ls-fader">
           <span class="ls-fader-head">
@@ -438,10 +450,6 @@ onUnmounted(() => {
           </span>
           <input type="range" min="0" max="150" step="5" :value="gainPct" @input="onGain" />
         </label>
-        <p v-if="!inputOnly" class="ls-muted">
-          Music and mic use this one input. You do not need two: test them one after the other
-          below.
-        </p>
         <p v-if="audioCapture.error.value && !readOnly" class="ls-error">
           {{ audioCapture.error.value }}
         </p>
@@ -449,7 +457,7 @@ onUnmounted(() => {
           <li v-for="step in shownSteps" :key="step.id" :class="['sc-step', step.state]">
             <span class="sc-state" role="img" :aria-label="STATE_LABELS[step.state]"></span>
             <span :id="`sc-name-${step.id}`" class="sc-name">{{ step.name }}</span>
-            <span class="sc-detail">{{ step.detail }}</span>
+            <span class="sc-detail">{{ rowDetail(step) }}</span>
             <span v-if="isSource(step.id) && !readOnly" class="sc-buttons">
               <button
                 v-if="step.state === 'running'"
@@ -464,7 +472,7 @@ onUnmounted(() => {
                 <button
                   class="ls-btn-primary"
                   type="button"
-                  :disabled="soundcheck.running.value"
+                  :disabled="soundcheck.running.value || needsInput"
                   :aria-describedby="`sc-name-${step.id}`"
                   @click="testSource(step.id)"
                 >
@@ -474,7 +482,7 @@ onUnmounted(() => {
                   v-if="step.state === 'pending'"
                   class="ls-btn-secondary"
                   type="button"
-                  :disabled="soundcheck.running.value"
+                  :disabled="soundcheck.running.value || needsInput"
                   :aria-describedby="`sc-name-${step.id}`"
                   @click="skipSource(step.id)"
                 >
@@ -539,7 +547,7 @@ onUnmounted(() => {
               type="button"
               @click="soundcheck.reject()"
             >
-              Not OK
+              Sounds wrong
             </button>
             <button
               v-else-if="soundcheck.outcome.value === 'problem' && soundcheck.canOverride.value"
@@ -950,6 +958,18 @@ onUnmounted(() => {
 .ls-muted {
   margin: 0;
   color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+}
+
+/* No audio input yet: start here. */
+.ls-start .ls-select {
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 2px var(--color-primary);
+}
+
+.ls-start-hint {
+  margin: 0;
+  color: var(--color-primary);
   font-size: var(--font-size-sm);
 }
 

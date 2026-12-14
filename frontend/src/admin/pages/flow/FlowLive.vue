@@ -204,7 +204,7 @@ async function goLive() {
   }
 }
 
-// The episode page's Show time tab starts the show with these too.
+// The episode page's On air tab starts the show with these too.
 defineExpose({
   checks: computed(() => soundcheck.value?.steps ?? null),
   canGoLive,

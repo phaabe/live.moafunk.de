@@ -54,7 +54,7 @@ export interface LiveSession {
   readonly showId: number;
   /** Unix ms when it went on air. */
   readonly since: number;
-  /** The live panel: On Air, or the episode page (its Show time tab). */
+  /** The live panel: On Air, or the episode page (its On air tab). */
   readonly panelPath: string;
   readonly title: string;
   /** "12:00–14:00", or '' without times. */

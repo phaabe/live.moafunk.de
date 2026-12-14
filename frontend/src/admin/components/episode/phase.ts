@@ -124,8 +124,11 @@ export interface SocialSetup {
 
 export type StepState = 'done' | 'now' | 'next';
 
+/** The tab of each step on the episode page, in tab order (flow rev 69: radio first). */
+export const TAB = { soundcheck: 0, onAir: 1, recording: 2, instagram: 3 } as const;
+
 export interface Segment {
-  name: 'Set up social media' | 'Soundcheck' | 'Show time' | 'Publish recording';
+  name: 'Soundcheck' | 'On air' | 'Recording' | 'Instagram';
   /** The name on phones. */
   short: string;
   state: StepState;
@@ -147,29 +150,27 @@ export interface ProgressInput {
 const clamp = (n: number) => Math.round(Math.min(Math.max(n, 0), 100));
 
 /**
- * The four steps of an episode, in the order of its cards: Set up social
- * media › Soundcheck › Show time › Publish recording. Steps before the
- * current one are done, the ones after it are next. Before the show, Set up
- * social media is current until both posts are set up or the soundcheck time
- * comes. The current step fills: social media by its set-up posts, Soundcheck
- * by the time from the soundcheck time to the start, Show time by the time on
- * air of the show length, Publish recording by its done steps.
+ * The four tabs of an episode, in tab order: Soundcheck › On air › Recording
+ * › Instagram. The first three are the steps of the show: before it
+ * Soundcheck is current, on air On air, after it Recording. Steps before the
+ * current one are done, the ones after it are next. Instagram is no step: it
+ * is always "next" (a grey frame) and fills by its set-up posts. The current
+ * step fills: Soundcheck by the time from the soundcheck time to the start,
+ * On air by the time on air of the show length, Recording by its done steps.
  */
 export function progress({ show, now, phase, tested, social, steps }: ProgressInput): Segment[] {
   const { openMs } = episodeTimes(show);
   const prerecorded = show.stream_mode === 'prerecorded';
   const soundcheckTime = openMs !== null && now >= openMs;
-  let at: number;
-  if (phase === 'live') at = 2;
-  else if (phase === 'post') at = 3;
-  else at = social.ready >= 2 || soundcheckTime ? 1 : 0;
+  const at: number =
+    phase === 'live' ? TAB.onAir : phase === 'post' ? TAB.recording : TAB.soundcheck;
   const state = (i: number): StepState => (i < at ? 'done' : i === at ? 'now' : 'next');
 
   const setup: Segment = {
-    name: 'Set up social media',
-    short: 'Social',
-    state: state(0),
-    fill: at > 0 ? 100 : clamp((social.ready / 2) * 100),
+    name: 'Instagram',
+    short: 'Instagram',
+    state: 'next',
+    fill: clamp((social.ready / 2) * 100),
     label:
       social.sent >= 2
         ? '2 posts sent'
@@ -179,18 +180,18 @@ export function progress({ show, now, phase, tested, social, steps }: ProgressIn
   };
 
   let preLabel: string;
-  if (at === 1) preLabel = `starts ${untilStart(show, now)}`;
+  if (at === TAB.soundcheck && soundcheckTime) preLabel = `starts ${untilStart(show, now)}`;
   else if (prerecorded) preLabel = show.prerecorded_filename ? 'set uploaded' : 'no set';
   else if (tested) preLabel = 'tested';
   else preLabel = openMs === null ? 'done' : `before ${show.start_time}`;
   const pre: Segment = {
     name: 'Soundcheck',
     short: 'Soundcheck',
-    state: state(1),
+    state: state(TAB.soundcheck),
     fill:
-      at > 1
+      at > TAB.soundcheck
         ? 100
-        : at < 1 || openMs === null
+        : openMs === null || !soundcheckTime
           ? 0
           : clamp(((now - openMs) / STUDIO_OPENS_MS) * 100),
     label: preLabel,
@@ -199,9 +200,9 @@ export function progress({ show, now, phase, tested, social, steps }: ProgressIn
   const air = elapsed(show, now);
   const aired = airedSecs(show);
   const live: Segment = {
-    name: 'Show time',
-    short: 'Show time',
-    state: state(2),
+    name: 'On air',
+    short: 'On air',
+    state: state(TAB.onAir),
     fill: phase === 'pre' ? 0 : phase === 'post' ? 100 : air.fill,
     label:
       phase === 'live'
@@ -226,11 +227,11 @@ export function progress({ show, now, phase, tested, social, steps }: ProgressIn
       : `${done.length} of 3${done.length ? ` · ${done[done.length - 1]}` : ''}`;
   }
   const post: Segment = {
-    name: 'Publish recording',
-    short: 'Publish',
-    state: phase === 'post' && finished ? 'done' : state(3),
+    name: 'Recording',
+    short: 'Recording',
+    state: phase === 'post' && finished ? 'done' : state(TAB.recording),
     fill: phase !== 'post' ? 0 : finished ? 100 : clamp((done.length / 3) * 100),
     label: postLabel,
   };
-  return [setup, pre, live, post];
+  return [pre, live, post, setup];
 }

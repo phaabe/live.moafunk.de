@@ -288,7 +288,7 @@ describe('Book Slot · Proposals', () => {
     });
   });
 
-  it('Now picks Live; Start show now books the current minute and opens the Social media tab', async () => {
+  it('Now picks Live; Start show now books the current minute and opens the Soundcheck tab', async () => {
     const router = await mount('/shows/brunchtime/book');
     await click('Now · 22:13');
     expect(pressed('Now · 22:13')).toBe(true);
@@ -299,7 +299,7 @@ describe('Book Slot · Proposals', () => {
     bookButton().click();
     await settle();
     expect(router.currentRoute.value.fullPath).toBe('/shows/77');
-    expect(router.options.history.state).toMatchObject({ episodeSocial: 77 });
+    expect(router.options.history.state).toMatchObject({ episodeSoundcheck: 77 });
     expect(bookBody()).toEqual({
       date: '2026-10-27',
       start_time: '22:13',
