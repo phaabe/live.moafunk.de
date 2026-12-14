@@ -31,7 +31,7 @@ export const useTourStore = defineStore('tour', () => {
   const last = computed(() => index.value === steps.value.length - 1);
 
   function start(routeName: string, tour: Tour) {
-    const here = tour.steps.filter((s) => shown(s.target));
+    const here = tour.steps.filter((s) => !s.target || shown(s.target));
     if (here.length === 0) return;
     page.value = tour.page;
     steps.value = here;

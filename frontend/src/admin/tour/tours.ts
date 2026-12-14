@@ -8,7 +8,8 @@ import { TAB } from '../components/episode/phase';
 export type Side = 'top' | 'right' | 'bottom' | 'left';
 
 export interface TourStep {
-  target: string;
+  /** No target: a box in the middle of the dark page. */
+  target?: string;
   title: string;
   text: string;
   /** Where the bubble goes; it flips when there is no room. */
@@ -22,6 +23,13 @@ export interface Tour {
 }
 
 const at = (mark: string) => `[data-tour="${mark}"]`;
+
+/** Every tour starts with what the page is for, with no part lit. */
+const intro = (text: string): TourStep => ({
+  title: 'What this page is for',
+  text,
+  side: 'bottom',
+});
 
 /** Every tour ends on the "?" itself. */
 const HELP: TourStep = {
@@ -38,6 +46,9 @@ export const TOURS: Record<string, Tour> = {
   dashboard: {
     page: 'Dashboard',
     steps: [
+      intro(
+        'Your start page: who is on air now, your next show, the episodes of all shows, notes from the other hosts and every Moafunk show.'
+      ),
       {
         target: at('on-air'),
         title: 'On air',
@@ -74,6 +85,9 @@ export const TOURS: Record<string, Tour> = {
   'show-detail': {
     page: 'Episode',
     steps: [
+      intro(
+        'Everything for one episode: do the soundcheck, go live, then check the recording and the Instagram posts.'
+      ),
       {
         target: at('episode'),
         title: 'This episode',
@@ -110,6 +124,9 @@ export const TOURS: Record<string, Tour> = {
   shows: {
     page: 'My Show',
     steps: [
+      intro(
+        'Your shows. Open a show to see all its episodes, book the next date, or start a new show.'
+      ),
       {
         target: at('show-card'),
         title: 'Your show',

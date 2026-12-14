@@ -2,7 +2,7 @@
   "format": "flow-contract",
   "version": 1,
   "flow": "moafunk",
-  "rev": 75,
+  "rev": 76,
   "screens": [
     {
       "id": "dashboard",
@@ -11,7 +11,7 @@
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/dashboard",
       "hash": "ebd518fa",
-      "notesHash": "9f7f23e1",
+      "notesHash": "b09a781c",
       "elements": [
         {
           "k": "h1",
@@ -417,7 +417,7 @@
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/shows",
       "hash": "923b62e5",
-      "notesHash": "9d0ea511",
+      "notesHash": "b2e0158b",
       "elements": [
         {
           "k": "h1",
@@ -1329,7 +1329,7 @@
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/shows/42",
       "hash": "a86bdac8",
-      "notesHash": "1a80bbd6",
+      "notesHash": "46377676",
       "elements": [
         {
           "k": "back",

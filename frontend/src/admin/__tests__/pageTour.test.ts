@@ -43,10 +43,12 @@ describe('place', () => {
 });
 
 describe('tourFor', () => {
-  it('has a tour for the three host pages, each ending on the ? button', () => {
+  it('has a tour for the three host pages: what the page is for first, the ? button last', () => {
     for (const name of ['dashboard', 'shows', 'show-detail']) {
       const tour = tourFor(name, 'host');
       expect(tour).not.toBeNull();
+      expect(tour!.steps[0].title).toBe('What this page is for');
+      expect(tour!.steps[0].target).toBeUndefined();
       expect(tour!.steps.at(-1)!.target).toBe('[data-tour="help"]');
     }
   });
@@ -134,12 +136,20 @@ describe('page help tour', () => {
     expect(help()!.getAttribute('aria-pressed')).toBe('true');
     // The Feedback widget hides while the tour runs.
     expect(document.body.classList.contains('tour-running')).toBe(true);
-    expect(text(dialog())).toContain('Dashboard · step 1 of 3');
-    expect(text(dialog()!.querySelector('h2'))).toBe('On air');
+    // First the box in the middle: no part of the page is lit.
+    expect(text(dialog())).toContain('Dashboard · step 1 of 4');
+    expect(text(dialog()!.querySelector('h2'))).toBe('What this page is for');
+    expect(text(dialog())).toContain('Your start page');
+    expect(dialog()!.classList.contains('center')).toBe(true);
+    expect(root.querySelector('.hole')).toBeNull();
     expect(text(dialog())).not.toContain('Back');
 
     await click(button('Next →'));
-    expect(text(dialog())).toContain('step 2 of 3');
+    expect(text(dialog())).toContain('step 2 of 4');
+    expect(text(dialog()!.querySelector('h2'))).toBe('On air');
+    expect(dialog()!.classList.contains('center')).toBe(false);
+
+    await click(button('Next →'));
     expect(text(dialog()!.querySelector('h2'))).toBe('Episodes');
 
     await click(button('Back'));
@@ -173,10 +183,10 @@ describe('page help tour', () => {
     await click(help());
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }));
     await nextTick();
-    expect(text(dialog()!.querySelector('h2'))).toBe('Episodes');
+    expect(text(dialog()!.querySelector('h2'))).toBe('On air');
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft' }));
     await nextTick();
-    expect(text(dialog()!.querySelector('h2'))).toBe('On air');
+    expect(text(dialog()!.querySelector('h2'))).toBe('What this page is for');
   });
 
   it('ends when the page changes', async () => {
