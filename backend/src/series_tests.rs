@@ -791,6 +791,101 @@ async fn the_owner_edits_a_series_and_keeps_its_slug() {
     ));
 }
 
+/// Only the owner deletes a Show; its episodes, past ones too, go with it.
+/// A Show with an episode on air is kept.
+#[tokio::test]
+async fn the_owner_deletes_a_show_with_all_its_episodes() {
+    let (state, _temp) = state().await;
+    let lena = add_user(&state, "lena", "host").await;
+    let jonas = add_user(&state, "jonas", "host").await;
+    let mira = add_user(&state, "mira", "host").await;
+    let brunch = create(&state, lena, BRUNCHTIME).await.unwrap()["id"]
+        .as_i64()
+        .unwrap();
+    sqlx::query("INSERT INTO series_hosts (series_id, user_id) VALUES (?, ?)")
+        .bind(brunch)
+        .bind(jonas)
+        .execute(&state.db)
+        .await
+        .unwrap();
+    episode(&state, brunch, "2020-01-05", "live").await;
+    episode(&state, brunch, "2099-01-04", "live").await;
+    let night = create(
+        &state,
+        mira,
+        &[("name", "Night Shift"), ("repeat_rule", "none")],
+    )
+    .await
+    .unwrap()["id"]
+        .as_i64()
+        .unwrap();
+    let on_air = episode(&state, night, "2020-01-12", "live").await;
+    state
+        .recording_manager
+        .lock()
+        .await
+        .start(on_air)
+        .await
+        .unwrap();
+
+    let delete = |user: i64, slug: &'static str| {
+        let state = state.clone();
+        async move {
+            handlers::series::api_delete_series(
+                State(state.clone()),
+                Path(slug.to_string()),
+                headers(&state, user).await,
+            )
+            .await
+            .map(|r| r.into_response().status())
+        }
+    };
+    let episodes = |series: i64| {
+        let state = state.clone();
+        async move {
+            sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM shows WHERE template_id = ?")
+                .bind(series)
+                .fetch_one(&state.db)
+                .await
+                .unwrap()
+        }
+    };
+
+    assert!(matches!(
+        delete(jonas, "brunchtime").await,
+        Err(AppError::Forbidden(_))
+    ));
+    assert!(matches!(
+        delete(mira, "brunchtime").await,
+        Err(AppError::Forbidden(_))
+    ));
+    assert!(matches!(
+        delete(mira, "night-shift").await,
+        Err(AppError::Conflict(_))
+    ));
+    assert_eq!(episodes(night).await, 1);
+    assert_eq!(episodes(brunch).await, 2);
+
+    assert_eq!(
+        delete(lena, "brunchtime").await.unwrap(),
+        StatusCode::NO_CONTENT
+    );
+    assert!(matches!(
+        get(&state, lena, "brunchtime").await,
+        Err(AppError::NotFound(_))
+    ));
+    let left: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM shows WHERE title = 'Brunchtime'")
+        .fetch_one(&state.db)
+        .await
+        .unwrap();
+    // Only Night Shift's episode (also titled Brunchtime by the helper) is left.
+    assert_eq!(left, 1);
+    assert!(matches!(
+        delete(lena, "brunchtime").await,
+        Err(AppError::NotFound(_))
+    ));
+}
+
 /// The Show page shows each episode's Instagram posts: slot and state, pre →
 /// onair → post, without drafts and without other channels.
 #[tokio::test]

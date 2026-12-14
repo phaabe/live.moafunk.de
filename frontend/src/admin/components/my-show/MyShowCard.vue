@@ -41,7 +41,7 @@ const emit = defineEmits<{
   saved: [show: Series];
   /** The co-hosts changed (saved at once, apart from Save). */
   hosts: [hosts: SeriesHost[]];
-  /** The signed-in co-host left the Show. */
+  /** The Show is no longer the host's: a co-host left it, or the owner deleted it. */
   left: [];
 }>();
 /** The form has changes that are not saved. */
@@ -107,6 +107,24 @@ async function save() {
     saving.value = false;
   }
 }
+
+const deleting = ref(false);
+
+/** Delete show: the owner deletes the Show and all its episodes, after asking once. */
+async function deleteShow() {
+  const ask = `Delete ${props.show.name} and all its episodes? This cannot be undone.`;
+  if (deleting.value || !window.confirm(ask)) return;
+  deleting.value = true;
+  error.value = null;
+  try {
+    await seriesApi.remove(props.show.slug);
+    emit('left');
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : 'Could not delete the show';
+  } finally {
+    deleting.value = false;
+  }
+}
 </script>
 
 <template>
@@ -154,6 +172,15 @@ async function save() {
           Booked episodes keep their date and time. A new rhythm only changes the free dates in Book
           Slot.
         </p>
+        <BaseButton
+          v-if="isOwner"
+          variant="danger"
+          class="quiet-danger delete"
+          :disabled="saving"
+          :loading="deleting"
+          @click="deleteShow"
+          ><BoardIcon name="close" :size="16" />Delete show</BaseButton
+        >
         <p v-if="error" class="field-error" role="alert">{{ error }}</p>
       </div>
     </template>
@@ -568,6 +595,7 @@ async function save() {
 }
 
 .details > .field-error,
+.details > .delete,
 .hint {
   margin: 16px 0 0;
 }

@@ -1353,6 +1353,9 @@ export const seriesApi = {
   /** The owner edits a Show. The slug stays; a missing cover keeps the old one. */
   update: (slug: string, input: NewSeries) => sendSeries('PUT', seriesPath(slug), input),
 
+  /** Delete a Show with all its episodes (owner only). */
+  remove: (slug: string) => api.delete<void>(seriesPath(slug)),
+
   /** All hosts' past episodes (wrap-up open or finished), newest first, at most 50. */
   past: () => api.get<{ episodes: PastEpisode[] }>('/api/past-episodes'),
 

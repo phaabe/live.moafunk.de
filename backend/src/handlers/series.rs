@@ -366,6 +366,56 @@ pub async fn api_update_series(
     Ok(Json(series_item(&state, row).await?))
 }
 
+/// DELETE /api/series/:slug — the owner (or an admin) deletes a Show with all
+/// its episodes, past ones too. Refused while one of them is on air. Recording
+/// files in R2 and tracks on SoundCloud stay.
+pub async fn api_delete_series(
+    State(state): State<Arc<AppState>>,
+    Path(slug): Path<String>,
+    headers: HeaderMap,
+) -> Result<impl IntoResponse> {
+    let user = require_show_creator(&state, &headers).await?;
+    let row = load_series_by_slug(&state, &slug).await?;
+    if !(user.role_enum().can_access_admin() || row.owner_user_id == user.id) {
+        return Err(AppError::Forbidden(
+            "Only the Show's owner can delete it".to_string(),
+        ));
+    }
+    let episodes: Vec<i64> = sqlx::query_scalar("SELECT id FROM shows WHERE template_id = ?")
+        .bind(row.id)
+        .fetch_all(&state.db)
+        .await?;
+    if on_air_show_id(&state)
+        .await
+        .is_some_and(|id| episodes.contains(&id))
+    {
+        return Err(AppError::Conflict(
+            "An episode of this Show is on air.".to_string(),
+        ));
+    }
+
+    // Episodes first: `shows.template_id` is ON DELETE SET NULL, so deleting
+    // only the series would leave its episodes behind without a Show.
+    let mut tx = state.db.begin().await?;
+    sqlx::query("DELETE FROM shows WHERE template_id = ?")
+        .bind(row.id)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("DELETE FROM show_templates WHERE id = ?")
+        .bind(row.id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+
+    // Covers may not exist; a failed delete only leaves an unused image.
+    // shortcut: the Show's own cover (`templates/<id>/cover.png`) stays in R2;
+    // delete it too when unused R2 objects start to matter.
+    for id in episodes {
+        let _ = storage::delete_show_cover(&state, id).await;
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
 /// A series by slug that `user_id` owns or co-hosts; any other is 404.
 async fn load_hosted_series(state: &Arc<AppState>, user_id: i64, slug: &str) -> Result<SeriesRow> {
     sqlx::query_as(&format!(

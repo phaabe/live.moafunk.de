@@ -68,6 +68,8 @@ const ACCOUNTS: HostAccount[] = [
 ];
 /** The host requests: POST and DELETE /api/series/:slug/hosts. */
 let hostCalls: string[];
+/** The Shows deleted with DELETE /api/series/:slug. */
+let deleted: string[];
 
 beforeEach(() => {
   mySeries = [BRUNCHTIME];
@@ -75,6 +77,7 @@ beforeEach(() => {
   put = undefined;
   putFails = false;
   hostCalls = [];
+  deleted = [];
   root = document.createElement('div');
   document.body.appendChild(root);
   confirm = vi.fn((_message?: string) => false);
@@ -108,6 +111,11 @@ beforeEach(() => {
       }
       const slug = url.match(/^\/api\/series\/([^/]+)$/)?.[1];
       const show = mySeries.find((s) => s.slug === slug);
+      if (show && options?.method === 'DELETE') {
+        deleted.push(show.slug);
+        mySeries = mySeries.filter((s) => s.slug !== show.slug);
+        return new Response(null, { status: 204 });
+      }
       if (show && options?.method === 'PUT') {
         if (putFails) return Response.json({ error: 'Show name is taken' }, { status: 400 });
         put = options.body as FormData;
@@ -518,6 +526,26 @@ describe('My Show co-hosts (#1047)', () => {
     expect(confirm).toHaveBeenCalledWith('Leave this show?');
     await vi.waitFor(() => expect(cards()).toHaveLength(0));
     expect(hostCalls).toEqual(['DELETE 2']);
+  });
+});
+
+describe('Delete show', () => {
+  it('lets the owner delete the Show after asking once', async () => {
+    const router = await mount('/shows?edit=brunchtime');
+    const c = card('Brunchtime');
+
+    button('Delete show', c).click();
+    expect(confirm).toHaveBeenCalledWith(
+      'Delete Brunchtime and all its episodes? This cannot be undone.'
+    );
+    await settle();
+    expect(deleted).toEqual([]);
+
+    confirm.mockReturnValue(true);
+    button('Delete show', c).click();
+    await vi.waitFor(() => expect(cards()).toHaveLength(0));
+    expect(deleted).toEqual(['brunchtime']);
+    expect(router.currentRoute.value.fullPath).toBe('/shows');
   });
 });
 
