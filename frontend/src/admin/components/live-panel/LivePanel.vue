@@ -123,11 +123,6 @@ const monitoring = ref(false);
 </template>
 
 <style scoped>
-.on-air {
-  max-width: 1240px;
-  margin: 0 auto;
-}
-
 .studio-title {
   font-size: 1.25rem;
   letter-spacing: 0.06em;

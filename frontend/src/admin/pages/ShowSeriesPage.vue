@@ -189,9 +189,3 @@ watch(
     </template>
   </div>
 </template>
-
-<style scoped>
-.show-series-page {
-  max-width: 1040px;
-}
-</style>

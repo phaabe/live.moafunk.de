@@ -429,7 +429,7 @@ const roleLabel = computed(() => (profile.value?.role === 'host' ? 'Host' : 'Adm
 
 <style scoped>
 .profile-page {
-  max-width: 800px;
+  max-width: var(--page-narrow);
   margin: 0 auto;
 }
 

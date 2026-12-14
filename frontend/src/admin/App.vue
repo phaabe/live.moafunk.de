@@ -40,7 +40,7 @@ const showNav = computed(() => authStore.isAuthenticated && route.name !== 'logi
 }
 
 .main-content {
-  max-width: 1400px;
+  max-width: var(--page-lane);
   margin: 0 auto;
   padding: var(--spacing-lg);
 }

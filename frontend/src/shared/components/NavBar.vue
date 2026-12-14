@@ -301,7 +301,7 @@ watch(
   display: flex;
   align-items: center;
   justify-content: space-between;
-  max-width: 1400px;
+  max-width: var(--page-lane);
   margin: 0 auto;
   padding: var(--spacing-sm) var(--spacing-lg);
 }

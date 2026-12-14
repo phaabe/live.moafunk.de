@@ -141,10 +141,6 @@ onMounted(() => {
 </template>
 
 <style scoped>
-.config-page {
-  max-width: 1200px;
-}
-
 .config-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;

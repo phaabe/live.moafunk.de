@@ -479,7 +479,7 @@ onUnmounted(() => {
 
 <style scoped>
 .flow-on-air {
-  max-width: 720px;
+  max-width: var(--page-narrow);
   margin: 0 auto;
 }
 

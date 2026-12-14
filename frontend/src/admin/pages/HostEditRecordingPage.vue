@@ -841,7 +841,6 @@ const header = computed(() => {
 
 <style scoped>
 .edit-recording {
-  max-width: 1040px;
   display: flex;
   flex-direction: column;
   gap: 16px;

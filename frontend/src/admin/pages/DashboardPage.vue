@@ -132,10 +132,6 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-.dashboard-page {
-  max-width: 1200px;
-}
-
 .dashboard-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;

@@ -62,7 +62,7 @@ async function changePassword() {
       <h1 class="page-title">{{ forced ? 'Set Your Password' : 'Change Password' }}</h1>
     </div>
 
-    <div class="card" style="max-width: 500px;">
+    <div class="card">
       <p v-if="forced" class="forced-notice">
         You're signed in with a temporary password. Choose your own password to continue.
       </p>
@@ -109,6 +109,11 @@ async function changePassword() {
 </template>
 
 <style scoped>
+.change-password-page {
+  max-width: var(--page-narrow);
+  margin-inline: auto;
+}
+
 .forced-notice {
   margin: 0 0 var(--spacing-md);
   color: var(--color-text-muted, inherit);

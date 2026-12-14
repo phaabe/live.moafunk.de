@@ -95,7 +95,7 @@ async function endEpisode() {
 .bar-row,
 .notice {
   width: 100%;
-  max-width: 1400px;
+  max-width: var(--page-width);
   margin: 0 auto;
 }
 
