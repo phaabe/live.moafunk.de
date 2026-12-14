@@ -2,7 +2,7 @@
   "format": "flow-contract",
   "version": 1,
   "flow": "moafunk",
-  "rev": 83,
+  "rev": 84,
   "screens": [
     {
       "id": "dashboard",
@@ -1329,7 +1329,7 @@
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/shows/42",
       "hash": "a86bdac8",
-      "notesHash": "46377676",
+      "notesHash": "cca0588d",
       "elements": [
         {
           "k": "back",
@@ -2540,7 +2540,7 @@
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/stream/live",
       "hash": "20d59d68",
-      "notesHash": "953b6524",
+      "notesHash": "551e42c1",
       "elements": [
         {
           "k": "back",
@@ -2751,8 +2751,8 @@
       "who": "shared",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/stream/live",
-      "hash": "5ac5025f",
-      "notesHash": "68027fd9",
+      "hash": "2ace7f4e",
+      "notesHash": "876cf0a4",
       "elements": [
         {
           "k": "back",
@@ -2844,9 +2844,15 @@
         },
         {
           "k": "button",
-          "text": "Sounds wrong",
+          "text": "Run test again",
           "to": null,
           "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Continue to On air",
+          "to": null,
+          "primary": true
         },
         {
           "k": "check",
