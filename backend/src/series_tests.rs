@@ -1,7 +1,8 @@
 //! Show series API against real handlers and SQLite.
 
 use super::*;
-use crate::broadcast_tests::{add_user, headers, state};
+use crate::broadcast_tests::{add_user, headers, state_with};
+use crate::fake_r2::FakeR2;
 use axum::{
     body::{to_bytes, Body},
     extract::{FromRequest, Multipart, Path},
@@ -10,6 +11,12 @@ use axum::{
 use serde_json::{json, Value};
 
 const BOUNDARY: &str = "series-test-boundary";
+
+/// State with a fake R2, so a new Show's cover upload works.
+pub(crate) async fn state() -> (Arc<AppState>, tempfile::TempDir) {
+    let (_r2, endpoint) = FakeR2::serve().await;
+    state_with(json!({ "r2_endpoint": endpoint })).await
+}
 
 /// A multipart body with the given text fields.
 pub(crate) async fn form(fields: &[(&str, &str)]) -> Multipart {
@@ -64,7 +71,7 @@ pub(crate) async fn create(
     let response = handlers::series::api_create_series(
         State(state.clone()),
         headers(state, user).await,
-        form(fields).await,
+        form_with_cover(fields, Some("png")).await,
     )
     .await?;
     let (status, body) = json_of(response).await;
@@ -350,10 +357,31 @@ async fn wizard_templates_get_a_slug_and_still_list() {
     assert_eq!(detail["rhythm_line"], Value::Null);
 }
 
-/// R2 is unreachable in tests, so the cover upload fails: no series is left.
+/// No Show without a cover: the create is refused and no series is left.
+#[tokio::test]
+async fn a_show_needs_a_cover() {
+    let (state, _temp) = state().await;
+    let host = add_user(&state, "host", "host").await;
+    let result = handlers::series::api_create_series(
+        State(state.clone()),
+        headers(&state, host).await,
+        form(BRUNCHTIME).await,
+    )
+    .await;
+    assert!(matches!(result, Err(AppError::BadRequest(m)) if m == "A cover image is required"));
+    let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM show_templates")
+        .fetch_one(&state.db)
+        .await
+        .unwrap();
+    assert_eq!(count, 0);
+}
+
+/// R2 refuses the cover upload: no series is left.
 #[tokio::test]
 async fn a_failed_cover_upload_leaves_no_series() {
-    let (state, _temp) = state().await;
+    let (r2, endpoint) = FakeR2::serve().await;
+    let (state, _temp) = state_with(json!({ "r2_endpoint": endpoint })).await;
+    r2.refuse_writes(true);
     let host = add_user(&state, "host", "host").await;
     let result = handlers::series::api_create_series(
         State(state.clone()),
@@ -686,7 +714,8 @@ async fn dashboard_lists_all_shows_by_finished_episodes() {
         ]
     );
     assert_eq!(body["series"][0]["slug"], "night-shift");
-    assert_eq!(body["series"][0]["cover_url"], Value::Null);
+    let cover = body["series"][0]["cover_url"].as_str().unwrap();
+    assert!(cover.contains("/cover.png"), "{cover}");
 }
 
 /// Guests do not see the Dashboard's lists.
@@ -733,7 +762,8 @@ async fn another_host_sees_an_episode_with_its_show() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["series_name"], "Brunchtime");
     assert!(body.get("series_description").is_none());
-    assert_eq!(body["series_cover_url"], Value::Null);
+    let cover = body["series_cover_url"].as_str().unwrap();
+    assert!(cover.contains("/cover.png"), "{cover}");
     assert_eq!(body["episode_status_label"], "Upcoming");
     assert_eq!(body["host_username"], "lena");
 }

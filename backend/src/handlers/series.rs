@@ -236,7 +236,7 @@ impl CreateSeriesForm {
 
 /// POST /api/series — multipart: `name`, `repeat_rule`
 /// (`weekly` | `biweekly` | `fourweekly` | `none`), `weekday` (1-7, Monday first),
-/// `start_time`, `end_time` ("HH:MM") and an optional `cover` image file.
+/// `start_time`, `end_time` ("HH:MM") and a `cover` image file (required).
 /// The Show starts with the owner's profile Instagram handles. A Show has no
 /// description (flow rev 57); old ones stay in the column, unused.
 /// With `none` (No fixed rhythm) the day and times are not needed: each
@@ -254,28 +254,31 @@ pub async fn api_create_series(
         return Err(AppError::BadRequest("Name is required".to_string()));
     }
     let rhythm = form.rhythm()?;
+    let Some(cover) = form.cover else {
+        return Err(AppError::BadRequest(
+            "A cover image is required".to_string(),
+        ));
+    };
 
     let (id, slug) = series::insert_series(&state.db, user.id, name, None, rhythm.as_ref()).await?;
     super::hosts::follow_host_handles(&state.db, id, user.id, true).await?;
 
-    if let Some(cover) = form.cover {
-        // Same storage as template covers. No series without its cover:
-        // remove the row again if the upload fails.
-        match storage::upload_template_cover(&state, id, cover).await {
-            Ok(key) => {
-                sqlx::query("UPDATE show_templates SET cover_key = ? WHERE id = ?")
-                    .bind(key)
-                    .bind(id)
-                    .execute(&state.db)
-                    .await?;
-            }
-            Err(e) => {
-                sqlx::query("DELETE FROM show_templates WHERE id = ?")
-                    .bind(id)
-                    .execute(&state.db)
-                    .await?;
-                return Err(e);
-            }
+    // Same storage as template covers. No series without its cover:
+    // remove the row again if the upload fails.
+    match storage::upload_template_cover(&state, id, cover).await {
+        Ok(key) => {
+            sqlx::query("UPDATE show_templates SET cover_key = ? WHERE id = ?")
+                .bind(key)
+                .bind(id)
+                .execute(&state.db)
+                .await?;
+        }
+        Err(e) => {
+            sqlx::query("DELETE FROM show_templates WHERE id = ?")
+                .bind(id)
+                .execute(&state.db)
+                .await?;
+            return Err(e);
         }
     }
 

@@ -3,9 +3,9 @@
 use super::*;
 use crate::broadcast_tests::{add_user, headers, state};
 use axum::{
-    body::{to_bytes, Body},
-    extract::{FromRequest, Multipart, Path, Query},
-    http::{Request, StatusCode},
+    body::to_bytes,
+    extract::{Path, Query},
+    http::StatusCode,
     Json,
 };
 use handlers::announcements as ann;
@@ -828,37 +828,16 @@ async fn admin_settings_round_trip() {
 
 const BOUNDARY: &str = "announce-test-boundary";
 
-async fn form(fields: &[(&str, &str)]) -> Multipart {
-    let mut body = String::new();
-    for (name, value) in fields {
-        body.push_str(&format!(
-            "--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n"
-        ));
-    }
-    body.push_str(&format!("--{BOUNDARY}--\r\n"));
-    let request = Request::builder()
-        .header(
-            "content-type",
-            format!("multipart/form-data; boundary={BOUNDARY}"),
-        )
-        .body(Body::from(body))
-        .unwrap();
-    Multipart::from_request(request, &()).await.unwrap()
-}
-
 /// The single handle of before moves into the list once, at start.
 #[tokio::test]
 async fn the_old_single_handle_moves_into_the_list() {
-    let (state, _t) = state().await;
+    // A new Show uploads its cover: this state has a fake R2.
+    let (state, _t) = crate::series_tests::state().await;
     let host = add_user(&state, "host", "host").await;
     let fields = [("name", "Brunchtime"), ("repeat_rule", "none")];
-    let result = handlers::series::api_create_series(
-        State(state.clone()),
-        headers(&state, host).await,
-        form(&fields).await,
-    )
-    .await;
-    assert_eq!(outcome(result).await.0, StatusCode::CREATED);
+    crate::series_tests::create(&state, host, &fields)
+        .await
+        .unwrap();
     sqlx::query(
         "UPDATE show_templates SET instagram_handle = 'brunchtime', instagram_handles = NULL",
     )

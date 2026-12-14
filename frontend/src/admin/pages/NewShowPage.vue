@@ -28,7 +28,8 @@ const hosts = ref<SeriesHost[]>(
     : []
 );
 
-const canSubmit = computed(() => draftValid(draft.value) && !saving.value);
+// No Show without a cover: the button waits for one.
+const canSubmit = computed(() => draftValid(draft.value) && cover.value !== null && !saving.value);
 
 async function createShow() {
   if (!canSubmit.value) return;

@@ -22,6 +22,7 @@ import {
 } from '../components/show-page/showPage';
 import type { SeriesDetail, SeriesSlot, ShowOverviewItem, User } from '../api';
 import { expectFlow } from '../flow/expectFlow';
+import { stubImages } from './cropFakes';
 
 // The wizard has its own tests; here it only has to be the admin page.
 vi.mock('../pages/ShowWizard.vue', () => ({
@@ -156,6 +157,10 @@ beforeEach(() => {
   document.body.appendChild(root);
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date(FRIDAY));
+  // jsdom has no object URLs and loads no images: a picked cover is square.
+  URL.createObjectURL = (blob: Blob) => `blob:${(blob as File).name}`;
+  URL.revokeObjectURL = () => {};
+  stubImages();
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string, options?: RequestInit) => {
@@ -245,6 +250,17 @@ async function settle() {
     await new Promise((resolve) => setTimeout(resolve, 0));
     await nextTick();
   }
+}
+
+/** Pick a square cover in "Show cover · drop an image". */
+async function addCover() {
+  const file = root.querySelector<HTMLInputElement>('input[type=file]')!;
+  Object.defineProperty(file, 'files', {
+    configurable: true,
+    value: [new File(['image'], 'cover.png', { type: 'image/png' })],
+  });
+  file.dispatchEvent(new Event('change'));
+  await settle();
 }
 
 function input(selector: string, value: string) {
@@ -419,6 +435,11 @@ describe('New Show', () => {
     expect(button('Pick first date').disabled).toBe(true);
 
     input('.form-input input', 'Brunchtime');
+    await nextTick();
+    // No Show without a cover.
+    expect(button('Pick first date').disabled).toBe(true);
+    await addCover();
+    expect(button('Pick first date').disabled).toBe(false);
     // A Show has no description (flow rev 57).
     expect(root.querySelector('textarea')).toBeNull();
     pick('Every week').click();
@@ -434,13 +455,15 @@ describe('New Show', () => {
     await vi.waitFor(() =>
       expect(router.currentRoute.value.fullPath).toBe('/shows/brunchtime/book')
     );
-    expect(Object.fromEntries(posted!.entries())).toEqual({
+    const { cover, ...fields } = Object.fromEntries(posted!.entries());
+    expect(fields).toEqual({
       name: 'Brunchtime',
       repeat_rule: 'weekly',
       weekday: '7',
       start_time: '12:00',
       end_time: '14:00',
     });
+    expect((cover as File).name).toBe('cover.png');
   });
 
   it('sends Every 4 weeks with the picked day, start and length', async () => {
@@ -463,6 +486,7 @@ describe('New Show', () => {
     spin('Length').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp' }));
     await nextTick();
     expect(spinText('Length')).toBe('2 h');
+    await addCover();
     button('Pick first date').click();
 
     await vi.waitFor(() => expect(posted).toBeDefined());
@@ -513,15 +537,17 @@ describe('New Show', () => {
     input('.form-input input', 'Most Silent Stepper');
     await nextTick();
     expect([...root.querySelectorAll('h2')].map((h) => h.textContent)).toEqual(['Rhythm']);
+    await addCover();
     button('Pick first date').click();
 
     await vi.waitFor(() =>
       expect(router.currentRoute.value.fullPath).toBe('/shows/brunchtime/book')
     );
-    expect(Object.fromEntries(posted!.entries())).toEqual({
+    expect(Object.fromEntries(posted!.entries())).toMatchObject({
       name: 'Most Silent Stepper',
       repeat_rule: 'none',
     });
+    expect([...posted!.keys()].sort()).toEqual(['cover', 'name', 'repeat_rule']);
   });
 
   it('takes a rhythm past midnight; Length goes from 30 min to 8 h', async () => {
@@ -539,6 +565,7 @@ describe('New Show', () => {
     await arrow('Length', 'up', 10);
     expect(spinText('Length')).toBe('8 h');
     expect(spin('Length').querySelectorAll('button')[0].disabled).toBe(true);
+    await addCover();
     button('Pick first date').click();
 
     await vi.waitFor(() => expect(posted).toBeDefined());
@@ -628,6 +655,7 @@ describe('New Show', () => {
     await openHosts();
     option('jonas').click();
     await settle();
+    await addCover();
     button('Pick first date').click();
 
     await vi.waitFor(() =>
@@ -650,6 +678,7 @@ describe('New Show', () => {
     await openHosts();
     option('jonas').click();
     await settle();
+    await addCover();
     button('Pick first date').click();
 
     await vi.waitFor(() =>
