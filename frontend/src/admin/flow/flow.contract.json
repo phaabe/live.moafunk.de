@@ -2,7 +2,7 @@
   "format": "flow-contract",
   "version": 1,
   "flow": "moafunk",
-  "rev": 52,
+  "rev": 58,
   "screens": [
     {
       "id": "dashboard",
@@ -228,8 +228,8 @@
       "who": "host",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/shows/brunchtime",
-      "hash": "5ab91009",
-      "notesHash": "b90df5bf",
+      "hash": "0b6e4f3a",
+      "notesHash": "cecd386c",
       "elements": [
         {
           "k": "back",
@@ -260,10 +260,6 @@
           "text": "Edit",
           "to": "my-shows",
           "primary": false
-        },
-        {
-          "k": "text",
-          "text": "Sunday brunch sounds, every week from 12:00."
         },
         {
           "k": "row",
@@ -504,8 +500,8 @@
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/shows/new",
-      "hash": "c8674e1f",
-      "notesHash": "9fb0197c",
+      "hash": "3026cd71",
+      "notesHash": "635fbce0",
       "elements": [
         {
           "k": "back",
@@ -529,11 +525,6 @@
           "k": "field",
           "text": "Name",
           "value": "Brunchtime"
-        },
-        {
-          "k": "field",
-          "text": "Description",
-          "value": "Sunday brunch sounds, every week from 12:00."
         },
         {
           "k": "field",
@@ -570,9 +561,9 @@
         },
         {
           "k": "choice",
-          "text": "Every week",
+          "text": "Every 4 weeks",
           "to": null,
-          "on": true
+          "on": false
         },
         {
           "k": "choice",
@@ -582,9 +573,9 @@
         },
         {
           "k": "choice",
-          "text": "Every 4 weeks",
+          "text": "Every week",
           "to": null,
-          "on": false
+          "on": true
         },
         {
           "k": "h2",
@@ -633,6 +624,10 @@
           "on": true
         },
         {
+          "k": "h2",
+          "text": "Time"
+        },
+        {
           "k": "field",
           "text": "Start",
           "value": "12:00 PM"
@@ -660,8 +655,8 @@
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/shows/brunchtime",
-      "hash": "f493d701",
-      "notesHash": "043e6157",
+      "hash": "233a4404",
+      "notesHash": "d8a1d2c4",
       "elements": [
         {
           "k": "back",
@@ -682,10 +677,6 @@
           "text": "Edit",
           "to": "show-edit",
           "primary": false
-        },
-        {
-          "k": "text",
-          "text": "Sunday brunch sounds, every week from 12:00."
         },
         {
           "k": "row",
@@ -793,8 +784,8 @@
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/shows/brunchtime",
-      "hash": "62272247",
-      "notesHash": "01c92856",
+      "hash": "5d2deed5",
+      "notesHash": "88a38c78",
       "elements": [
         {
           "k": "back",
@@ -826,11 +817,6 @@
           "k": "field",
           "text": "Name",
           "value": "Brunchtime"
-        },
-        {
-          "k": "field",
-          "text": "Description",
-          "value": "Sunday brunch sounds, every week from 12:00."
         },
         {
           "k": "field",
@@ -867,9 +853,9 @@
         },
         {
           "k": "choice",
-          "text": "Every week",
+          "text": "Every 4 weeks",
           "to": null,
-          "on": true
+          "on": false
         },
         {
           "k": "choice",
@@ -879,9 +865,9 @@
         },
         {
           "k": "choice",
-          "text": "Every 4 weeks",
+          "text": "Every week",
           "to": null,
-          "on": false
+          "on": true
         },
         {
           "k": "h2",
@@ -930,6 +916,10 @@
           "on": true
         },
         {
+          "k": "h2",
+          "text": "Time"
+        },
+        {
           "k": "field",
           "text": "Start",
           "value": "12:00 PM"
@@ -938,11 +928,6 @@
           "k": "field",
           "text": "Length",
           "value": "2 h"
-        },
-        {
-          "k": "field",
-          "text": "Instagram handle",
-          "value": "@brunchtime"
         },
         {
           "k": "button",
@@ -972,8 +957,8 @@
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/shows?edit=brunchtime",
-      "hash": "7bdb0bad",
-      "notesHash": "b3420286",
+      "hash": "adb0bfe9",
+      "notesHash": "39ea11ec",
       "elements": [
         {
           "k": "back",
@@ -1012,11 +997,6 @@
         },
         {
           "k": "field",
-          "text": "Description",
-          "value": "Sunday brunch sounds, every week from 12:00."
-        },
-        {
-          "k": "field",
           "text": "Hosts",
           "value": "lena · jonas × · Add host…"
         },
@@ -1050,9 +1030,9 @@
         },
         {
           "k": "choice",
-          "text": "Every week",
+          "text": "Every 4 weeks",
           "to": null,
-          "on": true
+          "on": false
         },
         {
           "k": "choice",
@@ -1062,9 +1042,9 @@
         },
         {
           "k": "choice",
-          "text": "Every 4 weeks",
+          "text": "Every week",
           "to": null,
-          "on": false
+          "on": true
         },
         {
           "k": "h2",
@@ -1113,6 +1093,10 @@
           "on": true
         },
         {
+          "k": "h2",
+          "text": "Time"
+        },
+        {
           "k": "field",
           "text": "Start",
           "value": "12:00 PM"
@@ -1121,11 +1105,6 @@
           "k": "field",
           "text": "Length",
           "value": "2 h"
-        },
-        {
-          "k": "field",
-          "text": "Instagram handle",
-          "value": "@brunchtime"
         },
         {
           "k": "button",
@@ -2093,8 +2072,8 @@
       "who": "host",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/shows/42",
-      "hash": "71a825c6",
-      "notesHash": "1b9b5701",
+      "hash": "427e17de",
+      "notesHash": "32b0fdda",
       "elements": [
         {
           "k": "back",
@@ -2250,6 +2229,39 @@
           "text": "Set up",
           "to": "announce",
           "primary": true
+        },
+        {
+          "k": "field",
+          "text": "Instagram",
+          "value": "@brunchtime × · @lena.brunch × · Add handle…"
+        },
+        {
+          "k": "row",
+          "text": "@brunchtime",
+          "meta": "",
+          "to": null
+        },
+        {
+          "k": "row",
+          "text": "@lena.brunch",
+          "meta": "",
+          "to": null
+        },
+        {
+          "k": "button",
+          "text": "Remove @brunchtime",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Remove @lena.brunch",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "text",
+          "text": "Invited as collaborators on each post."
         },
         {
           "k": "h2",
@@ -2502,8 +2514,8 @@
       "who": "host",
       "lane": "promo",
       "path": "admin.live.moafunk.de/#/shows/42/announce/pre",
-      "hash": "bb6c95e6",
-      "notesHash": "07e20550",
+      "hash": "5eb2ff5d",
+      "notesHash": "8e2f36f9",
       "elements": [
         {
           "k": "back",
@@ -2557,10 +2569,42 @@
           "value": "Brunchtime is back this Sunday. Two hours of brunch sounds with Juno Park."
         },
         {
-          "k": "check",
-          "text": "Invite @brunchtime as collaborator",
+          "k": "h2",
+          "text": "People"
+        },
+        {
+          "k": "field",
+          "text": "Collaborators",
+          "value": "@brunchtime"
+        },
+        {
+          "k": "row",
+          "text": "@brunchtime",
           "meta": "",
-          "on": true
+          "to": null
+        },
+        {
+          "k": "button",
+          "text": "Remove @brunchtime",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Invite",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "field",
+          "text": "Tag people",
+          "value": "@guest"
+        },
+        {
+          "k": "button",
+          "text": "Tag",
+          "to": null,
+          "primary": false
         },
         {
           "k": "h2",
@@ -2852,8 +2896,8 @@
       "who": "host",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/shows/44",
-      "hash": "fc7f14af",
-      "notesHash": "bf421e4d",
+      "hash": "351c9885",
+      "notesHash": "9f59f383",
       "elements": [
         {
           "k": "back",
@@ -2873,10 +2917,6 @@
           "k": "pill",
           "tone": "",
           "text": "Upcoming · Live · 20:00–22:00"
-        },
-        {
-          "k": "text",
-          "text": "Late-night club sounds, every Tuesday from 20:00."
         },
         {
           "k": "h2",

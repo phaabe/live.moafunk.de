@@ -1,5 +1,6 @@
 //! Show series: what the host flow calls a "Show". A series has a name, a
-//! description, a cover, a URL slug and a rhythm. Its dated episodes are rows
+//! cover, a URL slug and a rhythm (an admin template may also have a
+//! description). Its dated episodes are rows
 //! in `shows` that point to it with `template_id`.
 //!
 //! Series live in `show_templates`, so the admin ShowWizard template picker

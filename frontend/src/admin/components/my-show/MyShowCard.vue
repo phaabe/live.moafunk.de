@@ -189,7 +189,6 @@ async function deleteShow() {
             ><BoardIcon name="chevron" :size="compact ? 22 : 28"
           /></router-link>
         </h2>
-        <p v-if="show.description" class="description">{{ show.description }}</p>
         <dl class="facts">
           <div v-for="fact in facts" :key="fact.label" :class="fact.tone">
             <dt>{{ fact.label }}</dt>
@@ -358,16 +357,6 @@ async function deleteShow() {
 .name-link:focus-visible span {
   text-decoration: underline;
   text-underline-offset: 4px;
-}
-
-.description {
-  margin: -6px 0 0;
-  font-size: 16px;
-  color: #c8c8d4;
-}
-
-.compact .description {
-  font-size: 15px;
 }
 
 /* Fixed rows: Next episode, Rhythm, Instagram. */

@@ -60,7 +60,6 @@ const BRUNCHTIME: SeriesDetail = {
   id: 3,
   slug: 'brunchtime',
   name: 'Brunchtime',
-  description: 'Sunday brunch sounds, every week from 12:00.',
   cover_url: null,
   rhythm: { repeat_rule: 'weekly', weekday: 7, start_time: '12:00', end_time: '14:00' },
   rhythm_line: 'Sundays · 12:00–14:00',
@@ -81,7 +80,6 @@ const NIGHT: SeriesDetail = {
   id: 4,
   slug: 'night-shift',
   name: 'Night Shift',
-  description: null,
   instagram_handles: [],
   rhythm: { repeat_rule: 'biweekly', weekday: 2, start_time: '20:00', end_time: '22:00' },
   rhythm_line: 'Every other Tuesday · 20:00–22:00',
@@ -375,7 +373,6 @@ describe('New Show', () => {
       'A show is your series. You book its episodes after this.',
       'Show cover · drop an image',
       'Name',
-      'Description',
       'Rhythm',
       'No fixed rhythm',
       'Every week',
@@ -422,7 +419,8 @@ describe('New Show', () => {
     expect(button('Pick first date').disabled).toBe(true);
 
     input('.form-input input', 'Brunchtime');
-    input('textarea', 'Sunday brunch sounds.');
+    // A Show has no description (flow rev 57).
+    expect(root.querySelector('textarea')).toBeNull();
     pick('Every week').click();
     await nextTick();
     // A rhythm shows its parts Day and Time (flow rev 58).
@@ -438,7 +436,6 @@ describe('New Show', () => {
     );
     expect(Object.fromEntries(posted!.entries())).toEqual({
       name: 'Brunchtime',
-      description: 'Sunday brunch sounds.',
       repeat_rule: 'weekly',
       weekday: '7',
       start_time: '12:00',
@@ -523,7 +520,6 @@ describe('New Show', () => {
     );
     expect(Object.fromEntries(posted!.entries())).toEqual({
       name: 'Most Silent Stepper',
-      description: '',
       repeat_rule: 'none',
     });
   });
@@ -556,9 +552,9 @@ describe('New Show', () => {
     const confirm = vi.spyOn(window, 'confirm');
     await mount('host', '/shows/new');
     await vi.waitFor(() => expect(hostChips()).toEqual(['lena']));
-    // Hosts sits right below Description, as a field of its own.
+    // Hosts sits right below Name, as a field of its own.
     const labels = [...root.querySelectorAll('.label')].map((l) => l.textContent?.trim());
-    expect(labels.slice(0, 3)).toEqual(['Name', 'Description', 'Hosts']);
+    expect(labels.slice(0, 2)).toEqual(['Name', 'Hosts']);
     expect(root.querySelector('.chip .host-avatar')?.getAttribute('data-initial')).toBe('L');
     expect(root.querySelector('[aria-label="Remove lena"]')).toBeNull();
     expect(combo().getAttribute('aria-expanded')).toBe('false');
@@ -776,7 +772,6 @@ describe('Show page (owner)', () => {
     expect(card?.querySelector('h1')?.textContent).toBe('Brunchtime');
     const text = (card?.textContent ?? '').replace(/\s+/g, ' ');
     for (const part of [
-      'Sunday brunch sounds, every week from 12:00.',
       'Rhythm: Every week · Sundays · 12:00–14:00',
       'Host: lena',
       'Instagram: @brunchtime',

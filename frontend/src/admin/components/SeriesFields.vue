@@ -4,13 +4,13 @@ import { FormInput } from '@shared/components';
 import { hhmm, lengthBetween, lengthText, parseHhmm } from '../bookSlot';
 import { timeError, type SeriesDraft } from '../seriesDraft';
 
-// Name, Description and rhythm of a Show, for New Show and the Show form.
+// Name and rhythm of a Show, for New Show and the Show form.
 // The rhythm (flow rev 49, 58): four repeat tiles in a 2×2 grid, a row of day
 // buttons, then Time: Start and Length as two spinners in one row, centred.
 
 const draft = defineModel<SeriesDraft>({ required: true });
 const props = defineProps<{
-  /** Only one part: `about` (Name, Description) or `rhythm`. Default: both. */
+  /** Only one part: `about` (Name) or `rhythm`. Default: both. */
   part?: 'about' | 'rhythm';
 }>();
 const showAbout = computed(() => props.part !== 'rhythm');
@@ -140,15 +140,6 @@ function onKey(event: KeyboardEvent, part: SpinPart) {
 
 <template>
   <FormInput v-if="showAbout" v-model="draft.name" label="Name" placeholder="Brunchtime" />
-  <label v-if="showAbout" class="field">
-    <span class="label">Description</span>
-    <textarea
-      v-model="draft.description"
-      class="input"
-      rows="3"
-      placeholder="Sunday brunch sounds, every week from 12:00."
-    ></textarea>
-  </label>
 
   <div v-if="showRhythm" class="rhythm">
     <h2 class="section-title">Rhythm</h2>
@@ -289,29 +280,9 @@ function onKey(event: KeyboardEvent, part: SpinPart) {
   color: var(--color-text-muted);
 }
 
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-xs);
-}
-
 .label {
   font-size: var(--font-size-sm);
   color: var(--color-text-muted);
-}
-
-.input {
-  background-color: var(--color-surface-alt);
-  border: 1px solid var(--color-border-light);
-  border-radius: var(--radius-md);
-  color: var(--color-text);
-  font-family: var(--font-family);
-  padding: var(--spacing-sm) var(--spacing-md);
-}
-
-.input:focus {
-  outline: none;
-  border-color: var(--color-primary);
 }
 
 .rhythm {

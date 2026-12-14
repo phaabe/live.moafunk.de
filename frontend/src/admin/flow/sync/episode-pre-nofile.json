@@ -28,9 +28,14 @@
     "button: 4 · Recording",
     "button: Book a time",
     "button: Set up",
+    "button: Remove @brunchtime",
+    "button: Remove @lena.brunch",
+    "field: Instagram",
     "row: Pre-announcement | Not set up",
     "row: On-air story | Not set up",
     "row: Goes out | So 08.11. · 12:00 · when you go live",
-    "row: Post-announcement | Not set up"
+    "row: Post-announcement | Not set up",
+    "row: @brunchtime",
+    "row: @lena.brunch"
   ]
 }

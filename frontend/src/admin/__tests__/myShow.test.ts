@@ -16,7 +16,6 @@ const BRUNCHTIME: Series = {
   id: 3,
   slug: 'brunchtime',
   name: 'Brunchtime',
-  description: 'Sunday brunch sounds, every week from 12:00.',
   cover_url: null,
   rhythm: { repeat_rule: 'weekly', weekday: 7, start_time: '12:00', end_time: '14:00' },
   rhythm_line: 'Sundays · 12:00–14:00',
@@ -30,7 +29,6 @@ const UNHEARD: Series = {
   id: 4,
   slug: 'unheard',
   name: 'UNHEARD',
-  description: 'New artists from the UNHEARD pool, once a month.',
   cover_url: null,
   rhythm: null,
   rhythm_line: null,
@@ -123,7 +121,6 @@ beforeEach(() => {
         return Response.json({
           ...show,
           name: form.name,
-          description: form.description,
         } satisfies Series);
       }
       throw new Error(`Unexpected API request: ${options?.method ?? 'GET'} ${url}`);
@@ -297,7 +294,6 @@ describe('My Show edit mode', () => {
     expect(hasButton('Save')).toBe(true);
     expect(c.querySelector('.read-only')).toBeNull();
     expect((field(c, 'Name') as HTMLInputElement).value).toBe('Brunchtime');
-    expect(field(c, 'Description').value).toBe('Sunday brunch sounds, every week from 12:00.');
     expect(pressed(c, 'Repeats')).toEqual(['Every week']);
     expect(pressed(c, 'Day')).toEqual(['Sunday']);
     // The saved 12:00–14:00 opens as 12:00 PM plus 2 h.
@@ -356,7 +352,6 @@ describe('My Show edit mode', () => {
     expect(router.currentRoute.value.fullPath).toBe('/shows');
     expect(Object.fromEntries(put!.entries())).toEqual({
       name: 'Brunch Club',
-      description: 'Sunday brunch sounds, every week from 12:00.',
       repeat_rule: 'weekly',
       weekday: '7',
       start_time: '12:00',
@@ -393,7 +388,7 @@ describe('My Show edit mode', () => {
     const router = await mount();
     button('Edit').click();
     await vi.waitFor(() => expect(hasButton('Save')).toBe(true));
-    await type(field(card('Brunchtime'), 'Description'), 'Brunch, but later.');
+    await type(field(card('Brunchtime'), 'Name'), 'Brunch, but later');
     await router.push('/dashboard');
     expect(confirm).toHaveBeenCalledWith('Discard changes?');
     expect(router.currentRoute.value.fullPath).toBe('/shows?edit=brunchtime');

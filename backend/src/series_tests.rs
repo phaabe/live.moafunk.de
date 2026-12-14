@@ -43,7 +43,6 @@ async fn form_with_cover(fields: &[(&str, &str)], cover: Option<&str>) -> Multip
 
 pub(crate) const BRUNCHTIME: &[(&str, &str)] = &[
     ("name", "Brunchtime"),
-    ("description", "Sunday brunch sounds."),
     ("repeat_rule", "weekly"),
     ("weekday", "7"),
     ("start_time", "12:00"),
@@ -112,7 +111,8 @@ async fn host_creates_a_series_and_sees_its_episodes_by_slug() {
 
     let created = create(&state, host, BRUNCHTIME).await.unwrap();
     assert_eq!(created["slug"], "brunchtime");
-    assert_eq!(created["description"], "Sunday brunch sounds.");
+    // A Show has no description (flow rev 57).
+    assert!(created.get("description").is_none());
     assert_eq!(created["rhythm_line"], "Sundays · 12:00–14:00");
     assert_eq!(
         created["rhythm"],
@@ -705,7 +705,7 @@ async fn dashboard_lists_need_a_host() {
 }
 
 /// Another host may view an episode: it carries the Show's name and
-/// description, the status label and the host.
+/// cover, the status label and the host.
 #[tokio::test]
 async fn another_host_sees_an_episode_with_its_show() {
     let (state, _temp) = state().await;
@@ -732,7 +732,7 @@ async fn another_host_sees_an_episode_with_its_show() {
     let (status, body) = json_of(response).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["series_name"], "Brunchtime");
-    assert_eq!(body["series_description"], "Sunday brunch sounds.");
+    assert!(body.get("series_description").is_none());
     assert_eq!(body["series_cover_url"], Value::Null);
     assert_eq!(body["episode_status_label"], "Upcoming");
     assert_eq!(body["host_username"], "lena");
@@ -746,6 +746,11 @@ async fn the_owner_edits_a_series_and_keeps_its_slug() {
     let host = add_user(&state, "host", "host").await;
     let other = add_user(&state, "other", "host").await;
     create(&state, host, BRUNCHTIME).await.unwrap();
+    // A description from before rev 57: saving the form leaves it alone.
+    sqlx::query("UPDATE show_templates SET description = 'Old text'")
+        .execute(&state.db)
+        .await
+        .unwrap();
     let edit = |user: i64, fields: &'static [(&'static str, &'static str)]| {
         let state = state.clone();
         async move {
@@ -772,13 +777,17 @@ async fn the_owner_edits_a_series_and_keeps_its_slug() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["slug"], "brunchtime");
     assert_eq!(body["name"], "Brunch Club");
-    assert_eq!(body["description"], "Now every other Saturday.");
+    assert!(body.get("description").is_none());
     assert_eq!(body["rhythm_line"], "Every other Saturday · 11:00–13:00");
 
     let none: &[(&str, &str)] = &[("name", "Brunch Club"), ("repeat_rule", "none")];
     let (_, body) = json_of(edit(host, none).await.unwrap()).await;
     assert_eq!(body["rhythm"], Value::Null);
-    assert_eq!(body["description"], Value::Null);
+    let kept: Option<String> = sqlx::query_scalar("SELECT description FROM show_templates")
+        .fetch_one(&state.db)
+        .await
+        .unwrap();
+    assert_eq!(kept.as_deref(), Some("Old text"));
 
     assert!(matches!(
         edit(other, none).await,

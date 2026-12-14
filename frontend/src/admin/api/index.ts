@@ -559,10 +559,9 @@ export interface ShowDetail {
   /** The Show (series) of this episode, when it is linked to one. */
   series_slug?: string | null;
   series_name?: string | null;
-  /** The Show's description and cover, for hosts who view another host's episode. */
-  series_description?: string | null;
   /** The Show's Instagram handles, without "@" (Social media card). */
   series_instagram_handles?: string[];
+  /** The Show's cover, for hosts who view another host's episode. */
   series_cover_url?: string | null;
   series_cover_srcset?: string | null;
   /** Same rule as the Show page: upcoming, wrap-up open or finished. */
@@ -1141,7 +1140,6 @@ export interface Series {
   id: number;
   slug: string;
   name: string;
-  description: string | null;
   cover_url: string | null;
   /** `srcset` of small copies of the image (signed `/api/img` links). */
   cover_srcset?: string | null;
@@ -1232,7 +1230,6 @@ export interface SeriesOverviewItem {
 
 export interface NewSeries {
   name: string;
-  description: string;
   cover: File | null;
   /** null: "No fixed rhythm"; each episode books a free date and time. */
   rhythm: SeriesRhythm | null;
@@ -1420,7 +1417,6 @@ export const chalkboardApi = {
 async function sendSeries(method: 'POST' | 'PUT', url: string, input: NewSeries): Promise<Series> {
   const form = new FormData();
   form.append('name', input.name);
-  form.append('description', input.description);
   if (input.rhythm) {
     form.append('repeat_rule', input.rhythm.repeat_rule);
     form.append('weekday', String(input.rhythm.weekday));

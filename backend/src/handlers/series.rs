@@ -25,7 +25,6 @@ pub(super) struct SeriesRow {
     pub(super) id: i64,
     slug: String,
     pub(super) name: String,
-    description: Option<String>,
     pub(super) cover_key: Option<String>,
     pub(super) owner_user_id: i64,
     repeat_rule: Option<String>,
@@ -36,7 +35,7 @@ pub(super) struct SeriesRow {
     instagram_handles: Option<String>,
 }
 
-const SERIES_COLUMNS: &str = "id, slug, name, description, cover_key, owner_user_id, \
+const SERIES_COLUMNS: &str = "id, slug, name, cover_key, owner_user_id, \
                               repeat_rule, weekday, start_time, end_time, instagram_handles";
 
 /// The most Instagram accounts a Show may list.
@@ -93,7 +92,6 @@ pub struct SeriesItem {
     id: i64,
     slug: String,
     name: String,
-    description: Option<String>,
     cover_url: Option<String>,
     /// Small copies of the cover, see `thumbs::srcset`.
     cover_srcset: Option<String>,
@@ -124,7 +122,6 @@ async fn series_item(state: &Arc<AppState>, row: SeriesRow) -> Result<SeriesItem
         rhythm,
         slug: row.slug,
         name: row.name,
-        description: row.description,
         instagram_handles: announcements::handles(
             row.instagram_handles.as_deref().unwrap_or_default(),
         ),
@@ -159,7 +156,6 @@ pub async fn api_list_series(
 #[derive(Default)]
 struct CreateSeriesForm {
     name: Option<String>,
-    description: Option<String>,
     repeat_rule: Option<String>,
     weekday: Option<String>,
     start_time: Option<String>,
@@ -188,7 +184,6 @@ impl CreateSeriesForm {
             }
             let slot = match name.as_str() {
                 "name" => &mut form.name,
-                "description" => &mut form.description,
                 "repeat_rule" => &mut form.repeat_rule,
                 "weekday" => &mut form.weekday,
                 "start_time" => &mut form.start_time,
@@ -239,10 +234,11 @@ impl CreateSeriesForm {
     }
 }
 
-/// POST /api/series — multipart: `name`, `description`, `repeat_rule`
+/// POST /api/series — multipart: `name`, `repeat_rule`
 /// (`weekly` | `biweekly` | `fourweekly` | `none`), `weekday` (1-7, Monday first),
 /// `start_time`, `end_time` ("HH:MM") and an optional `cover` image file.
-/// The Show starts with the owner's profile Instagram handles.
+/// The Show starts with the owner's profile Instagram handles. A Show has no
+/// description (flow rev 57); old ones stay in the column, unused.
 /// With `none` (No fixed rhythm) the day and times are not needed: each
 /// episode is booked on a free date and time.
 pub async fn api_create_series(
@@ -257,15 +253,9 @@ pub async fn api_create_series(
     if name.is_empty() {
         return Err(AppError::BadRequest("Name is required".to_string()));
     }
-    let description = form
-        .description
-        .as_deref()
-        .map(str::trim)
-        .filter(|d| !d.is_empty());
     let rhythm = form.rhythm()?;
 
-    let (id, slug) =
-        series::insert_series(&state.db, user.id, name, description, rhythm.as_ref()).await?;
+    let (id, slug) = series::insert_series(&state.db, user.id, name, None, rhythm.as_ref()).await?;
     super::hosts::follow_host_handles(&state.db, id, user.id, true).await?;
 
     if let Some(cover) = form.cover {
@@ -310,11 +300,6 @@ pub async fn api_update_series(
     if name.is_empty() {
         return Err(AppError::BadRequest("Name is required".to_string()));
     }
-    let description = form
-        .description
-        .as_deref()
-        .map(str::trim)
-        .filter(|d| !d.is_empty());
     let rhythm = form.rhythm()?;
     let cover_key = match form.cover {
         Some(cover) => Some(storage::upload_template_cover(&state, row.id, cover).await?),
@@ -322,11 +307,10 @@ pub async fn api_update_series(
     };
 
     sqlx::query(
-        "UPDATE show_templates SET name = ?, description = ?, cover_key = ?, repeat_rule = ?, \
+        "UPDATE show_templates SET name = ?, cover_key = ?, repeat_rule = ?, \
          weekday = ?, start_time = ?, end_time = ? WHERE id = ?",
     )
     .bind(name)
-    .bind(description)
     .bind(cover_key)
     .bind(rhythm.as_ref().map(|r| r.repeat_rule.as_str()))
     .bind(rhythm.as_ref().map(|r| r.weekday))

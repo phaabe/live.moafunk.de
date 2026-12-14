@@ -7,7 +7,7 @@ import HostAvatar from '../HostAvatar.vue';
 import { initials, profilePath, rhythmText } from './showPage';
 
 // The Show's header card on its detail page (issue 1051, design D1): cover,
-// name, Edit, description and the facts rhythm, hosts and Instagram.
+// name, Edit and the facts rhythm, hosts and Instagram.
 // Read-only; Edit turns it into the Show form on the same page.
 
 const props = defineProps<{
@@ -57,7 +57,6 @@ const handles = computed(() =>
           >Edit</BaseButton
         >
       </div>
-      <p v-if="series.description" class="description">{{ series.description }}</p>
       <dl class="facts">
         <div class="fact">
           <dt>Rhythm<span class="sep">: </span></dt>
@@ -140,19 +139,6 @@ const handles = computed(() =>
 .edit {
   flex: none;
   margin-left: auto;
-}
-
-/* Long descriptions stop after three lines; the card keeps its height. */
-.description {
-  margin: 0;
-  max-width: 60ch;
-  font-size: var(--font-size-md);
-  color: #c8c8d4;
-  white-space: pre-line;
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
 }
 
 .facts {

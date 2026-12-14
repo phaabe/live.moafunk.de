@@ -4,7 +4,6 @@ import { lengthBetween, MAX_LENGTH, MIN_LENGTH, parseHhmm } from './bookSlot';
 /** The New Show / Show Details form. `repeatRule: 'none'` is "No fixed rhythm". */
 export interface SeriesDraft {
   name: string;
-  description: string;
   repeatRule: RepeatRule | 'none';
   weekday: number;
   startTime: string;
@@ -15,7 +14,6 @@ export interface SeriesDraft {
 export function emptyDraft(): SeriesDraft {
   return {
     name: '',
-    description: '',
     repeatRule: 'none',
     weekday: 7,
     startTime: '',
@@ -27,7 +25,6 @@ export function draftOf(series: Series): SeriesDraft {
   const r = series.rhythm;
   return {
     name: series.name,
-    description: series.description ?? '',
     repeatRule: r?.repeat_rule ?? 'none',
     weekday: r?.weekday ?? 7,
     startTime: r?.start_time ?? '',
@@ -56,7 +53,6 @@ export function draftValid(d: SeriesDraft): boolean {
 export function toNewSeries(d: SeriesDraft, cover: File | null): NewSeries {
   return {
     name: d.name.trim(),
-    description: d.description.trim(),
     rhythm:
       d.repeatRule === 'none'
         ? null
