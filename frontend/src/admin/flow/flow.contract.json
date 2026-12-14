@@ -2,7 +2,7 @@
   "format": "flow-contract",
   "version": 1,
   "flow": "moafunk",
-  "rev": 63,
+  "rev": 65,
   "screens": [
     {
       "id": "dashboard",
@@ -1690,8 +1690,8 @@
       "who": "host",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/shows/42",
-      "hash": "dd15b954",
-      "notesHash": "4554d6ac",
+      "hash": "1787fcf3",
+      "notesHash": "e3f76ef5",
       "elements": [
         {
           "k": "h2",
@@ -1700,13 +1700,13 @@
         {
           "k": "row",
           "text": "File",
-          "meta": "Show recording · edited · 1:47:40",
+          "meta": "",
           "to": "episode-recording-file"
         },
         {
           "k": "row",
           "text": "SoundCloud",
-          "meta": "Private · Show recording, edited · So 25.10. · 14:20",
+          "meta": "",
           "to": null
         },
         {
@@ -1757,7 +1757,7 @@
         {
           "k": "row",
           "text": "Instagram",
-          "meta": "Post-announcement waits for a public track",
+          "meta": "",
           "to": "episode-recording-instagram"
         },
         {
@@ -1774,8 +1774,8 @@
       "who": "host",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/shows/42",
-      "hash": "0c1b4735",
-      "notesHash": "f0128af1",
+      "hash": "dbba3b66",
+      "notesHash": "dc94eebc",
       "elements": [
         {
           "k": "h2",
@@ -1784,7 +1784,7 @@
         {
           "k": "row",
           "text": "File",
-          "meta": "Show recording · edited · 1:47:40",
+          "meta": "",
           "to": null
         },
         {
@@ -1832,13 +1832,13 @@
         {
           "k": "row",
           "text": "SoundCloud",
-          "meta": "Private · Show recording, edited · So 25.10. · 14:20",
+          "meta": "",
           "to": null
         },
         {
           "k": "row",
           "text": "Instagram",
-          "meta": "Post-announcement waits for a public track",
+          "meta": "",
           "to": null
         },
         {
@@ -1855,8 +1855,8 @@
       "who": "host",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/shows/42",
-      "hash": "a8264d2c",
-      "notesHash": "d48b7c99",
+      "hash": "efff6653",
+      "notesHash": "0dd8f6e4",
       "elements": [
         {
           "k": "h2",
@@ -1865,7 +1865,7 @@
         {
           "k": "row",
           "text": "File",
-          "meta": "Show recording · edited · 1:47:40",
+          "meta": "",
           "to": null
         },
         {
@@ -1899,13 +1899,13 @@
         {
           "k": "row",
           "text": "SoundCloud",
-          "meta": "Private · Show recording, edited · So 25.10. · 14:20",
+          "meta": "",
           "to": null
         },
         {
           "k": "row",
           "text": "Instagram",
-          "meta": "Post-announcement waits for a public track",
+          "meta": "",
           "to": null
         },
         {
@@ -1922,8 +1922,8 @@
       "who": "host",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/shows/42",
-      "hash": "bfb0d10a",
-      "notesHash": "2b1b2e16",
+      "hash": "95816bd8",
+      "notesHash": "daa30172",
       "elements": [
         {
           "k": "h2",
@@ -1932,19 +1932,19 @@
         {
           "k": "row",
           "text": "File",
-          "meta": "Show recording · edited · 1:47:40",
+          "meta": "",
           "to": null
         },
         {
           "k": "row",
           "text": "SoundCloud",
-          "meta": "Public · Show recording, edited · So 25.10. · 14:20",
+          "meta": "",
           "to": null
         },
         {
           "k": "row",
           "text": "Instagram",
-          "meta": "Post-announcement: Scheduled · Mi 28.10. · 18:00",
+          "meta": "",
           "to": null
         },
         {

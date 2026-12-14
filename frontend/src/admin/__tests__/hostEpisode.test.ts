@@ -1037,7 +1037,6 @@ describe('Episode · phases', () => {
     expect(yellow()).toEqual(['Publish episode']);
     expect(root.querySelector('.onair-badge')?.textContent).toBe('Aired');
     expect(root.querySelector('.on-air-clock')?.textContent).toBe('01:58:40');
-    expect(card('Recording & SoundCloud').textContent).toContain('Show recording · 1:58:40');
     // The waveform is in the File row.
     [...root.querySelectorAll<HTMLButtonElement>('.rec-toggle')]
       .find((b) => b.querySelector('.rec-name')?.textContent?.trim() === 'File')!
@@ -1157,12 +1156,11 @@ describe('Episode · Recording', () => {
     await mount();
     expect(text()).not.toContain('Upload to SoundCloud');
     pick('brunchtime-2510.mp3');
-    await vi.waitFor(() => expect(text()).toContain('brunchtime-2510.mp3'));
+    await vi.waitFor(() => expect(cardStatus('Recording & SoundCloud')).toBe('File uploaded'));
     expect((uploaded?.get('file') as File).name).toBe('brunchtime-2510.mp3');
     // Reloaded, so the button sees the new recording.
     expect(requests.filter((r) => r.url === '/api/shows/42').length).toBe(2);
     expect(button('Upload to SoundCloud').disabled).toBe(false);
-    expect(cardStatus('Recording & SoundCloud')).toBe('File uploaded');
   });
 
   it('says SoundCloud is not available when an admin turned it off', async () => {
@@ -1300,7 +1298,6 @@ describe('Episode · Pre-recorded', () => {
     expect(text()).not.toContain('Wrap-up');
     expect(shownCards()).toEqual(['Recording & SoundCloud']);
     expect(currentCards()).toEqual(['Recording & SoundCloud']);
-    expect(card('Recording & SoundCloud').textContent).toContain('Show recording · 1:58:40');
     expect(text()).not.toContain('Replace file');
     expect(cardStatus('Show time')).toBe('Aired');
     expect(card('Show time').querySelector('.big b')?.textContent).toBe('1:58:40');
@@ -1358,7 +1355,6 @@ describe('Recording card after the show (no Wrap-up page)', () => {
     expect(text()).not.toContain('Wrap-up');
     expect(text()).toContain('Finished · wrap-up open');
     expect(shownCards()).toEqual(['Recording & SoundCloud']);
-    expect(card('Recording & SoundCloud').textContent).toContain('Show recording · 1:58:40');
     const leftOut = LEFT_OUT.filter((p) => p !== 'SoundCloud' && p !== 'Instagram');
     for (const part of leftOut) expect(text()).not.toContain(part);
 

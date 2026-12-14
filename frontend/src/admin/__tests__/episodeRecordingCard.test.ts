@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp, h, nextTick, type App } from 'vue';
 import { createMemoryHistory, createRouter, type Router } from 'vue-router';
 import type { ShowDetail } from '../api';
-import type { SlotReading } from '../promotion';
 import { expectFlow } from '../flow/expectFlow';
 
 // The Recording tab (#1082, design option C): the rows File, SoundCloud and
@@ -133,7 +132,6 @@ async function mount(
   opts: {
     phase?: 'pre' | 'post';
     recording?: { state: 'ok' | 'processing' | 'failed'; text: string };
-    announcements?: SlotReading[];
     onChanged?: () => void;
     onSocial?: () => void;
   } = {}
@@ -152,7 +150,6 @@ async function mount(
         phase: opts.phase ?? 'post',
         state: 'now',
         recording: opts.recording ?? READY,
-        announcements: opts.announcements,
         onChanged: opts.onChanged ?? (() => {}),
         onSocial: opts.onSocial ?? (() => {}),
       }),
@@ -167,13 +164,6 @@ const button = (name: string) =>
   [...root.querySelectorAll('button')].find(
     (b) => (b.getAttribute('aria-label') ?? b.textContent?.trim()) === name
   );
-/** The one-line summary of a row: File, SoundCloud or Instagram. */
-const summary = (row: string) =>
-  [...root.querySelectorAll('.rec-toggle')]
-    .find((b) => b.querySelector('.rec-name')?.textContent?.trim() === row)
-    ?.querySelector('.rec-sum')
-    ?.textContent?.replace(/\s+/g, ' ')
-    .trim();
 const openRow = async (row: string) => {
   [...root.querySelectorAll<HTMLButtonElement>('.rec-toggle')]
     .find((b) => b.querySelector('.rec-name')?.textContent?.trim() === row)!
@@ -234,13 +224,7 @@ describe('Recording tab · flow', () => {
   });
 
   it('matches the flow with the Instagram row open', async () => {
-    const scheduled: SlotReading = {
-      slot: 'post',
-      state: 'scheduled',
-      scheduled_at: '2026-10-28T17:00:00Z',
-      sent_at: null,
-    };
-    await mount({ soundcloud_public: true }, { announcements: [scheduled] });
+    await mount({ soundcloud_public: true });
     expect(openRows()).toEqual(['Instagram']);
     await vi.waitFor(() => expect(root.querySelectorAll('.sn-row')).toHaveLength(3));
     await expectFlow('episode-recording-instagram', root);
@@ -252,7 +236,14 @@ describe('Recording tab · player', () => {
     await mount();
     await openRow('File');
     await playerReady();
-    expect(root.querySelector('.rp-title')?.textContent).toBe('Show recording · edited · 1:47:40');
+    // Rows show only their name; the player heading names only the file, no hint line.
+    expect(
+      [...root.querySelectorAll('.rec-toggle')].map((b) =>
+        b.textContent?.replace(/\s+/g, ' ').trim()
+      )
+    ).toEqual(['File', 'SoundCloud', 'Instagram']);
+    expect(root.querySelector('.rp-title')?.textContent).toBe('Show recording');
+    expect(text()).not.toContain('Plays the');
     expect(root.querySelectorAll('.rp-mark.cut')).toHaveLength(2);
     expect(root.querySelectorAll('.rp-mark.section')).toHaveLength(1);
     // Snippets are not marks of the edit: they sit in the Instagram row.
@@ -282,7 +273,6 @@ describe('Recording tab · player', () => {
     expect(root.querySelector('.rp-title')?.textContent).toBe('Show recording');
     expect(root.querySelectorAll('.rp-mark')).toHaveLength(0);
     expect(downloads()).toEqual({ Download: 'https://r2.example/v1-dl.mp3' });
-    expect(summary('File')).toBe('Show recording · 2:00:00');
   });
 
   it('says why there is no show recording and opens File on Own file', async () => {
@@ -298,8 +288,6 @@ describe('Recording tab · player', () => {
     );
     expect(button('Choose file')).toBeTruthy();
     expect(button('Continue')!.disabled).toBe(true);
-    expect(summary('File')).toBe('No usable show recording · upload your own file');
-    expect(summary('SoundCloud')).toBe('Needs a file first');
     expect(button('Upload to SoundCloud')).toBeUndefined();
 
     // The Show recording tab says why; there is no file to pick.
@@ -321,7 +309,6 @@ describe('Recording tab · player', () => {
     expect(fileTab()).toBe('Show recording');
     expect(text()).toContain('Processing the recording. The waveform shows up when it is ready.');
     expect(button('Continue')!.disabled).toBe(true);
-    expect(summary('SoundCloud')).toBe('After the recording is ready');
   });
 });
 
@@ -343,19 +330,16 @@ describe('Recording tab · File', () => {
     });
   });
 
-  it('names the own file, edits and replaces it on its tab', async () => {
+  it('edits and replaces the own file on its tab', async () => {
     await mount({
       recording_source: 'own',
       recording_filename: 'set.mp3',
       recording_url: 'https://r2.example/set.mp3',
     });
-    expect(summary('File')).toBe('Own file · set.mp3 · edited · 1:47:40');
     await openRow('File');
     expect(fileTab()).toBe('Own file');
     await playerReady();
-    expect(root.querySelector('.rp-title')?.textContent).toBe(
-      'Own file · set.mp3 · edited · 1:47:40'
-    );
+    expect(root.querySelector('.rp-title')?.textContent).toBe('Own file');
     expect(editLink()?.getAttribute('href')).toBe('/shows/42/edit-recording');
     const input = root.querySelector<HTMLInputElement>('input[type="file"]')!;
     const click = vi.spyOn(input, 'click').mockImplementation(() => {});
@@ -444,7 +428,6 @@ describe('Recording tab · File', () => {
     vi.useFakeTimers();
     const changed = vi.fn();
     await mount({ recording_edit_status: 'rendering' }, { onChanged: changed });
-    expect(summary('File')).toBe('Show recording · making the edited file…');
     vi.advanceTimersByTime(5000);
     expect(changed).toHaveBeenCalledTimes(1);
     vi.useRealTimers();
@@ -476,11 +459,10 @@ describe('Recording tab · SoundCloud', () => {
 
   it('shows the status left and the track from SoundCloud right', async () => {
     await mount();
-    expect(summary('SoundCloud')).toBe('Private · Show recording, edited · So 25.10. · 14:20');
     expect(status('File')).toBe('Show recording, edited (1:47:40)');
     expect(status('Uploaded')).toBe('So 25.10. · 14:20');
     expect(status('Privacy')).toBe('Private');
-    expect(text()).not.toContain('older file');
+    expect(text()).not.toContain('Older file');
     // Read only until Edit.
     expect(button('Public')).toBeUndefined();
     expect(text()).toContain('Only people with the secret link can listen.');
@@ -535,21 +517,18 @@ describe('Recording tab · SoundCloud', () => {
     await vi.waitFor(() => expect(text()).toContain('SoundCloud API error (500)'));
     expect(button('Save')).toBeTruthy();
     // The track stays public.
-    expect(summary('SoundCloud')).toMatch(/^Public/);
+    expect(text()).toContain('Public on SoundCloud');
   });
 
   it('puts the older file and Re-upload next to Uploaded', async () => {
     const changed = vi.fn();
     await mount({ soundcloud_current: false }, { onChanged: changed });
-    expect(summary('SoundCloud')).toBe(
-      'Private · Show recording, edited · So 25.10. · 14:20 · older file'
-    );
     expect(status('Uploaded')).toBe('So 25.10. · 14:20 Older file');
     expect(text()).toContain('Re-upload makes a new private track and deletes the old one.');
     button('Re-upload')!.click();
     await vi.waitFor(() => expect(changed).toHaveBeenCalled());
     expect(requests.filter((r) => r.url.endsWith('/soundcloud/upload'))).toHaveLength(1);
-    expect(summary('SoundCloud')).toBe('Private');
+    expect(text()).not.toContain('Older file');
     expect(root.querySelector('.scp a')?.getAttribute('href')).toBe(
       'https://soundcloud.com/radio-moafunk/brunchtime-31-2/s-Secret1'
     );
@@ -572,11 +551,11 @@ describe('Recording tab · SoundCloud', () => {
   it('tells an older file by the time for tracks from before the file was stored', async () => {
     const legacy = { soundcloud_source: null, soundcloud_current: null, soundcloud_edited: false };
     await mount({ ...legacy, soundcloud_uploaded_at: '2026-10-25 12:00:00' });
-    expect(text()).toContain('older file');
+    expect(text()).toContain('Older file');
     app!.unmount();
     root.remove();
     await mount({ ...legacy, soundcloud_uploaded_at: '2026-10-25 13:20:00' });
-    expect(text()).not.toContain('older file');
+    expect(text()).not.toContain('Older file');
   });
 
   it('opens Instagram with Continue, once there is a track', async () => {
@@ -594,7 +573,6 @@ describe('Recording tab · SoundCloud', () => {
 
   it('puts Upload to SoundCloud on the row before the first upload', async () => {
     await mount({ soundcloud_url: undefined, soundcloud_uploaded_at: undefined });
-    expect(summary('SoundCloud')).toBe('No track yet');
     expect(button('Upload to SoundCloud')).toBeTruthy();
   });
 });
@@ -604,7 +582,6 @@ describe('Recording tab · Instagram', () => {
     const social = vi.fn();
     await mount({ soundcloud_public: true }, { onSocial: social });
     expect(openRows()).toEqual(['Instagram']);
-    expect(summary('Instagram')).toBe('Post-announcement not set up');
     button('Go to Social media')!.click();
     expect(social).toHaveBeenCalled();
   });
@@ -736,35 +713,11 @@ describe('Recording tab · Instagram', () => {
     expect(root.querySelector('.sn')).toBeNull();
   });
 
-  it('names the post time once the track is public: going public schedules it', async () => {
-    const post: SlotReading = {
-      slot: 'post',
-      state: 'waiting_soundcloud',
-      scheduled_at: null,
-      sent_at: null,
-    };
-    await mount({}, { announcements: [post] });
-    expect(summary('Instagram')).toBe('Post-announcement waits for a public track');
-    app!.unmount();
-    root.remove();
-    // 3 days after So 25.10., 17:00 UTC is 18:00 in Berlin.
-    const scheduled = {
-      ...post,
-      state: 'scheduled',
-      scheduled_at: '2026-10-28T17:00:00Z',
-    } as const;
-    await mount({ soundcloud_public: true }, { announcements: [scheduled] });
-    expect(summary('Instagram')).toBe('Post-announcement: Scheduled · Mi 28.10. · 18:00');
-  });
-
-  it('says the post goes out after the show, before it', async () => {
+  it('has no Edit recording link before the show', async () => {
     await mount(
       { latest_recording: undefined, soundcloud_url: undefined, recording_edit_status: null },
       { phase: 'pre' }
     );
-    expect(summary('Instagram')).toBe('Goes out after the show, once the track is public');
-    expect(summary('SoundCloud')).toBe('After the show');
-    expect(summary('File')).toBe('Show recording · starts when you go live');
     expect(editLink()).toBeUndefined();
   });
 });

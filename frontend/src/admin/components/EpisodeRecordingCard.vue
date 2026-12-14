@@ -9,7 +9,7 @@ import {
   type RecordingFile,
   type ShowDetail,
 } from '../api';
-import { inSlot, postTime, slotState, type SlotReading } from '../promotion';
+import { postTime } from '../promotion';
 import { span } from './recording-editor/edit';
 import RecordingPlayer from './recording-editor/RecordingPlayer.vue';
 import SnippetEditor from './recording-editor/SnippetEditor.vue';
@@ -40,8 +40,6 @@ const props = defineProps<{
   soundcloudOff?: boolean;
   /** Another host's episode: status and public links only. */
   readOnly?: boolean;
-  /** The episode's announcements, for the post-announcement's time. */
-  announcements?: SlotReading[];
 }>();
 const emit = defineEmits<{ uploaded: []; changed: []; social: [] }>();
 
@@ -119,33 +117,7 @@ const appliedEdit = computed(() =>
     ? (editState.value?.edit ?? null)
     : null
 );
-const editPart = computed(() => {
-  switch (s.value.recording_edit_status) {
-    case 'rendering':
-      return 'making the edited file…';
-    case 'failed':
-      return 'edit failed';
-    case 'done':
-      return editedUrl.value ? `edited · ${span(s.value.recording_edited_seconds ?? 0)}` : null;
-    case 'draft':
-      return editedUrl.value ? 'edit not applied yet' : null;
-    default:
-      return null;
-  }
-});
-const showLength = computed(() => {
-  const ms = s.value.latest_recording?.duration_ms;
-  if (ms) return span(ms / 1000);
-  const set = prerecorded.value ? s.value.prerecorded_duration_secs : null;
-  return set ? span(set) : null;
-});
-
-const playerTitle = computed(() => {
-  const name = picked.value === 'own' ? `Own file · ${ownName.value}` : 'Show recording';
-  return appliedEdit.value
-    ? `${name} · edited · ${span(s.value.recording_edited_seconds ?? 0)}`
-    : name;
-});
+const playerTitle = computed(() => (picked.value === 'own' ? 'Own file' : 'Show recording'));
 const downloads = computed(() => {
   const main = s.value.recording_download_url ?? editedUrl.value ?? rawUrl.value;
   const original =
@@ -198,27 +170,6 @@ const showMessage = computed(() => {
   return `${recordingLine.value.replace(/\.?$/, '.')} Upload your own file under Own file.`;
 });
 
-const fileSummary = computed(() => {
-  if (uploading.value) return `Own file · ${progress.value || 'uploading…'}`;
-  if (picked.value === 'own') {
-    return ['Own file', ownName.value, editPart.value].filter(Boolean).join(' · ');
-  }
-  switch (showRec.value) {
-    case 'none':
-      return s.value.on_air
-        ? 'Show recording · recording now'
-        : 'Show recording · starts when you go live';
-    case 'processing':
-      return 'Show recording · processing';
-    case 'failed':
-      return ownName.value
-        ? 'No usable show recording'
-        : 'No usable show recording · upload your own file';
-    default:
-      return ['Show recording', editPart.value ?? showLength.value].filter(Boolean).join(' · ');
-  }
-});
-const fileWarn = computed(() => showRec.value === 'failed' && picked.value === 'show');
 const editNote = computed(() =>
   s.value.recording_edit_status === 'failed'
     ? 'Edit failed. Open Edit recording to try again.'
@@ -267,18 +218,6 @@ const scFileLong = computed(() => {
 const uploadedText = computed(() => {
   const at = s.value.soundcloud_uploaded_at;
   return at && !trackUrl.value ? postTime(at.replace(' ', 'T') + 'Z') : null;
-});
-const scRest = computed(() => {
-  const parts = [scFile.value, uploadedText.value].filter(Boolean);
-  return parts.length ? ` · ${parts.join(' · ')}` : '';
-});
-const scSummary = computed(() => {
-  if (sending.value) return 'Uploading to SoundCloud…';
-  if (hasFile.value) return 'No track yet';
-  if (!post.value) return 'After the show';
-  if (picked.value === 'show' && showRec.value === 'processing')
-    return 'After the recording is ready';
-  return 'Needs a file first';
 });
 const canSend = computed(() => !props.readOnly && hasFile.value);
 
@@ -343,16 +282,6 @@ async function savePrivacy() {
 }
 
 // ---- Instagram ------------------------------------------------------------
-
-const igSummary = computed(() => {
-  if (!post.value) return 'Goes out after the show, once the track is public';
-  if (!isPublic.value || !link.value) return 'Post-announcement waits for a public track';
-  // Its time, like the Social media card. Going public books no time: the host books it.
-  const list = props.announcements ?? [];
-  return inSlot(list, 'post')
-    ? `Post-announcement: ${slotState(list, 'post')}`
-    : 'Post-announcement not set up';
-});
 
 // ---- Rows -----------------------------------------------------------------
 
@@ -538,7 +467,6 @@ async function publish() {
               <circle cx="18" cy="16" r="3" />
             </svg>
             <span class="rec-name">{{ 'File ' }}</span>
-            <span :class="['rec-sum', { warn: fileWarn }]">{{ fileSummary }}</span>
             <EpisodeIcon name="down" :size="18" class="rec-chev" />
           </button>
         </div>
@@ -647,13 +575,6 @@ async function publish() {
               <path d="M16.5 8a5 5 0 0 1 5 4.6 2.6 2.6 0 0 1-1 4.4h-3.5" />
             </svg>
             <span class="rec-name">{{ 'SoundCloud ' }}</span>
-            <span v-if="link" class="rec-sum"
-              ><span :class="['rec-vis', isPublic ? 'pub' : 'priv']">{{
-                isPublic ? 'Public' : 'Private'
-              }}</span
-              >{{ scRest }}<span v-if="stale" class="rec-older">{{ ' · older file' }}</span></span
-            >
-            <span v-else class="rec-sum">{{ scSummary }}</span>
             <EpisodeIcon name="down" :size="18" class="rec-chev" />
           </button>
           <BaseButton
@@ -786,7 +707,6 @@ async function publish() {
               <circle cx="12" cy="12" r="4" />
             </svg>
             <span class="rec-name">{{ 'Instagram ' }}</span>
-            <span :class="['rec-sum', { ok: isPublic && link }]">{{ igSummary }}</span>
             <EpisodeIcon name="down" :size="18" class="rec-chev" />
           </button>
         </div>
@@ -982,31 +902,11 @@ async function publish() {
 }
 
 .rec-name {
-  flex: none;
-  width: 110px;
+  flex: 1;
   font: 700 11px var(--font-family);
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: #ddd;
-}
-
-.rec-sum {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  font-size: 14px;
-  color: #c4c4d4;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.rec-sum.warn,
-.rec-older {
-  color: #fcd34d;
-}
-
-.rec-sum.ok {
-  color: #4ade80;
 }
 
 .rec-vis {
@@ -1290,28 +1190,6 @@ async function publish() {
 @media (max-width: 640px) {
   .rec-detail {
     padding-left: 10px;
-  }
-
-  /* The summary gets its own line under the row name. */
-  .rec-toggle {
-    flex-wrap: wrap;
-    row-gap: 4px;
-  }
-
-  .rec-name {
-    flex: 1;
-    width: auto;
-  }
-
-  .rec-chev {
-    order: 2;
-  }
-
-  .rec-sum {
-    flex-basis: 100%;
-    order: 3;
-    padding-left: 36px;
-    white-space: normal;
   }
 }
 </style>
