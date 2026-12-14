@@ -5,8 +5,8 @@ import { hhmm, lengthBetween, lengthText, parseHhmm } from '../bookSlot';
 import { timeError, type SeriesDraft } from '../seriesDraft';
 
 // Name, Description and rhythm of a Show, for New Show and the Show form.
-// The rhythm (flow rev 49): four repeat tiles in a 2×2 grid, a row of day
-// buttons, then Start and Length as two small spinners in one row.
+// The rhythm (flow rev 49, 58): four repeat tiles in a 2×2 grid, a row of day
+// buttons, then Time: Start and Length as two spinners in one row, centred.
 
 const draft = defineModel<SeriesDraft>({ required: true });
 const props = defineProps<{
@@ -19,9 +19,9 @@ const showRhythm = computed(() => props.part !== 'about');
 /** `every`: the show airs every n-th week; the icon fills those of four week rows. */
 const REPEATS = [
   { value: 'none', label: 'No fixed rhythm', every: 0 },
-  { value: 'weekly', label: 'Every week', every: 1 },
-  { value: 'biweekly', label: 'Every 2 weeks', every: 2 },
   { value: 'fourweekly', label: 'Every 4 weeks', every: 4 },
+  { value: 'biweekly', label: 'Every 2 weeks', every: 2 },
+  { value: 'weekly', label: 'Every week', every: 1 },
 ] as const;
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const LENGTHS: readonly [number, string][] = [
@@ -197,9 +197,10 @@ function onKey(event: KeyboardEvent, part: SpinPart) {
         </button>
       </div>
 
+      <h2 class="part-title">Time</h2>
       <div class="when">
         <div class="spin-field">
-          <span class="label part-title">Start</span>
+          <span class="label">Start</span>
           <div class="spinner">
             <template v-for="(p, i) in startParts" :key="p.label">
               <span v-if="i === 1" class="colon" aria-hidden="true">:</span>
@@ -231,7 +232,7 @@ function onKey(event: KeyboardEvent, part: SpinPart) {
           </div>
         </div>
         <div class="spin-field">
-          <span class="label part-title">Length</span>
+          <span class="label">Length</span>
           <div class="spinner">
             <div
               class="spin length"
@@ -278,8 +279,10 @@ function onKey(event: KeyboardEvent, part: SpinPart) {
   margin: var(--spacing-md) 0 0;
 }
 
+/* Day and Time: with the gap of .rhythm, 24 px between the parts and 8 px
+   from a heading to its row. */
 .part-title {
-  margin: var(--spacing-sm) 0 0;
+  margin: var(--spacing-md) 0 0;
   font: 600 var(--font-size-xs) var(--font-ui);
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -429,32 +432,25 @@ button:disabled {
   font-size: 1.2rem;
 }
 
-/* ---------- start and length: two small spinners in one row ---------- */
+/* ---------- start and length: two spinners in one row, centred, no box ---------- */
 .when {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--spacing-md) var(--spacing-lg);
-  margin-top: var(--spacing-sm);
+  justify-content: center;
+  gap: var(--spacing-md) 48px;
 }
 
 .spin-field {
   display: flex;
   flex-direction: column;
+  align-items: center;
   gap: var(--spacing-xs);
-}
-
-.spin-field .part-title {
-  margin: 0;
 }
 
 .spinner {
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  padding: 2px 8px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  background: var(--color-surface-alt);
 }
 
 .spin {
@@ -480,13 +476,13 @@ button:disabled {
 
 .value {
   padding: 0 4px;
-  font: 700 1.4rem/1.2 var(--font-family);
+  font: 700 2.4rem/1.1 var(--font-family);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
 .colon {
-  font: 700 1.4rem/1 var(--font-family);
+  font: 700 2.4rem/1 var(--font-family);
   color: var(--color-text-muted);
 }
 
@@ -505,8 +501,8 @@ button:disabled {
 }
 
 .arrow svg {
-  width: 16px;
-  height: 16px;
+  width: 24px;
+  height: 24px;
   fill: none;
   stroke: currentColor;
   stroke-width: 2.5;
@@ -550,6 +546,16 @@ button:disabled {
   .icon svg {
     width: 22px;
     height: 22px;
+  }
+
+  /* Keeps Start and Length in one row from 375 px; narrower screens wrap. */
+  .when {
+    column-gap: 24px;
+  }
+
+  .value,
+  .colon {
+    font-size: 1.9rem;
   }
 }
 

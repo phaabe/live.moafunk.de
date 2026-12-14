@@ -395,9 +395,9 @@ describe('New Show', () => {
     const tiles = [...root.querySelectorAll('[aria-label="Repeats"] button')];
     expect(tiles.map((b) => b.textContent?.trim())).toEqual([
       'No fixed rhythm',
-      'Every week',
-      'Every 2 weeks',
       'Every 4 weeks',
+      'Every 2 weeks',
+      'Every week',
     ]);
     expect(pressed('Repeats')).toEqual(['No fixed rhythm']);
     expect(root.querySelector('[role="spinbutton"]')).toBeNull();
@@ -425,6 +425,12 @@ describe('New Show', () => {
     input('textarea', 'Sunday brunch sounds.');
     pick('Every week').click();
     await nextTick();
+    // A rhythm shows its parts Day and Time (flow rev 58).
+    expect([...root.querySelectorAll('h2')].map((h) => h.textContent)).toEqual([
+      'Rhythm',
+      'Day',
+      'Time',
+    ]);
     button('Pick first date').click();
 
     await vi.waitFor(() =>

@@ -96,9 +96,10 @@ async function createShow() {
   margin: 0;
   color: var(--color-text-muted);
 }
-/* Pink: a tip, not a warning (flow rev 50). */
+/* Pink: a tip, not a warning (flow rev 50). 24 px below Time, like the
+   space between the rhythm parts (rev 58). */
 .tip {
-  margin: 0;
+  margin: var(--spacing-sm) 0 0;
   padding: var(--spacing-sm) var(--spacing-md);
   border: 1px solid rgb(244 114 182 / 45%);
   border-left-width: 4px;
