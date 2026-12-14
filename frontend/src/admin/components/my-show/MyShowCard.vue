@@ -9,6 +9,7 @@ import { getBerlinNowISO } from '../../showTime';
 import { useAuthStore } from '../../stores/auth';
 import BoardIcon from '../BoardIcon.vue';
 import CoverDrop from '../CoverDrop.vue';
+import HostAvatar from '../HostAvatar.vue';
 import HostsField from '../HostsField.vue';
 import SeriesFields from '../SeriesFields.vue';
 import { coverCountdown, showFacts } from './showFacts';
@@ -22,7 +23,7 @@ import { coverCountdown, showFacts } from './showFacts';
 const FACT_ICONS = {
   'Next episode': 'calendar',
   Rhythm: 'repeat',
-  Instagram: 'instagram',
+  Hosts: 'users',
 } as const;
 // Read once: after midnight the label is a day off until the page reloads.
 const today = getBerlinNowISO().slice(0, 10);
@@ -201,7 +202,15 @@ async function deleteShow() {
         <dl class="facts">
           <div v-for="fact in facts" :key="fact.label" :class="fact.tone">
             <dt>{{ fact.label }}</dt>
-            <dd><BoardIcon :name="FACT_ICONS[fact.label]" :size="16" />{{ fact.value }}</dd>
+            <dd v-if="fact.hosts" class="hosts">
+              <span v-for="(h, i) in fact.hosts" :key="h.user_id" class="host"
+                ><span v-if="i" class="sep">, </span
+                ><HostAvatar :name="h.username" :srcset="h.photo_srcset" :size="22" />{{
+                  h.username
+                }}</span
+              >
+            </dd>
+            <dd v-else><BoardIcon :name="FACT_ICONS[fact.label]" :size="16" />{{ fact.value }}</dd>
           </div>
         </dl>
         <div class="actions">
@@ -365,7 +374,7 @@ async function deleteShow() {
   text-underline-offset: 4px;
 }
 
-/* Fixed rows: Next episode, Rhythm, Instagram. */
+/* Fixed rows: Next episode, Rhythm, Hosts. */
 .facts {
   display: flex;
   flex-direction: column;
@@ -406,6 +415,17 @@ async function deleteShow() {
 .facts dd svg {
   flex: none;
   color: #8e8ea4;
+}
+
+.facts .hosts {
+  flex-wrap: wrap;
+  gap: 6px 14px;
+}
+
+.host {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .facts .accent dd,

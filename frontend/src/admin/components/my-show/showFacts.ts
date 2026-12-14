@@ -1,18 +1,20 @@
-import type { Series, UpcomingEpisode } from '../../api';
+import type { Series, SeriesHost, UpcomingEpisode } from '../../api';
 import { dayAndTime } from '../dashboard/dashboard';
 import { rhythmText } from '../show-page/showPage';
 
 /** One row of a Show's details in read mode: "Rhythm · Every week · Sundays · 12:00–14:00". */
 export interface ShowFact {
-  label: 'Next episode' | 'Rhythm' | 'Instagram';
+  label: 'Next episode' | 'Rhythm' | 'Hosts';
   value: string;
+  /** Hosts only: the owner first, then the co-hosts, for their photos. */
+  hosts?: SeriesHost[];
   /** accent: a booked next episode; muted: nothing booked or set. */
   tone?: 'accent' | 'muted';
 }
 
 /**
  * A Show's details as plain text for My Show (#1050): Next episode, Rhythm
- * and Instagram. Every card has the same three, so no value moves to another
+ * and Hosts. Every card has the same three, so no value moves to another
  * place when a Show has no rhythm or no episode. `next` is the Show's next
  * episode, null when none is booked, undefined when the episodes could not load.
  */
@@ -27,9 +29,9 @@ export function showFacts(show: Series, next: UpcomingEpisode | null | undefined
   return [
     nextFact,
     { label: 'Rhythm', value: rhythmText(show) },
-    show.instagram_handles?.length
-      ? { label: 'Instagram', value: show.instagram_handles.map((h) => `@${h}`).join(', ') }
-      : { label: 'Instagram', value: 'Not set', tone: 'muted' },
+    show.hosts?.length
+      ? { label: 'Hosts', value: show.hosts.map((h) => h.username).join(', '), hosts: show.hosts }
+      : { label: 'Hosts', value: 'None', tone: 'muted' },
   ];
 }
 

@@ -2,7 +2,7 @@
   "format": "flow-contract",
   "version": 1,
   "flow": "moafunk",
-  "rev": 71,
+  "rev": 72,
   "screens": [
     {
       "id": "dashboard",
@@ -412,7 +412,7 @@
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/shows",
       "hash": "a95e8f5b",
-      "notesHash": "fd74a063",
+      "notesHash": "9f202533",
       "elements": [
         {
           "k": "h1",
