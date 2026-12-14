@@ -30,7 +30,7 @@ import {
   windowOf,
 } from '../bookSlot';
 
-// Flow screens (rev 60): `book-slot` (the Proposals view), `book-calendar`
+// Flow screens (rev 63): `book-slot` (the Proposals view), `book-calendar`
 // (the Calendar view), `book-now` (the Now card) and `upload` (Upload your set
 // or Replace file: ?mode=prerecorded with the booked episode in the history
 // state). Pre-recorded books without the set; the host uploads it later.
@@ -144,7 +144,7 @@ function pickProposal(p: SlotProposal) {
 }
 function chooseMode(m: 'live' | 'prerecorded') {
   mode.value = m;
-  // Now is for Live only.
+  // Now is for Live only; picking it again picks Live.
   if (m === 'prerecorded') pickedNow.value = false;
 }
 function openView(v: 'proposals' | 'calendar') {
@@ -463,7 +463,6 @@ async function book() {
           :class="{ on: pickedNow }"
           :aria-label="`Now · ${hhmm(clock.minute)}`"
           :aria-pressed="pickedNow"
-          :disabled="mode === 'prerecorded'"
           @click="pickNow"
         >
           <b class="now-word">Now</b>
@@ -791,10 +790,6 @@ button:disabled {
   background: rgb(255 90 90 / 18%);
   box-shadow: inset 0 0 0 1px var(--live);
   color: #ffd6d6;
-}
-
-.slot.now:disabled {
-  opacity: 0.35;
 }
 
 .now-word {

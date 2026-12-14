@@ -308,14 +308,18 @@ describe('Book Slot · Proposals', () => {
     });
   });
 
-  it('greys out Now for Pre-recorded and drops a picked Now', async () => {
+  it('Pre-recorded drops a picked Now; Now stays open and picks Live again', async () => {
     await mount('/shows/brunchtime/book');
     await click('Now · 22:13');
     await chooseMode('prerecorded');
-    expect(button('Now · 22:13').disabled).toBe(true);
+    expect(button('Now · 22:13').disabled).toBe(false);
     expect(pressed('Now · 22:13')).toBe(false);
     // Back to the last picked time.
     expect(bookButton().textContent?.trim()).toBe('Book So 01.11. · 12:00');
+
+    await click('Now · 22:13');
+    expect(pressed('Now · 22:13')).toBe(true);
+    expect(modeInput('live').checked).toBe(true);
   });
 
   it('without proposals shows only Now and More days, and books past midnight', async () => {
@@ -398,6 +402,8 @@ describe('Book Slot · Calendar', () => {
     expect(root.querySelector('.month-title')?.textContent).toBe('November 2026');
     expect(day('2026-11-01').getAttribute('aria-selected')).toBe('true');
     expect(day('2026-11-08').classList.contains('sug')).toBe(true);
+    // Only a day with another show has a dot: a proposed day is not booked.
+    expect(day('2026-11-08').querySelector('.bdot, .pdot')).toBeNull();
     expect(button('Next month').disabled).toBe(false);
 
     await click('Previous month');
@@ -527,7 +533,8 @@ describe('Book Slot · Upload your set', () => {
     await mount('/shows/brunchtime/book?mode=prerecorded');
     expect(root.querySelector('.eyebrow')?.textContent).toBe('Book an episode');
     expect(modeInput('prerecorded').checked).toBe(true);
-    expect(button('Now · 22:13').disabled).toBe(true);
+    // Live is always possible: Now stays open.
+    expect(button('Now · 22:13').disabled).toBe(false);
   });
 });
 
