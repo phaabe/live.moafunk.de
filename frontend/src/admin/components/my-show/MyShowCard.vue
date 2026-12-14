@@ -189,7 +189,9 @@ async function deleteShow() {
           alt=""
         />
         <BoardIcon v-else name="image" :size="40" />
-        <span v-if="soon" class="soon"><BoardIcon name="clock" :size="14" />{{ soon }}</span>
+        <span v-if="soon" class="soon" data-tour="show-soon"
+          ><BoardIcon name="clock" :size="14" />{{ soon }}</span
+        >
       </div>
       <div class="body">
         <h2 class="show-name">
@@ -199,7 +201,7 @@ async function deleteShow() {
             ><BoardIcon name="chevron" :size="compact ? 22 : 28"
           /></router-link>
         </h2>
-        <dl class="facts">
+        <dl class="facts" data-tour="show-facts">
           <div v-for="fact in facts" :key="fact.label" :class="fact.tone">
             <dt>{{ fact.label }}</dt>
             <dd v-if="fact.hosts" class="hosts">
@@ -214,7 +216,11 @@ async function deleteShow() {
           </div>
         </dl>
         <div class="actions">
-          <BaseButton variant="secondary" class="book" @click="router.push(`${showPath}/book`)"
+          <BaseButton
+            variant="secondary"
+            class="book"
+            data-tour="book-slot"
+            @click="router.push(`${showPath}/book`)"
             ><BoardIcon name="calendar-plus" :size="16" />Book Slot</BaseButton
           >
         </div>

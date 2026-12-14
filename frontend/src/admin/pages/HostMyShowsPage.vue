@@ -45,7 +45,7 @@ onMounted(async () => {
   <div class="my-show-page host-page">
     <div class="page-head">
       <h1 class="page-title">{{ many ? 'Your shows' : 'My Show' }}</h1>
-      <BaseButton variant="secondary" @click="router.push('/shows/new')"
+      <BaseButton data-tour="new-show" variant="secondary" @click="router.push('/shows/new')"
         ><BoardIcon name="plus" :size="16" />New show</BaseButton
       >
     </div>
@@ -60,6 +60,7 @@ onMounted(async () => {
         :show="show"
         :next="nextOf(show.slug)"
         compact
+        data-tour="show-card"
       />
     </div>
   </div>
