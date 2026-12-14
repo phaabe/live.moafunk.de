@@ -3300,9 +3300,9 @@ const BOOKED_TIMES_MAX_DAYS: i64 = 62;
 
 /// GET /api/booked-times?from=YYYY-MM-DD&to=YYYY-MM-DD — the date, start and
 /// end of every booked show from the day before `from` (an overnight show
-/// reaches into `from`) to `to`, so Book Slot can mark taken times. Times
-/// only, no names. `take_over` marks a show another host may book over
-/// ([`can_take_over`]). Hosts and admins.
+/// reaches into `from`) to `to`, so Book Slot can mark taken times. `name`
+/// is the Show's name, else the show's own title. `take_over` marks a show
+/// another host may book over ([`can_take_over`]). Hosts and admins.
 pub async fn api_booked_times(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
@@ -3320,9 +3320,10 @@ pub async fn api_booked_times(
         )));
     }
     let first = from.pred_opt().unwrap_or(from);
-    let rows: Vec<(i64, String, String, Option<String>)> = sqlx::query_as(
-        "SELECT id, date, start_time, end_time FROM shows \
-         WHERE date BETWEEN ? AND ? AND start_time IS NOT NULL ORDER BY date, start_time",
+    let rows: Vec<(i64, String, String, Option<String>, String)> = sqlx::query_as(
+        "SELECT s.id, s.date, s.start_time, s.end_time, COALESCE(t.name, s.title) FROM shows s \
+         LEFT JOIN show_templates t ON t.id = s.template_id \
+         WHERE s.date BETWEEN ? AND ? AND s.start_time IS NOT NULL ORDER BY s.date, s.start_time",
     )
     .bind(first.format("%Y-%m-%d").to_string())
     .bind(to.format("%Y-%m-%d").to_string())
@@ -3330,10 +3331,11 @@ pub async fn api_booked_times(
     .await?;
     let now = chrono::Utc::now();
     let mut times = Vec::with_capacity(rows.len());
-    for (id, date, start_time, end_time) in rows {
+    for (id, date, start_time, end_time, name) in rows {
         let take_over = can_take_over(&state, id, &date, &start_time, now).await?;
         times.push(serde_json::json!({
-            "date": date, "start_time": start_time, "end_time": end_time, "take_over": take_over,
+            "date": date, "start_time": start_time, "end_time": end_time, "name": name,
+            "take_over": take_over,
         }));
     }
     Ok(Json(serde_json::json!({ "times": times })))

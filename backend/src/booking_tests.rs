@@ -630,9 +630,9 @@ async fn booked_times(
     Ok(json_of(response).await.1)
 }
 
-/// Book Slot marks taken times: dates and times only, from the day before `from`.
+/// Book Slot marks taken times with the show's name, from the day before `from`.
 #[tokio::test]
-async fn booked_times_list_dates_and_times_only() {
+async fn booked_times_list_times_and_show_names() {
     let (state, _temp, _r2) = booking_state().await;
     let host = add_user(&state, "host", "host").await;
     let (_, slug) = crate::series::insert_series(&state.db, host, "Bare", None, None)
@@ -654,7 +654,8 @@ async fn booked_times_list_dates_and_times_only() {
     .unwrap();
     let mut listed = night.clone();
     listed["take_over"] = json!(false);
-    assert_eq!(times["times"], json!([listed]));
+    listed["name"] = json!("Bare");
+    assert_eq!(times["times"], json!([listed]), "the Show's name");
     let none = booked_times(
         &state,
         headers(&state, host).await,
@@ -664,6 +665,24 @@ async fn booked_times_list_dates_and_times_only() {
     .await
     .unwrap();
     assert_eq!(none["times"], json!([]));
+
+    // A show without a Show lists its own title.
+    sqlx::query(
+        "INSERT INTO shows (title, date, start_time, end_time) VALUES ('Loose', ?, '10:00', '11:00')",
+    )
+    .bind(berlin_day(6))
+    .execute(&state.db)
+    .await
+    .unwrap();
+    let loose = booked_times(
+        &state,
+        headers(&state, host).await,
+        &berlin_day(6),
+        &berlin_day(6),
+    )
+    .await
+    .unwrap();
+    assert_eq!(loose["times"][0]["name"], "Loose");
 
     // A bad or too long range: 400. Not signed in: 401.
     for (from, to) in [
