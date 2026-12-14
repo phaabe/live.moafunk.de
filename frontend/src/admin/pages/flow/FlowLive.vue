@@ -30,8 +30,8 @@ import { episodeDay } from '@admin/episodeRow';
  * passed its soundcheck before.
  *
  * `embedded`: the Studio as a tab of the host's episode page (#1052). It has
- * no back link and title, and going live tells the page instead of opening
- * On Air.
+ * no back link, title or countdown pill (flow rev 74), and going live tells
+ * the page instead of opening On Air.
  */
 const props = defineProps<{ embedded?: boolean }>();
 const emit = defineEmits<{ live: [] }>();
@@ -240,7 +240,7 @@ onUnmounted(() => {
         Your show is still on air, but no audio arrives. Listeners hear silence.
       </p>
     </template>
-    <p v-else-if="countdown" class="pill status-banner warn countdown">
+    <p v-else-if="countdown && !embedded" class="pill status-banner warn countdown">
       <span class="countdown-label"
         ><span class="dot" aria-hidden="true"></span>{{ countdown.label }}</span
       ><span class="countdown-clock">{{ countdown.clock }}</span>

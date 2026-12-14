@@ -136,18 +136,24 @@ function saved() {
             >
           </div>
         </div>
-        <BaseButton
-          v-if="canEdit"
-          variant="secondary"
-          class="edit"
-          :disabled="!!locked"
-          @click="editing = true"
-        >
-          <EpisodeIcon :name="locked ? 'lock' : 'edit'" />{{ locked ? `Edit · ${locked}` : 'Edit' }}
-        </BaseButton>
-        <span v-else class="read-only"
-          ><BoardIcon name="eye" :size="16" />Read only · only its hosts can edit</span
-        >
+        <!-- Edit (or Read only), then the Instagram box (flow rev 73) -->
+        <div class="side">
+          <BaseButton
+            v-if="canEdit"
+            variant="secondary"
+            class="edit"
+            :disabled="!!locked"
+            @click="editing = true"
+          >
+            <EpisodeIcon :name="locked ? 'lock' : 'edit'" />{{
+              locked ? `Edit · ${locked}` : 'Edit'
+            }}
+          </BaseButton>
+          <span v-else class="read-only"
+            ><BoardIcon name="eye" :size="16" />Read only · only its hosts can edit</span
+          >
+          <slot name="side" />
+        </div>
       </div>
     </template>
   </section>
@@ -176,6 +182,15 @@ function saved() {
 .ep-cover {
   width: 140px;
   height: 140px;
+}
+
+/* Right-aligned, also when it wraps below the text. */
+.side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 16px;
+  margin-left: auto;
 }
 
 .text {
@@ -320,6 +335,11 @@ function saved() {
 
   .title {
     font-size: 1.625rem;
+  }
+
+  .side {
+    align-items: stretch;
+    width: 100%;
   }
 
   .edit {
