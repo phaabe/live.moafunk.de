@@ -876,7 +876,12 @@ async fn main() -> anyhow::Result<()> {
         )
         .route(
             "/api/shows/:id/soundcloud/track",
-            get(handlers::api::api_soundcloud_track),
+            get(handlers::api::api_soundcloud_track)
+                .put(handlers::api::api_update_soundcloud_track),
+        )
+        .route(
+            "/api/shows/:id/soundcloud/artwork",
+            post(handlers::api::api_soundcloud_artwork),
         )
         .route(
             "/api/soundcloud/status",

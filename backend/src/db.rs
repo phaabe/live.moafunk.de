@@ -152,6 +152,8 @@ pub async fn run_migrations(pool: &SqlitePool) -> Result<(), sqlx::Error> {
     add_column_if_missing(pool, "shows", "soundcloud_url", "TEXT").await?;
     add_column_if_missing(pool, "shows", "soundcloud_uploaded_at", "TEXT").await?;
     add_column_if_missing(pool, "shows", "soundcloud_public", "INTEGER DEFAULT 0").await?;
+    // The host saved the track's details once (Recording tab edit mode).
+    add_column_if_missing(pool, "shows", "soundcloud_details_saved_at", "TEXT").await?;
 
     // Active overlay preset for server-side cover rendering
     add_column_if_missing(pool, "shows", "active_overlay_preset_id", "INTEGER").await?;

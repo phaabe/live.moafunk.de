@@ -1205,7 +1205,7 @@ describe('Episode · Recording', () => {
     });
     // Reloaded, so the page sees the public track; the SoundCloud row stays open.
     await vi.waitFor(() =>
-      expect(root.querySelector('.sc-status .rec-vis')?.textContent).toBe('Public')
+      expect(root.querySelector('.sc-priv .on')?.textContent?.trim()).toBe('Public')
     );
   });
 
@@ -1226,13 +1226,13 @@ describe('Episode · Recording', () => {
     expect(requests.find((r) => r.url.endsWith('/soundcloud/privacy'))?.body).toEqual({
       public: false,
     });
-    expect(root.querySelector('.sc-status .rec-vis')?.textContent).toBe('Private');
+    expect(root.querySelector('.sc-priv .on')?.textContent?.trim()).toBe('Private');
   });
 
   it('has no switch before the track is on SoundCloud', async () => {
     current = episode({ recording_filename: 'set.mp3' });
     await mount();
-    expect(root.querySelector('.rec-seg')).toBeNull();
+    expect(root.querySelector('.sc-priv')).toBeNull();
   });
 
   it('shows the SoundCloud error, and asks an admin to reconnect when not authorized', async () => {

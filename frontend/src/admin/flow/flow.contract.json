@@ -2,7 +2,7 @@
   "format": "flow-contract",
   "version": 1,
   "flow": "moafunk",
-  "rev": 66,
+  "rev": 68,
   "screens": [
     {
       "id": "dashboard",
@@ -1527,8 +1527,8 @@
       "who": "host",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/shows/42",
-      "hash": "1787fcf3",
-      "notesHash": "e3f76ef5",
+      "hash": "28b8be0b",
+      "notesHash": "fd0fa5e5",
       "elements": [
         {
           "k": "h2",
@@ -1547,28 +1547,8 @@
           "to": null
         },
         {
-          "k": "row",
-          "text": "File",
-          "meta": "Show recording, edited (1:47:40)",
-          "to": null
-        },
-        {
-          "k": "row",
-          "text": "Uploaded",
-          "meta": "So 25.10. · 14:20",
-          "to": null
-        },
-        {
-          "k": "row",
-          "text": "Privacy",
-          "meta": "Private",
-          "to": null
-        },
-        {
-          "k": "button",
-          "text": "Edit",
-          "to": null,
-          "primary": false
+          "k": "text",
+          "text": "Uploaded So 25.10. · 14:20 · Show recording, edited (1:47:40)"
         },
         {
           "k": "media",
@@ -1576,8 +1556,46 @@
           "to": null
         },
         {
-          "k": "text",
-          "text": "Brunchtime #31 · 25.10.2026"
+          "k": "row",
+          "text": "Title",
+          "meta": "Brunchtime #31 · 25.10.2026",
+          "to": null
+        },
+        {
+          "k": "row",
+          "text": "Genre",
+          "meta": "House",
+          "to": null
+        },
+        {
+          "k": "row",
+          "text": "Additional tags",
+          "meta": "#moafunk #radio #live",
+          "to": null
+        },
+        {
+          "k": "row",
+          "text": "Description",
+          "meta": "Brunchtime with lena. Sunday tunes from the moafunk studio.",
+          "to": null
+        },
+        {
+          "k": "choice",
+          "text": "Private",
+          "to": null,
+          "on": true
+        },
+        {
+          "k": "choice",
+          "text": "Public",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "button",
+          "text": "Edit",
+          "to": "episode-recording-sc-edit",
+          "primary": false
         },
         {
           "k": "button",
@@ -1738,6 +1756,104 @@
           "text": "SoundCloud",
           "meta": "",
           "to": null
+        },
+        {
+          "k": "row",
+          "text": "Instagram",
+          "meta": "",
+          "to": null
+        },
+        {
+          "k": "button",
+          "text": "Publish episode",
+          "to": null,
+          "primary": true
+        }
+      ]
+    },
+    {
+      "id": "episode-recording-sc-edit",
+      "title": "Recording tab · SoundCloud · Edit",
+      "who": "host",
+      "lane": "showday",
+      "path": "admin.live.moafunk.de/#/shows/42",
+      "hash": "acb36580",
+      "notesHash": "6a55b441",
+      "elements": [
+        {
+          "k": "h2",
+          "text": "Recording & SoundCloud"
+        },
+        {
+          "k": "row",
+          "text": "File",
+          "meta": "",
+          "to": null
+        },
+        {
+          "k": "row",
+          "text": "SoundCloud",
+          "meta": "",
+          "to": null
+        },
+        {
+          "k": "text",
+          "text": "Uploaded So 25.10. · 14:20 · Show recording, edited (1:47:40)"
+        },
+        {
+          "k": "media",
+          "text": "Track cover",
+          "to": null
+        },
+        {
+          "k": "button",
+          "text": "Replace image",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "field",
+          "text": "Title",
+          "value": "Brunchtime #31 · 25.10.2026"
+        },
+        {
+          "k": "field",
+          "text": "Genre",
+          "value": "House"
+        },
+        {
+          "k": "field",
+          "text": "Additional tags",
+          "value": "moafunk radio live"
+        },
+        {
+          "k": "field",
+          "text": "Description",
+          "value": "Brunchtime with lena. Sunday tunes from the moafunk studio."
+        },
+        {
+          "k": "choice",
+          "text": "Private",
+          "to": null,
+          "on": true
+        },
+        {
+          "k": "choice",
+          "text": "Public",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "button",
+          "text": "Cancel",
+          "to": "episode-recording",
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Save",
+          "to": "episode-recording",
+          "primary": true
         },
         {
           "k": "row",

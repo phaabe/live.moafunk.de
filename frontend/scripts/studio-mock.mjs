@@ -187,6 +187,8 @@ function after(date) {
     edited_recording_url: done ? url : null,
     recording_download_url: url,
     recording_original_download_url: done ? url : null,
+    // The episode image, right in the open SoundCloud row.
+    cover_url: `http://localhost:${PORT}/mock/cover.svg`,
     ...soundcloud,
   };
 }
@@ -301,6 +303,16 @@ const RECORDING = process.env.MOCK_RECORDING ?? null;
 const recording = { edit: null, snippets: [], status: 'none', peaks: null, reading: false };
 const AFTER = !!RECORDING && process.env.MOCK_EPISODE === 'after';
 let recordingSource = 'show';
+// A new track: the Recording tab opens it in edit mode until the first Save.
+const scTrack = {
+  title: 'Brunchtime #1 · Show recording',
+  description: 'Lena plays house and disco for a slow Sunday.\n\nInstagram: @lena\nMixcloud: mixcloud.com/lena',
+  genre: '',
+  tag_list: 'moafunk radio live',
+  saved: false,
+};
+// A cover the host put on the SoundCloud track (Replace image), served at /mock/artwork.
+let scArtwork = null;
 const soundcloud = {
   soundcloud_url: 'https://soundcloud.com/radio-moafunk/brunchtime-1',
   soundcloud_public: false,
@@ -583,12 +595,33 @@ const server = createServer((req, res) => {
     });
     return;
   }
+  // Edit mode of the SoundCloud row saves title, genre, tags and description with PUT.
+  if (AFTER && req.method === 'PUT' && path === '/api/shows/1/soundcloud/track') {
+    readJson(req, (body) => {
+      Object.assign(scTrack, body, { saved: true });
+      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ success: true }));
+    });
+    return;
+  }
+  if (AFTER && req.method === 'POST' && path === '/api/shows/1/soundcloud/artwork') {
+    const chunks = [];
+    req.on('data', (chunk) => chunks.push(chunk));
+    req.on('end', () => {
+      scArtwork = multipartFile(Buffer.concat(chunks), req.headers['content-type']);
+      res
+        .writeHead(200, { 'content-type': 'application/json' })
+        .end(JSON.stringify({ success: true, artwork_url: `http://localhost:${PORT}/mock/artwork?${Date.now()}` }));
+    });
+    return;
+  }
+  if (path === '/mock/artwork' && scArtwork) return res.writeHead(200).end(scArtwork);
   if (AFTER && path === '/api/shows/1/soundcloud/track') {
     return res.writeHead(200, { 'content-type': 'application/json' }).end(
       JSON.stringify({
-        title: 'Brunchtime #1 · Show recording',
-        description: 'Lena plays house and disco for a slow Sunday.\n\nInstagram: @lena\nMixcloud: mixcloud.com/lena',
-        artwork_url: `http://localhost:${PORT}/mock/cover.svg`,
+        ...scTrack,
+        artwork_url: scArtwork
+          ? `http://localhost:${PORT}/mock/artwork`
+          : `http://localhost:${PORT}/mock/cover.svg`,
         link: soundcloud.soundcloud_url,
         public: soundcloud.soundcloud_public,
       })
