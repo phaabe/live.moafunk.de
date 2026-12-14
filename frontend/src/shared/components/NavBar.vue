@@ -89,6 +89,11 @@ function isActive(path: string): boolean {
   return route.path.startsWith(path);
 }
 
+/** A dropdown's label looks active while one of its pages is open. */
+function isGroupActive(items: NavItem[]): boolean {
+  return items.some((item) => isActive(item.path));
+}
+
 // Mobile: track which section is expanded (click to toggle)
 const mobileExpandedSection = ref<string | null>(null);
 
@@ -138,7 +143,9 @@ watch(
           </div>
           <!-- Collapsible category: label + hover dropdown -->
           <div v-else class="nav-group">
-            <span class="nav-category">{{ category }}</span>
+            <span :class="['nav-link', 'nav-category', { active: isGroupActive(items) }]">{{
+              category
+            }}</span>
             <div class="nav-group-items">
               <router-link
                 v-for="item in items"
@@ -244,7 +251,10 @@ watch(
             </router-link>
           </template>
           <div v-else class="mobile-nav-group">
-            <button class="mobile-nav-category" @click="toggleMobileSection(category as string)">
+            <button
+              :class="['mobile-nav-link', 'mobile-nav-category', { active: isGroupActive(items) }]"
+              @click="toggleMobileSection(category as string)"
+            >
               {{ category }}
               <span
                 class="mobile-nav-chevron"
@@ -358,16 +368,10 @@ watch(
   align-items: center;
 }
 
+/* Looks like the other nav links (.nav-link); it only opens the dropdown. */
 .nav-category {
-  color: var(--color-primary);
-  font-size: var(--font-size-base);
-  font-weight: var(--font-weight-bold);
-  text-transform: uppercase;
-  opacity: 0.8;
-  letter-spacing: 0.05em;
   user-select: none;
   cursor: default;
-  padding: var(--spacing-sm) var(--spacing-md);
 }
 
 .nav-group-items {
@@ -411,7 +415,8 @@ watch(
   white-space: nowrap;
 }
 
-.nav-link:hover {
+.nav-link:hover,
+.nav-group:hover .nav-category {
   color: var(--color-text);
   background-color: var(--color-surface-alt);
 }
@@ -688,6 +693,7 @@ watch(
   flex-direction: column;
 }
 
+/* Looks like the other menu links (.mobile-nav-link), with a chevron. */
 .mobile-nav-category {
   display: flex;
   align-items: center;
@@ -695,22 +701,14 @@ watch(
   width: 100%;
   background: none;
   border: none;
-  color: var(--color-primary);
   font-family: var(--font-family);
-  font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-medium);
-  text-transform: uppercase;
-  opacity: 0.7;
-  letter-spacing: 0.05em;
-  padding: var(--spacing-sm) var(--spacing-md);
+  text-align: left;
   cursor: pointer;
-  border-radius: var(--radius-md);
-  transition: all var(--transition-fast);
 }
 
-.mobile-nav-category:hover {
-  opacity: 1;
-  background-color: var(--color-surface-alt);
+/* Its pages sit one step further in. */
+.mobile-nav-items .mobile-nav-link {
+  padding-left: calc(var(--spacing-xl) + var(--spacing-md));
 }
 
 .mobile-nav-chevron {
