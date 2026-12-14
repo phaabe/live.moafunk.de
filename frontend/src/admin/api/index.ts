@@ -1242,13 +1242,22 @@ export interface SeriesSlot {
   end_time: string;
 }
 
-/** A booked show's date and times, without its name (Book Slot marks them as taken). */
+/** A booked show's date, times and name (Book Slot marks them as taken and lists them). */
 export interface BookedTime {
   date: string;
   start_time: string;
   end_time: string | null;
+  /** The Show's name, else the episode title. */
+  name?: string;
   /** Started 10+ min ago and not on air for 10 min: Book Slot may book over it after a confirm. */
   take_over?: boolean;
+}
+
+/** A free time Book Slot proposes, with a short tag ("Rhythm", "12:00 taken", "Your usual", "Often on air"). */
+export interface SlotProposal extends SeriesSlot {
+  tag: string;
+  /** The one Book Slot picks first. */
+  picked: boolean;
 }
 
 export interface BookedEpisode extends SeriesSlot {
@@ -1293,11 +1302,16 @@ export const seriesApi = {
   /** Free slots of the rhythm for the next weeks (none without a rhythm). */
   slots: (slug: string) => api.get<{ slots: SeriesSlot[] }>(`${seriesPath(slug)}/slots`),
 
-  /** Every booked show from the day before `from` to `to` ("YYYY-MM-DD"), times only. */
+  /** Free times to propose, in date order: rhythm dates and usual on-air times. */
+  proposals: (slug: string) =>
+    api.get<{ proposals: SlotProposal[] }>(`${seriesPath(slug)}/proposals`),
+
+  /** Every booked show from the day before `from` to `to` ("YYYY-MM-DD"), with its name. */
   bookedTimes: (from: string, to: string) =>
     api.get<{ times: BookedTime[] }>(`/api/booked-times?from=${from}&to=${to}`),
 
-  /** Book a slot. A slot someone else took in the meantime is rejected. */
+  /** Book a slot. A slot someone else took in the meantime is rejected. A
+   * pre-recorded episode may come without `upload_id`: its set follows later. */
   book: (
     slug: string,
     body: SeriesSlot & { mode: 'live' | 'prerecorded'; upload_id?: string; take_over?: boolean }

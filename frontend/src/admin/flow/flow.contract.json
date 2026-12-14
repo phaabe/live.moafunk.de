@@ -2,7 +2,7 @@
   "format": "flow-contract",
   "version": 1,
   "flow": "moafunk",
-  "rev": 58,
+  "rev": 60,
   "screens": [
     {
       "id": "dashboard",
@@ -1120,8 +1120,8 @@
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/shows/brunchtime/book",
-      "hash": "34d7cfff",
-      "notesHash": "2136e1ca",
+      "hash": "5ef8c1c5",
+      "notesHash": "fb47599c",
       "elements": [
         {
           "k": "back",
@@ -1147,20 +1147,20 @@
           "text": "Every week · Sundays · 12:00–14:00"
         },
         {
+          "k": "h2",
+          "text": "When"
+        },
+        {
           "k": "choice",
-          "text": "Live",
+          "text": "Proposals",
           "to": null,
           "on": true
         },
         {
           "k": "choice",
-          "text": "Pre-recorded",
-          "to": "upload",
+          "text": "Calendar",
+          "to": "book-calendar",
           "on": false
-        },
-        {
-          "k": "h2",
-          "text": "Day"
         },
         {
           "k": "choice",
@@ -1170,318 +1170,159 @@
         },
         {
           "k": "choice",
-          "text": "Today · Di 27.10.",
+          "text": "Mi 28.10. · 19:00–21:00 · Often on air",
           "to": null,
           "on": false
         },
         {
           "k": "choice",
-          "text": "Mi 28.10.",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "Do 29.10.",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "Fr 30.10.",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "Sa 31.10.",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "So 01.11.",
+          "text": "So 01.11. · 12:00–14:00 · Rhythm",
           "to": null,
           "on": true
         },
         {
           "k": "choice",
-          "text": "Mo 02.11.",
+          "text": "So 08.11. · 15:00–17:00 · 12:00 taken",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "choice",
+          "text": "So 15.11. · 12:00–14:00 · Rhythm",
           "to": null,
           "on": false
         },
         {
           "k": "button",
           "text": "More days",
-          "to": null,
+          "to": "book-calendar",
           "primary": false
         },
         {
-          "k": "h2",
-          "text": "Start · So 01.11."
-        },
-        {
           "k": "choice",
-          "text": "00",
+          "text": "Live",
           "to": null,
           "on": false
         },
         {
           "k": "choice",
-          "text": "01",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "02",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "03",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "04",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "05",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "06",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "07",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "08",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "09",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "10",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "11",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "12",
-          "to": null,
-          "on": true
-        },
-        {
-          "k": "choice",
-          "text": "13",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "14",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "15",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "16",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "17",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "18",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "19",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "20",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "21",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "22",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "23",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": ":00",
-          "to": null,
-          "on": true
-        },
-        {
-          "k": "choice",
-          "text": ":15",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": ":30",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": ":45",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "h2",
-          "text": "Length"
-        },
-        {
-          "k": "choice",
-          "text": "30 min",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "1 h",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "1½ h",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "2 h",
-          "to": null,
-          "on": true
-        },
-        {
-          "k": "choice",
-          "text": "3 h",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "4 h",
+          "text": "Pre-recorded",
           "to": null,
           "on": false
         },
         {
           "k": "button",
-          "text": "−15 min",
-          "to": null,
-          "primary": false
-        },
+          "text": "Book So 01.11. · 12:00",
+          "to": "episode",
+          "primary": true
+        }
+      ]
+    },
+    {
+      "id": "book-calendar",
+      "title": "Book Slot · Calendar",
+      "who": "host",
+      "lane": "plan",
+      "path": "admin.live.moafunk.de/#/shows/brunchtime/book",
+      "hash": "570952ee",
+      "notesHash": "75f51047",
+      "elements": [
         {
-          "k": "button",
-          "text": "+15 min",
-          "to": null,
-          "primary": false
-        },
-        {
-          "k": "h2",
-          "text": "Overview"
-        },
-        {
-          "k": "button",
-          "text": "Edit manually",
-          "to": null,
-          "primary": false
-        },
-        {
-          "k": "pill",
-          "tone": "live",
-          "text": "Live · Brunchtime"
-        },
-        {
-          "k": "row",
-          "text": "Start",
-          "meta": "So 01.11. · 12:00",
-          "to": null
-        },
-        {
-          "k": "row",
-          "text": "End",
-          "meta": "So 01.11. · 14:00",
-          "to": null
-        },
-        {
-          "k": "row",
-          "text": "Length",
-          "meta": "2 h",
-          "to": null
+          "k": "back",
+          "text": "Brunchtime",
+          "to": "show"
         },
         {
           "k": "media",
-          "text": "Time bar · start to end, with a 00:00 mark when the show passes midnight",
+          "text": "Show cover · the Show’s initials when it has none",
           "to": null
         },
         {
+          "k": "pill",
+          "tone": "",
+          "text": "Book an episode"
+        },
+        {
+          "k": "h1",
+          "text": "Brunchtime"
+        },
+        {
+          "k": "text",
+          "text": "Every week · Sundays · 12:00–14:00"
+        },
+        {
+          "k": "h2",
+          "text": "When"
+        },
+        {
+          "k": "choice",
+          "text": "Proposals",
+          "to": "book-slot",
+          "on": false
+        },
+        {
+          "k": "choice",
+          "text": "Calendar",
+          "to": null,
+          "on": true
+        },
+        {
           "k": "button",
-          "text": "Book episode",
-          "to": "episode",
+          "text": "Previous month",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Next month",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "media",
+          "text": "Month calendar · November 2026, Monday first",
+          "to": null
+        },
+        {
+          "k": "field",
+          "text": "Start",
+          "value": "12:00 PM"
+        },
+        {
+          "k": "field",
+          "text": "Length",
+          "value": "2 h"
+        },
+        {
+          "k": "h2",
+          "text": "Shows on So 01.11."
+        },
+        {
+          "k": "row",
+          "text": "12:00–14:00",
+          "meta": "Brunchtime · your pick",
+          "to": null
+        },
+        {
+          "k": "text",
+          "text": "No other shows on this day."
+        },
+        {
+          "k": "choice",
+          "text": "Live",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "choice",
+          "text": "Pre-recorded",
+          "to": null,
+          "on": true
+        },
+        {
+          "k": "button",
+          "text": "Book So 01.11. · 12:00",
+          "to": "episode-pre-nofile",
           "primary": true
         }
       ]
@@ -1492,8 +1333,8 @@
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/shows/brunchtime/book",
-      "hash": "fe9ad71c",
-      "notesHash": "c81966a5",
+      "hash": "4cd4094b",
+      "notesHash": "7932c918",
       "elements": [
         {
           "k": "back",
@@ -1519,20 +1360,20 @@
           "text": "Every week · Sundays · 12:00–14:00"
         },
         {
+          "k": "h2",
+          "text": "When"
+        },
+        {
           "k": "choice",
-          "text": "Live",
+          "text": "Proposals",
           "to": null,
           "on": true
         },
         {
           "k": "choice",
-          "text": "Pre-recorded",
-          "to": "upload",
+          "text": "Calendar",
+          "to": "book-calendar",
           "on": false
-        },
-        {
-          "k": "h2",
-          "text": "Day"
         },
         {
           "k": "choice",
@@ -1542,145 +1383,45 @@
         },
         {
           "k": "choice",
-          "text": "Today · Di 27.10.",
+          "text": "Mi 28.10. · 19:00–21:00 · Often on air",
           "to": "book-slot",
           "on": false
         },
         {
           "k": "choice",
-          "text": "Mi 28.10.",
+          "text": "So 01.11. · 12:00–14:00 · Rhythm",
           "to": null,
           "on": false
         },
         {
           "k": "choice",
-          "text": "Do 29.10.",
+          "text": "So 08.11. · 15:00–17:00 · 12:00 taken",
           "to": null,
           "on": false
         },
         {
           "k": "choice",
-          "text": "Fr 30.10.",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "Sa 31.10.",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "So 01.11.",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "Mo 02.11.",
+          "text": "So 15.11. · 12:00–14:00 · Rhythm",
           "to": null,
           "on": false
         },
         {
           "k": "button",
           "text": "More days",
-          "to": null,
+          "to": "book-calendar",
           "primary": false
         },
         {
-          "k": "notice",
-          "text": "Starts right away at 22:13."
-        },
-        {
-          "k": "h2",
-          "text": "Length"
-        },
-        {
           "k": "choice",
-          "text": "30 min",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "1 h",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "1½ h",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "2 h",
+          "text": "Live",
           "to": null,
           "on": true
         },
         {
           "k": "choice",
-          "text": "3 h",
+          "text": "Pre-recorded",
           "to": null,
           "on": false
-        },
-        {
-          "k": "choice",
-          "text": "4 h",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "button",
-          "text": "−15 min",
-          "to": null,
-          "primary": false
-        },
-        {
-          "k": "button",
-          "text": "+15 min",
-          "to": null,
-          "primary": false
-        },
-        {
-          "k": "h2",
-          "text": "Overview"
-        },
-        {
-          "k": "button",
-          "text": "Edit manually",
-          "to": null,
-          "primary": false
-        },
-        {
-          "k": "pill",
-          "tone": "live",
-          "text": "Live · Brunchtime"
-        },
-        {
-          "k": "row",
-          "text": "Start",
-          "meta": "Now · Di 27.10. · 22:13",
-          "to": null
-        },
-        {
-          "k": "row",
-          "text": "End",
-          "meta": "Mi 28.10. · 00:13 · +1 day",
-          "to": null
-        },
-        {
-          "k": "row",
-          "text": "Length",
-          "meta": "2 h",
-          "to": null
-        },
-        {
-          "k": "media",
-          "text": "Time bar · start to end, with a 00:00 mark when the show passes midnight",
-          "to": null
         },
         {
           "k": "button",
@@ -1692,12 +1433,12 @@
     },
     {
       "id": "upload",
-      "title": "Book Slot · Pre-recorded",
+      "title": "Upload your set",
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/shows/brunchtime/book?mode=prerecorded",
-      "hash": "ff776a95",
-      "notesHash": "4087e5ca",
+      "hash": "9ef90a53",
+      "notesHash": "9d69a8a0",
       "elements": [
         {
           "k": "back",
@@ -1712,7 +1453,7 @@
         {
           "k": "pill",
           "tone": "",
-          "text": "Book an episode"
+          "text": "Upload your set"
         },
         {
           "k": "h1",
@@ -1720,19 +1461,7 @@
         },
         {
           "k": "text",
-          "text": "Every week · Sundays · 12:00–14:00"
-        },
-        {
-          "k": "choice",
-          "text": "Live",
-          "to": "book-slot",
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "Pre-recorded",
-          "to": null,
-          "on": true
+          "text": "So 01.11. · 12:00–14:00 · Pre-recorded"
         },
         {
           "k": "media",
@@ -1745,322 +1474,8 @@
           "text": "brunchtime-0111.mp3 · 1:58:40 · uploaded"
         },
         {
-          "k": "h2",
-          "text": "Day"
-        },
-        {
-          "k": "choice",
-          "text": "Today · Di 27.10.",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "Mi 28.10.",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "Do 29.10.",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "Fr 30.10.",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "Sa 31.10.",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "So 01.11.",
-          "to": null,
-          "on": true
-        },
-        {
-          "k": "choice",
-          "text": "Mo 02.11.",
-          "to": null,
-          "on": false
-        },
-        {
           "k": "button",
-          "text": "More days",
-          "to": null,
-          "primary": false
-        },
-        {
-          "k": "h2",
-          "text": "Start · So 01.11."
-        },
-        {
-          "k": "choice",
-          "text": "00",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "01",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "02",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "03",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "04",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "05",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "06",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "07",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "08",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "09",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "10",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "11",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "12",
-          "to": null,
-          "on": true
-        },
-        {
-          "k": "choice",
-          "text": "13",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "14",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "15",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "16",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "17",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "18",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "19",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "20",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "21",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "22",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "23",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": ":00",
-          "to": null,
-          "on": true
-        },
-        {
-          "k": "choice",
-          "text": ":15",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": ":30",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": ":45",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "h2",
-          "text": "Length"
-        },
-        {
-          "k": "choice",
-          "text": "30 min",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "1 h",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "1½ h",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "2 h",
-          "to": null,
-          "on": true
-        },
-        {
-          "k": "choice",
-          "text": "3 h",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "4 h",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "button",
-          "text": "−15 min",
-          "to": null,
-          "primary": false
-        },
-        {
-          "k": "button",
-          "text": "+15 min",
-          "to": null,
-          "primary": false
-        },
-        {
-          "k": "h2",
-          "text": "Overview"
-        },
-        {
-          "k": "button",
-          "text": "Edit manually",
-          "to": null,
-          "primary": false
-        },
-        {
-          "k": "pill",
-          "tone": "",
-          "text": "Pre-recorded · Brunchtime"
-        },
-        {
-          "k": "row",
-          "text": "Start",
-          "meta": "So 01.11. · 12:00",
-          "to": null
-        },
-        {
-          "k": "row",
-          "text": "End",
-          "meta": "So 01.11. · 14:00",
-          "to": null
-        },
-        {
-          "k": "row",
-          "text": "Length",
-          "meta": "2 h",
-          "to": null
-        },
-        {
-          "k": "media",
-          "text": "Time bar · start to end, with a 00:00 mark when the show passes midnight",
-          "to": null
-        },
-        {
-          "k": "button",
-          "text": "Book episode",
+          "text": "Save file",
           "to": "episode-pre",
           "primary": true
         }
