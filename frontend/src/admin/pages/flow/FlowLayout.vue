@@ -217,15 +217,16 @@ function navigateToStep(step: FlowStep) {
 /* Content */
 .flow-content {
   flex: 1;
-  max-width: 800px;
+  max-width: var(--page-narrow);
   width: 100%;
   margin: 0 auto;
-  padding: var(--spacing-xl) var(--spacing-lg);
+  padding: var(--spacing-xl) 0;
   padding-top: calc(80px + var(--spacing-xl));
 }
 
+/* Studio and On Air: the full page lane, starting where every page starts. */
 .flow-content.wide {
-  max-width: 1168px;
-  padding-top: var(--spacing-xl);
+  max-width: none;
+  padding-top: 0;
 }
 </style>

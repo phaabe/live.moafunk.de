@@ -238,10 +238,6 @@ function showTypeBadge(type: string): string {
 </template>
 
 <style scoped>
-.shows-page {
-  max-width: 1200px;
-}
-
 .page-header {
   display: flex;
   align-items: center;

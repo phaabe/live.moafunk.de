@@ -66,10 +66,6 @@ onMounted(async () => {
 </template>
 
 <style scoped>
-.my-show-page {
-  max-width: 1200px;
-}
-
 .page-head {
   display: flex;
   flex-wrap: wrap;

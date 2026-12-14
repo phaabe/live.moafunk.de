@@ -591,7 +591,6 @@ async function book() {
 .book-page {
   --live: #ff5a5a;
   --pick: #7ea2ff;
-  max-width: 1120px;
   display: flex;
   flex-direction: column;
   gap: var(--spacing-lg);

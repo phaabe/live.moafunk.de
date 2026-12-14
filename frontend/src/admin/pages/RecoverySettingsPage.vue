@@ -69,8 +69,9 @@ async function clear() {
 </template>
 
 <style scoped>
-.card {
-  max-width: 500px;
+.recovery-settings {
+  max-width: var(--page-narrow);
+  margin-inline: auto;
 }
 form {
   display: flex;

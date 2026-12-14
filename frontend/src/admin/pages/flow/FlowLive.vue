@@ -267,11 +267,6 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-.studio {
-  max-width: 1120px;
-  margin: 0 auto;
-}
-
 .countdown {
   flex-direction: column;
   align-items: flex-start;

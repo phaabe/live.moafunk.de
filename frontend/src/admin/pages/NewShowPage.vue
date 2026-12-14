@@ -81,7 +81,8 @@ async function createShow() {
 
 <style scoped>
 .new-show-page {
-  max-width: 560px;
+  max-width: var(--page-narrow);
+  margin-inline: auto;
   display: flex;
   flex-direction: column;
   gap: var(--spacing-lg);

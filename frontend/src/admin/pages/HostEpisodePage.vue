@@ -526,10 +526,6 @@ function replaceFile() {
 </template>
 
 <style scoped>
-.episode-page {
-  max-width: 1180px;
-}
-
 .ep-main {
   display: flex;
   flex-direction: column;

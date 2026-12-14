@@ -183,10 +183,6 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-.dashboard-page {
-  max-width: 1200px;
-}
-
 /* Yellow is for your next step only, so card icons stay gray. */
 .dashboard-page :deep(.board-card-title svg) {
   color: #8e8ea4;
