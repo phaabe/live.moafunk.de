@@ -424,8 +424,7 @@ export function useSoundcheck(
   function reject() {
     deps.setPassed(false);
     outcome.value = 'problem';
-    problem.value =
-      'You marked the soundcheck as not OK. Change your setup, then run a test again.';
+    problem.value = 'Marked as sounding wrong. Fix your setup, then run a test again.';
   }
 
   /** Optional: hear the return feed. It keeps the test broadcast up. */

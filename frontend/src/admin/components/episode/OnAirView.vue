@@ -13,7 +13,7 @@ import {
 } from '../live-panel/onAir';
 import { airedSecs, berlinTime, elapsed, episodeTimes, type EpisodePhase } from './phase';
 
-// The live panel on the Show time tab when this browser tab does not send the
+// The live panel on the On air tab when this browser tab does not send the
 // episode: read-only. Its values are what the host's browser saved (every
 // 15 s while on air, and at End Episode) and the listener counts the server
 // took. Before the show it has no values. The host's own episode puts Go Live

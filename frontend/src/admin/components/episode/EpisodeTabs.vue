@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import BoardIcon from '../BoardIcon.vue';
 import EpisodeIcon from './EpisodeIcon.vue';
-import type { Segment } from './phase';
+import { TAB, type Segment } from './phase';
 import { BADGE, type TabClock, type TabItem } from './tabs';
 
-// The four steps of the episode page as tabs (#1052, icon draft): Social media,
-// Soundcheck, Show time, Recording. Each tile shows one icon per item with a
-// badge for its status; Show time shows its clock. The frame has the colour
+// The four tabs of the episode page (#1052, icon draft; flow rev 69: radio
+// first): Soundcheck, On air, Recording, Instagram. Each tile shows one icon per
+// item with a badge for its status; On air shows its clock. The frame has the colour
 // of its step (current yellow, done dim yellow, next gray). A click shows the
 // step's page in the one main card below.
 
@@ -23,11 +23,17 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ select: [index: number] }>();
 
-const NAMES = ['Social media', 'Soundcheck', 'Show time', 'Recording'];
+const NAMES = ['Soundcheck', 'On air', 'Recording', 'Instagram'];
 
 const tabId = (i: number) => `${props.panelId}-tab-${i}`;
 const items = (i: number) =>
-  i === 0 ? props.social : i === 1 ? props.soundcheck : i === 3 ? props.recording : [];
+  i === TAB.soundcheck
+    ? props.soundcheck
+    : i === TAB.recording
+      ? props.recording
+      : i === TAB.instagram
+        ? props.social
+        : [];
 
 /** Arrow keys move between the tabs, as a tab list does. */
 function onKey(e: KeyboardEvent, i: number) {
@@ -60,7 +66,7 @@ function onKey(e: KeyboardEvent, i: number) {
         ><span class="sep"> · </span>{{ NAMES[i]
         }}<span v-if="seg.state === 'done'" class="sep"> (done)</span></span
       >
-      <span v-if="i === 2" class="tb clock">
+      <span v-if="i === TAB.onAir" class="tb clock">
         <span :class="['n', clock.kind]">
           <span v-if="clock.kind === 'live'" class="dot" role="img" aria-label="On air"></span>
           <span v-else-if="clock.kind === 'post'" class="mark" role="img" aria-label="Aired"

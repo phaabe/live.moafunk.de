@@ -10,16 +10,15 @@
   ],
   "extra": [
     "h1: Night Shift",
-    "h2: Social media",
     "pill: Upcoming",
-    "button: 1 · Social media",
-    "button: 2 · Soundcheck",
-    "button: 3 · Show time · in 7 days · until 20:00",
-    "button: 4 · Recording",
-    "field: Instagram",
-    "row: Pre-announcement | Not set up",
-    "row: On-air story | Not set up",
-    "row: Goes out | Di 27.10. · 20:00 · when you go live",
-    "row: Post-announcement | Not set up"
+    "pill: Soundcheck · show startsDi 27.10. · 20:00",
+    "button: 1 · Soundcheck",
+    "button: 2 · On air · in 7 days · until 20:00",
+    "button: 3 · Recording",
+    "button: 4 · Instagram",
+    "row: Music | Not checked yet",
+    "row: Mic | Not checked yet",
+    "row: Server | Not checked yet",
+    "row: Return feed | Not checked yet"
   ]
 }

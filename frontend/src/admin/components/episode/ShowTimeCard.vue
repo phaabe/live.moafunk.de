@@ -14,7 +14,7 @@ import {
   type StepState,
 } from './phase';
 
-// Show time card (step 3) of a pre-recorded episode: "Plays at 12:00", the
+// On air card (step 2) of a pre-recorded episode: "Plays at 12:00", the
 // clock while the set plays, then how long it aired. A live episode shows
 // the live panel instead (StudioOnAir, OnAirView).
 
@@ -23,7 +23,7 @@ const LISTEN = 'https://live.moafunk.de';
 const props = defineProps<{
   show: ShowDetail;
   phase: EpisodePhase;
-  /** Where the Show time step is. */
+  /** Where the On air step is. */
   state: StepState;
   now: number;
   /** Another host's episode: status and the public stream link only. */
@@ -45,7 +45,7 @@ const status = computed<Status>(() => {
 </script>
 
 <template>
-  <EpisodeCard title="Show time" :step="3" :state="state" :status="status">
+  <EpisodeCard title="On air" :step="2" :state="state" :status="status">
     <template #icon><BoardIcon name="broadcast" :size="16" /></template>
 
     <!-- Playing: the clock since the start. -->

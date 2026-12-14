@@ -7,8 +7,8 @@ import { groupTimes, postTime, showDistance, SLOT_NAMES, untilText } from '../pr
 
 // Book a time (flow screen `book-time`, #1091): the feed times of the pre
 // (7 days before the show) or post slot (14 days after it), one column per
-// day, the show as a marker. Opened from the Social media tile and from the
-// composer's When part; the parent saves the picked time.
+// day, the show as a marker. Opened from the composer's When part (flow rev
+// 69: no longer from the Instagram tile); the parent saves the picked time.
 
 const props = defineProps<{
   showId: number;

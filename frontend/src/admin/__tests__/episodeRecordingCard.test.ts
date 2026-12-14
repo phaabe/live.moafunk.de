@@ -789,11 +789,11 @@ describe('Recording tab · SoundCloud', () => {
 });
 
 describe('Recording tab · Instagram', () => {
-  it('opens Instagram once the track is public, and leads to Social media', async () => {
+  it('opens Instagram once the track is public, and leads to the Instagram tab', async () => {
     const social = vi.fn();
     await mount({ soundcloud_public: true }, { onSocial: social });
     expect(openRows()).toEqual(['Instagram']);
-    button('Go to Social media')!.click();
+    button('Go to Instagram')!.click();
     expect(social).toHaveBeenCalled();
   });
 

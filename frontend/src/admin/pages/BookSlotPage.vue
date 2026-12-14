@@ -354,7 +354,7 @@ async function book() {
     });
     await router.push(
       pickedNow.value
-        ? { path: `/shows/${episode.id}`, state: { episodeSocial: episode.id } }
+        ? { path: `/shows/${episode.id}`, state: { episodeSoundcheck: episode.id } }
         : `/shows/${episode.id}`
     );
   } catch (e) {

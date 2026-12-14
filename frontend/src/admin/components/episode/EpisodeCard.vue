@@ -5,7 +5,7 @@ import { usePhone } from './phone';
 import { EPISODE_TABS } from './tabs';
 import EpisodeIcon from './EpisodeIcon.vue';
 
-// One status card of the episode page (#1052): title, its step (1–4) and its
+// One status card of the episode page (#1052): title, its step (1–3) and its
 // status, then the content and the actions. The frame has the colour of its
 // step: yellow for the current step, dim yellow when done, gray when next.
 // On phones only the current card is open; the others show title and status
@@ -13,13 +13,13 @@ import EpisodeIcon from './EpisodeIcon.vue';
 
 const props = defineProps<{
   title: string;
-  /** A shorter title for phones ("Recording", "Social"). */
+  /** A shorter title for phones ("Recording"). */
   short?: string;
-  /** Its step in the heading box: 1 Set up social media … 4 Publish recording. */
-  step: number;
+  /** Its step: 1 Soundcheck, 2 On air, 3 Recording. Instagram is no step and has none. */
+  step?: number;
   /** Where that step is. */
   state: StepState;
-  /** The card's summary; the Social media card has none (its tiles say it). */
+  /** The card's summary; the Instagram card has none (its tiles say it). */
   status?: Status;
 }>();
 
@@ -50,7 +50,7 @@ const bodyId = useId();
         </button>
         <template v-else><slot name="icon" />{{ title }}</template>
       </h2>
-      <span v-if="!phone" class="ep-card-phase">Step {{ step }}</span>
+      <span v-if="!phone && step" class="ep-card-phase">Step {{ step }}</span>
       <span v-if="status" :class="['ep-status', status.tone]"
         ><span class="dot" aria-hidden="true"></span>{{ status.text }}</span
       >

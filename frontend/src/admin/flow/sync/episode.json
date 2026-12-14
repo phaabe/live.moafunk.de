@@ -1,6 +1,6 @@
 {
   "screen": "episode",
-  "hash": "427e17de",
+  "hash": "f932fdcc",
   "status": "drift",
   "leftOut": [
     {
@@ -29,9 +29,9 @@
   "extra": [
     "h1: Brunchtime #31",
     "pill: Upcoming",
-    "button: 1 · Social media (done)",
-    "button: 2 · Soundcheck",
-    "button: 3 · Show time · in 5 days · until 12:00",
-    "button: 4 · Recording"
+    "button: 1 · Soundcheck",
+    "button: 2 · On air · in 5 days · until 12:00",
+    "button: 3 · Recording",
+    "button: 4 · Instagram"
   ]
 }

@@ -582,7 +582,7 @@ export interface ShowDetail {
   /** The Show (series) of this episode, when it is linked to one. */
   series_slug?: string | null;
   series_name?: string | null;
-  /** The Show's Instagram handles, without "@" (Social media card). */
+  /** The Show's Instagram handles, without "@" (Instagram card). */
   series_instagram_handles?: string[];
   /** The Show's cover, for hosts who view another host's episode. */
   series_cover_url?: string | null;
@@ -1447,7 +1447,7 @@ export interface KnownHandle {
 export const hostsApi = {
   /** Every active host account (no guests, no admins). */
   list: () => api.get<HostAccount[]>('/api/hosts'),
-  /** Every Instagram handle on a host profile or a Show, for the Social media card. */
+  /** Every Instagram handle on a host profile or a Show, for the Instagram card. */
   instagramHandles: () => api.get<KnownHandle[]>('/api/instagram-handles'),
   addToSeries: (slug: string, userId: number) =>
     api.post<SeriesHost[]>(`${seriesPath(slug)}/hosts`, { user_id: userId }),

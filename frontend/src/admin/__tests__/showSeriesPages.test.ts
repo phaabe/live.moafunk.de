@@ -665,7 +665,7 @@ describe('New Show', () => {
     expect(requests.indexOf('/api/series')).toBeLessThan(
       requests.indexOf('/api/series/brunchtime/hosts')
     );
-    // Instagram is on the episode's Social media card; the server adds the hosts' handles.
+    // Instagram is on the episode's Instagram tab; the server adds the hosts' handles.
     expect(posted!.has('instagram_handles')).toBe(false);
   });
 

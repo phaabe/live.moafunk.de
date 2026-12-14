@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, reactive, ref, useId, watch } from 'vue';
-import { BaseButton, BaseModal } from '@shared/components';
+import { BaseButton } from '@shared/components';
 import {
   announcementsApi,
   seriesApi,
@@ -23,17 +23,16 @@ import {
   untilText,
 } from '../promotion';
 import BoardIcon from './BoardIcon.vue';
-import BookTime from './BookTime.vue';
 import InstagramField from './InstagramField.vue';
 import EpisodeCard from './episode/EpisodeCard.vue';
 import EpisodeIcon from './episode/EpisodeIcon.vue';
 import { episodeTimes, type EpisodePhase, type StepState, type Tone } from './episode/phase';
 
-// Social media card of the episode page (step 1, #1052, #1091): one tile per
+// Instagram card of the episode page (tab 4, no step; #1052, #1091): one tile per
 // Instagram slot in time order (Before, On air, After). Each tile shows its
 // picture, one status line, when it goes out and one button. The GOES OUT box
-// books or changes the time of a feed post, also before the post is set up;
-// the post itself is set up in the post widget (`compose`). Other hosts see
+// only shows the time (flow rev 69): the post and its time are set up in the
+// post widget (`compose`), whose When part books it. Other hosts see
 // the same tiles without buttons, and pictures only of sent posts.
 // Under the tiles, the Show's Instagram handles (flow rev 56): the owner and
 // its co-hosts change them, each change saved at once; the list also follows
@@ -44,7 +43,7 @@ type Row = Announcement | AnnouncementStatus;
 const props = defineProps<{
   show: ShowDetail;
   phase: EpisodePhase;
-  /** Where the Set up social media step is. */
+  /** The card frame: Instagram is no step, so it stays 'next' (flow rev 69). */
   state: StepState;
   announcements: Row[];
   /** An admin has paused all posting. */
@@ -54,7 +53,7 @@ const props = defineProps<{
   /** Another host's episode: status, links and sent pictures only. */
   readOnly?: boolean;
 }>();
-const emit = defineEmits<{ changed: []; compose: [slot: AnnouncementSlot] }>();
+const emit = defineEmits<{ compose: [slot: AnnouncementSlot] }>();
 
 const SLOTS = ['pre', 'onair', 'post'] as const;
 const LABEL: Record<AnnouncementSlot, string> = { pre: 'Before', onair: 'On air', post: 'After' };
@@ -69,9 +68,6 @@ const uid = useId();
 const busy = ref(false);
 /** Pictures that did not load: the tile shows its frame instead. */
 const broken = reactive(new Set<AnnouncementSlot>());
-/** The feed slot whose time the host is booking (the Book a time popup). */
-const booking = ref<'pre' | 'post' | null>(null);
-const bookError = ref<string | null>(null);
 
 /** The Show's Instagram handles, as last saved. */
 const handles = ref<string[]>([]);
@@ -130,7 +126,7 @@ function status(slot: AnnouncementSlot, a: Row | undefined): { tone: Tone; text:
     case 'rejected':
       return { tone: 'red', text: 'Rejected' };
     case 'pending_approval':
-      return { tone: 'amber', text: 'Needs approval' };
+      return { tone: 'amber', text: 'Moafunk checks it' };
     case 'waiting_soundcloud':
       return { tone: 'amber', text: 'Ready · no time booked' };
     default:
@@ -138,11 +134,8 @@ function status(slot: AnnouncementSlot, a: Row | undefined): { tone: Tone; text:
   }
 }
 
-/** The GOES OUT box: book, change, or a fixed time (story, sent, closed). */
-type Box =
-  | { kind: 'book' }
-  | { kind: 'change'; at: string; rel: string }
-  | { kind: 'fixed'; head: string; at: string; rel: string };
+/** The GOES OUT box: it only shows the time; the composer books it (flow rev 69). */
+type Box = { kind: 'fixed'; head: string; at: string; rel: string };
 
 function box(slot: AnnouncementSlot, a: Row | undefined): Box | null {
   if (a?.state === 'sent')
@@ -156,11 +149,10 @@ function box(slot: AnnouncementSlot, a: Row | undefined): Box | null {
       ? { kind: 'fixed', head: 'Closed', at: postTime(start.value), rel: 'at your show start' }
       : null;
   const at = a?.scheduled_at;
-  // A failed post is fixed in the post widget, not by a new time.
-  const canBook = !props.readOnly && a?.state !== 'failed';
-  if (at && canBook) return { kind: 'change', at: postTime(at), rel: untilText(at) };
   if (at) return { kind: 'fixed', head: 'Goes out', at: postTime(at), rel: untilText(at) };
-  return canBook ? { kind: 'book' } : null;
+  // A failed post is fixed in the post widget, not by a new time.
+  if (props.readOnly || a?.state === 'failed') return null;
+  return { kind: 'fixed', head: 'Goes out', at: 'No time yet', rel: '' };
 }
 
 interface Note {
@@ -238,37 +230,10 @@ const tiles = computed(() =>
     };
   })
 );
-
-const bookable = computed(() =>
-  booking.value ? inSlot(props.announcements, booking.value)?.scheduled_at : null
-);
-
-function openBooking(slot: AnnouncementSlot) {
-  if (slot === 'onair') return;
-  bookError.value = null;
-  booking.value = slot;
-}
-
-async function book(value: string) {
-  const slot = booking.value;
-  if (!slot) return;
-  busy.value = true;
-  bookError.value = null;
-  try {
-    await announcementsApi.book(props.show.id, slot, value);
-    booking.value = null;
-    emit('changed');
-  } catch (e) {
-    // A 409 names the taken day or the limit.
-    bookError.value = e instanceof Error ? e.message : 'Could not book the time';
-  } finally {
-    busy.value = false;
-  }
-}
 </script>
 
 <template>
-  <EpisodeCard title="Social media" short="Social" :step="1" :state="state" class="promotion">
+  <EpisodeCard title="Instagram" :state="state" class="promotion">
     <template #icon><EpisodeIcon name="instagram" /></template>
 
     <template v-if="!readOnly">
@@ -300,27 +265,7 @@ async function book(value: string) {
             >
           </li>
         </ul>
-        <button
-          v-if="t.box?.kind === 'book'"
-          type="button"
-          class="box book"
-          :disabled="busy || instagramOff"
-          @click="openBooking(t.slot)"
-        >
-          <BoardIcon name="calendar" :size="18" />Book a time
-        </button>
-        <button
-          v-else-if="t.box?.kind === 'change'"
-          type="button"
-          class="box change"
-          :disabled="busy || instagramOff"
-          @click="openBooking(t.slot)"
-        >
-          <span class="box-head">Goes out</span><span class="sep"> | </span
-          ><span class="box-at">{{ t.box.at }}</span
-          ><span class="sep"> · </span><span class="box-rel">{{ t.box.rel }}</span>
-        </button>
-        <dl v-else-if="t.box?.kind === 'fixed'" class="box fixed">
+        <dl v-if="t.box" class="box fixed">
           <div>
             <dt class="box-head">{{ t.box.head }}</dt>
             <dd>
@@ -363,21 +308,6 @@ async function book(value: string) {
       <p class="hint">Invited as collaborators on each post.</p>
       <p v-if="handlesError" class="field-error" role="alert">{{ handlesError }}</p>
     </div>
-
-    <BaseModal :open="!!booking" size="lg" @close="booking = null">
-      <div v-if="booking" class="host-page">
-        <BookTime
-          :show-id="show.id"
-          :slot="booking"
-          :show="show"
-          :picked="bookable"
-          :error="bookError"
-          :busy="busy"
-          @pick="book"
-          @cancel="booking = null"
-        />
-      </div>
-    </BaseModal>
   </EpisodeCard>
 </template>
 
@@ -545,7 +475,7 @@ async function book(value: string) {
   color: #a5a5b8;
 }
 
-/* GOES OUT: when the post goes out, large; a click books or changes it. */
+/* GOES OUT: when the post goes out, large. The composer books it. */
 .box {
   display: flex;
   flex-direction: column;
@@ -560,15 +490,6 @@ async function book(value: string) {
   color: #f2f2f7;
   font: inherit;
   text-align: left;
-}
-
-button.box {
-  cursor: pointer;
-}
-
-button.box:disabled {
-  cursor: not-allowed;
-  opacity: 0.5;
 }
 
 .box.fixed {
@@ -597,12 +518,6 @@ button.box:disabled {
   text-transform: uppercase;
 }
 
-/* Shown, not read: the flow check reads the box as "Goes out | <time>". */
-.box.change .box-head::after {
-  content: 'Change';
-  color: var(--color-primary);
-}
-
 .box-at {
   font-size: 18px;
   font-weight: 600;
@@ -611,18 +526,6 @@ button.box:disabled {
 .box-rel {
   color: #a5a5b8;
   font-size: 13px;
-}
-
-.box.book {
-  flex-direction: row;
-  align-items: center;
-  gap: 10px;
-  min-height: 56px;
-  border: 1.5px dashed var(--color-primary);
-  background: transparent;
-  color: var(--color-primary);
-  font-size: 15px;
-  font-weight: 600;
 }
 
 /* Read as one line by the flow check, shown as lines. */
