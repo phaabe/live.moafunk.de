@@ -174,7 +174,8 @@ async function mount(component: Component, role: User['role'], path = '/'): Prom
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
-      { path: '/', component },
+      // Named like the app route, so the nav shows its help button (?).
+      { path: '/', name: 'shows', component },
       { path: '/login', component },
       { path: '/dashboard', component: stub('Dashboard screen') },
       { path: '/schedule', component: stub('Schedule screen') },
