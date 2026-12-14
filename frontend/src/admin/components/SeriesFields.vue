@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { FormInput } from '@shared/components';
-import { hhmm, lengthBetween, lengthText, parseHhmm } from '../bookSlot';
+import { hhmm, lengthBetween, parseHhmm } from '../bookSlot';
 import { timeError, type SeriesDraft } from '../seriesDraft';
+import TimeSpinners from './TimeSpinners.vue';
 
 // Name and rhythm of a Show, for New Show and the Show form.
 // The rhythm (flow rev 49, 58): four repeat tiles in a 2×2 grid, a row of day
@@ -24,20 +25,10 @@ const REPEATS = [
   { value: 'weekly', label: 'Every week', every: 1 },
 ] as const;
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
-const LENGTHS: readonly [number, string][] = [
-  [30, '30 min'],
-  [60, '60 min'],
-  [90, '90 min'],
-  [120, '2 h'],
-  [180, '3 h'],
-  [240, '4 h'],
-  [480, '8 h'],
-];
 /** Picking a rhythm starts at 12:00 PM · 2 h. */
 const DEFAULT_START = 12 * 60;
 const DEFAULT_LENGTH = 120;
 const DAY = 24 * 60;
-const pad = (n: number) => String(n).padStart(2, '0');
 
 const fixedRhythm = computed(() => draft.value.repeatRule !== 'none');
 const error = computed(() => timeError(draft.value));
@@ -63,79 +54,6 @@ function pickRepeat(value: SeriesDraft['repeatRule']) {
   }
 }
 
-interface SpinPart {
-  label: string;
-  text: string;
-  now: number;
-  up: () => void;
-  down: () => void;
-  canUp?: boolean;
-  canDown?: boolean;
-}
-
-// The arrows read the live value, so fast clicks between two renders all count.
-const moveStart = (by: number) => setTime(start.value + by, length.value);
-function turnMinute(next: (minute: number) => number) {
-  const minute = start.value % 60;
-  setTime(start.value - minute + next(minute), length.value);
-}
-function stepLength(longer: boolean) {
-  const l = length.value;
-  const to = longer ? LENGTHS.find(([m]) => m > l) : [...LENGTHS].reverse().find(([m]) => m < l);
-  if (to) setTime(start.value, to[0]);
-}
-
-/** HH : MM AM/PM. The hour moves by one hour (11 AM up is 12 PM), the minutes by a quarter. */
-const startParts = computed<SpinPart[]>(() => {
-  const hour = Math.floor(start.value / 60);
-  const minute = start.value % 60;
-  const h12 = ((hour + 11) % 12) + 1;
-  const flip = () => moveStart(Math.floor(start.value / 60) < 12 ? 720 : -720);
-  return [
-    {
-      label: 'Hour',
-      text: pad(h12),
-      now: h12,
-      up: () => moveStart(60),
-      down: () => moveStart(-60),
-    },
-    {
-      label: 'Minutes',
-      text: pad(minute),
-      now: minute,
-      up: () => turnMinute((m) => ((Math.floor(m / 15) + 1) % 4) * 15),
-      down: () => turnMinute((m) => ((Math.ceil(m / 15) + 3) % 4) * 15),
-    },
-    {
-      label: 'AM or PM',
-      text: hour < 12 ? 'AM' : 'PM',
-      now: hour < 12 ? 0 : 1,
-      up: flip,
-      down: flip,
-    },
-  ];
-});
-
-const lengthPart = computed<SpinPart>(() => {
-  const l = length.value;
-  return {
-    label: 'Length',
-    text: LENGTHS.find(([m]) => m === l)?.[1] ?? lengthText(l),
-    now: l,
-    up: () => stepLength(true),
-    down: () => stepLength(false),
-    canUp: l < LENGTHS[LENGTHS.length - 1][0],
-    canDown: l > LENGTHS[0][0],
-  };
-});
-
-/** Arrow keys on a focused part, as on a native spinner. */
-function onKey(event: KeyboardEvent, part: SpinPart) {
-  if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
-  event.preventDefault();
-  if (event.key === 'ArrowUp') part.up();
-  else part.down();
-}
 </script>
 
 <template>
@@ -189,76 +107,7 @@ function onKey(event: KeyboardEvent, part: SpinPart) {
       </div>
 
       <h2 class="part-title">Time</h2>
-      <div class="when">
-        <div class="spin-field">
-          <span class="label">Start</span>
-          <div class="spinner">
-            <template v-for="(p, i) in startParts" :key="p.label">
-              <span v-if="i === 1" class="colon" aria-hidden="true">:</span>
-              <div
-                class="spin"
-                :class="{ period: i === 2 }"
-                role="spinbutton"
-                tabindex="0"
-                :aria-label="p.label"
-                :aria-valuenow="p.now"
-                :aria-valuetext="p.text"
-                @keydown="onKey($event, p)"
-              >
-                <button type="button" class="arrow" tabindex="-1" aria-hidden="true" @click="p.up">
-                  <svg viewBox="0 0 24 24"><path d="m6 15 6-6 6 6" /></svg>
-                </button>
-                <span class="value">{{ p.text }}</span>
-                <button
-                  type="button"
-                  class="arrow"
-                  tabindex="-1"
-                  aria-hidden="true"
-                  @click="p.down"
-                >
-                  <svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" /></svg>
-                </button>
-              </div>
-            </template>
-          </div>
-        </div>
-        <div class="spin-field">
-          <span class="label">Length</span>
-          <div class="spinner">
-            <div
-              class="spin length"
-              role="spinbutton"
-              tabindex="0"
-              aria-label="Length"
-              :aria-valuenow="lengthPart.now"
-              :aria-valuetext="lengthPart.text"
-              @keydown="onKey($event, lengthPart)"
-            >
-              <button
-                type="button"
-                class="arrow"
-                tabindex="-1"
-                aria-hidden="true"
-                :disabled="!lengthPart.canUp"
-                @click="lengthPart.up"
-              >
-                <svg viewBox="0 0 24 24"><path d="m6 15 6-6 6 6" /></svg>
-              </button>
-              <span class="value">{{ lengthPart.text }}</span>
-              <button
-                type="button"
-                class="arrow"
-                tabindex="-1"
-                aria-hidden="true"
-                :disabled="!lengthPart.canDown"
-                @click="lengthPart.down"
-              >
-                <svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" /></svg>
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
+      <TimeSpinners :start="start" :length="length" @change="setTime" />
     </template>
     <p v-if="error" class="field-error">{{ error }}</p>
   </div>
@@ -277,11 +126,6 @@ function onKey(event: KeyboardEvent, part: SpinPart) {
   font: 600 var(--font-size-xs) var(--font-ui);
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--color-text-muted);
-}
-
-.label {
-  font-size: var(--font-size-sm);
   color: var(--color-text-muted);
 }
 
@@ -403,84 +247,6 @@ button:disabled {
   font-size: 1.2rem;
 }
 
-/* ---------- start and length: two spinners in one row, centred, no box ---------- */
-.when {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: var(--spacing-md) 48px;
-}
-
-.spin-field {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--spacing-xs);
-}
-
-.spinner {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-}
-
-.spin {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  min-width: 2.4ch;
-  border-radius: var(--radius-sm);
-  outline: none;
-}
-
-.spin:focus-visible {
-  box-shadow: 0 0 0 2px var(--color-primary);
-}
-
-.spin.period {
-  margin-left: 8px;
-}
-
-.spin.length {
-  min-width: 7ch;
-}
-
-.value {
-  padding: 0 4px;
-  font: 700 2.4rem/1.1 var(--font-family);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.colon {
-  font: 700 2.4rem/1 var(--font-family);
-  color: var(--color-text-muted);
-}
-
-.arrow {
-  display: flex;
-  justify-content: center;
-  width: 100%;
-  padding: 2px 0;
-  border: 0;
-  background: transparent;
-  color: var(--color-text-muted);
-}
-
-.arrow:hover:not(:disabled) {
-  color: var(--color-primary);
-}
-
-.arrow svg {
-  width: 24px;
-  height: 24px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2.5;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
 .field-error {
   color: var(--color-error);
   font-size: var(--font-size-sm);
@@ -517,16 +283,6 @@ button:disabled {
   .icon svg {
     width: 22px;
     height: 22px;
-  }
-
-  /* Keeps Start and Length in one row from 375 px; narrower screens wrap. */
-  .when {
-    column-gap: 24px;
-  }
-
-  .value,
-  .colon {
-    font-size: 1.9rem;
   }
 }
 

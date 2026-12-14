@@ -630,9 +630,9 @@ async fn booked_times(
     Ok(json_of(response).await.1)
 }
 
-/// Book Slot marks taken times: dates and times only, from the day before `from`.
+/// Book Slot marks taken times with the show's name, from the day before `from`.
 #[tokio::test]
-async fn booked_times_list_dates_and_times_only() {
+async fn booked_times_list_times_and_show_names() {
     let (state, _temp, _r2) = booking_state().await;
     let host = add_user(&state, "host", "host").await;
     let (_, slug) = crate::series::insert_series(&state.db, host, "Bare", None, None)
@@ -654,7 +654,8 @@ async fn booked_times_list_dates_and_times_only() {
     .unwrap();
     let mut listed = night.clone();
     listed["take_over"] = json!(false);
-    assert_eq!(times["times"], json!([listed]));
+    listed["name"] = json!("Bare");
+    assert_eq!(times["times"], json!([listed]), "the Show's name");
     let none = booked_times(
         &state,
         headers(&state, host).await,
@@ -664,6 +665,24 @@ async fn booked_times_list_dates_and_times_only() {
     .await
     .unwrap();
     assert_eq!(none["times"], json!([]));
+
+    // A show without a Show lists its own title.
+    sqlx::query(
+        "INSERT INTO shows (title, date, start_time, end_time) VALUES ('Loose', ?, '10:00', '11:00')",
+    )
+    .bind(berlin_day(6))
+    .execute(&state.db)
+    .await
+    .unwrap();
+    let loose = booked_times(
+        &state,
+        headers(&state, host).await,
+        &berlin_day(6),
+        &berlin_day(6),
+    )
+    .await
+    .unwrap();
+    assert_eq!(loose["times"][0]["name"], "Loose");
 
     // A bad or too long range: 400. Not signed in: 401.
     for (from, to) in [
@@ -708,11 +727,7 @@ async fn a_set_is_uploaded_first_then_booked_as_prerecorded() {
         Err(AppError::BadRequest(_))
     ));
 
-    // Without a finished upload there is no pre-recorded booking.
-    assert!(matches!(
-        book(&state, host, &slug, &free[0], "prerecorded", None).await,
-        Err(AppError::BadRequest(_))
-    ));
+    // An unfinished upload cannot be booked.
     assert!(matches!(
         book(&state, host, &slug, &free[0], "prerecorded", Some(&partial)).await,
         Err(AppError::BadRequest(_))
@@ -754,6 +769,35 @@ async fn a_set_is_uploaded_first_then_booked_as_prerecorded() {
         book(&state, host, &slug, &free[1], "prerecorded", Some(&upload)).await,
         Err(AppError::BadRequest(_))
     ));
+}
+
+/// A pre-recorded episode may be booked before its set exists. The first
+/// file comes later through Replace file and confirms the set.
+#[tokio::test]
+async fn a_prerecorded_episode_is_booked_without_a_file_and_gets_it_later() {
+    let (state, _temp, _r2) = booking_state().await;
+    let host = add_user(&state, "host", "host").await;
+    let (_, slug) = series(&state, host).await;
+    let free = slots(&state, host, &slug).await.unwrap();
+
+    let booked = book(&state, host, &slug, &free[0], "prerecorded", None)
+        .await
+        .unwrap();
+    assert_eq!(booked["mode"], "prerecorded");
+    assert_eq!(booked["prerecorded_filename"], Value::Null);
+    let id = booked["id"].as_i64().unwrap();
+    let row = episode(&state, id).await.unwrap();
+    assert_eq!(row.stream_mode.as_deref(), Some("prerecorded"));
+    assert_eq!(row.prerecorded_key, None);
+    assert_eq!(row.prerecorded_filename, None);
+    assert_eq!(row.prerecorded_confirmed_at, None);
+
+    let set = upload_set(&state, host, &slug, "set.wav").await;
+    replace_file(&state, host, id, &set).await.unwrap();
+    let uploaded = episode(&state, id).await.unwrap();
+    assert!(uploaded.prerecorded_key.is_some());
+    assert_eq!(uploaded.prerecorded_filename.as_deref(), Some("set.wav"));
+    assert!(uploaded.prerecorded_confirmed_at.is_some());
 }
 
 #[tokio::test]
@@ -1389,4 +1433,218 @@ async fn a_host_moves_an_episode_only_before_it_starts() {
     update(&state, admin, started, json!({ "date": "2099-01-11" }))
         .await
         .unwrap();
+}
+
+// ── Proposals ───────────────────────────────────────────────────────────────
+
+async fn proposals(state: &Arc<AppState>, user: i64, slug: &str) -> Result<Vec<Value>> {
+    let response = booking::api_series_proposals(
+        State(state.clone()),
+        Path(slug.to_string()),
+        headers(state, user).await,
+    )
+    .await?;
+    Ok(json_of(response).await.1["proposals"]
+        .as_array()
+        .unwrap()
+        .clone())
+}
+
+/// A taken rhythm date moves to the nearest free start that day. On a tie
+/// (3 h earlier or 3 h later) the later start wins.
+#[tokio::test]
+async fn proposals_move_a_taken_rhythm_date() {
+    let (state, _temp, _r2) = booking_state().await;
+    let host = add_user(&state, "host", "host").await;
+    let bob = add_user(&state, "bob", "host").await;
+    let (_, slug) = series(&state, host).await;
+    let free = slots(&state, host, &slug).await.unwrap();
+    let first = free[0]["date"].as_str().unwrap();
+    sqlx::query(
+        "INSERT INTO shows (title, date, start_time, end_time) VALUES ('Other', ?, '11:00', '15:00')",
+    )
+    .bind(first)
+    .execute(&state.db)
+    .await
+    .unwrap();
+
+    let list = proposals(&state, host, &slug).await.unwrap();
+    assert_eq!(
+        list[0],
+        json!({"date": first, "start_time": "15:00", "end_time": "17:00",
+               "tag": "12:00 taken", "picked": true})
+    );
+    assert_eq!(list.len(), 3, "no history yet: rhythm dates only");
+    for (proposal, slot) in list[1..].iter().zip(&free[1..]) {
+        assert_eq!(proposal["date"], slot["date"]);
+        assert_eq!(proposal["start_time"], "12:00");
+        assert_eq!(
+            (&proposal["tag"], &proposal["picked"]),
+            (&json!("Rhythm"), &json!(false))
+        );
+    }
+    assert!(matches!(
+        proposals(&state, bob, &slug).await,
+        Err(AppError::Forbidden(_))
+    ));
+}
+
+/// Three past episodes at one weekday and hour: that time is "Your usual"
+/// and picked. A fresh install without history and rhythm proposes nothing.
+#[tokio::test]
+async fn proposals_without_a_rhythm_follow_the_history() {
+    let (state, _temp, _r2) = booking_state().await;
+    let host = add_user(&state, "host", "host").await;
+    let (series_id, slug) = crate::series::insert_series(&state.db, host, "Bare", None, None)
+        .await
+        .unwrap();
+    assert!(proposals(&state, host, &slug).await.unwrap().is_empty());
+
+    for weeks in [1, 2, 3] {
+        sqlx::query(
+            "INSERT INTO shows (title, date, start_time, end_time, template_id) \
+             VALUES ('Bare', ?, '20:00', '22:00', ?)",
+        )
+        .bind(berlin_day(3 - 7 * weeks))
+        .bind(series_id)
+        .execute(&state.db)
+        .await
+        .unwrap();
+    }
+    let list = proposals(&state, host, &slug).await.unwrap();
+    let dates: Vec<String> = [3, 10, 17].map(berlin_day).to_vec();
+    assert_eq!(
+        list.iter()
+            .map(|p| p["date"].as_str().unwrap().to_string())
+            .collect::<Vec<_>>(),
+        dates
+    );
+    for (i, proposal) in list.iter().enumerate() {
+        assert_eq!(
+            (&proposal["start_time"], &proposal["end_time"]),
+            (&json!("20:00"), &json!("22:00"))
+        );
+        assert_eq!(proposal["tag"], "Your usual");
+        assert_eq!(proposal["picked"], i == 0);
+    }
+}
+
+/// 2026-12-14 (a Monday) plus `days`, at `time`, in Berlin wall-clock time.
+fn at(days: i64, time: &str) -> chrono::NaiveDateTime {
+    chrono::NaiveDate::from_ymd_opt(2026, 12, 14)
+        .unwrap()
+        .and_time(crate::series::parse_hhmm(time).unwrap())
+        + chrono::Duration::days(days)
+}
+
+fn input(now: chrono::NaiveDateTime) -> booking::ProposalInput {
+    booking::ProposalInput {
+        now: crate::series::berlin_to_utc(now).unwrap(),
+        rhythm: Vec::new(),
+        own: Vec::new(),
+        global: Vec::new(),
+        taken: Vec::new(),
+    }
+}
+
+fn row(p: &booking::Proposal) -> (&str, &str, &str, &str, bool) {
+    (
+        p.date.as_str(),
+        p.start_time.as_str(),
+        p.end_time.as_str(),
+        p.tag.as_str(),
+        p.picked,
+    )
+}
+
+/// Rhythm dates first: a taken one moves (tie: later), a day with no free
+/// start is left out, one history slot goes on another date. The earliest
+/// rhythm date is picked, also when the history slot comes before it.
+#[test]
+fn proposals_with_a_rhythm_add_one_history_slot() {
+    let mut data = input(at(0, "10:00"));
+    data.rhythm = [6, 13, 20]
+        .iter()
+        .map(|&d| (at(d, "12:00"), at(d, "14:00")))
+        .collect();
+    data.taken = vec![
+        (at(6, "11:00"), at(6, "15:00")),
+        (at(13, "00:00"), at(14, "00:00")),
+    ];
+    // Wednesdays 18:00 are busy across Moafunk.
+    data.global = vec![at(-5, "18:00"), at(-12, "18:00"), at(-19, "18:00")];
+
+    let list = booking::proposals(&data);
+    let rows: Vec<_> = list.iter().map(row).collect();
+    assert_eq!(
+        rows,
+        vec![
+            ("2026-12-16", "18:00", "20:00", "Often on air", false),
+            ("2026-12-20", "15:00", "17:00", "12:00 taken", true),
+            ("2027-01-03", "12:00", "14:00", "Rhythm", false),
+        ]
+    );
+}
+
+/// "Your usual" is picked even when a busy Moafunk slot scores higher.
+#[test]
+fn your_usual_is_picked_over_a_higher_score() {
+    let mut data = input(at(0, "10:00"));
+    // Own: Sundays 19:00, newest first.
+    data.own = [-1, -8, -15]
+        .iter()
+        .map(|&d| (at(d, "19:00"), at(d, "21:00")))
+        .collect();
+    data.global = data.own.iter().map(|w| w.0).collect();
+    // Tuesdays 20:00 hold most of Moafunk's history.
+    data.global
+        .extend((1..=27).map(|i| at(1 - 7 * (i % 4 + 1), "20:00")));
+
+    let list = booking::proposals(&data);
+    assert_eq!(list.len(), 3);
+    let usual = list
+        .iter()
+        .find(|p| p.tag == "Your usual")
+        .expect("own slot");
+    assert_eq!(
+        (usual.date.as_str(), usual.start_time.as_str()),
+        ("2026-12-20", "19:00")
+    );
+    assert!(usual.picked);
+    assert_eq!(list.iter().filter(|p| p.picked).count(), 1);
+    assert_eq!(
+        list[0].date, "2026-12-15",
+        "Tuesday 20:00 comes first by date"
+    );
+}
+
+/// Three history slots on three different dates, each free and ahead of now.
+#[test]
+fn history_slots_spread_over_free_days_ahead() {
+    // Friday 21:30: today's 20:00 has started already.
+    let mut data = input(at(4, "21:30"));
+    for weeks in 1..=5 {
+        data.global.push(at(4 - 7 * weeks, "20:00"));
+    }
+    for weeks in 1..=4 {
+        data.global.push(at(4 - 7 * weeks, "21:00"));
+    }
+    // The next Friday 20:00 is booked.
+    data.taken = vec![(at(11, "19:00"), at(11, "21:00"))];
+
+    let list = booking::proposals(&data);
+    let rows: Vec<_> = list.iter().map(row).collect();
+    assert_eq!(
+        rows,
+        vec![
+            ("2026-12-25", "21:00", "23:00", "Often on air", true),
+            ("2027-01-01", "20:00", "22:00", "Often on air", false),
+            ("2027-01-08", "20:00", "22:00", "Often on air", false),
+        ]
+    );
+}
+
+#[test]
+fn no_history_and_no_rhythm_propose_nothing() {
+    assert!(booking::proposals(&input(at(0, "10:00"))).is_empty());
 }

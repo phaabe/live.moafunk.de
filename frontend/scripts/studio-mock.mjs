@@ -78,6 +78,7 @@ function idleShow() {
     date: start.slice(0, 10),
     start_time: start.slice(11, 16),
     end_time: end.slice(11, 16),
+    name: 'Idle Show',
     take_over: true,
   };
 }
@@ -246,6 +247,21 @@ const routes = {
       .filter((d) => new Date(`${d}T12:00:00Z`).getUTCDay() === 0)
       .map((date) => ({ date, start_time: '12:00', end_time: '14:00' })),
   }),
+  // Book Slot's proposals as the flow writes them: the next Sundays, the second
+  // one moved off a taken 12:00, and one "Often on air" time.
+  'GET /api/series/brunchtime/proposals': () => {
+    const sundays = berlinDays(22).filter((d) => new Date(`${d}T12:00:00Z`).getUTCDay() === 0);
+    return {
+      proposals: [
+        { date: berlinDays(3)[2], start_time: '19:00', end_time: '21:00', tag: 'Often on air', picked: false },
+        { date: sundays[0], start_time: '12:00', end_time: '14:00', tag: 'Rhythm', picked: true },
+        { date: sundays[1], start_time: '15:00', end_time: '17:00', tag: '12:00 taken', picked: false },
+        { date: sundays[2], start_time: '12:00', end_time: '14:00', tag: 'Rhythm', picked: false },
+      ].sort((x, y) => x.date.localeCompare(y.date)),
+    };
+  },
+  // No rhythm and no history: no proposals, only Now and More days.
+  'GET /api/series/night/proposals': () => ({ proposals: [] }),
   'GET /api/series/night': () => ({
     id: 2,
     slug: 'night',
@@ -258,7 +274,13 @@ const routes = {
   }),
   'GET /api/booked-times': () => ({
     times: [
-      { date: berlinDays(2)[1], start_time: '21:00', end_time: '23:00' },
+      { date: berlinDays(2)[1], start_time: '21:00', end_time: '23:00', name: 'Night Shift' },
+      {
+        date: berlinDays(22).filter((d) => new Date(`${d}T12:00:00Z`).getUTCDay() === 0)[1],
+        start_time: '12:00',
+        end_time: '14:00',
+        name: 'Morning Mix',
+      },
       // MOCK_IDLE_SHOW=1: booked 30 min ago, never on air, so Book Slot may book over it.
       ...(process.env.MOCK_IDLE_SHOW ? [idleShow()] : []),
     ],

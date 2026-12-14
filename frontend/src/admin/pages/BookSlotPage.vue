@@ -2,50 +2,56 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { BaseButton } from '@shared/components';
-import { seriesApi, type BookedTime, type Series, type UploadedSet } from '../api';
+import {
+  seriesApi,
+  type BookedTime,
+  type Series,
+  type SlotProposal,
+  type UploadedSet,
+} from '../api';
 import { episodeDay, setLength } from '../episodeRow';
 import { currentReplaceTarget, type ReplaceTarget } from '../replaceFile';
 import { initials, rhythmText } from '../components/show-page/showPage';
+import BookMonth from '../components/BookMonth.vue';
+import TimeSpinners from '../components/TimeSpinners.vue';
 import {
   addDays,
   berlinNow,
   bookedWindows,
-  DAYS_LONG,
-  DAYS_SHORT,
+  clash,
   dayNumber,
   DAY_MINUTES,
   hhmm,
-  LENGTHS,
   lengthBetween,
-  lengthText,
-  MAX_LENGTH,
-  MIN_LENGTH,
   nextFullHour,
   parseHhmm,
   problemOf,
   takeOverOf,
-  taken,
   windowOf,
 } from '../bookSlot';
 
-// Flow screens `book-slot` (/shows/<slug>/book), `book-now` (the Now card)
-// and `upload` (?mode=prerecorded: the same page with Pre-recorded picked),
-// flow rev 41, #1118. Pre-recorded is upload-first: picking and Book episode
-// wait for the finished upload.
+// Flow screens (rev 60): `book-slot` (the Proposals view), `book-calendar`
+// (the Calendar view), `book-now` (the Now card) and `upload` (Upload your set
+// or Replace file: ?mode=prerecorded with the booked episode in the history
+// state). Pre-recorded books without the set; the host uploads it later.
 
 const route = useRoute();
 const router = useRouter();
 
 const slug = computed(() => String(route.params.slug));
-const isUpload = computed(() => route.query.mode === 'prerecorded');
-const live = computed(() => !isUpload.value);
 
 const series = ref<Series | null>(null);
-/** "Replace file": the booked episode keeps its day and time, only the file changes. */
+/** Upload your set: the booked episode keeps its day and time, only the file changes. */
 const replacing = ref<ReplaceTarget | null>(null);
+const proposals = ref<SlotProposal[]>([]);
 const booked = ref<BookedTime[]>([]);
 const error = ref<string | null>(null);
 const booking = ref(false);
+const fileInput = ref<HTMLInputElement | null>(null);
+const dragging = ref(false);
+const uploading = ref(false);
+const progress = ref(0);
+const uploaded = ref<UploadedSet | null>(null);
 
 /** Berlin wall clock; the Now card and "is it over" follow it. */
 const clock = ref(berlinNow());
@@ -57,32 +63,18 @@ onUnmounted(() => clearInterval(tick));
 const today = computed(() => clock.value.date);
 const nowAt = computed(() => dayNumber(today.value) * DAY_MINUTES + clock.value.minute);
 
+const view = ref<'proposals' | 'calendar'>('proposals');
+/** No default: Book waits until the host picks one. */
+const mode = ref<'live' | 'prerecorded' | null>(null);
 /** The pick: a day and a start minute, or Now; and a length in minutes. */
 const pickedNow = ref(false);
 const date = ref(clock.value.date);
 const start = ref(0);
 const length = ref(120);
-const moreDays = ref(false);
-const editing = ref(false);
 
-const fileInput = ref<HTMLInputElement | null>(null);
-const dragging = ref(false);
-const uploading = ref(false);
-const progress = ref(0);
-const uploaded = ref<UploadedSet | null>(null);
-
-const isNow = computed(() => live.value && pickedNow.value);
-const waitingForFile = computed(() => isUpload.value && !uploaded.value);
-/** Pickers are off while the set uploads first, and for Replace file. */
-const locked = computed(() => waitingForFile.value || !!replacing.value);
-
-const startDate = computed(() => (isNow.value ? today.value : date.value));
-const startMinute = computed(() => (isNow.value ? clock.value.minute : start.value));
+const startDate = computed(() => (pickedNow.value ? today.value : date.value));
+const startMinute = computed(() => (pickedNow.value ? clock.value.minute : start.value));
 const span = computed(() => windowOf(startDate.value, startMinute.value, length.value));
-const endDate = computed(() =>
-  addDays(startDate.value, Math.floor((startMinute.value + length.value) / DAY_MINUTES))
-);
-const crosses = computed(() => endDate.value !== startDate.value);
 const takenWindows = computed(() => bookedWindows(booked.value.filter((b) => !b.take_over)));
 /** Idle shows (booked, not on air for 10 min) don't block: Book asks first. */
 const idleWindows = computed(() => bookedWindows(booked.value.filter((b) => b.take_over)));
@@ -90,7 +82,7 @@ const idleWindows = computed(() => bookedWindows(booked.value.filter((b) => b.ta
 const problem = computed(() =>
   replacing.value
     ? null
-    : problemOf(span.value, nowAt.value, isNow.value, takenWindows.value, episodeDay)
+    : problemOf(span.value, nowAt.value, pickedNow.value, takenWindows.value, episodeDay)
 );
 const takeOver = computed(() =>
   replacing.value || problem.value ? null : takeOverOf(span.value, idleWindows.value)
@@ -103,162 +95,168 @@ watch(
     if (!on) confirming.value = false;
   }
 );
-const canBook = computed(
-  () => !booking.value && !uploading.value && !waitingForFile.value && !problem.value
+// A new pick drops the server's last "no".
+watch([date, start, length, pickedNow, mode], () => (error.value = null));
+const canBook = computed(() => !booking.value && !!mode.value && !problem.value);
+const bookText = computed(() =>
+  pickedNow.value ? 'Start show now' : `Book ${episodeDay(date.value)} · ${hhmm(start.value)}`
 );
 
-// ─── Pickers ────────────────────────────────────────────────────────────────
+// ─── Proposals ──────────────────────────────────────────────────────────────
 
-const days = computed(() =>
-  Array.from({ length: moreDays.value ? DAYS_LONG : DAYS_SHORT }, (_, i) => {
-    const d = addDays(today.value, i);
-    const at = new Date(`${d}T12:00:00Z`);
-    return {
-      date: d,
-      top: i === 0 ? 'Today' : i === 1 ? 'Tmrw' : episodeDay(d).slice(0, 2),
-      num: String(at.getUTCDate()),
-      month: at.toLocaleDateString('en-GB', { month: 'short', timeZone: 'UTC' }),
-      label: i === 0 ? `Today · ${episodeDay(d)}` : episodeDay(d),
-      on: !isNow.value && date.value === d,
-      busy: booked.value.some((b) => b.date === d),
-    };
-  })
-);
-
-/** A minute of the picked day that is over or inside another show. */
-function blocked(minute: number): boolean {
-  if (date.value === today.value && minute <= clock.value.minute) return true;
-  return taken(takenWindows.value, dayNumber(date.value) * DAY_MINUTES + minute);
+function slotOf(p: SlotProposal): { start: number; length: number } {
+  const s = parseHhmm(p.start_time) ?? 0;
+  return { start: s, length: lengthBetween(s, parseHhmm(p.end_time) ?? s) };
 }
-const QUARTERS = [0, 15, 30, 45];
 
-const hours = computed(() =>
-  Array.from({ length: 24 }, (_, h) => {
-    const free = QUARTERS.map((m) => h * 60 + m).filter((t) => !blocked(t));
-    const over = date.value === today.value && h * 60 + 45 <= clock.value.minute;
+const cards = computed(() =>
+  proposals.value.map((p) => {
+    const slot = slotOf(p);
+    const at = new Date(`${p.date}T12:00:00Z`);
+    const time = `${p.start_time}–${p.end_time}`;
     return {
-      h,
-      label: String(h).padStart(2, '0'),
-      on: Math.floor(start.value / 60) === h,
-      free,
-      // Crossed out: another show has the whole hour.
-      taken: !over && !free.length,
+      p,
+      key: `${p.date} ${p.start_time}`,
+      weekday: episodeDay(p.date).slice(0, 2),
+      num: at.getUTCDate(),
+      month: at.toLocaleDateString('en-GB', { month: 'short', timeZone: 'UTC' }),
+      time,
+      label: `${episodeDay(p.date)} · ${time} · ${p.tag}`,
+      on:
+        !pickedNow.value &&
+        date.value === p.date &&
+        start.value === slot.start &&
+        length.value === slot.length,
     };
   })
 );
-const minutes = computed(() =>
-  QUARTERS.map((m) => ({
-    m,
-    label: `:${String(m).padStart(2, '0')}`,
-    on: start.value % 60 === m,
-    disabled: locked.value || blocked(Math.floor(start.value / 60) * 60 + m),
-  }))
-);
+const proposedDates = computed(() => proposals.value.map((p) => p.date));
+const busyDates = computed(() => booked.value.map((b) => b.date));
 
 function pickNow() {
   pickedNow.value = true;
+  mode.value = 'live';
 }
+function pickProposal(p: SlotProposal) {
+  pickedNow.value = false;
+  date.value = p.date;
+  ({ start: start.value, length: length.value } = slotOf(p));
+}
+function chooseMode(m: 'live' | 'prerecorded') {
+  mode.value = m;
+  // Now is for Live only.
+  if (m === 'prerecorded') pickedNow.value = false;
+}
+function openView(v: 'proposals' | 'calendar') {
+  view.value = v;
+  if (v === 'calendar') pickedNow.value = false;
+}
+
+// ─── Calendar ───────────────────────────────────────────────────────────────
+
+/** A proposed day takes its proposal's time; another day keeps the time, and
+ * today with a start that is over moves to the next full hour. */
 function pickDay(d: string) {
+  const p = proposals.value.find((x) => x.date === d);
+  if (p) return pickProposal(p);
   pickedNow.value = false;
   date.value = d;
-  // Today: a start that is over moves to the next full hour.
   if (d === today.value && start.value <= clock.value.minute) {
     const next = nextFullHour(clock.value);
     date.value = next.date;
     start.value = next.minute;
   }
 }
-function pickHour(h: (typeof hours.value)[number]) {
-  const minute = start.value % 60;
-  start.value = blocked(h.h * 60 + minute) ? h.free[0] : h.h * 60 + minute;
-}
-function pickMinute(m: number) {
-  start.value = Math.floor(start.value / 60) * 60 + m;
-}
-function step(by: number) {
-  length.value = Math.min(MAX_LENGTH, Math.max(MIN_LENGTH, length.value + by));
-}
-
-// ─── Overview ───────────────────────────────────────────────────────────────
-
-const startText = computed(
-  () => `${isNow.value ? 'Now · ' : ''}${episodeDay(startDate.value)} · ${hhmm(startMinute.value)}`
-);
-const endText = computed(
-  () => `${episodeDay(endDate.value)} · ${hhmm(startMinute.value + length.value)}`
-);
-/** Where 00:00 falls on the time bar, in percent. */
-const midnight = computed(() => ((DAY_MINUTES - startMinute.value) / length.value) * 100);
-const rhythmLine = computed(() =>
-  series.value?.rhythm ? rhythmText(series.value) : 'No fixed rhythm · pick any free time'
-);
-
-/** Edit manually: typed date, start and end. An end before the start is the next day. */
-function typeDate(event: Event) {
-  const value = (event.target as HTMLInputElement).value;
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return;
-  if (isNow.value) start.value = clock.value.minute;
+function setTime(s: number, l: number) {
   pickedNow.value = false;
-  date.value = value;
+  start.value = s;
+  length.value = l;
 }
-function typeStart(event: Event) {
-  const minute = parseHhmm((event.target as HTMLInputElement).value);
-  if (minute === null) return;
-  if (isNow.value) date.value = today.value;
-  pickedNow.value = false;
-  start.value = minute;
-}
-function typeEnd(event: Event) {
-  const minute = parseHhmm((event.target as HTMLInputElement).value);
-  if (minute !== null) length.value = lengthBetween(startMinute.value, minute);
-}
+
+/** The picked day's shows by start time, with the pick itself. */
+const dayRows = computed(() => {
+  const from = dayNumber(date.value) * DAY_MINUTES;
+  const to = from + DAY_MINUTES;
+  const others = booked.value.flatMap((b) => {
+    const [w] = bookedWindows([b]);
+    if (!w || w[0] >= to || (w[1] <= from && w[0] < from)) return [];
+    const note = w[0] < from ? 'Started the day before' : w[1] > to ? 'Ends the next day' : '';
+    return [
+      {
+        at: w[0],
+        time: b.end_time ? `${b.start_time}–${b.end_time}` : b.start_time,
+        meta: [b.name ?? 'Another show', note].filter(Boolean).join(' · '),
+        mine: false,
+        bad: false,
+      },
+    ];
+  });
+  const bad = !!clash(bookedWindows(booked.value), span.value);
+  const pick = {
+    at: span.value[0],
+    time: `${hhmm(start.value)}–${hhmm(start.value + length.value)}`,
+    meta: `${series.value?.name ?? ''} · ${bad ? 'Overlaps another show' : 'your pick'}`,
+    mine: true,
+    bad,
+  };
+  return { others: others.length, rows: [...others, pick].sort((a, b) => a.at - b.at) };
+});
 
 // ─── Load ───────────────────────────────────────────────────────────────────
 
-async function loadBooked() {
-  // Two weeks of day cards; a show on the last day may pass midnight.
-  booked.value = (await seriesApi.bookedTimes(today.value, addDays(today.value, DAYS_LONG))).times;
+/** Months ("YYYY-MM") whose booked times are loaded. */
+const loadedMonths = new Set<string>();
+
+/** Booked times of one month (and the day before it: a show may pass midnight). */
+async function loadMonth(first: string, last: string, again = false) {
+  const month = first.slice(0, 7);
+  if (loadedMonths.has(month) && !again) return;
+  const before = addDays(first, -1);
+  const inRange = (b: BookedTime) => b.date >= before && b.date <= last;
+  const times = (await seriesApi.bookedTimes(first, last)).times.filter(inRange);
+  booked.value = [...booked.value.filter((b) => !inRange(b)), ...times];
+  loadedMonths.add(month);
+}
+function monthOf(d: string): [string, string] {
+  const first = `${d.slice(0, 7)}-01`;
+  const next = new Date(Date.UTC(Number(d.slice(0, 4)), Number(d.slice(5, 7)), 1));
+  return [first, addDays(next.toISOString().slice(0, 10), -1)];
+}
+function onMonth(first: string, last: string) {
+  loadMonth(first, last).catch((e) => {
+    error.value = e instanceof Error ? e.message : 'Could not load the booked times';
+  });
 }
 
-/** The first pick: a Replace file episode, else the free date from the Show
- * page (?date=), else the next free rhythm date, else today; a rhythm Show
- * starts at its rhythm time and length, one without at the next full hour, 2 h. */
-async function preset(found: Series) {
-  const target = replacing.value;
-  if (target) {
-    date.value = target.date;
-    start.value = parseHhmm(target.start_time) ?? 0;
-    length.value = lengthBetween(start.value, parseHhmm(target.end_time) ?? start.value);
-  } else {
-    await presetPick(found);
-  }
-  moreDays.value = dayNumber(date.value) - dayNumber(today.value) >= DAYS_SHORT;
-}
-
-async function presetPick(found: Series) {
+/** The first pick: a free date from the Show page (?date=) opens Calendar on
+ * it; else the proposal the server picked; else the next full hour. A rhythm
+ * Show starts at its rhythm time and length, one without lasts 2 h. */
+function preset(found: Series) {
   const q = route.query.date;
   const asked = typeof q === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(q) ? q : null;
   const next = nextFullHour(clock.value);
-  const rhythm = found.rhythm;
-  const rStart = rhythm ? parseHhmm(rhythm.start_time) : null;
-  const rEnd = rhythm ? parseHhmm(rhythm.end_time) : null;
-  if (rStart !== null && rEnd !== null) {
-    const firstFree = asked ? null : (await seriesApi.slots(found.slug)).slots[0]?.date;
-    date.value = asked ?? firstFree ?? next.date;
-    start.value = rStart;
-    length.value = lengthBetween(rStart, rEnd);
-  } else {
-    date.value = asked ?? next.date;
-    start.value = next.minute;
-    length.value = 120;
+  const rStart = found.rhythm ? parseHhmm(found.rhythm.start_time) : null;
+  const rEnd = found.rhythm ? parseHhmm(found.rhythm.end_time) : null;
+  const rhythm = rStart !== null && rEnd !== null;
+  date.value = next.date;
+  start.value = rhythm ? rStart : next.minute;
+  length.value = rhythm ? lengthBetween(rStart, rEnd) : 120;
+  if (asked) {
+    view.value = 'calendar';
+    pickDay(asked);
+    return;
   }
+  const p = proposals.value.find((x) => x.picked) ?? proposals.value[0];
+  if (p) pickProposal(p);
+  else if (rhythm) start.value = next.minute;
 }
 
 async function load() {
   error.value = null;
   uploaded.value = null;
   pickedNow.value = false;
-  editing.value = false;
+  confirming.value = false;
+  view.value = 'proposals';
   try {
     const found = await seriesApi.get(slug.value);
     // Another host's Show is read-only: its page, not Book Slot.
@@ -266,8 +264,17 @@ async function load() {
       await router.replace(found ? `/shows/${found.slug}` : '/shows');
       return;
     }
-    replacing.value = isUpload.value ? currentReplaceTarget(router) : null;
-    await Promise.all([loadBooked(), preset(found)]);
+    const prerecorded = route.query.mode === 'prerecorded';
+    replacing.value = prerecorded ? currentReplaceTarget(router) : null;
+    mode.value = prerecorded ? 'prerecorded' : null;
+    if (!replacing.value) {
+      proposals.value = (await seriesApi.proposals(found.slug)).proposals;
+      preset(found);
+      const months = new Set(
+        [today.value, date.value, ...proposedDates.value].map((d) => d.slice(0, 7))
+      );
+      await Promise.all([...months].map((m) => loadMonth(...monthOf(`${m}-01`))));
+    }
     // Shown once the first pick is set.
     series.value = found;
   } catch (e) {
@@ -275,23 +282,14 @@ async function load() {
   }
 }
 
-watch(slug, load, { immediate: true });
-// Live ↔ Pre-recorded keeps the pick; Replace file brings its own episode.
-watch(isUpload, (upload) => {
-  uploaded.value = null;
-  replacing.value = upload ? currentReplaceTarget(router) : null;
-  if (replacing.value && series.value) void preset(series.value);
-});
+// Replace file opens the same path with ?mode=prerecorded.
+watch(() => route.fullPath, load, { immediate: true });
 
-function chooseMode(prerecorded: boolean) {
-  if (prerecorded === isUpload.value) return;
-  const query = { ...route.query };
-  if (prerecorded) query.mode = 'prerecorded';
-  else delete query.mode;
-  router.push({ path: `/shows/${slug.value}/book`, query });
-}
+const rhythmLine = computed(() =>
+  series.value?.rhythm ? rhythmText(series.value) : 'No fixed rhythm · pick any free time'
+);
 
-// ─── Upload ─────────────────────────────────────────────────────────────────
+// ─── Upload your set ────────────────────────────────────────────────────────
 
 async function uploadFile(file: File | undefined) {
   if (!file) return;
@@ -319,10 +317,25 @@ function onDrop(event: DragEvent) {
   uploadFile(event.dataTransfer?.files?.[0]);
 }
 
+async function saveFile() {
+  const target = replacing.value;
+  if (!target || !uploaded.value || booking.value) return;
+  booking.value = true;
+  error.value = null;
+  try {
+    await seriesApi.replaceFile(target.id, uploaded.value.upload_id);
+    await router.push(`/shows/${target.id}`);
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : 'Could not save the file';
+  } finally {
+    booking.value = false;
+  }
+}
+
 // ─── Book ───────────────────────────────────────────────────────────────────
 
 async function book() {
-  if (!canBook.value) return;
+  if (!canBook.value || !mode.value) return;
   if (takeOver.value && !confirming.value) {
     confirming.value = true;
     return;
@@ -330,30 +343,25 @@ async function book() {
   booking.value = true;
   error.value = null;
   try {
-    if (replacing.value && uploaded.value) {
-      await seriesApi.replaceFile(replacing.value.id, uploaded.value.upload_id);
-      await router.push(`/shows/${replacing.value.id}`);
-      return;
-    }
     // Now books the current minute; the server takes a start a few minutes back.
-    const at = isNow.value ? berlinNow() : { date: date.value, minute: start.value };
+    const at = pickedNow.value ? berlinNow() : { date: date.value, minute: start.value };
     const episode = await seriesApi.book(slug.value, {
       date: at.date,
       start_time: hhmm(at.minute),
       end_time: hhmm(at.minute + length.value),
-      mode: isUpload.value ? 'prerecorded' : 'live',
-      upload_id: uploaded.value?.upload_id,
+      mode: mode.value,
       ...(takeOver.value ? { take_over: true } : {}),
     });
     await router.push(
-      isNow.value
+      pickedNow.value
         ? { path: `/shows/${episode.id}`, state: { episodeSocial: episode.id } }
         : `/shows/${episode.id}`
     );
   } catch (e) {
     // Usually another show took the time meanwhile: say why, mark it as taken.
-    error.value = e instanceof Error ? e.message : 'Could not book the episode';
-    await loadBooked().catch(() => undefined);
+    const reason = e instanceof Error ? e.message : 'Could not book the episode';
+    await loadMonth(...monthOf(startDate.value), true).catch(() => undefined);
+    error.value = reason;
   } finally {
     booking.value = false;
     confirming.value = false;
@@ -379,261 +387,151 @@ async function book() {
         <span v-else class="cover-initials" aria-hidden="true">{{ initials(series.name) }}</span>
       </div>
       <div class="head-text">
-        <p class="pill eyebrow">Book an episode</p>
+        <p class="pill eyebrow">{{ replacing ? 'Upload your set' : 'Book an episode' }}</p>
         <h1 class="page-title">{{ series.name }}</h1>
-        <p class="rhythm">{{ rhythmLine }}</p>
+        <p v-if="replacing" class="rhythm">
+          {{ episodeDay(replacing.date) }} · {{ replacing.start_time }}–{{ replacing.end_time }} ·
+          Pre-recorded
+        </p>
+        <p v-else class="rhythm">{{ rhythmLine }}</p>
       </div>
     </header>
 
-    <div class="book-grid">
-      <section class="board-card pickers" aria-label="Pick a time">
-        <div class="modes" role="group" aria-label="Mode">
+    <section v-if="replacing" class="board-card upload" aria-label="Upload your set">
+      <div
+        class="drop-zone"
+        :class="{ dragging }"
+        role="button"
+        tabindex="0"
+        @click="fileInput?.click()"
+        @keydown.enter.prevent="fileInput?.click()"
+        @keydown.space.prevent="fileInput?.click()"
+        @dragover.prevent="dragging = true"
+        @dragleave="dragging = false"
+        @drop.prevent="onDrop"
+      >
+        <span>Drop your set here · MP3 or WAV</span>
+        <progress v-if="uploading" :value="progress" max="100"></progress>
+      </div>
+      <input
+        ref="fileInput"
+        type="file"
+        accept=".mp3,.wav,audio/mpeg,audio/wav"
+        class="file-input"
+        @change="onPick"
+      />
+      <p v-if="uploaded" class="pill ok">
+        {{ uploaded.filename }} · {{ setLength(uploaded.duration) }} · uploaded
+      </p>
+      <p v-if="error" class="status bad" role="alert">{{ error }}</p>
+      <BaseButton
+        class="save-button"
+        :disabled="!uploaded || uploading"
+        :loading="booking"
+        @click="saveFile"
+        >Save file</BaseButton
+      >
+    </section>
+
+    <section v-else class="board-card when" aria-labelledby="when-title">
+      <div class="when-head">
+        <h2 id="when-title" class="part-title">When</h2>
+        <div class="switch" role="group" aria-label="View">
           <button
             type="button"
-            class="mode live"
-            :class="{ on: live }"
-            aria-label="Live"
-            aria-describedby="mode-live-hint"
-            :aria-pressed="live"
-            :disabled="!!replacing"
-            @click="chooseMode(false)"
+            :class="{ on: view === 'proposals' }"
+            :aria-pressed="view === 'proposals'"
+            @click="openView('proposals')"
           >
-            <svg class="mode-icon" width="26" height="26" viewBox="0 0 24 24" aria-hidden="true">
-              <circle cx="12" cy="12" r="2" />
-              <path
-                d="M16.2 7.8a6 6 0 0 1 0 8.4M7.8 16.2a6 6 0 0 1 0-8.4M19.1 4.9a10 10 0 0 1 0 14.2M4.9 19.1a10 10 0 0 1 0-14.2"
-              />
-            </svg>
-            <span><b>Live</b><small id="mode-live-hint">You stream from the Studio</small></span>
+            Proposals
           </button>
           <button
             type="button"
-            class="mode pre"
-            :class="{ on: !live }"
-            aria-label="Pre-recorded"
-            aria-describedby="mode-pre-hint"
-            :aria-pressed="!live"
-            :disabled="!!replacing"
-            @click="chooseMode(true)"
+            :class="{ on: view === 'calendar' }"
+            :aria-pressed="view === 'calendar'"
+            @click="openView('calendar')"
           >
-            <svg class="mode-icon" width="26" height="26" viewBox="0 0 24 24" aria-hidden="true">
-              <rect x="2" y="6" width="20" height="13" rx="2" />
-              <circle cx="8" cy="12.5" r="2" />
-              <circle cx="16" cy="12.5" r="2" />
-              <path d="M8 14.5h8" />
-            </svg>
-            <span><b>Pre-recorded</b><small id="mode-pre-hint">Upload your set first</small></span>
+            Calendar
           </button>
         </div>
+      </div>
 
-        <template v-if="isUpload">
-          <div
-            class="drop-zone"
-            :class="{ dragging }"
-            role="button"
-            tabindex="0"
-            @click="fileInput?.click()"
-            @keydown.enter.prevent="fileInput?.click()"
-            @dragover.prevent="dragging = true"
-            @dragleave="dragging = false"
-            @drop.prevent="onDrop"
+      <div v-if="view === 'proposals'" class="cards">
+        <button
+          type="button"
+          class="slot now"
+          :class="{ on: pickedNow }"
+          :aria-label="`Now · ${hhmm(clock.minute)}`"
+          :aria-pressed="pickedNow"
+          :disabled="mode === 'prerecorded'"
+          @click="pickNow"
+        >
+          <b class="now-word">Now</b>
+          <span class="now-time"
+            ><span class="dot" aria-hidden="true"></span>{{ hhmm(clock.minute) }}</span
           >
-            <span>Drop your set here · MP3 or WAV</span>
-            <progress v-if="uploading" :value="progress" max="100"></progress>
-          </div>
-          <input
-            ref="fileInput"
-            type="file"
-            accept=".mp3,.wav,audio/mpeg,audio/wav"
-            class="file-input"
-            @change="onPick"
-          />
-          <p v-if="uploaded" class="uploaded">
-            {{ uploaded.filename }} · {{ setLength(uploaded.duration) }} · uploaded
-          </p>
-        </template>
+          <span>Today</span>
+          <span class="time">until {{ hhmm(clock.minute + length) }}</span>
+          <span class="slot-tag">Live</span>
+        </button>
+        <span class="sep" aria-hidden="true"></span>
+        <button
+          v-for="c in cards"
+          :key="c.key"
+          type="button"
+          class="slot"
+          :class="{ on: c.on }"
+          :aria-label="c.label"
+          :aria-pressed="c.on"
+          @click="pickProposal(c.p)"
+        >
+          <span>{{ c.weekday }}</span>
+          <b class="num">{{ c.num }}</b>
+          <span class="month">{{ c.month }}</span>
+          <span class="time">{{ c.time }}</span>
+          <span class="slot-tag">{{ c.p.tag }}</span>
+        </button>
+        <button type="button" class="slot more" @click="openView('calendar')">
+          <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="3" y="5" width="18" height="16" rx="2" />
+            <path d="M3 10h18M8 3v4M16 3v4" />
+          </svg>
+          More days
+        </button>
+      </div>
 
-        <section class="part">
-          <h2 class="part-title">Day</h2>
-          <div class="days">
-            <button
-              v-if="live"
-              type="button"
-              class="day now"
-              :class="{ on: isNow }"
-              :aria-label="`Now · ${hhmm(clock.minute)}`"
-              :aria-pressed="isNow"
-              :disabled="locked"
-              @click="pickNow"
+      <div v-else class="calendar">
+        <BookMonth
+          class="month-grid"
+          :picked="date"
+          :today="today"
+          :proposed="proposedDates"
+          :busy="busyDates"
+          @pick="pickDay"
+          @month="onMonth"
+        />
+        <TimeSpinners stacked :start="start" :length="length" @change="setTime" />
+        <section class="day-list" aria-labelledby="day-title">
+          <h2 id="day-title" class="part-title">Shows on {{ episodeDay(date) }}</h2>
+          <ul class="day-rows">
+            <li
+              v-for="r in dayRows.rows"
+              :key="`${r.at} ${r.mine}`"
+              :class="{ mine: r.mine, bad: r.bad }"
             >
-              <span>Now</span>
-              <span class="dot" aria-hidden="true"></span>
-              <span class="mono">{{ hhmm(clock.minute) }}</span>
-            </button>
-            <button
-              v-for="d in days"
-              :key="d.date"
-              type="button"
-              class="day"
-              :class="{ on: d.on, busy: d.busy }"
-              :aria-label="d.label"
-              :aria-describedby="d.busy ? 'day-busy-hint' : undefined"
-              :aria-pressed="d.on"
-              :disabled="locked"
-              @click="pickDay(d.date)"
-            >
-              <span>{{ d.top }}</span>
-              <b>{{ d.num }}</b>
-              <span class="month">{{ d.month }}</span>
-            </button>
-            <button type="button" class="day more" :disabled="locked" @click="moreDays = !moreDays">
-              <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
-                <rect x="3" y="5" width="18" height="16" rx="2" />
-                <path d="M3 10h18M8 3v4M16 3v4" />
-              </svg>
-              {{ moreDays ? 'Fewer days' : 'More days' }}
-            </button>
-          </div>
-          <span id="day-busy-hint" class="sr-only">Another show is booked that day.</span>
+              <span class="row-time">{{ r.time }}</span>
+              <span class="row-name">{{ r.meta }}</span>
+            </li>
+          </ul>
+          <p v-if="!dayRows.others" class="hint">No other shows on this day.</p>
         </section>
+      </div>
 
-        <p v-if="isNow" class="notice now-line">
-          <span class="dot" aria-hidden="true"></span>Starts right away at {{ hhmm(clock.minute) }}.
-        </p>
-        <section v-else class="part">
-          <h2 class="part-title">Start · {{ episodeDay(date || today) }}</h2>
-          <div class="hours">
-            <button
-              v-for="h in hours"
-              :key="h.h"
-              type="button"
-              class="hour"
-              :class="{ on: h.on, taken: h.taken }"
-              :aria-pressed="h.on"
-              :disabled="locked || !h.free.length"
-              @click="pickHour(h)"
-            >
-              {{ h.label }}
-            </button>
-          </div>
-          <div class="minutes">
-            <span class="hint">Minutes</span>
-            <div class="seg" role="group" aria-label="Minutes">
-              <button
-                v-for="m in minutes"
-                :key="m.m"
-                type="button"
-                :class="{ on: m.on }"
-                :aria-pressed="m.on"
-                :disabled="m.disabled"
-                @click="pickMinute(m.m)"
-              >
-                {{ m.label }}
-              </button>
-            </div>
-          </div>
-        </section>
+      <div class="bottom-bar">
+        <p v-if="problem || error" class="status bad" role="alert">{{ problem ?? error }}</p>
+        <p v-else-if="!mode" class="status">Pick Live or Pre-recorded.</p>
+        <p v-else class="status"></p>
 
-        <section class="part">
-          <h2 class="part-title">Length</h2>
-          <div class="lengths">
-            <button
-              v-for="l in LENGTHS"
-              :key="l"
-              type="button"
-              class="chip"
-              :class="{ on: length === l }"
-              :aria-pressed="length === l"
-              :disabled="locked"
-              @click="length = l"
-            >
-              {{ lengthText(l) }}
-            </button>
-            <span class="gap" aria-hidden="true"></span>
-            <button type="button" class="chip step" :disabled="locked" @click="step(-15)">
-              −15 min
-            </button>
-            <button type="button" class="chip step" :disabled="locked" @click="step(15)">
-              +15 min
-            </button>
-          </div>
-        </section>
-      </section>
-
-      <aside class="board-card overview" aria-label="Overview">
-        <div class="overview-head">
-          <h2 class="part-title">Overview</h2>
-          <button
-            type="button"
-            class="edit-button"
-            :class="{ on: editing }"
-            :aria-pressed="editing"
-            :disabled="locked"
-            @click="editing = !editing"
-          >
-            {{ editing ? 'Done' : 'Edit manually' }}
-          </button>
-        </div>
-        <p class="pill mode-pill" :class="live ? 'live' : 'pre'">
-          {{ live ? 'Live' : 'Pre-recorded' }} · {{ series.name }}
-        </p>
-
-        <div v-if="editing" class="manual">
-          <label class="field">
-            <span class="field-name">Date</span>
-            <input type="date" class="input" :min="today" :value="startDate" @change="typeDate" />
-          </label>
-          <div class="manual-times">
-            <label class="field">
-              <span class="field-name">Start</span>
-              <input type="time" class="input" :value="hhmm(startMinute)" @change="typeStart" />
-            </label>
-            <label class="field">
-              <span class="field-name">End</span>
-              <input
-                type="time"
-                class="input"
-                :value="hhmm(startMinute + length)"
-                @change="typeEnd"
-              />
-            </label>
-          </div>
-          <p class="hint">An end before the start means the next day.</p>
-        </div>
-        <dl v-else class="rows">
-          <div>
-            <dt>Start</dt>
-            <dd>{{ startText }}</dd>
-          </div>
-          <div>
-            <dt>End</dt>
-            <dd>
-              {{ endText
-              }}<template v-if="crosses"
-                ><span class="sr-only"> · </span><span class="badge">+1 day</span></template
-              >
-            </dd>
-          </div>
-          <div>
-            <dt>Length</dt>
-            <dd>{{ lengthText(length) }}</dd>
-          </div>
-        </dl>
-
-        <div class="bar-wrap" aria-hidden="true">
-          <div class="bar" :class="{ bad: !!problem }">
-            <span v-if="crosses" class="midnight" :style="{ left: `${midnight}%` }"
-              ><span class="midnight-label">00:00</span></span
-            >
-          </div>
-          <div class="bar-ends">
-            <span>{{ hhmm(startMinute) }}</span>
-            <span>{{ hhmm(startMinute + length) }}</span>
-          </div>
-        </div>
-
-        <p v-if="problem" class="field-error" role="alert">{{ problem }}</p>
-        <p v-if="error" class="field-error" role="alert">{{ error }}</p>
         <div v-if="confirming && takeOver" class="take-over">
           <p class="take-over-question" role="alert">{{ takeOver }}</p>
           <div class="take-over-actions">
@@ -645,24 +543,55 @@ async function book() {
             >
           </div>
         </div>
-        <BaseButton
-          v-else
-          class="book-button"
-          :disabled="!canBook"
-          :loading="booking"
-          @click="book"
-          >{{ isNow ? 'Start show now' : 'Book episode' }}</BaseButton
-        >
-      </aside>
-    </div>
+        <template v-else>
+          <div class="modes" role="radiogroup" aria-label="Mode">
+            <label class="mode" :class="{ on: mode === 'live' }">
+              <input
+                type="radio"
+                name="book-mode"
+                value="live"
+                :checked="mode === 'live'"
+                @change="chooseMode('live')"
+              />
+              <svg class="mode-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="12" cy="12" r="2" />
+                <path
+                  d="M16.2 7.8a6 6 0 0 1 0 8.4M7.8 16.2a6 6 0 0 1 0-8.4M19.1 4.9a10 10 0 0 1 0 14.2M4.9 19.1a10 10 0 0 1 0-14.2"
+                />
+              </svg>
+              Live
+            </label>
+            <label class="mode" :class="{ on: mode === 'prerecorded' }">
+              <input
+                type="radio"
+                name="book-mode"
+                value="prerecorded"
+                :checked="mode === 'prerecorded'"
+                @change="chooseMode('prerecorded')"
+              />
+              <svg class="mode-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="2" y="6" width="20" height="13" rx="2" />
+                <circle cx="8" cy="12.5" r="2" />
+                <circle cx="16" cy="12.5" r="2" />
+                <path d="M8 14.5h8" />
+              </svg>
+              Pre-recorded
+            </label>
+          </div>
+          <BaseButton class="book-button" :disabled="!canBook" :loading="booking" @click="book">{{
+            bookText
+          }}</BaseButton>
+        </template>
+      </div>
+    </section>
   </div>
-  <p v-else-if="error" class="field-error" role="alert">{{ error }}</p>
+  <p v-else-if="error" class="status bad" role="alert">{{ error }}</p>
 </template>
 
 <style scoped>
 .book-page {
   --live: #ff5a5a;
-  --pre: #7ea2ff;
+  --pick: #7ea2ff;
   max-width: 1120px;
   display: flex;
   flex-direction: column;
@@ -727,40 +656,12 @@ async function book() {
   color: var(--color-text-muted);
 }
 
-.book-grid {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--spacing-lg);
-  align-items: flex-start;
-}
-
-.pickers {
-  flex: 999 1 520px;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-xl);
-}
-
-.overview {
-  flex: 1 1 300px;
-  max-width: 420px;
-  position: sticky;
-  top: var(--spacing-lg);
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-md);
-}
-
-.pickers,
-.overview {
+.when,
+.upload {
   padding: var(--spacing-lg);
-}
-
-.part {
   display: flex;
   flex-direction: column;
-  gap: var(--spacing-sm);
+  gap: var(--spacing-lg);
 }
 
 .part-title {
@@ -779,113 +680,57 @@ button:disabled {
   cursor: not-allowed;
 }
 
-/* Mode: Live red, Pre-recorded blue. */
-.modes {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--spacing-sm);
-}
-
-.mode {
-  flex: 1 1 220px;
+/* When + the view switch on its right. */
+.when-head {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: var(--spacing-md);
-  min-height: 64px;
-  padding: var(--spacing-sm) var(--spacing-md);
+}
+
+.switch {
+  display: inline-flex;
+  gap: 4px;
+  padding: 4px;
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-md);
   background: var(--color-surface-alt);
+}
+
+.switch button {
+  min-height: 40px;
+  padding: 0 var(--spacing-md);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
   color: var(--color-text-muted);
-  text-align: left;
+  font-weight: 600;
   cursor: pointer;
 }
 
-.mode b {
-  display: block;
-  color: var(--color-text);
-  font-size: var(--font-size-md);
+.switch button.on {
+  background: rgb(255 236 68 / 14%);
+  color: var(--color-primary);
 }
 
-.mode small {
-  display: block;
-  font-size: var(--font-size-xs);
-}
-
-.mode-icon {
-  flex: none;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2;
-  stroke-linecap: round;
-}
-
-.mode.live.on {
-  border-color: var(--live);
-  background: rgb(255 90 90 / 14%);
-  box-shadow: inset 0 0 0 1px var(--live);
-  color: #ffd0d0;
-}
-
-.mode.live.on .mode-icon {
-  color: var(--live);
-}
-
-.mode.pre.on {
-  border-color: var(--pre);
-  background: rgb(126 162 255 / 14%);
-  box-shadow: inset 0 0 0 1px var(--pre);
-  color: #d6e1ff;
-}
-
-.mode.pre.on .mode-icon {
-  color: var(--pre);
-}
-
-.drop-zone {
-  border: 1.5px dashed var(--pre);
-  border-radius: var(--radius-lg);
-  background: rgb(126 162 255 / 5%);
-  padding: var(--spacing-lg);
+/* Proposals: one centred row that scrolls sideways on a phone. */
+.cards {
   display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--spacing-sm);
-  cursor: pointer;
-  color: var(--color-text-muted);
-  text-align: center;
-}
-
-.drop-zone.dragging {
-  background: rgb(126 162 255 / 14%);
-}
-
-.file-input {
-  display: none;
-}
-
-.uploaded {
-  margin: 0;
-  color: var(--color-success);
-}
-
-/* Day cards scroll sideways on a phone. */
-.days {
-  display: flex;
+  justify-content: safe center;
+  align-items: stretch;
   gap: var(--spacing-sm);
   overflow-x: auto;
   padding-bottom: var(--spacing-xs);
 }
 
-.day {
-  flex: 0 0 78px;
-  min-height: 96px;
+.slot {
+  flex: 0 0 132px;
+  min-height: 152px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 2px;
-  position: relative;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
   background: var(--color-surface-alt);
@@ -894,33 +739,34 @@ button:disabled {
   cursor: pointer;
 }
 
-.day b {
-  font: 700 1.6rem/1.1 var(--font-family);
+.slot .num {
+  font: 700 2rem/1.1 var(--font-family);
 }
 
-.day .month {
+.slot .month {
   opacity: 0.7;
 }
 
-.day.busy::after {
-  content: '';
-  position: absolute;
-  top: 8px;
-  right: 8px;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--color-text-muted);
+.slot .time {
+  margin-top: var(--spacing-xs);
+  font: 600 var(--font-size-sm) var(--font-family);
 }
 
-.day.now {
-  border-color: rgb(255 90 90 / 55%);
-  background: rgb(255 90 90 / 8%);
-  color: #ffc2c2;
-  font-weight: 700;
+.slot .slot-tag {
+  color: var(--color-text-muted);
 }
 
-.day.more {
+.slot.on {
+  border-color: var(--color-primary);
+  background: rgb(255 236 68 / 10%);
+  color: var(--color-primary);
+}
+
+.slot.on .slot-tag {
+  color: inherit;
+}
+
+.slot.more {
   border-style: dashed;
   color: var(--color-text-muted);
   fill: none;
@@ -928,26 +774,51 @@ button:disabled {
   stroke-width: 2;
 }
 
-.day.on,
-.chip.on,
-.hour.on {
-  border-color: var(--color-primary);
-  background: rgb(255 236 68 / 10%);
-  color: var(--color-primary);
+/* Now: soft red, set apart by a gap and a thin line. */
+.slot.now {
+  border-color: rgb(255 90 90 / 55%);
+  background: rgb(255 90 90 / 8%);
+  color: #ffc2c2;
 }
 
-.day:disabled,
-.chip:disabled,
-.hour:disabled,
-.seg button:disabled {
+.slot.now .slot-tag {
+  color: var(--live);
+  font-weight: 700;
+}
+
+.slot.now.on {
+  border-color: var(--live);
+  background: rgb(255 90 90 / 18%);
+  box-shadow: inset 0 0 0 1px var(--live);
+  color: #ffd6d6;
+}
+
+.slot.now:disabled {
   opacity: 0.35;
+}
+
+.now-word {
+  font: 700 1.4rem/1.1 var(--font-family);
+}
+
+.now-time {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font: 700 var(--font-size-md) var(--font-family);
+}
+
+.sep {
+  flex: none;
+  width: 1px;
+  margin: 0 calc(18px - var(--spacing-sm));
+  background: var(--color-border);
 }
 
 .dot {
   display: inline-block;
   width: 10px;
   height: 10px;
-  margin: 6px 0;
   border-radius: 50%;
   background: var(--live);
   animation: pulse 1.4s infinite;
@@ -968,46 +839,70 @@ button:disabled {
   }
 }
 
-.now-line {
+/* Calendar: month grid, then the spinners, then a line and the day's shows. */
+.calendar {
   display: flex;
-  align-items: center;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--spacing-xl);
+}
+
+.month-grid {
+  flex: 0 1 420px;
+  min-width: 280px;
+}
+
+.day-list {
+  flex: 1 1 220px;
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
   gap: var(--spacing-sm);
+  padding-left: var(--spacing-xl);
+  border-left: 1px solid var(--color-border);
+}
+
+.day-rows {
   margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-sm);
+}
+
+.day-rows li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
   padding: var(--spacing-sm) var(--spacing-md);
-  border: 1px solid rgb(255 90 90 / 35%);
-  border-radius: var(--radius-lg);
-  background: rgb(255 90 90 / 8%);
-}
-
-.now-line .dot {
-  margin: 0;
-}
-
-.hours {
-  display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: var(--spacing-sm);
-}
-
-.hour {
-  min-height: 48px;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
   background: var(--color-surface-alt);
-  color: var(--color-text);
-  font: 700 1.05rem var(--font-family);
-  cursor: pointer;
 }
 
-.hour.taken {
-  text-decoration: line-through;
+.day-rows li.mine {
+  border: 1px dashed var(--color-primary);
+  background: rgb(255 236 68 / 6%);
 }
 
-.minutes {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--spacing-md);
+.day-rows li.bad {
+  border-color: #ff8a8a;
+  background: rgb(255 90 90 / 8%);
+  color: #ff8a8a;
+}
+
+.row-time {
+  font: 700 var(--font-size-md) var(--font-family);
+}
+
+.row-name {
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
+.day-rows li.bad .row-name {
+  color: inherit;
 }
 
 .hint {
@@ -1016,223 +911,87 @@ button:disabled {
   color: var(--color-text-muted);
 }
 
-.seg {
-  display: inline-flex;
-  gap: 4px;
-  padding: 4px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  background: var(--color-surface-alt);
-}
-
-.seg button {
-  min-height: 44px;
-  padding: 0 var(--spacing-md);
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--color-text-muted);
-  font: 700 1rem var(--font-family);
-  cursor: pointer;
-}
-
-.seg button.on {
-  background: rgb(255 236 68 / 14%);
-  color: var(--color-primary);
-}
-
-.lengths {
+/* Bottom bar: status, Live and Pre-recorded, Book. */
+.bottom-bar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--spacing-sm);
-}
-
-.chip {
-  min-height: 48px;
-  min-width: 64px;
-  padding: 0 var(--spacing-md);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  background: var(--color-surface-alt);
-  color: var(--color-text);
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.gap {
-  width: var(--spacing-sm);
-}
-
-.overview-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--spacing-sm);
-}
-
-.edit-button {
-  min-height: 40px;
-  padding: 0 var(--spacing-sm);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--color-text-muted);
-  font-size: var(--font-size-xs);
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.edit-button.on {
-  border-color: var(--color-primary);
-  color: var(--color-primary);
-}
-
-.mode-pill {
-  margin: 0;
-  padding: var(--spacing-xs) var(--spacing-sm);
-  border-radius: var(--radius-md);
-  font: 700 var(--font-size-sm) var(--font-family);
-}
-
-.mode-pill.live {
-  border: 1px solid rgb(255 90 90 / 45%);
-  background: rgb(255 90 90 / 10%);
-  color: #ff8a8a;
-}
-
-.mode-pill.pre {
-  border: 1px solid rgb(126 162 255 / 45%);
-  background: rgb(126 162 255 / 10%);
-  color: #9fbaff;
-}
-
-.rows {
-  margin: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-sm);
-}
-
-.rows > div {
-  display: grid;
-  grid-template-columns: 72px minmax(0, 1fr);
-  align-items: baseline;
   gap: var(--spacing-md);
+  padding-top: var(--spacing-lg);
+  border-top: 1px solid var(--color-border);
 }
 
-.rows dt {
-  font-size: var(--font-size-xs);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--color-text-muted);
-}
-
-.rows dd {
+.status {
+  flex: 1 1 200px;
   margin: 0;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--spacing-xs) var(--spacing-sm);
-  font: 700 var(--font-size-md) var(--font-family);
-}
-
-.badge {
-  padding: 2px 8px;
-  border: 1px solid rgb(255 236 68 / 45%);
-  border-radius: 999px;
-  background: rgb(255 236 68 / 12%);
-  color: var(--color-primary);
-  font: 700 var(--font-size-xs) var(--font-ui);
-}
-
-.manual {
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-sm);
-}
-
-.manual-times {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--spacing-sm);
-}
-
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-xs);
-}
-
-.field-name {
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-sm);
   color: var(--color-text-muted);
 }
 
-.input {
-  min-height: 44px;
-  padding: 0 var(--spacing-sm);
-  border: 1px solid var(--color-border-light);
+.status.bad {
+  color: var(--color-error);
+}
+
+.modes {
+  display: flex;
+  gap: var(--spacing-sm);
+}
+
+.mode {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+  height: 52px;
+  padding: 0 var(--spacing-md);
+  border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
   background: var(--color-surface-alt);
   color: var(--color-text);
-  font: 600 1rem var(--font-family);
-  color-scheme: dark;
+  font: 600 var(--font-size-md) var(--font-ui);
+  cursor: pointer;
 }
 
-.bar-wrap {
-  padding-top: 18px;
-}
-
-.bar {
-  position: relative;
-  height: 14px;
-  border-radius: 7px;
-  background: var(--color-primary);
-}
-
-.bar.bad {
-  background: #ff8a8a;
-}
-
-.midnight {
+.mode input {
   position: absolute;
-  top: -4px;
-  bottom: -4px;
-  width: 3px;
-  margin-left: -1px;
-  border-radius: 2px;
-  background: #000;
-}
-
-.midnight-label {
-  position: absolute;
-  bottom: calc(100% + 4px);
-  left: 50%;
-  transform: translateX(-50%);
-  font: 11px var(--font-family);
-  color: var(--color-text);
-}
-
-.bar-ends {
-  display: flex;
-  justify-content: space-between;
-  margin-top: var(--spacing-xs);
-  font: 11px var(--font-family);
-  color: var(--color-text-muted);
-}
-
-.field-error {
+  inset: 0;
   margin: 0;
-  color: var(--color-error);
-  font-size: var(--font-size-sm);
+  opacity: 0;
+  cursor: pointer;
+}
+
+.mode:has(input:focus-visible) {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.mode-icon {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+.mode.on {
+  border-color: var(--pick);
+  background: rgb(126 162 255 / 14%);
+  box-shadow: inset 0 0 0 1px var(--pick);
+  color: #d6e1ff;
+}
+
+.mode.on .mode-icon {
+  color: var(--pick);
 }
 
 .book-button {
-  width: 100%;
+  min-height: 52px;
 }
 
 .take-over {
+  flex: 1 1 360px;
   display: grid;
   gap: var(--spacing-sm);
 }
@@ -1251,30 +1010,57 @@ button:disabled {
   flex: 1;
 }
 
-.mono {
-  font-family: var(--font-family);
+/* Upload your set. */
+.drop-zone {
+  border: 1.5px dashed var(--pick);
+  border-radius: var(--radius-lg);
+  background: rgb(126 162 255 / 5%);
+  padding: var(--spacing-xl) var(--spacing-lg);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--spacing-sm);
+  cursor: pointer;
+  color: var(--color-text-muted);
+  text-align: center;
 }
 
-.sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
-  border: 0;
+.drop-zone.dragging {
+  background: rgb(126 162 255 / 14%);
+}
+
+.file-input {
+  display: none;
+}
+
+.pill.ok {
+  margin: 0;
+  color: var(--color-success);
+}
+
+.save-button {
+  align-self: flex-end;
+  min-height: 52px;
 }
 
 @media (max-width: 640px) {
-  .hours {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+  .cards {
+    justify-content: flex-start;
   }
 
-  .overview {
-    position: static;
-    max-width: none;
+  .day-list {
+    padding-left: 0;
+    border-left: 0;
+  }
+
+  .modes,
+  .book-button {
+    flex: 1 1 100%;
+  }
+
+  .mode {
+    flex: 1;
+    justify-content: center;
   }
 }
 </style>

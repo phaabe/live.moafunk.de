@@ -9,11 +9,6 @@ export const DAY_MINUTES = 1440;
 /** The shortest and the longest show (the backend checks the same). */
 export const MIN_LENGTH = 15;
 export const MAX_LENGTH = 12 * 60;
-/** The Length chips, in minutes. */
-export const LENGTHS = [30, 60, 90, 120, 180, 240];
-/** Day cards: 7, or 14 after More days. */
-export const DAYS_SHORT = 7;
-export const DAYS_LONG = 14;
 
 const pad = (n: number) => String(n).padStart(2, '0');
 
