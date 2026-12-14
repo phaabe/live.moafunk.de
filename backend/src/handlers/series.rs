@@ -232,7 +232,9 @@ impl CreateSeriesForm {
             .as_deref()
             .and_then(RepeatRule::parse)
             .ok_or_else(|| {
-                AppError::BadRequest("Repeats must be 'weekly', 'biweekly' or 'none'".to_string())
+                AppError::BadRequest(
+                    "Repeats must be 'weekly', 'biweekly', 'fourweekly' or 'none'".to_string(),
+                )
             })?;
         let weekday = self
             .weekday
@@ -256,7 +258,7 @@ impl CreateSeriesForm {
 }
 
 /// POST /api/series — multipart: `name`, `description`, `repeat_rule`
-/// (`weekly` | `biweekly` | `none`), `weekday` (1-7, Monday first),
+/// (`weekly` | `biweekly` | `fourweekly` | `none`), `weekday` (1-7, Monday first),
 /// `start_time`, `end_time` ("HH:MM"), and an optional `cover` image file.
 /// With `none` (No fixed rhythm) the day and times are not needed: each
 /// episode is booked on a free date and time.

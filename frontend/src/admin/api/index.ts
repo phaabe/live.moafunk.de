@@ -1125,7 +1125,7 @@ export const showTemplatesApi = {
 };
 
 // Show series: a host's "Show" in the flow, with dated episodes.
-export type RepeatRule = 'weekly' | 'biweekly';
+export type RepeatRule = 'weekly' | 'biweekly' | 'fourweekly';
 
 export interface SeriesRhythm {
   repeat_rule: RepeatRule;

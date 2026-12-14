@@ -40,6 +40,7 @@ const error = computed(() => timeError(draft.value));
       <select v-model="draft.repeatRule" class="input">
         <option value="weekly">Every week</option>
         <option value="biweekly">Every 2 weeks</option>
+        <option value="fourweekly">Every 4 weeks</option>
         <option value="none">No fixed rhythm</option>
       </select>
     </label>
