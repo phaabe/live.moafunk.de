@@ -419,12 +419,12 @@ describe('showFacts', () => {
     expect(showFacts(BRUNCHTIME, BRUNCH_31)).toEqual([
       { label: 'Next episode', value: 'So 04.01. · 12:00–14:00', tone: 'accent' },
       { label: 'Rhythm', value: 'Every week · Sundays · 12:00–14:00' },
-      { label: 'Instagram', value: '@brunchtime, @lena.brunch' },
+      { label: 'Hosts', value: 'lena, jonas', hosts: BRUNCHTIME.hosts },
     ]);
     expect(showFacts(UNHEARD, null)).toEqual([
       { label: 'Next episode', value: 'None booked', tone: 'muted' },
       { label: 'Rhythm', value: 'No fixed rhythm' },
-      { label: 'Instagram', value: 'Not set', tone: 'muted' },
+      { label: 'Hosts', value: 'None', tone: 'muted' },
     ]);
   });
 
