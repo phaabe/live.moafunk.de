@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { BaseButton } from '@shared/components';
 import { seriesApi, type Series, type SeriesHost, type UpcomingEpisode } from '../../api';
+import { useMissingFields } from '../../composables/useMissingFields';
 import { draftOf, draftValid, toNewSeries, type SeriesDraft } from '../../seriesDraft';
 import { getBerlinNowISO } from '../../showTime';
 import { useAuthStore } from '../../stores/auth';
@@ -62,6 +63,12 @@ const facts = computed(() => showFacts(props.show, props.next));
 const soon = computed(() => coverCountdown(props.next, today));
 const coverSize = computed(() => (props.compact ? 120 : 180));
 const canSave = computed(() => draftValid(draft.value));
+// A click on the grey Save marks what is missing.
+const card = ref<HTMLElement | null>(null);
+const missing = useMissingFields(card);
+const nameError = computed(() =>
+  missing.marked.value && !draft.value.name.trim() ? 'Add a name' : undefined
+);
 
 /** What Save would send, so an edit that ends where it started is no change. */
 const sent = (d: SeriesDraft) => JSON.stringify(toNewSeries(d, null));
@@ -79,12 +86,14 @@ watch(
     draft.value = draftOf(props.show);
     cover.value = null;
     error.value = null;
+    missing.marked.value = false;
   },
   { immediate: true }
 );
 
 async function save() {
-  if (!canSave.value || saving.value) return;
+  if (saving.value) return;
+  if (!canSave.value) return missing.mark();
   saving.value = true;
   error.value = null;
   try {
@@ -118,6 +127,7 @@ async function deleteShow() {
 
 <template>
   <section
+    ref="card"
     :class="['board-card', 'my-show-card', { editing, compact }]"
     :aria-label="editing ? `${show.name}, editing` : show.name"
   >
@@ -127,7 +137,7 @@ async function deleteShow() {
         <BaseButton variant="secondary" :disabled="saving" @click="emit('cancel')"
           >Cancel</BaseButton
         >
-        <BaseButton :disabled="!canSave" :loading="saving" @click="save">Save</BaseButton>
+        <BaseButton :aria-disabled="!canSave" :loading="saving" @click="save">Save</BaseButton>
       </div>
       <div class="top">
         <div class="cover-edit">
@@ -137,7 +147,7 @@ async function deleteShow() {
           >
         </div>
         <div class="text about">
-          <SeriesFields v-model="draft" part="about" />
+          <SeriesFields v-model="draft" part="about" :name-error="nameError" />
           <HostsField
             :target="{ slug: show.slug }"
             :hosts="show.hosts ?? []"

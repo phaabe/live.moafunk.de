@@ -251,7 +251,24 @@ describe('Book Slot · Proposals', () => {
     expect(modeInput('prerecorded').checked).toBe(false);
     expect(status()).toBe('Pick Live or Pre-recorded.');
     expect(bookButton().textContent?.trim()).toBe('Book So 01.11. · 12:00');
-    expect(bookButton().disabled).toBe(true);
+    expect(bookButton().getAttribute('aria-disabled')).toBe('true');
+  });
+
+  it('marks Live / Pre-recorded on a click of the grey Book', async () => {
+    await mount('/shows/brunchtime/book');
+    expect(root.querySelector('.modes.has-error')).toBeNull();
+
+    bookButton().click();
+    await settle();
+    expect(root.querySelector('.modes.has-error')).not.toBeNull();
+    expect(root.querySelector('.status.bad[role="alert"]')?.textContent?.trim()).toBe(
+      'Pick Live or Pre-recorded.'
+    );
+    expect(bookBody()).toBeUndefined();
+
+    await chooseMode('live');
+    expect(root.querySelector('.modes.has-error')).toBeNull();
+    expect(root.querySelector('[role="alert"]')).toBeNull();
   });
 
   it('books the picked proposal Live and opens the episode', async () => {
@@ -260,7 +277,7 @@ describe('Book Slot · Proposals', () => {
     expect(bookButton().textContent?.trim()).toBe('Book Mi 28.10. · 19:00');
     await chooseMode('live');
     expect(status()).toBe('');
-    expect(bookButton().disabled).toBe(false);
+    expect(bookButton().getAttribute('aria-disabled')).toBe('false');
 
     bookButton().click();
     await settle();
@@ -460,12 +477,12 @@ describe('Book Slot · Calendar', () => {
     expect(status()).toBe(
       'Another show has Mi 04.11. 11:00–13:00. Pick another time or make it shorter.'
     );
-    expect(bookButton().disabled).toBe(true);
+    expect(bookButton().getAttribute('aria-disabled')).toBe('true');
 
     await spin('Hour', 'ArrowUp');
     expect(dayRows().at(-1)).toBe('13:00–15:00 | Brunchtime · your pick');
     expect(root.querySelector('[role="alert"]')).toBeNull();
-    expect(bookButton().disabled).toBe(false);
+    expect(bookButton().getAttribute('aria-disabled')).toBe('false');
     expect(root.textContent).not.toContain('No other shows on this day.');
   });
 

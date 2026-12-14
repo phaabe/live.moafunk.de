@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router';
 import { BaseButton } from '@shared/components';
 import { hostsApi, seriesApi, type SeriesHost } from '../api';
 import { useFlash } from '../composables/useFlash';
+import { useMissingFields } from '../composables/useMissingFields';
 import CoverDrop from '../components/CoverDrop.vue';
 import HostsField from '../components/HostsField.vue';
 import SeriesFields from '../components/SeriesFields.vue';
@@ -31,8 +32,19 @@ const hosts = ref<SeriesHost[]>(
 // No Show without a cover: the button waits for one.
 const canSubmit = computed(() => draftValid(draft.value) && cover.value !== null && !saving.value);
 
+// A click on the grey button marks what is missing; a mark goes once it is filled in.
+const page = ref<HTMLElement | null>(null);
+const missing = useMissingFields(page);
+const coverError = computed(() =>
+  missing.marked.value && !cover.value ? 'Add a cover image' : undefined
+);
+const nameError = computed(() =>
+  missing.marked.value && !draft.value.name.trim() ? 'Add a name' : undefined
+);
+
 async function createShow() {
-  if (!canSubmit.value) return;
+  if (saving.value) return;
+  if (!canSubmit.value) return missing.mark();
   saving.value = true;
   error.value = null;
   try {
@@ -54,15 +66,15 @@ async function createShow() {
 </script>
 
 <template>
-  <div class="new-show-page">
+  <div ref="page" class="new-show-page">
     <router-link to="/shows" class="back-link">&lt; My Show</router-link>
     <h1 class="page-title">New Show</h1>
     <p class="intro">A show is your series. You book its episodes after this.</p>
 
     <section class="board-card">
       <div class="board-card-body">
-        <CoverDrop v-model="cover" />
-        <SeriesFields v-model="draft" part="about" />
+        <CoverDrop v-model="cover" :error="coverError" />
+        <SeriesFields v-model="draft" part="about" :name-error="nameError" />
         <HostsField :hosts="hosts" manage @changed="hosts = $event" />
         <SeriesFields v-model="draft" part="rhythm" />
         <p class="notice tip">
@@ -71,7 +83,7 @@ async function createShow() {
         </p>
         <p v-if="error" class="field-error" role="alert">{{ error }}</p>
 
-        <BaseButton :disabled="!canSubmit" :loading="saving" @click="createShow">
+        <BaseButton :aria-disabled="!canSubmit" :loading="saving" @click="createShow">
           Pick first date
         </BaseButton>
       </div>

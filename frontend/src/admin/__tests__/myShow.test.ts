@@ -394,11 +394,23 @@ describe('My Show card in edit mode', () => {
     expect(told).toEqual([]);
   });
 
-  it('cannot save an empty name', async () => {
+  it('cannot save an empty name; a click on the grey Save marks Name', async () => {
     await mountEditing();
-    expect(button('Save').disabled).toBe(false);
+    expect(button('Save').getAttribute('aria-disabled')).toBe('false');
     await type(field(card('Brunchtime'), 'Name'), ' ');
-    expect(button('Save').disabled).toBe(true);
+    expect(button('Save').getAttribute('aria-disabled')).toBe('true');
+    expect(root.textContent).not.toContain('Add a name');
+
+    button('Save').click();
+    await nextTick();
+    expect(root.querySelector('.form-input.has-error [role="alert"]')?.textContent).toBe(
+      'Add a name'
+    );
+    expect(put).toBeUndefined();
+
+    await type(field(card('Brunchtime'), 'Name'), 'Brunch Club');
+    expect(root.textContent).not.toContain('Add a name');
+    expect(button('Save').getAttribute('aria-disabled')).toBe('false');
   });
 });
 

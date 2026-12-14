@@ -432,14 +432,14 @@ describe('New Show', () => {
   it('creates the series and opens Book Slot', async () => {
     const router = await mount('host', '/shows/new');
     await vi.waitFor(() => expect(root.textContent).toContain('Pick first date'));
-    expect(button('Pick first date').disabled).toBe(true);
+    expect(button('Pick first date').getAttribute('aria-disabled')).toBe('true');
 
     input('.form-input input', 'Brunchtime');
     await nextTick();
     // No Show without a cover.
-    expect(button('Pick first date').disabled).toBe(true);
+    expect(button('Pick first date').getAttribute('aria-disabled')).toBe('true');
     await addCover();
-    expect(button('Pick first date').disabled).toBe(false);
+    expect(button('Pick first date').getAttribute('aria-disabled')).toBe('false');
     // A Show has no description (flow rev 57).
     expect(root.querySelector('textarea')).toBeNull();
     pick('Every week').click();
@@ -464,6 +464,28 @@ describe('New Show', () => {
       end_time: '14:00',
     });
     expect((cover as File).name).toBe('cover.png');
+  });
+
+  it('marks the missing cover and name on a click of the grey button', async () => {
+    await mount('host', '/shows/new');
+    await vi.waitFor(() => expect(root.textContent).toContain('Pick first date'));
+    const alerts = () => [...root.querySelectorAll('[role="alert"]')].map((a) => a.textContent);
+    expect(alerts()).toEqual([]);
+
+    button('Pick first date').click();
+    await nextTick();
+    expect(alerts()).toEqual(['Add a cover image', 'Add a name']);
+    expect(root.querySelector('.cover-drop.has-error')).not.toBeNull();
+    expect(root.querySelector('.form-input.has-error')).not.toBeNull();
+    expect(posted).toBeUndefined();
+
+    // Each mark goes once its field is filled in.
+    input('.form-input input', 'Brunchtime');
+    await nextTick();
+    expect(alerts()).toEqual(['Add a cover image']);
+    await addCover();
+    expect(alerts()).toEqual([]);
+    expect(button('Pick first date').getAttribute('aria-disabled')).toBe('false');
   });
 
   it('sends Every 4 weeks with the picked day, start and length', async () => {

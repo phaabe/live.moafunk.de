@@ -13,6 +13,8 @@ const draft = defineModel<SeriesDraft>({ required: true });
 const props = defineProps<{
   /** Only one part: `about` (Name) or `rhythm`. Default: both. */
   part?: 'about' | 'rhythm';
+  /** Shown at Name, e.g. after a click on the grey button. */
+  nameError?: string;
 }>();
 const showAbout = computed(() => props.part !== 'rhythm');
 const showRhythm = computed(() => props.part !== 'about');
@@ -57,7 +59,13 @@ function pickRepeat(value: SeriesDraft['repeatRule']) {
 </script>
 
 <template>
-  <FormInput v-if="showAbout" v-model="draft.name" label="Name" placeholder="Brunchtime" />
+  <FormInput
+    v-if="showAbout"
+    v-model="draft.name"
+    label="Name"
+    placeholder="Brunchtime"
+    :error="nameError"
+  />
 
   <div v-if="showRhythm" class="rhythm">
     <h2 class="section-title">Rhythm</h2>
