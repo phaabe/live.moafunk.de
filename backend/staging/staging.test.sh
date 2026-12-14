@@ -282,6 +282,7 @@ CREATE TABLE pending_file_uploads (file_session_id TEXT PRIMARY KEY, parent_sess
 CREATE TABLE pending_recording_uploads (session_id TEXT PRIMARY KEY, show_id INTEGER NOT NULL);
 CREATE TABLE pending_recording_chunks (session_id TEXT NOT NULL, chunk_index INTEGER NOT NULL);
 CREATE TABLE artists (id INTEGER PRIMARY KEY, name TEXT NOT NULL, instagram TEXT);
+CREATE TABLE instagram_tokens (account TEXT PRIMARY KEY, access_token TEXT NOT NULL, expires_at TEXT, refreshed_at TEXT);
 INSERT INTO users (username, password_hash, role, must_change_password) VALUES
   ('host1', '$argon2id$PRODHASH-host1', 'host', 1), ('boss', '$argon2id$PRODHASH-boss', 'superadmin', 0);
 INSERT INTO sessions VALUES ('PRODSESSION-token', 1, '2099-01-01');
@@ -293,6 +294,7 @@ INSERT INTO pending_file_uploads VALUES ('PRODFILE-session', 'PRODUPLOAD-session
 INSERT INTO pending_recording_uploads VALUES ('PRODREC-session', 1);
 INSERT INTO pending_recording_chunks VALUES ('PRODREC-session', 0);
 INSERT INTO artists (name, instagram) VALUES ('Artist A', '@artist_a');
+INSERT INTO instagram_tokens VALUES ('prod', 'PRODINSTAGRAM-token', '2099-01-01', '2026-01-01');
 """)
 if sys.argv[2]:
     con.executescript(sys.argv[2])
@@ -313,7 +315,7 @@ con = sqlite3.connect(sys.argv[1])
 q = lambda sql: con.execute(sql).fetchall()
 print("journal", q("PRAGMA journal_mode")[0][0])
 for t in ("sessions", "recovery_emails", "recovery_tokens", "pending_submissions", "pending_file_uploads",
-          "pending_recording_uploads", "pending_recording_chunks"):
+          "pending_recording_uploads", "pending_recording_chunks", "instagram_tokens"):
     print(t, q(f"SELECT COUNT(*) FROM {t}")[0][0])
 print("settings", ",".join(r[0] for r in q("SELECT key FROM app_settings ORDER BY key")))
 for name, hashed, role in q("SELECT username, password_hash, role FROM users ORDER BY username"):
@@ -328,14 +330,14 @@ expect_fact() { # name db fact
 
 make_prod_db "$TMP/prod.db"
 expect_ok "export-db writes a copy" export_db "$TMP/prod.db" "$TMP/copy.db"
-for t in sessions recovery_emails recovery_tokens pending_submissions pending_file_uploads pending_recording_uploads pending_recording_chunks; do
+for t in sessions recovery_emails recovery_tokens pending_submissions pending_file_uploads pending_recording_uploads pending_recording_chunks instagram_tokens; do
   expect_fact "export-db empties $t" "$TMP/copy.db" "$t 0"
 done
 expect_fact "export-db keeps only the notifications setting" "$TMP/copy.db" "settings notifications_enabled"
 expect_fact "export-db makes every password unusable" "$TMP/copy.db" "user host1 host !"
 expect_fact "export-db keeps show data" "$TMP/copy.db" "artists 1"
 expect_fact "export-db leaves no WAL dependency" "$TMP/copy.db" "journal delete"
-if LC_ALL=C grep -aqE 'PRODHASH|PRODSESSION|PRODSOUNDCLOUD|PRODRESET|PRODUPLOAD|host1@example' "$TMP/copy.db"; then
+if LC_ALL=C grep -aqE 'PRODHASH|PRODSESSION|PRODSOUNDCLOUD|PRODINSTAGRAM|PRODRESET|PRODUPLOAD|host1@example' "$TMP/copy.db"; then
   fail "removed values are gone from the file bytes (VACUUM)"
 else
   pass "removed values are gone from the file bytes (VACUUM)"
@@ -366,8 +368,8 @@ expect_ok "seed-db scrubs a copy that was not scrubbed" seed_from_stdin "$TMP/ra
 expect_fact "seed-db empties sessions itself" "$BOX/data/unheard.db" "sessions 0"
 expect_fact "seed-db drops stored tokens itself" "$BOX/data/unheard.db" "settings notifications_enabled"
 
-# Staging's own SoundCloud login survives a seed; production's never arrives.
-python3 -c "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.executemany('INSERT INTO app_settings VALUES (?, ?)', [('soundcloud_access_token', 'STAGING-token'), ('soundcloud_refresh_token', 'STAGING-refresh')]); c.commit()" "$BOX/data/unheard.db"
+# Staging's own SoundCloud login and Instagram token survive a seed; production's never arrive.
+python3 -c "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.executemany('INSERT INTO app_settings VALUES (?, ?)', [('soundcloud_access_token', 'STAGING-token'), ('soundcloud_refresh_token', 'STAGING-refresh')]); c.execute(\"INSERT INTO instagram_tokens VALUES ('dev', 'STAGING-instagram', NULL, NULL)\"); c.commit()" "$BOX/data/unheard.db"
 expect_ok "seed-db installs a raw copy over a logged-in staging" seed_from_stdin "$TMP/raw.db"
 expect_fact "seed-db keeps staging's own settings" "$BOX/data/unheard.db" \
   "settings notifications_enabled,soundcloud_access_token,soundcloud_refresh_token"
@@ -376,6 +378,12 @@ if [[ "$token" == STAGING-token ]]; then
   pass "seed-db keeps staging's SoundCloud token, not production's"
 else
   fail "seed-db keeps staging's SoundCloud token, not production's: got '$token'"
+fi
+ig="$(python3 -c "import sqlite3,sys; print(' '.join(f'{a}={t}' for a, t in sqlite3.connect(sys.argv[1]).execute('SELECT account, access_token FROM instagram_tokens')))" "$BOX/data/unheard.db")"
+if [[ "$ig" == dev=STAGING-instagram ]]; then
+  pass "seed-db keeps staging's Instagram token, not production's"
+else
+  fail "seed-db keeps staging's Instagram token, not production's: got '$ig'"
 fi
 
 python3 -c "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute(\"UPDATE users SET role='admin', password_hash='old' WHERE username='staging-host'\"); c.commit()" "$BOX/data/unheard.db"
