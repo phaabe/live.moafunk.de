@@ -11,12 +11,12 @@ export interface SeriesDraft {
   endTime: string;
 }
 
-/** Defaults as on the flow's New Show screen: "Every week", "Sunday". */
+/** New Show starts on "No fixed rhythm"; picking a rhythm starts on Sunday. */
 export function emptyDraft(): SeriesDraft {
   return {
     name: '',
     description: '',
-    repeatRule: 'weekly',
+    repeatRule: 'none',
     weekday: 7,
     startTime: '',
     endTime: '',

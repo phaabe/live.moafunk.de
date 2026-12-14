@@ -208,9 +208,15 @@ const routes = {
     rhythm: { repeat_rule: 'weekly', weekday: 7, start_time: '12:00', end_time: '14:00' },
     rhythm_line: 'Sundays · 12:00–14:00',
     instagram_handle: 'brunchtime',
+    hosts: [{ user_id: HOST_ID, username: 'local-host', role: 'owner' }],
     can_edit: true,
     episodes: [],
   }),
+  // New Show and the Show form: the body is not read, every save is Brunchtime.
+  'POST /api/series': () => routes['GET /api/series/brunchtime'](),
+  'PUT /api/series/brunchtime': () => routes['GET /api/series/brunchtime'](),
+  'DELETE /api/series/brunchtime': () => null,
+  'GET /api/hosts': () => [],
   'GET /api/series/brunchtime/slots': () => ({
     slots: berlinDays(14)
       .filter((d) => new Date(`${d}T12:00:00Z`).getUTCDay() === 0)

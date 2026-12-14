@@ -152,6 +152,15 @@ beforeEach(() => {
         posted = options.body as FormData;
         return Response.json({ ...BRUNCHTIME, episodes: undefined }, { status: 201 });
       }
+      if (url === '/api/series/brunchtime' && options?.method === 'PUT') {
+        posted = options.body as FormData;
+        brunchtime = { ...brunchtime, name: String(posted.get('name')) };
+        return Response.json(brunchtime);
+      }
+      if (url === '/api/series/brunchtime' && options?.method === 'DELETE') {
+        return new Response(null, { status: 204 });
+      }
+      if (url === '/api/hosts') return Response.json([]);
       switch (url) {
         case '/api/series/brunchtime':
           return Response.json(brunchtime);
@@ -220,11 +229,38 @@ async function settle() {
   }
 }
 
-function input(selector: string, value: string, event = 'input') {
-  const el = root.querySelector(selector) as HTMLInputElement | HTMLSelectElement;
+function input(selector: string, value: string) {
+  const el = root.querySelector(selector) as HTMLInputElement;
   el.value = value;
-  el.dispatchEvent(new Event(event));
+  el.dispatchEvent(new Event('input'));
 }
+
+/** A button by its accessible name: aria-label, else its text. */
+function pick(name: string): HTMLButtonElement {
+  const found = [...root.querySelectorAll('button')].find(
+    (b) => (b.getAttribute('aria-label') ?? b.textContent?.trim()) === name
+  );
+  if (!found) throw new Error(`No button "${name}"`);
+  return found;
+}
+
+/** A Start or Length spinner part ("Hour", "Minutes", "AM or PM", "Length"). */
+const spin = (label: string) =>
+  root.querySelector(`[role="spinbutton"][aria-label="${label}"]`) as HTMLElement;
+const spinText = (label: string) => spin(label).querySelector('.value')?.textContent?.trim();
+/** Click a spinner part's arrow `times` times, letting Vue re-render between clicks. */
+async function arrow(label: string, dir: 'up' | 'down', times = 1) {
+  for (let i = 0; i < times; i++) {
+    const [up, down] = spin(label).querySelectorAll('button');
+    (dir === 'up' ? up : down).click();
+    await nextTick();
+  }
+}
+
+const pressed = (group: string) =>
+  [...root.querySelectorAll(`[aria-label="${group}"] [aria-pressed="true"]`)].map(
+    (b) => b.getAttribute('aria-label') ?? b.textContent?.trim()
+  );
 
 function button(text: string): HTMLButtonElement {
   const found = [...root.querySelectorAll('button')].find((b) => b.textContent?.trim() === text);
@@ -294,29 +330,59 @@ describe('New Show', () => {
       'Name',
       'Description',
       'Rhythm',
-      'Repeats',
-      'Day',
-      'Time',
-      'Create show',
+      'No fixed rhythm',
+      'Every week',
+      'Every 2 weeks',
+      'Every 4 weeks',
+      'You can change all of this later. Each episode can also get its own day and time when you book it.',
+      'Pick first date',
     ]) {
       expect(text).toContain(part);
     }
     expect(text).not.toContain('Show wizard');
   });
 
-  it('creates the series and opens its Show page', async () => {
+  it('starts on No fixed rhythm; a rhythm opens Day, Start and Length at Sunday 12:00 PM · 2 h', async () => {
+    await mount('host', '/shows/new');
+    await vi.waitFor(() => expect(root.textContent).toContain('Pick first date'));
+    const tiles = [...root.querySelectorAll('[aria-label="Repeats"] button')];
+    expect(tiles.map((b) => b.textContent?.trim())).toEqual([
+      'No fixed rhythm',
+      'Every week',
+      'Every 2 weeks',
+      'Every 4 weeks',
+    ]);
+    expect(pressed('Repeats')).toEqual(['No fixed rhythm']);
+    expect(root.querySelector('[role="spinbutton"]')).toBeNull();
+
+    pick('Every week').click();
+    await nextTick();
+    expect(pressed('Day')).toEqual(['Sunday']);
+    // Only the picked day shows its full name.
+    expect(pick('Sunday').textContent?.trim()).toBe('Sunday');
+    expect(pick('Monday').textContent?.trim()).toBe('Mo');
+    expect(['Hour', 'Minutes', 'AM or PM', 'Length'].map(spinText)).toEqual([
+      '12',
+      '00',
+      'PM',
+      '2 h',
+    ]);
+  });
+
+  it('creates the series and opens Book Slot', async () => {
     const router = await mount('host', '/shows/new');
-    await vi.waitFor(() => expect(root.textContent).toContain('Create show'));
-    expect(button('Create show').disabled).toBe(true);
+    await vi.waitFor(() => expect(root.textContent).toContain('Pick first date'));
+    expect(button('Pick first date').disabled).toBe(true);
 
     input('.form-input input', 'Brunchtime');
     input('textarea', 'Sunday brunch sounds.');
-    input('input[aria-label="Start time"]', '12:00');
-    input('input[aria-label="End time"]', '14:00');
+    pick('Every week').click();
     await nextTick();
-    button('Create show').click();
+    button('Pick first date').click();
 
-    await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/shows/brunchtime'));
+    await vi.waitFor(() =>
+      expect(router.currentRoute.value.fullPath).toBe('/shows/brunchtime/book')
+    );
     expect(Object.fromEntries(posted!.entries())).toEqual({
       name: 'Brunchtime',
       description: 'Sunday brunch sounds.',
@@ -327,20 +393,81 @@ describe('New Show', () => {
     });
   });
 
+  it('sends Every 4 weeks with the picked day, start and length', async () => {
+    await mount('host', '/shows/new');
+    await vi.waitFor(() => expect(root.textContent).toContain('Pick first date'));
+    input('.form-input input', 'Night Shift');
+    pick('Every 4 weeks').click();
+    await nextTick();
+    pick('Friday').click();
+    await arrow('Hour', 'up', 8);
+    await arrow('Minutes', 'up', 2);
+    await arrow('Length', 'down');
+    expect(['Hour', 'Minutes', 'AM or PM', 'Length'].map(spinText)).toEqual([
+      '08',
+      '30',
+      'PM',
+      '90 min',
+    ]);
+    // The arrow keys work on a focused part too.
+    spin('Length').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp' }));
+    await nextTick();
+    expect(spinText('Length')).toBe('2 h');
+    button('Pick first date').click();
+
+    await vi.waitFor(() => expect(posted).toBeDefined());
+    expect(Object.fromEntries(posted!.entries())).toMatchObject({
+      repeat_rule: 'fourweekly',
+      weekday: '5',
+      start_time: '20:30',
+      end_time: '22:30',
+    });
+  });
+
+  it('turns the minutes in quarters and AM/PM by 12 h', async () => {
+    await mount('host', '/shows/new');
+    await vi.waitFor(() => expect(root.textContent).toContain('Pick first date'));
+    pick('Every week').click();
+    await nextTick();
+    await arrow('Minutes', 'down');
+    expect(spinText('Minutes')).toBe('45');
+    expect(spinText('Hour')).toBe('12');
+    await arrow('AM or PM', 'up');
+    expect(['Hour', 'Minutes', 'AM or PM'].map(spinText)).toEqual(['12', '45', 'AM']);
+    // 12 AM down one hour is 11 PM.
+    await arrow('Hour', 'down');
+    expect(['Hour', 'AM or PM'].map(spinText)).toEqual(['11', 'PM']);
+  });
+
+  it('counts every arrow click, also several before Vue re-renders', async () => {
+    await mount('host', '/shows/new');
+    await vi.waitFor(() => expect(root.textContent).toContain('Pick first date'));
+    pick('Every week').click();
+    await nextTick();
+    const up = (label: string) => spin(label).querySelector('button')!;
+    for (let i = 0; i < 3; i++) up('Hour').click();
+    up('Minutes').click();
+    up('Length').click();
+    await nextTick();
+    expect(['Hour', 'Minutes', 'AM or PM', 'Length'].map(spinText)).toEqual([
+      '03',
+      '15',
+      'PM',
+      '3 h',
+    ]);
+  });
+
   it('creates a show with no fixed rhythm, without day and time', async () => {
     const router = await mount('host', '/shows/new');
-    await vi.waitFor(() => expect(root.textContent).toContain('Create show'));
+    await vi.waitFor(() => expect(root.textContent).toContain('Pick first date'));
     input('.form-input input', 'Most Silent Stepper');
-    input('select', 'none', 'change');
     await nextTick();
-    expect([...root.querySelectorAll('option')].map((o) => o.textContent)).toContain(
-      'No fixed rhythm'
-    );
-    expect(root.querySelector('input[aria-label="Start time"]')).toBeNull();
-    expect([...root.querySelectorAll('.label')].map((l) => l.textContent)).not.toContain('Day');
-    button('Create show').click();
+    expect([...root.querySelectorAll('h2')].map((h) => h.textContent)).toEqual(['Rhythm']);
+    button('Pick first date').click();
 
-    await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/shows/brunchtime'));
+    await vi.waitFor(() =>
+      expect(router.currentRoute.value.fullPath).toBe('/shows/brunchtime/book')
+    );
     expect(Object.fromEntries(posted!.entries())).toEqual({
       name: 'Most Silent Stepper',
       description: '',
@@ -348,21 +475,30 @@ describe('New Show', () => {
     });
   });
 
-  it('takes a rhythm past midnight, up to 12 h', async () => {
+  it('takes a rhythm past midnight; Length goes from 30 min to 8 h', async () => {
     await mount('host', '/shows/new');
-    await vi.waitFor(() => expect(root.textContent).toContain('Create show'));
+    await vi.waitFor(() => expect(root.textContent).toContain('Pick first date'));
     input('.form-input input', 'Brunchtime');
-    input('input[aria-label="Start time"]', '23:00');
-    input('input[aria-label="End time"]', '01:00');
+    pick('Every week').click();
     await nextTick();
-    expect(button('Create show').disabled).toBe(false);
-    // 14:00 to 12:00 the next day is 22 h.
-    input('input[aria-label="Start time"]', '14:00');
-    input('input[aria-label="End time"]', '12:00');
-    await nextTick();
-    expect(root.textContent).toContain('A show can be 12 h at most');
-    expect(button('Create show').disabled).toBe(true);
+    await arrow('Hour', 'up', 11);
+    expect(['Hour', 'AM or PM'].map(spinText)).toEqual(['11', 'PM']);
+
+    await arrow('Length', 'down', 10);
+    expect(spinText('Length')).toBe('30 min');
+    expect(spin('Length').querySelectorAll('button')[1].disabled).toBe(true);
+    await arrow('Length', 'up', 10);
+    expect(spinText('Length')).toBe('8 h');
+    expect(spin('Length').querySelectorAll('button')[0].disabled).toBe(true);
+    button('Pick first date').click();
+
+    await vi.waitFor(() => expect(posted).toBeDefined());
+    expect(Object.fromEntries(posted!.entries())).toMatchObject({
+      start_time: '23:00',
+      end_time: '07:00',
+    });
   });
+
 });
 
 describe('Show page helpers', () => {
@@ -469,7 +605,7 @@ function tile(text: string): HTMLButtonElement {
 }
 
 describe('Show page (owner)', () => {
-  it('shows the Show card read-only, with Edit opening My Show in edit mode', async () => {
+  it('shows the Show card read-only, with Edit turning it into the form in place', async () => {
     const router = await mount('host', '/shows/brunchtime');
     const card = root.querySelector('.show-card');
     expect(card?.querySelector('h1')?.textContent).toBe('Brunchtime');
@@ -489,9 +625,58 @@ describe('Show page (owner)', () => {
     expect(root.querySelector('.back-link')?.textContent).toBe('< My Show');
 
     button('Edit').click();
+    await vi.waitFor(() => expect(root.textContent).toContain('Editing show details'));
+    expect(router.currentRoute.value.fullPath).toBe('/shows/brunchtime');
+    expect(root.querySelector('.show-card')).toBeNull();
+    // The rest of the page stays.
+    expect(root.textContent).toContain('Past episodes');
+  });
+
+  it('saves the form on the Show page and shows the card again', async () => {
+    const router = await mount('host', '/shows/brunchtime');
+    button('Edit').click();
+    await vi.waitFor(() => expect(root.textContent).toContain('Editing show details'));
+    input('.form-input input', 'Brunch Club');
+    await nextTick();
+    button('Save').click();
+
     await vi.waitFor(() =>
-      expect(router.currentRoute.value.fullPath).toBe('/shows?edit=brunchtime')
+      expect(root.querySelector('.show-card h1')?.textContent).toBe('Brunch Club')
     );
+    expect(posted?.get('name')).toBe('Brunch Club');
+    expect(router.currentRoute.value.fullPath).toBe('/shows/brunchtime');
+  });
+
+  it('asks before Cancel drops unsaved changes', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    await mount('host', '/shows/brunchtime');
+    button('Edit').click();
+    await vi.waitFor(() => expect(root.textContent).toContain('Editing show details'));
+    input('.form-input input', 'Brunch Club');
+    await nextTick();
+    button('Cancel').click();
+    await nextTick();
+    expect(confirm).toHaveBeenCalledWith('Discard changes?');
+    expect(root.textContent).toContain('Editing show details');
+
+    confirm.mockReturnValue(true);
+    button('Cancel').click();
+    await vi.waitFor(() => expect(root.querySelector('.show-card')).not.toBeNull());
+    confirm.mockRestore();
+  });
+
+  it('deletes the Show from its page and opens My Show', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const router = await mount('host', '/shows/brunchtime');
+    button('Edit').click();
+    await vi.waitFor(() => expect(root.textContent).toContain('Delete show'));
+    button('Delete show').click();
+
+    await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/shows'));
+    expect(confirm).toHaveBeenCalledWith(
+      'Delete Brunchtime and all its episodes? This cannot be undone.'
+    );
+    confirm.mockRestore();
   });
 
   it('puts episodes and free slots in one strip and selects the next episode', async () => {
@@ -753,7 +938,22 @@ describe('flow', () => {
   it('New Show matches the flow', async () => {
     await mount('host', '/shows/new');
     await vi.waitFor(() => expect(root.textContent).toContain('New Show'));
+    // The flow draws the form with a rhythm picked.
+    pick('Every week').click();
+    await nextTick();
     await expectFlow('new-show', root);
+  });
+
+  it('Show · editing matches the flow (owner, one co-host)', async () => {
+    brunchtime.hosts = [...BRUNCHTIME.hosts!, { user_id: 7, username: 'jonas', role: 'cohost' }];
+    // No episodes: Schedule and Past episodes show only their headings and Book another date.
+    brunchtime.episodes = [];
+    slots = [];
+    await mount('host', '/shows/brunchtime');
+    button('Edit').click();
+    await vi.waitFor(() => expect(root.textContent).toContain('Editing show details'));
+    await settle();
+    await expectFlow('show-edit', root);
   });
 
   it('Show matches the flow (owner, nothing on air)', async () => {

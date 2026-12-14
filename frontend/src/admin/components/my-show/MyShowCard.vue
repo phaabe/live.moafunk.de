@@ -519,8 +519,8 @@ async function deleteShow() {
   color: #fff;
 }
 
-/* One row on desktop, like the details in read mode; Time needs room for
-   two time inputs. Fields wrap on narrow cards and phones. */
+/* The rhythm pickers take the full width; the fields below share a row on
+   desktop and wrap on narrow cards and phones. */
 .form {
   display: flex;
   flex-wrap: wrap;
@@ -528,18 +528,12 @@ async function deleteShow() {
   color-scheme: dark;
 }
 
-/* SeriesFields' Repeats, Day and Time sit in the same row as the fields below. */
 .form :deep(.rhythm) {
-  display: contents;
+  flex-basis: 100%;
 }
 
-.form :deep(.rhythm > .field),
 .form > .field {
   flex: 1 1 170px;
-}
-
-.form :deep(.rhythm > div.field) {
-  flex-basis: 260px;
 }
 
 .form > .handle {
@@ -552,18 +546,6 @@ async function deleteShow() {
 
 .form :deep(.field-error) {
   flex-basis: 100%;
-}
-
-.form :deep(.time-range) {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.form :deep(.time-range .input) {
-  flex: 1 1 0;
-  min-width: 0;
-  padding: 0 8px;
 }
 
 .field {

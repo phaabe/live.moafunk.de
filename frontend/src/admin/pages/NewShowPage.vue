@@ -7,8 +7,8 @@ import CoverDrop from '../components/CoverDrop.vue';
 import SeriesFields from '../components/SeriesFields.vue';
 import { draftValid, emptyDraft, toNewSeries } from '../seriesDraft';
 
-// Flow screen `new-show`: a host creates a Show (series) once, then books
-// its episodes on the Show page.
+// Flow screen `new-show`: a host creates a Show (series) once, then picks
+// its first date in Book Slot.
 
 const router = useRouter();
 
@@ -25,7 +25,7 @@ async function createShow() {
   error.value = null;
   try {
     const created = await seriesApi.create(toNewSeries(draft.value, cover.value));
-    await router.push(`/shows/${created.slug}`);
+    await router.push(`/shows/${created.slug}/book`);
   } catch (e) {
     error.value = e instanceof Error ? e.message : 'Could not create the show';
   } finally {
@@ -43,11 +43,15 @@ async function createShow() {
     <section class="board-card">
       <div class="board-card-body">
         <CoverDrop v-model="cover" />
-        <SeriesFields v-model="draft" rhythm-title />
+        <SeriesFields v-model="draft" />
+        <p class="notice tip">
+          You can change all of this later. Each episode can also get its own day and time when you
+          book it.
+        </p>
         <p v-if="error" class="field-error" role="alert">{{ error }}</p>
 
         <BaseButton :disabled="!canSubmit" :loading="saving" @click="createShow">
-          Create show
+          Pick first date
         </BaseButton>
       </div>
     </section>
@@ -72,6 +76,18 @@ async function createShow() {
   margin: 0;
   color: var(--color-text-muted);
 }
+/* Pink: a tip, not a warning (flow rev 50). */
+.tip {
+  margin: 0;
+  padding: var(--spacing-sm) var(--spacing-md);
+  border: 1px solid rgb(244 114 182 / 45%);
+  border-left-width: 4px;
+  border-radius: var(--radius-md);
+  background: rgb(244 114 182 / 10%);
+  color: #f472b6;
+  font-size: var(--font-size-sm);
+}
+
 .field-error {
   color: var(--color-error);
   font-size: var(--font-size-sm);

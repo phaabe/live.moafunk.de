@@ -187,6 +187,12 @@ function button(text: string, within: Element = root): HTMLButtonElement {
 const hasButton = (text: string, within: Element = root) =>
   [...within.querySelectorAll('button')].some((b) => b.textContent?.trim() === text);
 
+/** The picked buttons of a rhythm group ("Repeats", "Day"), by name. */
+const pressed = (within: Element, group: string) =>
+  [...within.querySelectorAll(`[aria-label="${group}"] [aria-pressed="true"]`)].map(
+    (b) => b.getAttribute('aria-label') ?? b.textContent?.trim()
+  );
+
 /** A form field by its label text, inside one card. */
 function field(within: Element, label: string): HTMLInputElement | HTMLSelectElement {
   for (const box of within.querySelectorAll('.form-input, .field')) {
@@ -283,8 +289,13 @@ describe('My Show edit mode', () => {
     expect(c.querySelector('.read-only')).toBeNull();
     expect((field(c, 'Name') as HTMLInputElement).value).toBe('Brunchtime');
     expect(field(c, 'Description').value).toBe('Sunday brunch sounds, every week from 12:00.');
-    expect(field(c, 'Repeats').value).toBe('weekly');
-    expect(field(c, 'Day').value).toBe('7');
+    expect(pressed(c, 'Repeats')).toEqual(['Every week']);
+    expect(pressed(c, 'Day')).toEqual(['Sunday']);
+    // The saved 12:00–14:00 opens as 12:00 PM plus 2 h.
+    const spins = [...c.querySelectorAll('[role="spinbutton"] .value')].map((v) =>
+      v.textContent?.trim()
+    );
+    expect(spins).toEqual(['12', '00', 'PM', '2 h']);
     expect(field(c, 'Instagram handle').value).toBe('@brunchtime');
     expect(rows(c)).toEqual(['lena | Owner', 'jonas | Co-host']);
     await vi.waitFor(() => expect(options(field(c, 'Add host'))).toEqual(['mira']));
@@ -404,7 +415,7 @@ describe('My Show ?edit=<slug>', () => {
     await vi.waitFor(() => expect(root.querySelector('.my-show-card.editing')).not.toBeNull());
     expect(card('UNHEARD').classList.contains('editing')).toBe(true);
     expect(card('Brunchtime').classList.contains('editing')).toBe(false);
-    expect(field(card('UNHEARD'), 'Repeats').value).toBe('none');
+    expect(pressed(card('UNHEARD'), 'Repeats')).toEqual(['No fixed rhythm']);
   });
 
   it('drops an edit link to a Show that is not the host’s', async () => {

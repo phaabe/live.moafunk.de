@@ -7,7 +7,7 @@ import { initials, profilePath, rhythmText } from './showPage';
 
 // The Show's header card on its detail page (issue 1051, design D1): cover,
 // name, Edit, description and the facts rhythm, hosts and Instagram.
-// Read-only; its owner edits it on My Show.
+// Read-only; Edit turns it into the Show form on the same page.
 
 const props = defineProps<{
   series: SeriesDetail;
