@@ -48,8 +48,8 @@ const botSwitches = { enabled: true, live_chat: true, onair_message: true };
 let studioLog = {};
 
 // Like the backend: the show is on air while a LIVE broadcast is open, and
-// for 5 minutes after one dropped without "stop".
-const GRACE_MS = 300_000;
+// for 10 minutes after one dropped without "stop".
+const GRACE_MS = 600_000;
 const live = new Set();
 let droppedAt = -Infinity;
 const onAir = () => live.size > 0 || Date.now() - droppedAt < GRACE_MS;

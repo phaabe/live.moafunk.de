@@ -22,8 +22,10 @@ use tokio::task::AbortHandle;
 /// How long a live episode and its recording stay open after its producer
 /// drops without "stop". The browser reconnects by itself until End Episode,
 /// so this covers a long Wi-Fi drop or a stream server restart. A tab closed
-/// without End Episode stays on air (silent) this long.
-pub const FINALIZE_GRACE: Duration = Duration::from_secs(5 * 60);
+/// without End Episode stays on air (silent) this long. It matches the
+/// browser's buffer (`MAX_PENDING_CHUNKS`, about 10 minutes): a drop the
+/// buffer covers keeps one recording without a gap.
+pub const FINALIZE_GRACE: Duration = Duration::from_secs(10 * 60);
 
 /// Result of one finalize, shared with every caller that waits for it. The
 /// error is text so each waiter gets its own copy.
