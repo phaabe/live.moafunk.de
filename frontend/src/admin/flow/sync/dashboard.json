@@ -1,6 +1,6 @@
 {
   "screen": "dashboard",
-  "hash": "fdd513d2",
+  "hash": "8f0d6f1b",
   "status": "drift",
   "leftOut": [
     {
@@ -9,10 +9,7 @@
     }
   ],
   "missing": [
-    "nav: Schedule",
-    "nav: My Shows"
+    "nav: Schedule"
   ],
-  "extra": [
-    "link: My Show"
-  ]
+  "extra": []
 }

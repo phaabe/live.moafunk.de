@@ -2,25 +2,37 @@
 import { computed, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { BaseButton } from '@shared/components';
-import { seriesApi, type Series, type UpcomingEpisode } from '../api';
+import { seriesApi, type Series, type SeriesOverviewItem, type UpcomingEpisode } from '../api';
+import { useAuthStore } from '../stores/auth';
 import BoardIcon from '../components/BoardIcon.vue';
 import MyShowCard from '../components/my-show/MyShowCard.vue';
+import OtherShows from '../components/my-show/OtherShows.vue';
+import { hostsOf, isMine } from '../components/dashboard/dashboard';
 
-// Flow screen `my-shows` (host at /shows), reworked as "My Show" (#1050).
-// Every Show is a card half the page wide, also when there is only one, so a
-// card keeps its size; phones show one per row. Cards only read: a Show is
-// edited on its Show page. The Shows the host owns or co-hosts are listed.
+// Flow screen `my-shows` (host at /shows), "Shows" since flow rev 87, in two
+// parts. My Shows: the Shows the host owns or co-hosts, each a card half the
+// page wide, also when there is only one, so a card keeps its size; phones
+// show one per row. Cards only read: a Show is edited on its Show page.
+// Other Shows: every other Show as a tile, three per row. A Show is listed
+// once: one the host hosts is under My Shows only.
 // UNHEARD is parked, so it has no card here.
 
 const router = useRouter();
+const auth = useAuthStore();
 
 const shows = ref<Series[]>([]);
 /** All hosts' upcoming episodes, by date and start time; null when they could not load. */
 const upcoming = ref<UpcomingEpisode[] | null>(null);
 const loaded = ref(false);
 const error = ref<string | null>(null);
+/** Every Show of every host, for Other Shows. */
+const allShows = ref<SeriesOverviewItem[]>([]);
+const othersError = ref<string | null>(null);
 
-const many = computed(() => shows.value.length > 1);
+/** Not by the slugs of My Shows: a failed My Shows list must not move the host's Shows here. */
+const others = computed(() =>
+  allShows.value.filter((s) => !isMine(hostsOf(s), auth.user?.username))
+);
 
 /** A Show's next episode; null when none is booked, undefined when the episodes could not load. */
 const nextOf = (slug: string) =>
@@ -28,7 +40,11 @@ const nextOf = (slug: string) =>
 
 onMounted(async () => {
   // The cards still show without the episodes; their Next episode says "Could not load".
-  const [list, episodes] = await Promise.allSettled([seriesApi.list(), seriesApi.upcoming()]);
+  const [list, episodes, overview] = await Promise.allSettled([
+    seriesApi.list(),
+    seriesApi.upcoming(),
+    seriesApi.overview(),
+  ]);
   if (list.status === 'fulfilled') {
     shows.value = list.value.series;
   } else {
@@ -37,32 +53,49 @@ onMounted(async () => {
   }
   if (episodes.status === 'fulfilled') upcoming.value = episodes.value.episodes;
   else console.error('Failed to load upcoming episodes:', episodes.reason);
+  if (overview.status === 'fulfilled') {
+    allShows.value = overview.value.series;
+  } else {
+    console.error('Failed to load all shows:', overview.reason);
+    othersError.value = 'Could not load the shows.';
+  }
   loaded.value = true;
 });
 </script>
 
 <template>
-  <div class="my-show-page host-page">
+  <div class="shows-page host-page">
     <div class="page-head">
-      <h1 class="page-title">{{ many ? 'Your shows' : 'My Show' }}</h1>
+      <h1 class="page-title">Shows</h1>
       <BaseButton data-tour="new-show" variant="secondary" @click="router.push('/shows/new')"
         ><BoardIcon name="plus" :size="16" />New show</BaseButton
       >
     </div>
-    <p v-if="error" class="field-error" role="alert">{{ error }}</p>
-    <section v-else-if="loaded && shows.length === 0" class="board-card">
-      <p class="empty">You have no show yet. Create one, then book its episodes.</p>
+
+    <section class="shows-section" data-tour="my-shows">
+      <h2 class="section-title">My Shows</h2>
+      <p v-if="error" class="field-error" role="alert">{{ error }}</p>
+      <div v-else-if="loaded && shows.length === 0" class="board-card">
+        <p class="empty">You have no show yet. Create one, then book its episodes.</p>
+      </div>
+      <div v-else class="show-grid">
+        <MyShowCard
+          v-for="show in shows"
+          :key="show.slug"
+          :show="show"
+          :next="nextOf(show.slug)"
+          compact
+        />
+      </div>
     </section>
-    <div v-else class="show-grid">
-      <MyShowCard
-        v-for="show in shows"
-        :key="show.slug"
-        :show="show"
-        :next="nextOf(show.slug)"
-        compact
-        data-tour="show-card"
-      />
-    </div>
+
+    <section class="shows-section" data-tour="other-shows">
+      <div class="section-head">
+        <h2 class="section-title">Other Shows</h2>
+        <span class="section-sub">Most episodes first</span>
+      </div>
+      <OtherShows :shows="others" :error="othersError" :loaded="loaded" />
+    </section>
   </div>
 </template>
 
@@ -73,6 +106,35 @@ onMounted(async () => {
   align-items: center;
   justify-content: space-between;
   gap: var(--spacing-md);
+}
+
+.shows-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-md);
+}
+
+.section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px var(--spacing-md);
+}
+
+/* Like a card title, one step bigger: it heads a part of the page. */
+.section-title {
+  margin: 0;
+  font-family: var(--font-family);
+  font-size: 15px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #ddd;
+}
+
+.section-sub {
+  font: 600 12px var(--font-ui);
+  color: #a0a0b4;
 }
 
 /* Always two columns, so one card is as wide as one of two; one per row on

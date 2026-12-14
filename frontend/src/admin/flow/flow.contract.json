@@ -2,7 +2,7 @@
   "format": "flow-contract",
   "version": 1,
   "flow": "moafunk",
-  "rev": 86,
+  "rev": 89,
   "screens": [
     {
       "id": "dashboard",
@@ -10,8 +10,8 @@
       "who": "host",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/dashboard",
-      "hash": "fdd513d2",
-      "notesHash": "46f5531d",
+      "hash": "8f0d6f1b",
+      "notesHash": "04c0b6ca",
       "elements": [
         {
           "k": "h1",
@@ -139,38 +139,6 @@
           "primary": false
         },
         {
-          "k": "h2",
-          "text": "Shows"
-        },
-        {
-          "k": "text",
-          "text": "Most episodes first"
-        },
-        {
-          "k": "row",
-          "text": "Brunchtime · Yours",
-          "meta": "lena · 31 episodes",
-          "to": "show"
-        },
-        {
-          "k": "row",
-          "text": "Night Shift",
-          "meta": "jonas · 12 episodes",
-          "to": "show"
-        },
-        {
-          "k": "row",
-          "text": "UNHEARD",
-          "meta": "moafunk · 8 episodes",
-          "to": "show"
-        },
-        {
-          "k": "row",
-          "text": "Dub Kitchen",
-          "meta": "mira · 5 episodes",
-          "to": "show"
-        },
-        {
           "k": "nav",
           "text": "Admin",
           "to": "dashboard"
@@ -187,7 +155,7 @@
         },
         {
           "k": "nav",
-          "text": "My Shows",
+          "text": "Shows",
           "to": "my-shows"
         },
         {
@@ -233,12 +201,12 @@
       "who": "host",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/shows/brunchtime",
-      "hash": "b603d429",
+      "hash": "7f4291e8",
       "notesHash": "a4a0bb0c",
       "elements": [
         {
           "k": "back",
-          "text": "My Show",
+          "text": "Shows",
           "to": "my-shows"
         },
         {
@@ -375,7 +343,7 @@
         },
         {
           "k": "nav",
-          "text": "My Shows",
+          "text": "Shows",
           "to": "my-shows"
         },
         {
@@ -412,15 +380,25 @@
     },
     {
       "id": "my-shows",
-      "title": "My Shows",
+      "title": "Shows",
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/shows",
-      "hash": "923b62e5",
-      "notesHash": "8355e8c5",
+      "hash": "5dc93800",
+      "notesHash": "2acc9421",
       "elements": [
         {
           "k": "h1",
+          "text": "Shows"
+        },
+        {
+          "k": "button",
+          "text": "New show",
+          "to": "new-show",
+          "primary": false
+        },
+        {
+          "k": "h2",
           "text": "My Shows"
         },
         {
@@ -436,10 +414,24 @@
           "to": "unheard-pool"
         },
         {
-          "k": "button",
-          "text": "New show",
-          "to": "new-show",
-          "primary": false
+          "k": "h2",
+          "text": "Other Shows"
+        },
+        {
+          "k": "text",
+          "text": "Most episodes first"
+        },
+        {
+          "k": "row",
+          "text": "Night Shift",
+          "meta": "jonas · 12 episodes",
+          "to": "show"
+        },
+        {
+          "k": "row",
+          "text": "Dub Kitchen",
+          "meta": "mira · 5 episodes",
+          "to": "show"
         },
         {
           "k": "nav",
@@ -458,7 +450,7 @@
         },
         {
           "k": "nav",
-          "text": "My Shows",
+          "text": "Shows",
           "to": "my-shows"
         },
         {
@@ -504,12 +496,12 @@
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/shows/new",
-      "hash": "3026cd71",
-      "notesHash": "e396b6d6",
+      "hash": "e1724dd0",
+      "notesHash": "d289f052",
       "elements": [
         {
           "k": "back",
-          "text": "My Show",
+          "text": "Shows",
           "to": "my-shows"
         },
         {
@@ -659,12 +651,12 @@
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/shows/brunchtime",
-      "hash": "b09aa577",
+      "hash": "0727e98a",
       "notesHash": "d194fbb1",
       "elements": [
         {
           "k": "back",
-          "text": "My Show",
+          "text": "Shows",
           "to": "my-shows"
         },
         {
@@ -782,12 +774,12 @@
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/shows/brunchtime",
-      "hash": "aae889f3",
-      "notesHash": "aee86dba",
+      "hash": "dfde246c",
+      "notesHash": "60f891b4",
       "elements": [
         {
           "k": "back",
-          "text": "My Show",
+          "text": "Shows",
           "to": "my-shows"
         },
         {
@@ -3273,7 +3265,7 @@
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/dashboard",
       "hash": "38437603",
-      "notesHash": "12188f26",
+      "notesHash": "c932679a",
       "elements": [
         {
           "k": "pill",
@@ -3386,7 +3378,7 @@
       "who": "host",
       "lane": "unheard",
       "path": "admin.live.moafunk.de/#/artists",
-      "hash": "6ed03dd1",
+      "hash": "1272a8ed",
       "notesHash": "70e29443",
       "elements": [
         {
@@ -3466,7 +3458,7 @@
         },
         {
           "k": "nav",
-          "text": "My Shows",
+          "text": "Shows",
           "to": "my-shows"
         },
         {

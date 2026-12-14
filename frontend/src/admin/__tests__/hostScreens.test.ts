@@ -9,8 +9,9 @@ import { getBerlinNowISO } from '../showTime';
 import NavBar from '@shared/components/NavBar.vue';
 import LoginPage from '../pages/LoginPage.vue';
 import HostMyShowsPage from '../pages/HostMyShowsPage.vue';
-import type { Series, SeriesDetail, User } from '../api';
+import type { Series, SeriesDetail, SeriesOverviewItem, User } from '../api';
 import { expectFlow } from '../flow/expectFlow';
+import { TOURS } from '../tour/tours';
 // Load the composables barrel now, while FontFace is stubbed: the guest
 // landing route imports it later, after afterEach unstubs the globals.
 import '../composables';
@@ -37,6 +38,23 @@ const BRUNCHTIME: Series = {
   rhythm_line: 'Sundays · 12:00–14:00',
 };
 const NIGHT: Series = { ...BRUNCHTIME, id: 4, slug: 'night', name: 'Night', rhythm_line: null };
+
+/** Every Show, as /api/series-overview sends them: lena owns Brunchtime and co-hosts Night. */
+const ALL_SHOWS: SeriesOverviewItem[] = [
+  ['brunchtime', 'Brunchtime', ['lena'], 31, null],
+  ['night', 'Night', ['jonas', 'lena'], 20, null],
+  ['dub-kitchen', 'Dub Kitchen', ['mira'], 5, null],
+  ['night-shift', 'Night Shift', ['jonas'], 12, '/covers/night.jpg'],
+].map(([slug, name, hosts, n, cover], i) => ({
+  id: i + 3,
+  slug: slug as string,
+  name: name as string,
+  host_username: (hosts as string[])[0],
+  hosts: hosts as string[],
+  finished_episodes: n as number,
+  cover_url: cover as string | null,
+  cover_srcset: cover ? `${cover}?w=320 320w, ${cover}?w=640 640w` : null,
+}));
 
 const DETAIL: SeriesDetail = {
   ...BRUNCHTIME,
@@ -82,6 +100,7 @@ let app: App | undefined;
 let root: HTMLDivElement;
 let streamActive: boolean;
 let mySeries: Series[];
+let allShows: SeriesOverviewItem[];
 let loginRole: User['role'];
 /** Air time of the show in /api/shows-overview. */
 let onAir: { start: string; end: string };
@@ -91,6 +110,7 @@ let failing: string[];
 beforeEach(() => {
   streamActive = false;
   mySeries = [BRUNCHTIME, NIGHT];
+  allShows = ALL_SHOWS;
   loginRole = 'host';
   onAir = { start: '00:00', end: '23:59' };
   failing = [];
@@ -126,6 +146,8 @@ beforeEach(() => {
           });
         case '/api/series':
           return Response.json({ series: mySeries });
+        case '/api/series-overview':
+          return Response.json({ series: allShows });
         case '/api/upcoming-episodes':
           return Response.json({
             episodes: [
@@ -215,11 +237,11 @@ const links = (selector: string) =>
   ]);
 
 describe('nav', () => {
-  it('gives hosts exactly Dashboard and My Show, on desktop and mobile', async () => {
+  it('gives hosts exactly Dashboard and Shows, on desktop and mobile', async () => {
     await mount(NavBar, 'host');
     const expected = [
       ['Dashboard', '/dashboard'],
-      ['My Show', '/shows'],
+      ['Shows', '/shows'],
     ];
     expect(links('.nav-links')).toEqual(expected);
     expect(links('.mobile-menu-links')).toEqual(expected);
@@ -239,7 +261,7 @@ describe('nav', () => {
       await mount(NavBar, role);
       const expected = [
         ['Dashboard', '/dashboard'],
-        ['My Show', '/shows'],
+        ['Shows', '/shows'],
         ['Users', '/users'],
         ['Config', '/config'],
         ['Instagram', '/admin/instagram'],
@@ -360,7 +382,7 @@ describe('My Shows', () => {
     ];
     const router = await mount(HostMyShowsPage, 'host');
     await vi.waitFor(() => expect(root.querySelectorAll('.my-show-card')).toHaveLength(1));
-    expect(root.querySelector('h1')?.textContent).toBe('My Show');
+    expect(root.querySelector('h1')?.textContent).toBe('Shows');
     // One Show sits in the same half-width grid cell as one of two (flow rev 66).
     expect(root.querySelectorAll('.show-grid > .my-show-card.compact')).toHaveLength(1);
     const card = root.querySelector('.my-show-card')!;
@@ -394,7 +416,7 @@ describe('My Shows', () => {
   it('puts more Shows in a grid, each card opening its Show page', async () => {
     await mount(HostMyShowsPage, 'host');
     await vi.waitFor(() => expect(root.querySelectorAll('.my-show-card')).toHaveLength(2));
-    expect(root.querySelector('h1')?.textContent).toBe('Your shows');
+    expect(root.querySelector('h1')?.textContent).toBe('Shows');
     const cards = [...root.querySelectorAll('.show-grid > .my-show-card.compact')];
     expect(cards.map((c) => c.querySelector('.name-link')?.getAttribute('href'))).toEqual([
       '/shows/brunchtime',
@@ -446,11 +468,103 @@ describe('My Shows states', () => {
   });
 });
 
+describe('Other Shows', () => {
+  const tiles = () => [...root.querySelectorAll('.show-tiles a')];
+  const hrefs = (selector: string) =>
+    [...root.querySelectorAll(selector)].map((a) => a.getAttribute('href'));
+
+  it('lists the other hosts’ Shows, most episodes first, each opening its page', async () => {
+    const router = await mount(HostMyShowsPage, 'host');
+    await vi.waitFor(() => expect(tiles()).toHaveLength(2));
+    expect([...root.querySelectorAll('h2.section-title')].map((h) => h.textContent)).toEqual([
+      'My Shows',
+      'Other Shows',
+    ]);
+    expect(
+      tiles().map((a) => ({
+        text: rowParts(a),
+        href: a.getAttribute('href'),
+        cover: a.querySelector('img')?.getAttribute('src') ?? null,
+      }))
+    ).toEqual([
+      {
+        text: 'Night Shift | jonas · 12 episodes',
+        href: '/shows/night-shift',
+        cover: '/covers/night.jpg',
+      },
+      { text: 'Dub Kitchen | mira · 5 episodes', href: '/shows/dub-kitchen', cover: null },
+    ]);
+    // Small copies of the covers, not the full uploads.
+    const img = root.querySelector('.show-tiles img')!;
+    expect(img.getAttribute('srcset')).toBe(
+      '/covers/night.jpg?w=320 320w, /covers/night.jpg?w=640 640w'
+    );
+    expect(img.getAttribute('sizes')).toBe('(max-width: 640px) 50vw, 400px');
+    (tiles()[0] as HTMLAnchorElement).click();
+    await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/shows/night-shift'));
+  });
+
+  it('lists each Show once: a co-hosted Show is under My Shows only', async () => {
+    await mount(HostMyShowsPage, 'host');
+    await vi.waitFor(() => expect(tiles()).toHaveLength(2));
+    expect(hrefs('.my-show-card .name-link')).toEqual(['/shows/brunchtime', '/shows/night']);
+    const all = [...hrefs('.my-show-card .name-link'), ...hrefs('.show-tiles a')];
+    expect(all).toEqual([...new Set(all)]);
+    expect(all).toHaveLength(ALL_SHOWS.length);
+  });
+
+  it('keeps the host’s Shows out of Other Shows when My Shows cannot load', async () => {
+    failing = ['/api/series'];
+    await mount(HostMyShowsPage, 'host');
+    await vi.waitFor(() => expect(tiles()).toHaveLength(2));
+    expect(hrefs('.show-tiles a')).toEqual(['/shows/night-shift', '/shows/dub-kitchen']);
+  });
+
+  it('says so when there are no other Shows', async () => {
+    allShows = ALL_SHOWS.slice(0, 2);
+    await mount(HostMyShowsPage, 'host');
+    await vi.waitFor(() => expect(root.textContent).toContain('No other shows yet.'));
+    expect(tiles()).toHaveLength(0);
+  });
+
+  it('walks its help tour down the page, each step on a part that is there', async () => {
+    await mount(HostMyShowsPage, 'host');
+    await vi.waitFor(() => expect(tiles()).toHaveLength(2));
+    const steps = TOURS.shows.steps;
+    expect(steps.map((s) => s.title)).toEqual([
+      'What this page is for',
+      'My Shows',
+      'Next date',
+      'Facts',
+      'Book Slot',
+      'Other Shows',
+      'New show',
+      'Help any time',
+    ]);
+    // Next date only shows when the next episode is close; the ? is in the nav bar.
+    for (const step of steps) {
+      if (!step.target || ['show-soon', 'help'].some((m) => step.target!.includes(`"${m}"`)))
+        continue;
+      expect(root.querySelector(step.target), step.title).not.toBeNull();
+    }
+  });
+
+  it('says so when the Shows cannot load, and still shows My Shows', async () => {
+    failing = ['/api/series-overview'];
+    await mount(HostMyShowsPage, 'host');
+    await vi.waitFor(() =>
+      expect(root.querySelector('[role="alert"]')?.textContent).toBe('Could not load the shows.')
+    );
+    expect(root.querySelectorAll('.my-show-card')).toHaveLength(2);
+  });
+});
+
 describe('flow', () => {
   it('My Shows matches the flow', async () => {
     mySeries = [BRUNCHTIME];
     await mount({ render: () => [h(NavBar), h(HostMyShowsPage)] }, 'host');
     await vi.waitFor(() => expect(root.querySelectorAll('.my-show-card')).toHaveLength(1));
+    await vi.waitFor(() => expect(root.querySelectorAll('.show-tiles li')).toHaveLength(2));
     await expectFlow('my-shows', root);
   });
 

@@ -27,7 +27,7 @@ const navItems: NavItem[] = [
     category: 'Radio',
   },
   {
-    label: 'My Show',
+    label: 'Shows',
     path: '/shows',
     roles: ['admin', 'superadmin', 'host'],
     category: 'Radio',
@@ -238,7 +238,7 @@ watch(
       </div>
       <div class="mobile-menu-links">
         <template v-for="(items, category) in groupedNavItems" :key="category">
-          <!-- Flat category (Dashboard, My Show): no category toggle. -->
+          <!-- Flat category (Dashboard, Shows): no category toggle. -->
           <template v-if="flatCategories.includes(category as string)">
             <router-link
               v-for="item in items"

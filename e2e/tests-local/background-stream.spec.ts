@@ -138,7 +138,7 @@ test('standalone On Air: the stream, the bar and the warnings go on across admin
   await stillSends(page, 'Dashboard, stayed on "Leave site?"');
   await open(page, '/shows');
   await expectBar(page);
-  await stillSends(page, 'My Show');
+  await stillSends(page, 'Shows');
   await open(page, '/shows/2');
   await expectBar(page);
   await stillSends(page, 'another episode (/shows/2)');
@@ -203,7 +203,7 @@ test('episode page: the stream and the bar go on across admin pages, the On air 
   await stillSends(page, 'Dashboard');
   const lockAway = await wakeLockHeld(page);
   await open(page, '/shows');
-  await stillSends(page, 'My Show');
+  await stillSends(page, 'Shows');
   await open(page, '/shows/2');
   await stillSends(page, 'another episode (/shows/2)');
 

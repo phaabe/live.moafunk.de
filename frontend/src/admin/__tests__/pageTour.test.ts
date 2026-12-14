@@ -279,7 +279,7 @@ describe('page help tour', () => {
     expect(Object.values(TOURS).map((t) => t.page)).toEqual([
       'Dashboard',
       'Episode',
-      'My Show',
+      'Shows',
       'Show',
       'New Show',
       'Book Slot',

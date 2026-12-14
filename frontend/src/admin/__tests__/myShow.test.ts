@@ -86,6 +86,7 @@ beforeEach(() => {
     'fetch',
     vi.fn(async (url: string, options?: RequestInit) => {
       if (url === '/api/series') return Response.json({ series: mySeries });
+      if (url === '/api/series-overview') return Response.json({ series: [] });
       if (url === '/api/upcoming-episodes') {
         return upcoming
           ? Response.json({ episodes: upcoming })

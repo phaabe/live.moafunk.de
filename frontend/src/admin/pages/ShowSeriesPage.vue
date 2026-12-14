@@ -66,9 +66,9 @@ async function pickList(next: 'upcoming' | 'past') {
   listSwitch.value?.focus();
 }
 
-/** Back to My Show when the Show is listed there, else to Dashboard. */
+/** Back to Shows when the Show is under My Shows there, else to Dashboard. */
 const back = computed(() =>
-  editable.value ? { to: '/shows', label: 'My Show' } : { to: '/dashboard', label: 'Dashboard' }
+  editable.value ? { to: '/shows', label: 'Shows' } : { to: '/dashboard', label: 'Dashboard' }
 );
 
 async function loadSlots(found: SeriesDetail) {
