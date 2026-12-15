@@ -336,7 +336,7 @@ function onKey(event: KeyboardEvent) {
 }
 
 .row-date b {
-  font-size: 22px;
+  font-size: 18px;
 }
 
 .row-date small {
@@ -536,7 +536,7 @@ function onKey(event: KeyboardEvent) {
   }
 
   .row-date b {
-    font-size: 15px;
+    font-size: 13px;
   }
 
   .row-date small {
