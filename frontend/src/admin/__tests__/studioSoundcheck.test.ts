@@ -411,8 +411,9 @@ describe('Studio soundcheck', () => {
       mocks.capturing!.value = false;
       await mount();
       // Nothing picked yet: the picker is framed and the tests wait for it.
+      // The frame alone points at it: no "Start here" line (less yellow, B).
       expect(root.querySelector('.ls-start .ls-select')).not.toBeNull();
-      expect(text()).toContain('Start here: pick your audio input.');
+      expect(text()).not.toContain('Start here');
       expect(rowButton('Music', 'Start test').disabled).toBe(true);
       expect(rowButton('Mic', 'Skip').disabled).toBe(true);
       // Picked, but the browser gives no audio from it.
@@ -421,7 +422,7 @@ describe('Studio soundcheck', () => {
       select.value = 'usb';
       select.dispatchEvent(new Event('change'));
       await vi.advanceTimersByTimeAsync(0);
-      expect(text()).not.toContain('Start here: pick your audio input.');
+      expect(root.querySelector('.ls-start')).toBeNull();
       await pressIn('Music', 'Start test', 250);
       expect(rows().Music).toBe('Failed: No audio input');
       expect(notice()).toBe(

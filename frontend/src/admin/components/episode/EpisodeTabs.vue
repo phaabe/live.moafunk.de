@@ -7,8 +7,9 @@ import { BADGE, type TabClock, type TabItem } from './tabs';
 
 // The tabs of the episode page (#1052; flow rev 73: design proposal B). The
 // three steps of the show (Soundcheck, On air, Recording) are one arrow bar:
-// one icon per item with a badge for its status, On air its clock. The fill
-// has the colour of the step (current yellow, done dim yellow, next gray).
+// one icon per item with a badge for its status, On air its clock. The step's
+// colour is a line under it and its number, not a fill (current yellow, done
+// dim yellow, next none).
 // Instagram is not a step: with `instagram` this renders its box for the
 // heading instead (flow rev 74: it opens and closes the Instagram view). A
 // click on a step shows its page in the one main card below.
@@ -163,6 +164,7 @@ function onKey(e: KeyboardEvent, i: number) {
 /* The wrapper is not clipped, so it carries the notch and the focus ring. */
 .seg {
   --bg: #15152c;
+  --line: transparent;
   position: relative;
   display: flex;
   flex: 1 1 0;
@@ -179,14 +181,14 @@ function onKey(e: KeyboardEvent, i: number) {
 }
 
 .seg.done {
-  --bg: #8f8536;
+  --line: #8f8536;
 }
 
 .seg.now {
-  --bg: var(--color-primary);
+  --line: var(--color-primary);
 }
 
-.seg:hover:not(.now, .done, .sel) {
+.seg:hover:not(.sel) {
   --bg: #1d1d3a;
 }
 
@@ -200,6 +202,11 @@ function onKey(e: KeyboardEvent, i: number) {
   border-style: solid;
   border-width: 12px 11px 0;
   border-color: var(--bg) transparent transparent;
+}
+
+.seg.sel.now::after,
+.seg.sel.done::after {
+  border-top-color: var(--line);
 }
 
 .seg:has(.ep-tab:focus-visible) {
@@ -218,6 +225,7 @@ function onKey(e: KeyboardEvent, i: number) {
   padding: 12px 34px 14px 38px;
   border: 0;
   background: var(--bg);
+  box-shadow: inset 0 -3px 0 var(--line);
   color: #ddd;
   font: inherit;
   text-align: left;
@@ -236,11 +244,6 @@ function onKey(e: KeyboardEvent, i: number) {
   padding-right: 18px;
   border-radius: 0 var(--radius-xl) var(--radius-xl) 0;
   clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%, 22px 50%);
-}
-
-.seg.now .ep-tab,
-.seg.done .ep-tab {
-  color: #000;
 }
 
 .tn {
@@ -267,11 +270,19 @@ function onKey(e: KeyboardEvent, i: number) {
   letter-spacing: 0;
 }
 
-.seg.now .tn b,
+.seg.now .tn {
+  color: var(--color-primary);
+}
+
+.seg.now .tn b {
+  border-color: var(--color-primary);
+  color: var(--color-primary);
+}
+
 .seg.done .tn b {
-  border-color: #000;
-  background: #000;
-  color: var(--bg);
+  border-color: #8f8536;
+  background: #8f8536;
+  color: #000;
 }
 
 .tb {
@@ -304,12 +315,6 @@ function onKey(e: KeyboardEvent, i: number) {
   color: #8e8ea4;
 }
 
-.seg.now .ico.todo,
-.seg.done .ico.todo {
-  border-color: rgba(0, 0, 0, 0.55);
-  color: #000;
-}
-
 .bdg {
   position: absolute;
   right: -7px;
@@ -329,13 +334,11 @@ function onKey(e: KeyboardEvent, i: number) {
   height: 11px;
 }
 
+/* Yellow as an outline, not a fill. */
 .bdg.todo,
 .bdg.run {
-  background: var(--color-primary);
-}
-.seg.now .bdg.todo,
-.seg.now .bdg.run {
-  background: #000;
+  border: 1.5px solid var(--color-primary);
+  background: var(--bg);
   color: var(--color-primary);
 }
 .bdg.sched {
@@ -365,10 +368,6 @@ function onKey(e: KeyboardEvent, i: number) {
   border: 1.5px dashed #55556a;
   background: var(--bg);
 }
-.seg.now .bdg.wait,
-.seg.done .bdg.wait {
-  border-color: rgba(0, 0, 0, 0.55);
-}
 
 .clock {
   flex-direction: column;
@@ -391,13 +390,6 @@ function onKey(e: KeyboardEvent, i: number) {
   color: #a8a8bc;
 }
 
-.seg.now .clock .n,
-.seg.done .clock .n,
-.seg.now .clock .s,
-.seg.done .clock .s {
-  color: #000;
-}
-
 .mark {
   display: flex;
   color: #8e8ea4;
@@ -405,11 +397,6 @@ function onKey(e: KeyboardEvent, i: number) {
 
 .post .mark {
   color: #6ee79a;
-}
-
-.seg.now .mark,
-.seg.done .mark {
-  color: #000;
 }
 
 .dot {
@@ -539,7 +526,9 @@ function onKey(e: KeyboardEvent, i: number) {
   }
 
   .seg.sel .ep-tab {
-    box-shadow: inset 4px 0 0 #fff;
+    box-shadow:
+      inset 4px 0 0 #fff,
+      inset 0 -3px 0 var(--line);
   }
 
   .tb {

@@ -615,20 +615,13 @@ function replaceFile() {
   margin-top: var(--spacing-lg);
 }
 
-/* The Studio and the live panel in the main card, framed in their step's colour. */
+/* The Studio and the live panel in the main card. The frame stays gray: the
+   step bar shows the step's colour. */
 .ep-embed {
   padding: var(--spacing-lg);
   border: 2px solid #34344c;
   border-radius: var(--radius-xl);
   background: var(--color-surface);
-}
-
-.ep-embed.done {
-  border-color: #8f8536;
-}
-
-.ep-embed.now {
-  border-color: var(--color-primary);
 }
 
 /* Listen live: another host's episode on air. */

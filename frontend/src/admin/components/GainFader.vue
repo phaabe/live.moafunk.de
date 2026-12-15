@@ -115,6 +115,6 @@ function onInput(event: Event) {
   width: 100%;
   height: 28px;
   margin: 0;
-  accent-color: var(--color-primary);
+  accent-color: #a8a8bc;
 }
 </style>
