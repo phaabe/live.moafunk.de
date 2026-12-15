@@ -148,7 +148,7 @@ onUnmounted(() => {
 
 <template>
   <div class="dashboard-page host-page">
-    <h1 class="page-title">Dashboard</h1>
+    <h1 class="sr-only">Dashboard</h1>
 
     <div class="dash-cols">
       <div class="dash-main">
@@ -203,6 +203,16 @@ onUnmounted(() => {
   color: #8e8ea4;
 }
 
+/* The nav says Dashboard: the heading is for screen readers only. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
 .dash-cols {
   display: flex;
   flex-wrap: wrap;
@@ -234,7 +244,7 @@ onUnmounted(() => {
    tallest, My next show with two booking cards, fits; longer content grows. */
 @media (min-width: 641px) {
   .dash-duo > .board-card {
-    min-height: 21rem;
+    min-height: 19.5rem;
   }
 }
 
