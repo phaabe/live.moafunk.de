@@ -422,24 +422,8 @@ function onKey(event: KeyboardEvent) {
   gap: 6px;
 }
 
-/* Status: wrap-up open yellow, finished green, upcoming gray. */
-.host-page .episodes-card .tag {
-  border-color: #4a4a60;
-  background: transparent;
-  color: #b0b0c4;
-}
-
-.host-page .episodes-card .tag-wrapup_open {
-  border-color: var(--color-primary);
-  color: var(--color-primary);
-}
-
-.host-page .episodes-card .tag-finished {
-  border-color: var(--color-success);
-  color: var(--color-success);
-}
-
-/* SoundCloud: not uploaded red, private yellow, public green. */
+/* Status tag colors come from admin.css, the same as on the Show page.
+   SoundCloud: not uploaded red, private blue, public green. */
 .sc-state {
   display: inline-flex;
   align-items: center;
@@ -455,7 +439,7 @@ function onKey(event: KeyboardEvent) {
 }
 
 .sc-private {
-  color: var(--color-primary);
+  color: var(--color-waiting-text);
 }
 
 .sc-public {

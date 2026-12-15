@@ -438,12 +438,17 @@ describe('My Shows', () => {
     }
   });
 
-  it('offers New show when the host has no Shows yet', async () => {
+  it('offers one big yellow Create Show and no New show when the host has no Shows yet', async () => {
     mySeries = [];
-    await mount(HostMyShowsPage, 'host');
-    await vi.waitFor(() => expect(root.textContent).toContain('You have no show yet.'));
-    expect(root.textContent).toContain('New show');
+    const router = await mount(HostMyShowsPage, 'host');
+    await vi.waitFor(() => expect(root.querySelector('.create-show')).not.toBeNull());
+    const create = root.querySelector('.create-show')!;
+    expect(create.textContent?.trim()).toBe('Create Show');
+    expect(create.classList.contains('variant-primary')).toBe(true);
+    expect(root.textContent).not.toContain('New show');
     expect(root.querySelectorAll('.my-show-card')).toHaveLength(0);
+    (create as HTMLButtonElement).click();
+    await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/shows/new'));
   });
 });
 
@@ -464,7 +469,8 @@ describe('My Shows states', () => {
     await vi.waitFor(() =>
       expect(root.querySelector('[role="alert"]')?.textContent).toBe('Could not load your shows.')
     );
-    expect(root.textContent).not.toContain('You have no show yet.');
+    expect(root.querySelector('.create-show')).toBeNull();
+    expect(root.textContent).toContain('New show');
   });
 });
 

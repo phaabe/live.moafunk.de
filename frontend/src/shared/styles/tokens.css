@@ -27,6 +27,10 @@
   --color-error-bg: #3b1818;
   --color-warning: #f59e0b;
   --color-warning-bg: #3b2f18;
+  /* Waiting on something: wrap-up open, private on SoundCloud, processing. */
+  --color-waiting: #3478f6;
+  --color-waiting-text: #a3c4ff;
+  --color-waiting-bg: rgba(52, 120, 246, 0.18);
 
   /* Typography */
   --font-family: 'Courier New', Courier, monospace;

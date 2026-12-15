@@ -177,19 +177,17 @@ a.board-row:hover {
   white-space: nowrap;
 }
 
-.tag-upcoming {
-  border-color: #3478f6;
-  background-color: rgba(52, 120, 246, 0.2);
-  color: #8db4ff;
+/* Status and SoundCloud tags, the same on every page: upcoming gray (the
+   plain tag), waiting blue, done green. */
+.tag-wrapup_open,
+.tag-private {
+  border-color: var(--color-waiting);
+  background-color: var(--color-waiting-bg);
+  color: var(--color-waiting-text);
 }
 
-.tag-wrapup_open {
-  border-color: var(--color-warning);
-  background-color: rgba(245, 158, 11, 0.18);
-  color: #fbbf24;
-}
-
-.tag-finished {
+.tag-finished,
+.tag-public {
   border-color: #34c759;
   background-color: rgba(52, 199, 89, 0.2);
   color: #5ee08a;

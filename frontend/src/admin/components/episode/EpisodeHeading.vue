@@ -62,8 +62,8 @@ const pill = computed(() => {
   if (props.phase === 'live') return { tone: 'warn', text: `Show time · until ${s.end_time}` };
   const text = s.episode_status_label || STATUS[s.episode_status ?? 'upcoming'];
   if (s.episode_status === 'finished') return { tone: 'ok', text };
-  if (s.episode_status === 'wrapup_open' || props.phase === 'post') return { tone: 'warn', text };
-  return { tone: '', text };
+  if (s.episode_status === 'wrapup_open' || props.phase === 'post') return { tone: 'wait', text };
+  return { tone: 'idle', text };
 });
 
 /** Why Edit is locked: details change only before the start. */
@@ -253,6 +253,23 @@ function saved() {
   border-color: #f59e0b;
   background: rgba(245, 158, 11, 0.16);
   color: #fbbf24;
+}
+
+/* Status colors as on the Dashboard and the Show page: waiting blue, upcoming gray. */
+.meta .status-banner.wait {
+  border-color: var(--color-waiting);
+  background: var(--color-waiting-bg);
+  color: var(--color-waiting-text);
+}
+
+.meta .status-banner.idle {
+  border-color: #8e8e93;
+  background: rgba(142, 142, 147, 0.2);
+  color: #b8b8c0;
+}
+
+.meta .status-banner.idle .dot {
+  background: #8e8e93;
 }
 
 .meta .status-banner.ok {
