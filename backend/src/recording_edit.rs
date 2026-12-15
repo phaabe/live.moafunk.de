@@ -28,7 +28,7 @@ use sqlx::SqlitePool;
 use tokio::io::AsyncReadExt;
 use tokio::process::Command;
 
-use crate::handlers::api::require_show_editor;
+use crate::handlers::api::{require_show_editor, require_show_viewer};
 use crate::{models, storage, AppError, AppState, Result};
 
 /// Volume ramp at each edge of a section, in seconds.
@@ -688,7 +688,8 @@ pub async fn api_get_recording_edit(
     Path(id): Path<i64>,
     headers: HeaderMap,
 ) -> Result<Json<EditView>> {
-    let (_user, show) = require_show_editor(&state, &headers, id).await?;
+    // Read-only: another host's episode page plays the edited file too.
+    let (_user, show) = require_show_viewer(&state, &headers, id).await?;
     Ok(Json(view(&state, &show).await?))
 }
 
@@ -836,13 +837,14 @@ pub async fn api_apply_recording_edit(
     Ok((StatusCode::ACCEPTED, Json(json!({ "status": "rendering" }))).into_response())
 }
 
-/// `GET /api/shows/:id/recording/peaks` — the waveform, computed once.
+/// `GET /api/shows/:id/recording/peaks` — the waveform, computed once. Any
+/// signed-in user: another host's episode page shows it too.
 pub async fn api_get_recording_peaks(
     State(state): State<Arc<AppState>>,
     Path(id): Path<i64>,
     headers: HeaderMap,
 ) -> Result<Response> {
-    let (_user, show) = require_show_editor(&state, &headers, id).await?;
+    let (_user, show) = require_show_viewer(&state, &headers, id).await?;
     let source = picked_file(&state, &show)
         .await?
         .1

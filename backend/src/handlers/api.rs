@@ -6317,17 +6317,7 @@ pub(super) async fn require_episode_access(
     headers: &HeaderMap,
     show_id: i64,
 ) -> Result<(models::User, models::Show, hosts::EpisodeAccess)> {
-    let token = auth::get_session_from_headers(headers);
-    let user = auth::get_current_user(state, token.as_deref())
-        .await
-        .ok_or_else(|| AppError::Unauthorized("Not authenticated".to_string()))?;
-
-    let show: models::Show = sqlx::query_as("SELECT * FROM shows WHERE id = ?")
-        .bind(show_id)
-        .fetch_optional(&state.db)
-        .await?
-        .ok_or_else(|| AppError::NotFound("Show not found".to_string()))?;
-
+    let (user, show) = require_show_viewer(state, headers, show_id).await?;
     let access = hosts::episode_access(&state.db, &user, &show)
         .await?
         .ok_or_else(|| {
@@ -6346,6 +6336,25 @@ pub async fn require_show_editor(
     show_id: i64,
 ) -> Result<(models::User, models::Show)> {
     let (user, show, _) = require_episode_access(state, headers, show_id).await?;
+    Ok((user, show))
+}
+
+/// Any signed-in user and the show, for reading what the show detail already
+/// gives every viewer (its recording): another host's episode page plays it.
+pub async fn require_show_viewer(
+    state: &Arc<AppState>,
+    headers: &HeaderMap,
+    show_id: i64,
+) -> Result<(models::User, models::Show)> {
+    let token = auth::get_session_from_headers(headers);
+    let user = auth::get_current_user(state, token.as_deref())
+        .await
+        .ok_or_else(|| AppError::Unauthorized("Not authenticated".to_string()))?;
+    let show: models::Show = sqlx::query_as("SELECT * FROM shows WHERE id = ?")
+        .bind(show_id)
+        .fetch_optional(&state.db)
+        .await?
+        .ok_or_else(|| AppError::NotFound("Show not found".to_string()))?;
     Ok((user, show))
 }
 

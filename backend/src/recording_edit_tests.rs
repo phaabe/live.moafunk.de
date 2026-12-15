@@ -417,11 +417,21 @@ async fn edit_round_trip_and_bad_input() {
     // Bad input leaves the saved edit alone.
     assert_eq!(get_edit(&s).await.1, saved);
 
-    // Another host may not edit this show.
+    // Another host may read the edit (their episode page plays it) but not change it.
     let other = add_user(&s.state, "other", "host").await;
     let other_headers = headers(&s.state, other).await;
-    let result = api_get_recording_edit(State(s.state.clone()), Path(s.id), other_headers).await;
+    let result =
+        api_get_recording_edit(State(s.state.clone()), Path(s.id), other_headers.clone()).await;
+    assert_eq!(reply(result).await, (StatusCode::OK, saved.clone()));
+    let result = api_put_recording_edit(
+        State(s.state.clone()),
+        Path(s.id),
+        other_headers,
+        Bytes::from(r#"{"start":0,"end":5,"gainDb":0}"#),
+    )
+    .await;
     assert_eq!(reply(result).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(get_edit(&s).await.1, saved);
 }
 
 #[tokio::test]
@@ -665,6 +675,15 @@ async fn peaks_are_computed_once_then_served_from_r2() {
     assert!(s.r2.object(&s.state, cached).is_some());
     // Served from the cache, no new job.
     assert_eq!(get_peaks(&s).await.1, peaks);
+    // Another host reads them too: their episode page shows the waveform.
+    let other = add_user(&s.state, "other", "host").await;
+    let result = api_get_recording_peaks(
+        State(s.state.clone()),
+        Path(s.id),
+        headers(&s.state, other).await,
+    )
+    .await;
+    assert_eq!(reply(result).await, (StatusCode::OK, peaks.clone()));
 
     // A failed job answers 500 once; the next request tries again.
     s.r2.objects.lock().unwrap().clear();
