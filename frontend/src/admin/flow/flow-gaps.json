@@ -89,6 +89,11 @@
       "why": "A click on the waveform jumps there; the flow note of the player describes it (#1082)."
     },
     {
+      "screen": "episode-view-ended",
+      "items": ["button: Waveform"],
+      "why": "A click on the waveform jumps there; the flow note of the player describes it (flow rev 91)."
+    },
+    {
       "screen": "episode-recording-instagram",
       "items": [
         "button: Whole set",

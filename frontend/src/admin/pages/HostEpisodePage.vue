@@ -20,6 +20,7 @@ import EpisodeRecordingCard from '../components/EpisodeRecordingCard.vue';
 import PromotionCard from '../components/PromotionCard.vue';
 import BoardIcon from '../components/BoardIcon.vue';
 import EpisodeHeading from '../components/episode/EpisodeHeading.vue';
+import EpisodeListen from '../components/episode/EpisodeListen.vue';
 import EpisodeTabs from '../components/episode/EpisodeTabs.vue';
 import OnAirView from '../components/episode/OnAirView.vue';
 import ShowTimeCard from '../components/episode/ShowTimeCard.vue';
@@ -103,6 +104,8 @@ const tested = computed(
   () => !!show.value && hostFlow.showId.value === show.value.id && hostFlow.liveTestPassed.value
 );
 const { now, phase, recording, segments, step } = useEpisode(show, announcements, tested);
+/** Another host's finished episode is a page for listening (flow rev 91): no step bar, no cards. */
+const listening = computed(() => !isMine.value && phase.value === 'post');
 
 /** End Episode on On Air opens the Recording tab, also while the recording
  * is still being saved (the episode can be on air for a moment). */
@@ -430,13 +433,20 @@ function replaceFile() {
           <BoardIcon name="close" :size="16" />Cancel booking
         </BaseButton>
       </template>
-      <template #side>
+      <template v-if="!listening" #side>
         <EpisodeTabs instagram v-bind="tabsProps" @select="toggleInstagram" />
       </template>
     </EpisodeHeading>
     <p v-if="error" class="field-error" role="alert">{{ error }}</p>
-    <EpisodeTabs v-if="!igOpen" v-bind="tabsProps" @select="picked = $event" />
+    <EpisodeListen
+      v-if="listening"
+      :show="show"
+      :recording="recording"
+      :announcements="announcements"
+    />
+    <EpisodeTabs v-else-if="!igOpen" v-bind="tabsProps" @select="picked = $event" />
     <div
+      v-if="!listening"
       :id="panelId"
       class="ep-main"
       :role="igOpen ? 'region' : 'tabpanel'"

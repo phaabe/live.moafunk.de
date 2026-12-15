@@ -2,7 +2,7 @@
   "format": "flow-contract",
   "version": 1,
   "flow": "moafunk",
-  "rev": 89,
+  "rev": 91,
   "screens": [
     {
       "id": "dashboard",
@@ -2307,7 +2307,7 @@
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/shows/44",
       "hash": "351c9885",
-      "notesHash": "d1aa9d74",
+      "notesHash": "fdcbd1f7",
       "elements": [
         {
           "k": "back",
@@ -2337,6 +2337,88 @@
           "text": "Host",
           "meta": "jonas",
           "to": "profile-view"
+        }
+      ]
+    },
+    {
+      "id": "episode-view-ended",
+      "title": "Episode (other host) · ended",
+      "who": "host",
+      "lane": "showday",
+      "path": "admin.live.moafunk.de/#/shows/43",
+      "hash": "ca0cc98f",
+      "notesHash": "23e2c718",
+      "elements": [
+        {
+          "k": "back",
+          "text": "Night Shift",
+          "to": "show"
+        },
+        {
+          "k": "media",
+          "text": "Show cover",
+          "to": null
+        },
+        {
+          "k": "text",
+          "text": "Di 20.10. · 20:00–22:00"
+        },
+        {
+          "k": "h1",
+          "text": "Night Shift"
+        },
+        {
+          "k": "pill",
+          "tone": "",
+          "text": "Finished"
+        },
+        {
+          "k": "text",
+          "text": "Live"
+        },
+        {
+          "k": "row",
+          "text": "Host",
+          "meta": "jonas",
+          "to": "profile-view"
+        },
+        {
+          "k": "text",
+          "text": "Read only · only its hosts can edit"
+        },
+        {
+          "k": "text",
+          "text": "Recording"
+        },
+        {
+          "k": "button",
+          "text": "Play",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Open on SoundCloud",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "row",
+          "text": "On air",
+          "meta": "Live · 1:58:40",
+          "to": null
+        },
+        {
+          "k": "row",
+          "text": "SoundCloud",
+          "meta": "Public track",
+          "to": null
+        },
+        {
+          "k": "row",
+          "text": "Instagram",
+          "meta": "Pre-announcement · Post-announcement",
+          "to": null
         }
       ]
     },
