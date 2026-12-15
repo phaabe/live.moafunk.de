@@ -437,7 +437,8 @@ function replaceFile() {
       @hosts="show.hosts = $event"
       @left="router.push('/dashboard')"
     >
-      <template v-if="show.can_manage" #danger>
+      <!-- Only an episode that has not started can be cancelled (the backend refuses later). -->
+      <template v-if="show.can_manage && phase === 'pre'" #danger>
         <BaseButton variant="danger" class="quiet-danger" :disabled="busy" @click="cancelBooking">
           <BoardIcon name="close" :size="16" />Cancel booking
         </BaseButton>
