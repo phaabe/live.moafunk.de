@@ -473,12 +473,12 @@ const status = computed<Status>(() => {
   if (link.value) {
     return isPublic.value
       ? { tone: 'green', text: 'Public on SoundCloud' }
-      : { tone: 'orange', text: 'Private on SoundCloud' };
+      : { tone: 'blue', text: 'Private on SoundCloud' };
   }
   if (post.value) {
     if (props.recording.state === 'ok' || hasRecording.value)
       return { tone: 'green', text: 'Recording ready' };
-    if (props.recording.state === 'processing') return { tone: 'amber', text: 'Processing' };
+    if (props.recording.state === 'processing') return { tone: 'blue', text: 'Processing' };
     return { tone: 'red', text: 'No recording' };
   }
   if (prerecorded.value) {
@@ -589,7 +589,7 @@ async function publish() {
 
       <div class="rec-rows">
         <!-- File -->
-        <div class="rec-row">
+        <div data-tour="rec-file" class="rec-row">
           <button
             type="button"
             class="rec-toggle"
@@ -704,7 +704,7 @@ async function publish() {
         </div>
 
         <!-- SoundCloud -->
-        <div class="rec-row">
+        <div data-tour="rec-soundcloud" class="rec-row">
           <button
             type="button"
             class="rec-toggle"
@@ -921,7 +921,7 @@ async function publish() {
         </div>
 
         <!-- Instagram -->
-        <div class="rec-row">
+        <div data-tour="rec-instagram" class="rec-row">
           <button
             type="button"
             class="rec-toggle"
@@ -968,6 +968,7 @@ async function publish() {
     <template v-if="!readOnly" #actions>
       <BaseButton
         v-if="phase === 'post' && show.episode_status !== 'finished'"
+        data-tour="rec-publish"
         class="xl"
         :disabled="recording.state === 'processing'"
         :loading="publishing"

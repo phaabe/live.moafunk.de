@@ -190,12 +190,12 @@
 
 .host-page .date-chip.wrapup {
   background: transparent;
-  box-shadow: inset 0 0 0 1.5px var(--color-warning);
-  color: #fbbf24;
+  box-shadow: inset 0 0 0 1.5px var(--color-waiting);
+  color: var(--color-waiting-text);
 }
 
 .host-page .date-chip.wrapup small {
-  color: #fbbf24;
+  color: var(--color-waiting-text);
 }
 
 .host-page .row-time {
@@ -244,10 +244,6 @@
 
 .host-page .tag {
   border-radius: var(--radius-md);
-}
-
-.host-page .tag-upcoming {
-  color: #a3c4ff;
 }
 
 @media (max-width: 640px) {
@@ -605,9 +601,9 @@
 }
 
 .host-page .ep-status.blue {
-  border-color: #3478f6;
-  background: rgba(52, 120, 246, 0.18);
-  color: #a3c4ff;
+  border-color: var(--color-waiting);
+  background: var(--color-waiting-bg);
+  color: var(--color-waiting-text);
 }
 
 .host-page .ep-status.amber {

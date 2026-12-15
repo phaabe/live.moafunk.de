@@ -33,7 +33,7 @@ const props = defineProps<{
   /** The next episode; null when none is booked, undefined when the episodes could not load. */
   next?: UpcomingEpisode | null;
   editing?: boolean;
-  /** In the grid: a 2:1 cover (one Show: a 3:1 banner) and a smaller name. */
+  /** In the grid: a 4:3 cover (one Show: a 3:1 banner) and a smaller name. */
   compact?: boolean;
 }>();
 const emit = defineEmits<{
@@ -287,8 +287,9 @@ async function deleteShow() {
   border-radius: 0;
 }
 
+/* Three per row: about as high as the old 2:1 cover two per row, so nearly square. */
 .compact > .cover {
-  aspect-ratio: 2 / 1;
+  aspect-ratio: 4 / 3;
 }
 
 /* "in 3 days": black with a yellow frame, so it reads on any cover image. */

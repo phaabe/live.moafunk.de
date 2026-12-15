@@ -8,17 +8,16 @@ import {
   type UpcomingEpisode,
 } from '../api';
 import { useAuthStore } from '../stores/auth';
-import ChalkboardCard from '../components/dashboard/ChalkboardCard.vue';
+import HostsCard from '../components/dashboard/HostsCard.vue';
 import EpisodesCard from '../components/dashboard/EpisodesCard.vue';
 import NextShowCard from '../components/dashboard/NextShowCard.vue';
 import OnAirCard from '../components/dashboard/OnAirCard.vue';
-import ShowsCard from '../components/dashboard/ShowsCard.vue';
-import { airsAt, hostsOf, isMine } from '../components/dashboard/dashboard';
+import { airWindow, airsAt, byEpisodes, hostsOf, isMine } from '../components/dashboard/dashboard';
 
 // Flow screen `dashboard` (host at /dashboard), redesign #1049: On air and My
-// next show on top, all hosts' episodes (Past first, then Upcoming), the
-// hosts' chalkboard, and every Show as a tile. The episode page shows the
-// owner's screen or a read-only view.
+// next show on top, all hosts' episodes (Past first, then Upcoming) and the
+// list of hosts and admins. Every Show is on Shows (flow rev 87). The episode page
+// shows the owner's screen or a read-only view.
 // Colors by priority: red = on air, yellow = your next step, white = yours,
 // gray = everything else.
 
@@ -30,8 +29,8 @@ const past = ref<PastEpisode[]>([]);
 const shows = ref<SeriesOverviewItem[]>([]);
 const upcomingError = ref<string | null>(null);
 const pastError = ref<string | null>(null);
-const showsError = ref<string | null>(null);
 const episodesLoaded = ref(false);
+/** The Shows loaded (stays false when they fail). */
 const showsLoaded = ref(false);
 const streamActive = ref(false);
 /** Who sends the stream; unknown when the server does not say. */
@@ -39,7 +38,7 @@ const streamUser = ref<string | undefined>(undefined);
 const listeners = ref<number | null>(null);
 const now = ref(Date.now());
 
-/** Each Show of the Shows grid, by slug: its cover for the episode cards. */
+/** Each Show by slug: its cover for the episode cards. */
 const bySlug = computed(() => new Map(shows.value.map((s) => [s.slug, s])));
 const coverOf = (e: UpcomingEpisode | null) =>
   e ? (bySlug.value.get(e.series_slug)?.cover_url ?? null) : null;
@@ -50,10 +49,21 @@ const coverSrcsetOf = (e: UpcomingEpisode | null) =>
 const onAir = computed(
   () => (streamActive.value && upcoming.value.find((e) => airsAt(e, now.value))) || null
 );
-const notOnAir = computed(() => upcoming.value.filter((e) => e.id !== onAir.value?.id));
+/** Its end is past. The list loads once, so the page drops these itself. */
+const over = (e: UpcomingEpisode) => {
+  const window = airWindow(e);
+  return !!window && window.end !== null && window.end < now.value;
+};
+const notOnAir = computed(() => upcoming.value.filter((e) => e.id !== onAir.value?.id && !over(e)));
 const nextEpisode = computed(() => notOnAir.value[0] ?? null);
 const myNext = computed(
   () => notOnAir.value.find((e) => isMine(hostsOf(e), username.value)) ?? null
+);
+/** The host's own Shows, most episodes first, null until they load: My next show proposes the first. */
+const myShows = computed(() =>
+  showsLoaded.value
+    ? byEpisodes(shows.value.filter((s) => isMine(hostsOf(s), username.value)))
+    : null
 );
 
 function logError(what: string) {
@@ -86,14 +96,13 @@ async function loadEpisodes() {
   episodesLoaded.value = true;
 }
 
+/** For the covers (without them the cards show initials) and My next show's booking buttons. */
 async function loadShows() {
   try {
     shows.value = (await seriesApi.overview()).series;
+    showsLoaded.value = true;
   } catch (e) {
     logError('shows')(e);
-    showsError.value = 'Could not load the shows.';
-  } finally {
-    showsLoaded.value = true;
   }
 }
 
@@ -139,7 +148,7 @@ onUnmounted(() => {
 
 <template>
   <div class="dashboard-page host-page">
-    <h1 class="page-title">Dashboard</h1>
+    <h1 class="sr-only">Dashboard</h1>
 
     <div class="dash-cols">
       <div class="dash-main">
@@ -149,8 +158,11 @@ onUnmounted(() => {
             :active="streamActive"
             :episode="onAir"
             :next="nextEpisode"
-            :cover-url="coverOf(onAir)"
-            :cover-srcset="coverSrcsetOf(onAir)"
+            :cover-url="coverOf(streamActive ? onAir : nextEpisode)"
+            :cover-srcset="coverSrcsetOf(streamActive ? onAir : nextEpisode)"
+            :last="past[0] ?? null"
+            :last-cover-url="coverOf(past[0] ?? null)"
+            :last-cover-srcset="coverSrcsetOf(past[0] ?? null)"
             :username="username"
             :stream-user="streamUser"
             :now="now"
@@ -161,6 +173,7 @@ onUnmounted(() => {
             :episode="myNext"
             :cover-url="coverOf(myNext)"
             :cover-srcset="coverSrcsetOf(myNext)"
+            :my-shows="myShows"
             :error="upcomingError"
             :loaded="episodesLoaded"
             :now="now"
@@ -174,20 +187,13 @@ onUnmounted(() => {
           :upcoming-error="upcomingError"
           :loaded="episodesLoaded"
           :username="username"
+          :covers="bySlug"
         />
       </div>
       <aside class="dash-side">
-        <ChalkboardCard data-tour="chalkboard" :username="username" />
+        <HostsCard data-tour="hosts" :username="username" />
       </aside>
     </div>
-
-    <ShowsCard
-      data-tour="shows"
-      :shows="shows"
-      :error="showsError"
-      :loaded="showsLoaded"
-      :username="username"
-    />
   </div>
 </template>
 
@@ -195,6 +201,16 @@ onUnmounted(() => {
 /* Yellow is for your next step only, so card icons stay gray. */
 .dashboard-page :deep(.board-card-title svg) {
   color: #8e8ea4;
+}
+
+/* The nav says Dashboard: the heading is for screen readers only. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
 }
 
 .dash-cols {
@@ -222,6 +238,14 @@ onUnmounted(() => {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
   gap: var(--spacing-lg);
+}
+
+/* Desktop: On air and My next show keep one height in every state. The
+   tallest, My next show with two booking cards, fits; longer content grows. */
+@media (min-width: 641px) {
+  .dash-duo > .board-card {
+    min-height: 19.5rem;
+  }
 }
 
 @media (max-width: 640px) {

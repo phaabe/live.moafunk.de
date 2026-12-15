@@ -11,7 +11,7 @@
 use std::sync::Arc;
 
 use axum::{
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::HeaderMap,
     response::IntoResponse,
     Json,
@@ -42,16 +42,27 @@ pub async fn series_hosts_with_photos(state: &AppState, series_id: i64) -> Resul
     Ok(hosts)
 }
 
+#[derive(Deserialize)]
+pub struct HostsQuery {
+    #[serde(default)]
+    pub admins: bool,
+}
+
 /// GET /api/hosts — every active host account by name: whom Add host offers.
+/// With `?admins=true` the admins join the list (the Dashboard's Hosts card).
 pub async fn api_list_hosts(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
+    Query(query): Query<HostsQuery>,
 ) -> Result<impl IntoResponse> {
     require_show_creator(&state, &headers).await?;
-    let users: Vec<models::User> =
-        sqlx::query_as("SELECT * FROM users WHERE role = 'host' ORDER BY username COLLATE NOCASE")
-            .fetch_all(&state.db)
-            .await?;
+    let users: Vec<models::User> = sqlx::query_as(
+        "SELECT * FROM users WHERE role = 'host' OR (?1 AND role = 'admin') \
+         ORDER BY username COLLATE NOCASE",
+    )
+    .bind(query.admins)
+    .fetch_all(&state.db)
+    .await?;
     let mut hosts = Vec::new();
     for u in users.into_iter().filter(|u| !u.is_expired()) {
         hosts.push(HostAccount {

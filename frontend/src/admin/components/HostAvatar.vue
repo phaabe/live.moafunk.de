@@ -37,8 +37,9 @@ const box = { width: `${props.size}px`, height: `${props.size}px` };
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: var(--color-primary);
-  color: #000;
+  background: var(--color-bg);
+  border: 1.5px solid var(--color-primary);
+  color: var(--color-primary);
   font-size: 12px;
   font-weight: 700;
 }

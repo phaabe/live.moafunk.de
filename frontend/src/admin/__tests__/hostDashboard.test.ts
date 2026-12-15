@@ -5,8 +5,14 @@ import { createMemoryHistory, createRouter, RouterView, type Router } from 'vue-
 import { useAuthStore } from '../stores/auth';
 import NavBar from '@shared/components/NavBar.vue';
 import HostDashboardPage from '../pages/HostDashboardPage.vue';
-import type { ChalkNote, PastEpisode, SeriesOverviewItem, UpcomingEpisode } from '../api';
-import { byEpisodes, progressOf, startsIn } from '../components/dashboard/dashboard';
+import type { HostAccount, PastEpisode, SeriesOverviewItem, UpcomingEpisode } from '../api';
+import {
+  byEpisodes,
+  clockParts,
+  dayLabel,
+  progressOf,
+  startsIn,
+} from '../components/dashboard/dashboard';
 import { expectFlow } from '../flow/expectFlow';
 
 // Host Dashboard, redesign #1049. The scene is the design's: Fr 23.10.2026,
@@ -53,26 +59,35 @@ const DUB_ON_AIR = episode([
   41,
 ]);
 
-const finished = (row: Row, wrapupOpen = false): PastEpisode => ({
+const finished = (
+  row: Row,
+  soundcloud: PastEpisode['soundcloud'],
+  wrapupOpen = false
+): PastEpisode => ({
   ...episode(row),
   status: wrapupOpen ? 'wrapup_open' : 'finished',
   status_label: wrapupOpen ? 'Finished · wrap-up open' : 'Finished',
+  soundcloud,
 });
 
 const PAST: PastEpisode[] = [
-  finished(['2026-10-20', '20:00', '22:00', 'Night Shift', 'jonas', 'Live', 'Night #11', 39]),
-  finished(['2026-10-18', '12:00', '14:00', 'Brunchtime', 'lena', 'Live', 'Brunch #30', 38], true),
-  finished(['2026-10-16', '18:00', '20:00', 'Dub Kitchen', 'mira', 'Pre-recorded', 'Dub #4', 37]),
-  finished([
-    '2026-10-11',
-    '12:00',
-    '14:00',
-    'Brunchtime',
-    'lena',
-    'Pre-recorded',
-    'Brunch #29',
-    36,
-  ]),
+  finished(
+    ['2026-10-20', '20:00', '22:00', 'Night Shift', 'jonas', 'Live', 'Night #11', 39],
+    'public'
+  ),
+  finished(
+    ['2026-10-18', '12:00', '14:00', 'Brunchtime', 'lena', 'Live', 'Brunch #30', 38],
+    null,
+    true
+  ),
+  finished(
+    ['2026-10-16', '18:00', '20:00', 'Dub Kitchen', 'mira', 'Pre-recorded', 'Dub #4', 37],
+    'private'
+  ),
+  finished(
+    ['2026-10-11', '12:00', '14:00', 'Brunchtime', 'lena', 'Pre-recorded', 'Brunch #29', 36],
+    null
+  ),
 ];
 
 /** Not in episode order, so the grid has to sort. */
@@ -100,10 +115,10 @@ let streamUser: string | undefined;
 let listening: number | null;
 let upcoming: UpcomingEpisode[];
 let past: PastEpisode[];
-/** The chalkboard's notes, as /api/chalkboard answers them. */
-let notes: ChalkNote[];
-/** Texts POSTed to /api/chalkboard. */
-let posted: string[];
+/** What /api/series-overview answers. */
+let shows: SeriesOverviewItem[];
+/** What /api/hosts?admins=true answers. */
+let people: HostAccount[];
 /** API paths that answer 500 in this test. */
 let failing: string[];
 
@@ -113,27 +128,20 @@ beforeEach(() => {
   listening = 37;
   upcoming = [...UPCOMING];
   past = [...PAST];
+  shows = [...SHOWS];
   failing = [];
-  notes = [];
-  posted = [];
+  people = [];
   root = document.createElement('div');
   document.body.appendChild(root);
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(NOW);
   vi.stubGlobal(
     'fetch',
-    vi.fn(async (url: string, init?: RequestInit) => {
+    vi.fn(async (url: string) => {
       if (failing.includes(url)) return Response.json({ error: 'boom' }, { status: 500 });
-      if (url === '/api/chalkboard' && init?.method === 'POST') {
-        const { text } = JSON.parse(String(init.body)) as { text: string };
-        posted.push(text);
-        const note = { id: 100 + posted.length, author: 'lena', text, ts: NOW.getTime() / 1000 };
-        notes = [...notes, note];
-        return Response.json(note, { status: 201 });
-      }
       switch (url) {
-        case '/api/chalkboard':
-          return Response.json({ notes });
+        case '/api/hosts?admins=true':
+          return Response.json(people);
         case '/api/stream/status':
           return Response.json({ active: streamActive, user: streamUser, recording: false });
         case '/api/stream/metrics':
@@ -147,7 +155,7 @@ beforeEach(() => {
         case '/api/past-episodes':
           return Response.json({ episodes: past });
         case '/api/series-overview':
-          return Response.json({ series: SHOWS });
+          return Response.json({ series: shows });
         default:
           throw new Error(`Unexpected API request: ${url}`);
       }
@@ -174,8 +182,11 @@ async function mount(component: Component = HostDashboardPage): Promise<Router> 
       { path: '/schedule', component: stub('Schedule screen') },
       { path: '/shows', component: stub('Shows') },
       { path: '/shows/:slug', component: stub('Show page') },
+      { path: '/shows/:slug/book', component: stub('Book Slot') },
       { path: '/shows/:id(\\d+)', component: stub('Episode screen') },
       { path: '/stream/on-air', component: stub('On Air screen') },
+      { path: '/profile', component: stub('Own profile') },
+      { path: '/profile/:username', component: stub('Profile') },
     ],
   });
   const pinia = createPinia();
@@ -227,8 +238,7 @@ describe('Dashboard', () => {
       'On air',
       'My next show',
       'Episodes',
-      'Chalkboard',
-      'Shows',
+      'Hosts',
     ]);
     expect(root.textContent).not.toContain('Last show');
     expect(root.textContent).not.toContain('Telegram');
@@ -241,7 +251,6 @@ describe('Dashboard', () => {
     expect(root.querySelectorAll('.episodes .date-chip.mine')).toHaveLength(1);
     expect(root.querySelectorAll('.card-action.primary')).toHaveLength(1);
     expect(text(root.querySelector('.card-action.primary'))).toBe('Open episode');
-    expect([...root.querySelectorAll('.needs-you')].map(text)).toEqual(['Finished · wrap-up open']);
   });
 });
 
@@ -253,29 +262,24 @@ describe('Dashboard episodes', () => {
     expect(tab('Upcoming').getAttribute('aria-selected')).toBe('false');
     expect(rows()).toEqual([
       {
-        text: 'Di 20.10. · 20:00–22:00 · Night Shift · jonas | Finished · Live',
+        text: 'Di 20.10. · 20:00–22:00 · Night Shift · Live · jonas | Finished · Public on SoundCloud',
         href: '/shows/39',
       },
       {
-        text: 'So 18.10. · 12:00–14:00 · Brunchtime · lena | Finished · wrap-up open · Live',
+        text: 'So 18.10. · 12:00–14:00 · Brunchtime · Live · lena | Wrap-up open · Not uploaded to SoundCloud',
         href: '/shows/38',
       },
       {
-        text: 'Fr 16.10. · 18:00–20:00 · Dub Kitchen · mira | Finished · Pre-recorded',
+        text: 'Fr 16.10. · 18:00–20:00 · Dub Kitchen · Pre-recorded · mira | Finished · Private on SoundCloud',
         href: '/shows/37',
       },
     ]);
-    const tags = [...root.querySelectorAll('.episodes .row-tags .tag:first-child')].map(
-      (t) => t.className
-    );
-    // Only the host's own open wrap-up asks for them.
-    expect(tags).toEqual(['tag tag-finished', 'tag tag-wrapup_open needs-you', 'tag tag-finished']);
     expect(text(card('.pager-range'))).toBe('1–3 of 4');
     pager('Next episodes').click();
     await nextTick();
     expect(rows()).toEqual([
       {
-        text: 'So 11.10. · 12:00–14:00 · Brunchtime · lena | Finished · Pre-recorded',
+        text: 'So 11.10. · 12:00–14:00 · Brunchtime · Pre-recorded · lena | Finished · Not uploaded to SoundCloud',
         href: '/shows/36',
       },
     ]);
@@ -292,18 +296,19 @@ describe('Dashboard episodes', () => {
     pager('Next episodes').click();
     await nextTick();
     all.push(...rows());
+    // No SoundCloud state before the broadcast.
     expect(all).toEqual([
-      { text: 'So 25.10. · 12:00–14:00 · Brunchtime · lena | Upcoming · Live', href: '/shows/42' },
+      { text: 'So 25.10. · 12:00–14:00 · Brunchtime · Live · lena | Upcoming', href: '/shows/42' },
       {
-        text: 'Di 27.10. · 20:00–22:00 · Night Shift · jonas | Upcoming · Live',
+        text: 'Di 27.10. · 20:00–22:00 · Night Shift · Live · jonas | Upcoming',
         href: '/shows/44',
       },
       {
-        text: 'Fr 30.10. · 18:00–20:00 · Dub Kitchen · mira | Upcoming · Pre-recorded',
+        text: 'Fr 30.10. · 18:00–20:00 · Dub Kitchen · Pre-recorded · mira | Upcoming',
         href: '/shows/45',
       },
       {
-        text: 'So 08.11. · 12:00–14:00 · Brunchtime · lena | Upcoming · Pre-recorded',
+        text: 'So 08.11. · 12:00–14:00 · Brunchtime · Pre-recorded · lena | Upcoming',
         href: '/shows/43',
       },
     ]);
@@ -334,6 +339,51 @@ describe('Dashboard episodes', () => {
     tab('Upcoming').click();
     await nextTick();
     expect(marks()).toEqual([own, other, other]);
+  });
+
+  it('shows each row with its Show cover, mode icon and colored status and SoundCloud state', async () => {
+    await mount();
+    await vi.waitFor(() => expect(rows()).toHaveLength(3));
+    const look = () =>
+      [...root.querySelectorAll('.episodes li')].map((li) => ({
+        cover: li.querySelector('.row-cover img')?.getAttribute('src') ?? null,
+        mic: !!li.querySelector('.row-line svg'),
+        status: li.querySelector('.row-tags .tag')!.className,
+        soundcloud: li.querySelector('.sc-state')?.className ?? null,
+      }));
+    // Dub Kitchen has no cover: the placeholder icon stands in.
+    expect(look()).toEqual([
+      {
+        cover: '/covers/night.jpg',
+        mic: true,
+        status: 'tag tag-finished',
+        soundcloud: 'sc-state sc-public',
+      },
+      {
+        cover: '/covers/brunchtime.jpg',
+        mic: true,
+        status: 'tag tag-wrapup_open',
+        soundcloud: 'sc-state sc-none',
+      },
+      { cover: null, mic: true, status: 'tag tag-finished', soundcloud: 'sc-state sc-private' },
+    ]);
+    expect(root.querySelector('.episodes li:nth-child(3) .row-cover svg')).not.toBeNull();
+    tab('Upcoming').click();
+    await nextTick();
+    expect(look().map((r) => [r.status, r.soundcloud])).toEqual([
+      ['tag tag-upcoming', null],
+      ['tag tag-upcoming', null],
+      ['tag tag-upcoming', null],
+    ]);
+  });
+
+  it('names the first three hosts and counts the rest', async () => {
+    past = [{ ...PAST[0], hosts: ['phil', 'robi', 'richard', 'anton', 'cara'] }];
+    await mount();
+    await vi.waitFor(() => expect(rows()).toHaveLength(1));
+    const host = card('.episodes .row-host');
+    expect(text(host)).toBe('· phil, robi, richard +2');
+    expect(host.getAttribute('title')).toBe('phil, robi, richard, anton, cara');
   });
 
   it('pages through the episodes with the arrows; a tab starts on its first page', async () => {
@@ -386,55 +436,66 @@ describe('Dashboard episodes', () => {
 });
 
 describe('Dashboard on air', () => {
-  it('shows the show on air with its clock, progress and Listen live', async () => {
+  const air = () => card('.on-air-card');
+  /** The count tiles as "42 Min". */
+  const tiles = () => [...air().querySelectorAll('.air-tile')].map(text);
+  const dimTiles = () => [...air().querySelectorAll('.air-tile.dim')].map(text);
+  const tags = () => [...air().querySelectorAll('.air-tag')].map(text);
+
+  it('shows the show on air with its clock, listeners, progress and Listen live', async () => {
     streamActive = true;
     upcoming = [DUB_ON_AIR, ...UPCOMING];
     await mount();
-    const air = () => card('.on-air-card');
     await vi.waitFor(() => expect(air().textContent).toContain('Dub Kitchen'));
     expect(air().classList.contains('live')).toBe(true);
-    expect(text(air().querySelector('.head-line'))).toBe('mira · Pre-recorded');
-    expect(text(air().querySelector('.head-time'))).toBe('18:00–20:00');
-    expect(text(air().querySelector('.air-clock'))).toBe('00:42:10');
-    await vi.waitFor(() =>
-      expect(text(air().querySelector('.air-listeners'))).toBe('37 listening')
-    );
+    expect(text(air().querySelector('.air-state'))).toBe('Live now');
+    expect(tags()).toEqual(['On air now']);
+    // The mode is an icon; its word is for screen readers.
+    expect(text(air().querySelector('.air-name'))).toBe('Dub Kitchen · Pre-recorded');
+    expect(air().querySelector('.air-name svg')).not.toBeNull();
+    expect(text(air().querySelector('.air-hosts'))).toBe('mira');
+    await vi.waitFor(() => expect(tiles()).toEqual(['00Hours', '42Min', '10Sec', '37Listening']));
+    expect([...air().querySelectorAll('.air-progress-row > span')].map(text)).toEqual([
+      '18:00',
+      '20:00',
+    ]);
     expect(air().querySelector('[role="progressbar"]')?.getAttribute('aria-valuenow')).toBe('35');
+    expect(air().querySelector('.air-when')).toBeNull();
     const listen = air().querySelector('a');
     expect(text(listen)).toBe('Listen live');
     expect(listen?.getAttribute('href')).toBe('https://live.moafunk.de');
     expect(air().textContent).not.toContain('Back to On Air');
   });
 
-  it('leaves the listener count out while Icecast cannot be read', async () => {
+  it('leaves the listener tile out while Icecast cannot be read', async () => {
     streamActive = true;
     listening = null;
     upcoming = [DUB_ON_AIR, ...UPCOMING];
     await mount();
-    const air = () => card('.on-air-card');
     await vi.waitFor(() => expect(air().textContent).toContain('Dub Kitchen'));
     await vi.waitFor(() =>
       expect(vi.mocked(fetch).mock.calls.some(([url]) => url === '/api/stream/metrics')).toBe(true)
     );
-    expect(air().querySelector('.air-listeners')).toBeNull();
-    expect(air().textContent).not.toContain('listening');
+    expect(tiles()).toEqual(['00Hours', '42Min', '10Sec']);
+    expect(air().textContent).not.toContain('Listening');
   });
 
   it('does not read the listener count while nothing is on air', async () => {
     await mount();
     await vi.waitFor(() =>
-      expect(card('.on-air-card').textContent).toContain('Nothing on air right now.')
+      expect(text(air().querySelector('.air-state'))).toBe('Nothing live right now')
     );
+    expect(air().classList.contains('live')).toBe(false);
     expect(vi.mocked(fetch).mock.calls.some(([url]) => url === '/api/stream/metrics')).toBe(false);
   });
 
-  it('offers Back to On Air when the show on air is the host’s own', async () => {
+  it('offers Back to On Air and Yours when the show on air is the host’s own', async () => {
     streamActive = true;
     const own = { ...DUB_ON_AIR, show_name: 'Brunchtime', host_username: 'lena', id: 40 };
     upcoming = [own, ...UPCOMING];
     const router = await mount();
-    const air = () => card('.on-air-card');
     await vi.waitFor(() => expect(air().textContent).toContain('Back to On Air'));
+    expect(tags()).toEqual(['On air now', 'Yours']);
     expect(air().textContent).not.toContain('Listen live');
     (air().querySelector('a') as HTMLAnchorElement).click();
     await vi.waitFor(() =>
@@ -448,9 +509,9 @@ describe('Dashboard on air', () => {
     // lena co-hosts mira's Dub Kitchen; mira went live with it.
     upcoming = [{ ...DUB_ON_AIR, hosts: ['mira', 'lena'] }, ...UPCOMING];
     await mount();
-    const air = () => card('.on-air-card');
     await vi.waitFor(() => expect(air().textContent).toContain('Dub Kitchen'));
-    expect(text(air().querySelector('.head-line'))).toBe('mira · lena · Pre-recorded');
+    expect(text(air().querySelector('.air-hosts'))).toBe('mira · lena');
+    expect(tags()).toEqual(['On air now', 'Yours']);
     expect(text(air().querySelector('a'))).toBe('Listen live');
     expect(air().textContent).not.toContain('Back to On Air');
 
@@ -459,27 +520,87 @@ describe('Dashboard on air', () => {
     app?.unmount();
     root.innerHTML = '';
     await mount();
-    await vi.waitFor(() => expect(card('.on-air-card').textContent).toContain('Back to On Air'));
+    await vi.waitFor(() => expect(air().textContent).toContain('Back to On Air'));
   });
 
-  it('says so when nothing is on air, and names the next show', async () => {
+  it('counts down to the next show of any host, with its cover', async () => {
+    await mount();
+    await vi.waitFor(() => expect(air().textContent).toContain('Brunchtime'));
+    expect(tags()).toEqual(['Up next', 'Yours']);
+    expect(text(air().querySelector('.air-name'))).toBe('Brunchtime · Live');
+    expect(text(air().querySelector('.air-hosts'))).toBe('lena');
+    expect(text(air().querySelector('.air-when'))).toBe('So 25.10. · 12:00–14:00');
+    // Fr 23.10. 18:42:10 to So 25.10. 12:00; the clocks go back an hour that night.
+    expect(tiles()).toEqual(['01Days', '18Hours', '17Min', '50Sec']);
+    expect(dimTiles()).toEqual([]);
+    await vi.waitFor(() =>
+      expect(air().querySelector('.air-cover img')?.getAttribute('src')).toBe(
+        '/covers/brunchtime.jpg'
+      )
+    );
+    expect(air().querySelector('a')).toBeNull();
+    expect(air().querySelector('[role="progressbar"]')).toBeNull();
+  });
+
+  it('grays the leading zero tiles and says Today on the show’s own day', async () => {
+    const soon = { ...UPCOMING[1], date: '2026-10-23', start_time: '19:00', end_time: '21:00' };
+    upcoming = [soon, ...UPCOMING];
+    await mount();
+    await vi.waitFor(() => expect(air().textContent).toContain('Night Shift'));
+    expect(tags()).toEqual(['Up next']);
+    expect(text(air().querySelector('.air-when'))).toBe('Today · 19:00–21:00');
+    expect(tiles()).toEqual(['00Days', '00Hours', '17Min', '50Sec']);
+    expect(dimTiles()).toEqual(['00Days', '00Hours']);
+  });
+
+  it('says Late when the next show should have started and nobody is live', async () => {
     upcoming = [DUB_ON_AIR, ...UPCOMING];
     await mount();
-    const air = () => card('.on-air-card');
-    await vi.waitFor(() => expect(air().textContent).toContain('Nothing on air right now.'));
+    // The stream is off, so the episode at this time is not on air: it is late.
+    await vi.waitFor(() => expect(tags()).toEqual(['Late']));
     expect(air().classList.contains('live')).toBe(false);
-    // The stream is off, so the episode at this time is not on air: it is next.
-    expect(text(air().querySelector('.air-next'))).toBe(
-      'Next: Dub Kitchen · Fr 23.10. · 18:00–20:00 · mira'
+    expect(text(air().querySelector('.air-name'))).toBe('Dub Kitchen · Pre-recorded');
+    expect(text(air().querySelector('.air-when'))).toBe('Today · 18:00–20:00');
+    expect(text(air().querySelector('.air-late'))).toBe('Should be on air. Late by');
+    expect(tiles()).toEqual(['00Days', '00Hours', '42Min', '10Sec']);
+    expect(air().querySelector('[role="timer"]')?.getAttribute('aria-label')).toBe(
+      'Time since the show should have started'
     );
+    expect(air().querySelector('a')).toBeNull();
+  });
+
+  it('skips an episode whose time is over', async () => {
+    const over = { ...DUB_ON_AIR, id: 30, start_time: '14:00', end_time: '16:00' };
+    upcoming = [over, ...UPCOMING];
+    await mount();
+    await vi.waitFor(() => expect(air().textContent).toContain('Brunchtime'));
+    expect(tags()).toEqual(['Up next', 'Yours']);
+  });
+
+  it('shows the last show when nothing is booked', async () => {
+    upcoming = [];
+    await mount();
+    await vi.waitFor(() => expect(air().textContent).toContain('No show booked yet'));
+    expect(tags()).toEqual(['Nothing booked']);
+    expect(air().textContent).toContain('The next booked show appears here with a countdown.');
+    expect(text(air().querySelector('.air-last-label'))).toBe('Last on air');
+    expect(text(air().querySelector('.air-last-name'))).toBe('Night Shift');
+    expect(text(air().querySelector('.air-last-line'))).toBe('Di 20.10. · 20:00–22:00 · jonas');
+    await vi.waitFor(() =>
+      expect(air().querySelector('.air-last img')?.getAttribute('src')).toBe('/covers/night.jpg')
+    );
+    expect(tiles()).toEqual([]);
     expect(air().querySelector('a')).toBeNull();
   });
 
   it('offers Listen live while the stream is live outside any episode', async () => {
     streamActive = true;
     await mount();
-    const air = () => card('.on-air-card');
-    await vi.waitFor(() => expect(air().textContent).toContain('Live now'));
+    await vi.waitFor(() => expect(air().textContent).toContain('Live on moafunk'));
+    expect(text(air().querySelector('.air-state'))).toBe('Live now');
+    expect(tags()).toEqual(['On air now']);
+    expect(text(air().querySelector('.air-hosts'))).toBe('Not in the schedule');
+    await vi.waitFor(() => expect(tiles()).toEqual(['37Listening']));
     expect(text(air().querySelector('a'))).toBe('Listen live');
   });
 });
@@ -510,142 +631,149 @@ describe('Dashboard my next show', () => {
     await vi.waitFor(() => expect(card('.next-show-card').textContent).toContain('Brunchtime #31'));
   });
 
-  it('says so when the host has no upcoming episode', async () => {
+  /** The link cards: "label | name | line", target, yellow (the next step) and cover. */
+  const actions = () =>
+    [...card('.next-show-card').querySelectorAll('a.book-card')].map((a) => ({
+      text: [...a.querySelectorAll('.book-text > span')].map(text).join(' | '),
+      href: a.getAttribute('href'),
+      next: a.classList.contains('next'),
+      cover: a.querySelector('img')?.getAttribute('src') ?? null,
+    }));
+
+  it('proposes booking the host’s one Show when there is no upcoming episode', async () => {
     upcoming = UPCOMING.filter((e) => e.host_username !== 'lena');
     await mount();
     await vi.waitFor(() =>
       expect(card('.next-show-card').textContent).toContain('You have no upcoming episode.')
     );
-    expect(card('.next-show-card').querySelector('a')).toBeNull();
+    expect(actions()).toEqual([
+      {
+        text: 'Book next episode | Brunchtime | 31 episodes',
+        href: '/shows/brunchtime/book',
+        next: true,
+        cover: '/covers/brunchtime.jpg',
+      },
+    ]);
+  });
+
+  it('proposes the host’s Show with the most episodes and links to Shows', async () => {
+    upcoming = UPCOMING.filter((e) => e.host_username !== 'lena');
+    // lena co-hosts Night Shift, which has more episodes than her Brunchtime.
+    shows = SHOWS.map((s) =>
+      s.slug === 'night-shift' ? { ...s, hosts: ['jonas', 'lena'], finished_episodes: 40 } : s
+    );
+    const router = await mount();
+    await vi.waitFor(() => expect(actions()).toHaveLength(2));
+    expect(actions()).toEqual([
+      {
+        text: 'Book next episode | Night Shift | 40 episodes',
+        href: '/shows/night-shift/book',
+        next: true,
+        cover: '/covers/night.jpg',
+      },
+      {
+        text: 'Shows | Book another show | Pick one of your 2 Shows',
+        href: '/shows',
+        next: false,
+        cover: null,
+      },
+    ]);
+    (card('.next-show-card').querySelector('a[href="/shows"]') as HTMLAnchorElement).click();
+    await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/shows'));
+  });
+
+  it('offers New show to a host without a Show', async () => {
+    upcoming = UPCOMING.filter((e) => e.host_username !== 'lena');
+    shows = SHOWS.filter((s) => s.host_username !== 'lena');
+    await mount();
+    await vi.waitFor(() => expect(actions()).toHaveLength(1));
+    expect(actions()).toEqual([
+      {
+        text: 'Start here | New show | Create your first Show',
+        href: '/shows/new',
+        next: true,
+        cover: null,
+      },
+    ]);
+  });
+
+  it('offers no card when the Shows cannot load', async () => {
+    upcoming = UPCOMING.filter((e) => e.host_username !== 'lena');
+    failing = ['/api/series-overview'];
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await mount();
+    await vi.waitFor(() =>
+      expect(logged).toHaveBeenCalledWith('Failed to load shows:', expect.anything())
+    );
+    expect(card('.next-show-card').textContent).toContain('You have no upcoming episode.');
+    expect(actions()).toEqual([]);
+    logged.mockRestore();
   });
 });
 
-describe('Dashboard shows', () => {
-  it('lists every Show, most finished episodes first, each opening its page', async () => {
-    const router = await mount();
-    await vi.waitFor(() => expect(root.querySelectorAll('.show-tiles li')).toHaveLength(4));
-    const tiles = [...root.querySelectorAll('.show-tiles a')].map((a) => ({
-      text: rowParts(a),
-      href: a.getAttribute('href'),
-      cover: a.querySelector('img')?.getAttribute('src') ?? null,
-    }));
-    expect(tiles).toEqual([
-      {
-        text: 'Brunchtime · Yours | lena · 31 episodes',
-        href: '/shows/brunchtime',
-        cover: '/covers/brunchtime.jpg',
-      },
-      {
-        text: 'Night Shift | jonas · 12 episodes',
-        href: '/shows/night-shift',
-        cover: '/covers/night.jpg',
-      },
-      { text: 'UNHEARD | moafunk · 8 episodes', href: '/shows/unheard', cover: null },
-      { text: 'Dub Kitchen | mira · 5 episodes', href: '/shows/dub-kitchen', cover: null },
-    ]);
-    (root.querySelector('.show-tiles a[href="/shows/night-shift"]') as HTMLAnchorElement).click();
-    await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/shows/night-shift'));
+describe('Dashboard covers', () => {
+  it('has no Shows card: every Show is on Shows', async () => {
+    await mount();
+    await vi.waitFor(() => expect(rows()).toHaveLength(3));
+    expect(root.querySelector('.show-tiles')).toBeNull();
+    expect(root.querySelector('[data-tour="shows"]')).toBeNull();
   });
 
-  it('loads small copies of the covers, not the full uploads', async () => {
+  it('loads small copies of the Show covers for the episode cards', async () => {
     await mount();
-    await vi.waitFor(() => expect(root.querySelectorAll('.show-tiles img')).toHaveLength(2));
-    const tile = root.querySelector('.show-tiles a[href="/shows/brunchtime"] img')!;
-    expect(tile.getAttribute('srcset')).toBe(
+    await vi.waitFor(() =>
+      expect(card('.next-show-card').querySelector('.show-cover img')).not.toBeNull()
+    );
+    const head = card('.next-show-card').querySelector('.show-cover img')!;
+    expect(head.getAttribute('srcset')).toBe(
       '/covers/brunchtime.jpg?w=320 320w, /covers/brunchtime.jpg?w=640 640w'
     );
-    expect(tile.getAttribute('sizes')).toBe('(max-width: 640px) 50vw, 300px');
-    const head = card('.next-show-card').querySelector('.show-cover img')!;
-    expect(head.getAttribute('srcset')).toBe(tile.getAttribute('srcset'));
     expect(head.getAttribute('sizes')).toBe('84px');
   });
 
-  it('says so when the Shows cannot load', async () => {
+  it('shows the episodes without covers when the Shows cannot load', async () => {
     failing = ['/api/series-overview'];
     await mount();
-    await vi.waitFor(() =>
-      expect(text(card('.shows-card [role="alert"]'))).toBe('Could not load the shows.')
-    );
+    await vi.waitFor(() => expect(card('.next-show-card').textContent).toContain('Brunchtime #31'));
+    expect(card('.next-show-card').querySelector('.show-cover img')).toBeNull();
+    expect(root.querySelector('[role="alert"]')).toBeNull();
   });
 });
 
-describe('Dashboard chalkboard', () => {
-  const at = (hhmm: string) => new Date(`2026-10-23T${hhmm}:00+02:00`).getTime() / 1000;
-  const NOTES: ChalkNote[] = [
-    { id: 1, author: 'jonas', text: 'Can someone take Di 03.11.?', ts: at('10:03') },
-    { id: 2, author: 'lena', text: 'I can do it.', ts: at('10:20') },
-    { id: 3, author: 'mira', text: 'Mic 2 is broken, use mic 1.', ts: at('18:01') },
+describe('Dashboard hosts', () => {
+  const PEOPLE: HostAccount[] = [
+    { id: 3, username: 'anna' },
+    { id: 2, username: 'jonas', photo_srcset: '/api/img?k=users%2F2%2Fphoto 64w' },
+    { id: 1, username: 'lena' },
   ];
-  const board = () =>
-    [...root.querySelectorAll('.chalk-note')].map((m) => ({
-      author: text(m.querySelector('.chalk-author')),
-      time: text(m.querySelector('.chalk-time')),
-      text: text(m.querySelector('.chalk-text')),
-      mine: m.classList.contains('mine'),
+  const list = () =>
+    [...root.querySelectorAll<HTMLAnchorElement>('.hosts-row')].map((a) => ({
+      name: text(a.querySelector('.hosts-name')),
+      photo: !!a.querySelector('img.host-avatar'),
+      mine: a.classList.contains('mine'),
+      href: a.getAttribute('href'),
     }));
 
-  it('shows the notes of all hosts and marks the host’s own', async () => {
-    notes = [...NOTES];
-    await mount();
-    await vi.waitFor(() => expect(board()).toHaveLength(3));
-    expect(board()).toEqual([
-      { author: 'jonas', time: '10:03', text: 'Can someone take Di 03.11.?', mine: false },
-      { author: 'lena · you', time: '10:20', text: 'I can do it.', mine: true },
-      { author: 'mira', time: '18:01', text: 'Mic 2 is broken, use mic 1.', mine: false },
+  it('lists every host and admin with a photo, each linking to the profile', async () => {
+    people = [...PEOPLE];
+    const router = await mount();
+    await vi.waitFor(() => expect(list()).toHaveLength(3));
+    expect(list()).toEqual([
+      { name: 'anna', photo: false, mine: false, href: '/profile/anna' },
+      { name: 'jonas', photo: true, mine: false, href: '/profile/jonas' },
+      { name: 'lena', photo: false, mine: true, href: '/profile' },
     ]);
+    expect(text(card('.hosts-card .hosts-count'))).toBe('3');
+    root.querySelectorAll<HTMLAnchorElement>('.hosts-row')[1].click();
+    await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/profile/jonas'));
   });
 
-  it('stacks a host’s notes written within 1 hour under one name', async () => {
-    notes = [
-      { id: 1, author: 'jonas', text: 'Who has a spare cable?', ts: at('10:03') },
-      { id: 2, author: 'jonas', text: 'XLR, 5 m.', ts: at('10:40') },
-      { id: 3, author: 'jonas', text: 'For Sunday.', ts: at('11:40') },
-      { id: 4, author: 'jonas', text: 'Found one.', ts: at('12:41') },
-      { id: 5, author: 'lena', text: 'Nice.', ts: at('12:45') },
-      { id: 6, author: 'jonas', text: 'Thanks.', ts: at('12:46') },
-    ];
-    await mount();
-    await vi.waitFor(() => expect(board()).toHaveLength(6));
-    expect(board().map((n) => [n.author, n.time, n.text])).toEqual([
-      ['jonas', '10:03', 'Who has a spare cable?'],
-      ['', '', 'XLR, 5 m.'],
-      ['', '', 'For Sunday.'],
-      ['jonas', '12:41', 'Found one.'],
-      ['lena · you', '12:45', 'Nice.'],
-      ['jonas', '12:46', 'Thanks.'],
-    ]);
-  });
-
-  it('writes a note on the board', async () => {
-    await mount();
-    await vi.waitFor(() => expect(root.textContent).toContain('The board is empty.'));
-    const input = root.querySelector('#dashboard-chalk-input') as HTMLInputElement;
-    const post = root.querySelector('.chalk-post') as HTMLButtonElement;
-    expect(post.disabled).toBe(true);
-    input.value = '  See you on Sunday ';
-    input.dispatchEvent(new Event('input'));
-    await nextTick();
-    expect(post.disabled).toBe(false);
-    root.querySelector('.chalk-compose')!.dispatchEvent(new Event('submit'));
-    await vi.waitFor(() => expect(board()).toHaveLength(1));
-    expect(posted).toEqual(['See you on Sunday']);
-    expect(board()[0]).toMatchObject({ author: 'lena · you', text: 'See you on Sunday' });
-    expect(input.value).toBe('');
-  });
-
-  it('keeps the draft when the note is not saved', async () => {
-    failing = ['/api/chalkboard'];
+  it('says so when the hosts cannot be loaded', async () => {
+    failing = ['/api/hosts?admins=true'];
     await mount();
     await vi.waitFor(() =>
-      expect(text(card('.chalkboard-card [role="alert"]'))).toBe('Could not load the chalkboard.')
+      expect(text(card('.hosts-card [role="alert"]'))).toBe('Could not load the hosts.')
     );
-    const input = root.querySelector('#dashboard-chalk-input') as HTMLInputElement;
-    input.value = 'Hello';
-    input.dispatchEvent(new Event('input'));
-    await nextTick();
-    root.querySelector('.chalk-compose')!.dispatchEvent(new Event('submit'));
-    await vi.waitFor(() => expect(root.textContent).toContain('The note was not saved.'));
-    expect(input.value).toBe('Hello');
   });
 });
 
@@ -669,6 +797,24 @@ describe('Dashboard helpers', () => {
     });
   });
 
+  it('splits a span into the count tiles', () => {
+    const s = 1000;
+    expect(clockParts(((24 + 17) * 3600 + 17 * 60 + 50) * s)).toEqual({
+      days: 1,
+      hours: 17,
+      minutes: 17,
+      seconds: 50,
+    });
+    expect(clockParts(-5 * s)).toEqual({ days: 0, hours: 0, minutes: 0, seconds: 0 });
+  });
+
+  it('says Today on the episode’s day in Berlin', () => {
+    // 23:30 on Fr 23.10. in UTC is already Sa 24.10. in Berlin.
+    const at = new Date('2026-10-23T22:30:00Z').getTime();
+    expect(dayLabel('2026-10-24', at)).toBe('Today');
+    expect(dayLabel('2026-10-23', at)).toBe('Fr 23.10.');
+  });
+
   it('orders Shows by finished episodes, then by name', () => {
     const show = (name: string, n: number, id = 1) => ({
       ...SHOWS[0],
@@ -689,7 +835,6 @@ describe('flow', () => {
     upcoming = [DUB_ON_AIR, ...UPCOMING];
     await mount({ render: () => [h(NavBar), h(HostDashboardPage)] });
     await vi.waitFor(() => expect(rows()).toHaveLength(3));
-    await vi.waitFor(() => expect(root.querySelectorAll('.show-tiles li')).toHaveLength(4));
     await vi.waitFor(() => expect(root.textContent).toContain('Listen live'));
     await expectFlow('dashboard', root);
   });

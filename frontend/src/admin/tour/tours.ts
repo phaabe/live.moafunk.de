@@ -1,3 +1,4 @@
+import type { TourTexts } from '../api';
 import { TAB } from '../components/episode/phase';
 
 /**
@@ -51,13 +52,13 @@ const HELP: TourStep = {
 
 const tab = (i: number) => at(`episode-tab-${i}`);
 
-/** By route name. */
+/** By route name, or `<route name>:<variant>` for a page with more than one tour. */
 export const TOURS: Record<string, Tour> = {
   dashboard: {
     page: 'Dashboard',
     steps: [
       intro(
-        'Your start page: who is on air now, your next show, the episodes of all shows, notes from the other hosts and every Moafunk show.'
+        'Your start page: who is on air now, your next show, the episodes of all shows and all hosts.'
       ),
       {
         target: at('on-air'),
@@ -68,7 +69,7 @@ export const TOURS: Record<string, Tour> = {
       {
         target: at('next-show'),
         title: 'My next show',
-        text: 'Your next booked episode. Open it for the soundcheck, the Instagram posts and Go Live.',
+        text: 'Your next booked episode. Open it for the soundcheck, the Instagram posts and Go Live. With nothing booked, book the next episode here, or start a new show.',
         side: 'bottom',
       },
       {
@@ -78,16 +79,10 @@ export const TOURS: Record<string, Tour> = {
         side: 'top',
       },
       {
-        target: at('chalkboard'),
-        title: 'Chalkboard',
-        text: 'Short notes for all hosts. A note stays for 7 days, then it goes away.',
+        target: at('hosts'),
+        title: 'Hosts',
+        text: 'All hosts and admins. Click a name to open the profile.',
         side: 'left',
-      },
-      {
-        target: at('shows'),
-        title: 'Shows',
-        text: 'All Moafunk shows, most episodes first. Yours is marked.',
-        side: 'top',
       },
       HELP,
     ],
@@ -96,7 +91,7 @@ export const TOURS: Record<string, Tour> = {
     page: 'Episode',
     steps: [
       intro(
-        'Everything for one episode: do the soundcheck, go live, then check the recording and the Instagram posts.'
+        'Everything for one episode: do the soundcheck, go live, then check the recording and the Instagram posts. The tour also shows the card of the open step.'
       ),
       {
         target: at('episode'),
@@ -104,23 +99,97 @@ export const TOURS: Record<string, Tour> = {
         text: 'Name, date and time of the episode. Edit the details or cancel the booking here.',
         side: 'bottom',
       },
+      // Each step of the bar, then the parts of its card. Only the open step's
+      // card is on the page, so the parts of the other cards are skipped.
       {
         target: tab(TAB.soundcheck),
         title: 'Soundcheck',
-        text: 'Do this first: music, mic, server and return feed. The yellow step is the one to do now.',
+        text: 'Step 1, before the show: check your sound, or upload your set for a pre-recorded show. The yellow step is the one to do now.',
         side: 'bottom',
+      },
+      {
+        target: at('studio-input'),
+        title: 'Audio input',
+        text: 'Your sound card or mixer, picked here when the Studio is open. The gain below sets how loud it is sent.',
+        side: 'bottom',
+      },
+      {
+        target: at('studio-level'),
+        title: 'Level',
+        text: 'How loud your input is. Keep it out of the red.',
+        side: 'bottom',
+      },
+      {
+        target: at('studio-checks'),
+        title: 'Checks',
+        text: 'Test music and mic. Server and return feed check that listeners really hear you. Run test again repeats them.',
+        side: 'top',
+      },
+      {
+        target: at('set-file'),
+        title: 'Your set',
+        text: 'Upload your set before air time. Replace file swaps it for another one.',
+        side: 'top',
       },
       {
         target: tab(TAB.onAir),
         title: 'On air',
-        text: 'Counts down to your start. At start time it turns into Go Live. The step opens in the card below.',
+        text: 'Step 2, your show. Live: Go Live at your start time, then the live panel. Pre-recorded: your set plays by itself.',
         side: 'bottom',
+      },
+      {
+        target: at('broadcast'),
+        title: 'Your show',
+        text: 'Before the start it counts down, then Go Live starts the stream. While you are live: time on air, recording, the waveform and the time left.',
+        side: 'bottom',
+      },
+      {
+        target: at('end-episode'),
+        title: 'End Episode',
+        text: 'Stops the stream when your show is done. It asks once more first.',
+        side: 'bottom',
+      },
+      {
+        target: at('live-audio'),
+        title: 'Audio',
+        text: 'Your live level and what listeners hear. If your audio input goes away, pick it again here.',
+        side: 'right',
+      },
+      {
+        target: at('live-chat'),
+        title: 'Live chat',
+        text: 'Chat with your listeners.',
+        side: 'left',
       },
       {
         target: tab(TAB.recording),
         title: 'Recording',
-        text: 'After the show: listen to the recording, cut it and upload it to SoundCloud.',
+        text: 'Step 3, after the show: the recording, SoundCloud and the snippets for Instagram.',
         side: 'bottom',
+      },
+      {
+        target: at('rec-file'),
+        title: 'File',
+        text: 'Pick what goes to SoundCloud: the show recording or your own file. Listen to it, or cut it with Edit recording.',
+        side: 'bottom',
+      },
+      {
+        target: at('rec-soundcloud'),
+        title: 'SoundCloud',
+        text: 'Upload the file as a private track, then set its title and cover and make it public.',
+        side: 'bottom',
+      },
+      {
+        target: at('rec-instagram'),
+        title: 'Snippets',
+        text: 'Place short parts of your recording for the Instagram post after the show.',
+        side: 'top',
+      },
+      {
+        target: at('rec-publish'),
+        title: 'Publish episode',
+        text: 'Wraps up the episode once the recording is ready: its status turns to Finished.',
+        side: 'top',
       },
       {
         target: tab(TAB.instagram),
@@ -131,17 +200,78 @@ export const TOURS: Record<string, Tour> = {
       HELP,
     ],
   },
-  shows: {
-    page: 'My Show',
+  // Another host's episode: the page names the variant (see the tour store).
+  'show-detail:view': {
+    page: 'Episode',
     steps: [
       intro(
-        'Your shows. Open a show to see all its episodes, book the next date, or start a new show.'
+        'Another host’s episode: you can look at everything, but only its hosts can change it or go live.'
       ),
       {
-        target: at('show-card'),
-        title: 'Your show',
-        text: 'Click the card to open the Show page with all its episodes.',
-        side: 'right',
+        target: at('episode'),
+        title: 'This episode',
+        text: 'Show, date, time and mode, and its hosts. A host’s name opens their profile.',
+        side: 'bottom',
+      },
+      {
+        target: tab(TAB.soundcheck),
+        title: 'Soundcheck',
+        text: 'The host’s soundcheck, read-only. It shows the results saved at Go Live; before that it reads Not checked yet.',
+        side: 'bottom',
+      },
+      {
+        target: tab(TAB.onAir),
+        title: 'On air',
+        text: 'While the host is live: time on air, recording, input and connection. Listen live opens the stream.',
+        side: 'bottom',
+      },
+      {
+        target: tab(TAB.instagram),
+        title: 'Instagram',
+        text: 'The Instagram posts of this episode, read-only.',
+        side: 'bottom',
+      },
+      HELP,
+    ],
+  },
+  'show-detail:listen': {
+    page: 'Episode',
+    steps: [
+      intro(
+        'Another host’s finished episode: listen to it and see where it went. Only its hosts can change it.'
+      ),
+      {
+        target: at('episode'),
+        title: 'This episode',
+        text: 'Show, date, time and mode, and its hosts. A host’s name opens their profile.',
+        side: 'bottom',
+      },
+      {
+        target: at('listen-player'),
+        title: 'Recording',
+        text: 'Play the episode; click the waveform to jump. Open on SoundCloud shows when the track is public.',
+        side: 'bottom',
+      },
+      {
+        target: at('listen-went'),
+        title: 'Where it went',
+        text: 'How long it was on air, its SoundCloud track and the Instagram posts that went out.',
+        side: 'top',
+      },
+      HELP,
+    ],
+  },
+  shows: {
+    page: 'Shows',
+    steps: [
+      intro(
+        'Every Moafunk show in one place: yours on top, the other hosts’ shows below. Open a show to see its episodes, book the next date, or start a new show.'
+      ),
+      {
+        target: at('my-shows'),
+        title: 'My Shows',
+        text: 'The shows you run or co-host. Click a card to open the Show page with all its episodes. No show yet? Create Show starts your first one.',
+        side: 'bottom',
       },
       {
         target: at('show-soon'),
@@ -160,6 +290,12 @@ export const TOURS: Record<string, Tour> = {
         title: 'Book Slot',
         text: 'Pick a date for the next episode. Free dates follow the rhythm of the show.',
         side: 'right',
+      },
+      {
+        target: at('other-shows'),
+        title: 'Other Shows',
+        text: 'The shows of the other hosts, most episodes first. Open one to see its episodes; only its hosts can change it.',
+        side: 'top',
       },
       {
         target: at('new-show'),
@@ -479,10 +615,34 @@ export const TOURS: Record<string, Tour> = {
   },
 };
 
-/** Only hosts: other roles get other pages on these routes. */
-export function tourFor(routeName: unknown, role: string | undefined): Tour | null {
-  if (role !== 'host' || typeof routeName !== 'string') return null;
-  return TOURS[routeName] ?? null;
+/** How the admin edits name a step: its target, or `intro` for the box in the middle. */
+export const stepKey = (step: TourStep) => step.target ?? 'intro';
+
+/**
+ * The tour with an admin's edits (Configuration › Help tours): new titles and texts,
+ * inactive steps left out. Null when the tour, or every step, is inactive.
+ */
+export function withTexts(tour: Tour, edits: TourTexts[string] | undefined): Tour | null {
+  if (!edits) return tour;
+  if (edits.off) return null;
+  const steps = tour.steps.flatMap((step) => {
+    const edit = edits.steps?.[stepKey(step)];
+    if (!edit) return [step];
+    if (edit.off) return [];
+    return [{ ...step, title: edit.title || step.title, text: edit.text || step.text }];
+  });
+  return steps.length > 0 ? { ...tour, steps } : null;
+}
+
+/** Hosts and admins: guests get other pages on these routes. */
+export function tourFor(
+  routeName: unknown,
+  role: string | undefined,
+  texts: TourTexts = {}
+): Tour | null {
+  if (!role || role === 'guest' || typeof routeName !== 'string') return null;
+  const tour = TOURS[routeName];
+  return tour ? withTexts(tour, texts[routeName]) : null;
 }
 
 export interface Box {

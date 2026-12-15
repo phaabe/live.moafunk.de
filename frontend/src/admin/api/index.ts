@@ -435,7 +435,7 @@ export interface Show {
 
 /**
  * Common shape shared by `Show` (admin `/api/shows`) and `ShowOverviewItem`
- * (read-only `/api/shows-overview`). Schedule widgets (ShowList, MonthCalendar)
+ * (read-only `/api/shows-overview`). Schedule widgets (MonthCalendar)
  * accept this so they can render data from either source regardless of role.
  */
 export type ScheduleItem = Pick<
@@ -1257,6 +1257,8 @@ export interface PastEpisode extends UpcomingEpisode {
   status: Exclude<EpisodeStatus, 'upcoming'>;
   /** "Finished · wrap-up open" | "Finished" */
   status_label: string;
+  /** "public" | "private" once the recording is on SoundCloud, else null. */
+  soundcloud: 'public' | 'private' | null;
 }
 
 /** A tile of the host Dashboard's Shows grid: a Show of any host. */
@@ -1443,8 +1445,9 @@ export interface KnownHandle {
 
 /** Co-hosts of a Show and of one episode (#1047). Each change returns the new host list. */
 export const hostsApi = {
-  /** Every active host account (no guests, no admins). */
-  list: () => api.get<HostAccount[]>('/api/hosts'),
+  /** Every active host account (no guests); with `admins` the admins too. */
+  list: (opts: { admins?: boolean } = {}) =>
+    api.get<HostAccount[]>(opts.admins ? '/api/hosts?admins=true' : '/api/hosts'),
   /** Every Instagram handle on a host profile or a Show, for the Instagram card. */
   instagramHandles: () => api.get<KnownHandle[]>('/api/instagram-handles'),
   addToSeries: (slug: string, userId: number) =>
@@ -1457,20 +1460,6 @@ export const hostsApi = {
   /** The owner or a Show co-host removes an episode co-host, or one leaves. */
   removeFromEpisode: (showId: number, userId: number) =>
     api.delete<SeriesHost[]>(`/api/shows/${showId}/hosts/${userId}`),
-};
-
-/** A note on the Dashboard's chalkboard. `ts` is seconds since the epoch. */
-export interface ChalkNote {
-  id: number;
-  author: string;
-  text: string;
-  ts: number;
-}
-
-/** The hosts' and admins' chalkboard: the latest 50 notes, oldest first. */
-export const chalkboardApi = {
-  list: () => api.get<{ notes: ChalkNote[] }>('/api/chalkboard'),
-  add: (text: string) => api.post<ChalkNote>('/api/chalkboard', { text }),
 };
 
 async function sendSeries(method: 'POST' | 'PUT', url: string, input: NewSeries): Promise<Series> {
@@ -1517,6 +1506,16 @@ export interface ServiceSettings {
   instagram: boolean;
 }
 
+/** An admin's edit of one help tour step; missing fields keep the app's default. */
+export interface StepText {
+  title?: string;
+  text?: string;
+  off?: boolean;
+}
+
+/** Admin edits of the help tours, by tour key, then by step key (its target, or `intro`). */
+export type TourTexts = Record<string, { off?: boolean; steps?: Record<string, StepText> }>;
+
 export const settingsApi = {
   getNotifications: () => api.get<NotificationSettings>('/api/settings/notifications'),
 
@@ -1528,6 +1527,11 @@ export const settingsApi = {
 
   setServices: (services: ServiceSettings) =>
     api.put<ServiceSettings>('/api/settings/services', services),
+
+  getTours: () => api.get<TourTexts>('/api/settings/tours'),
+
+  /** Admins only; replaces all edits. */
+  setTours: (texts: TourTexts) => api.put<TourTexts>('/api/settings/tours', texts),
 };
 
 // Users API

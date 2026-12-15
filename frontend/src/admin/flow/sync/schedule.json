@@ -1,6 +1,6 @@
 {
   "screen": "schedule",
-  "hash": "b603d429",
+  "hash": "7f4291e8",
   "status": "drift",
   "leftOut": [
     {
@@ -12,7 +12,7 @@
     "nav: Admin",
     "nav: Dashboard",
     "nav: Schedule",
-    "nav: My Shows",
+    "nav: Shows",
     "nav: Profile",
     "nav: Change Password",
     "nav: Recovery Email",

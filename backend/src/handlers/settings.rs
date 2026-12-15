@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::{collections::BTreeMap, sync::Arc};
 
 use axum::{extract::State, http::HeaderMap, response::IntoResponse, Json};
 use serde::{Deserialize, Serialize};
@@ -165,4 +165,102 @@ pub async fn set_services(
     }
 
     Ok(Json(load_services(&state).await))
+}
+
+/// Admin edits of the page help tours, stored as one JSON value. The default
+/// texts live in the app (`tour/tours.ts`); this only holds what an admin
+/// changed. Tours are keyed like the app keys them (route name or
+/// `<route>:<variant>`), steps by their target (`intro` for the first box).
+const TOUR_TEXTS: &str = "tour_texts";
+const MAX_TITLE: usize = 200;
+const MAX_TEXT: usize = 1000;
+/// Caps the stored value: unknown tour or step keys are kept, so this bounds them too.
+const MAX_TOUR_TEXTS_BYTES: usize = 256 * 1024;
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+pub struct StepText {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    /// Inactive: the tour skips this step.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub off: bool,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+pub struct TourText {
+    /// Inactive: the page has no tour and no "?".
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub off: bool,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub steps: BTreeMap<String, StepText>,
+}
+
+pub type TourTexts = BTreeMap<String, TourText>;
+
+/// The stored edits. Missing or unreadable means none: the app shows its defaults.
+async fn load_tour_texts(state: &AppState) -> TourTexts {
+    match db::get_setting(&state.db, TOUR_TEXTS).await {
+        Ok(Some(raw)) => serde_json::from_str(&raw).unwrap_or_else(|e| {
+            tracing::warn!(error = %e, "Stored tour texts unreadable, using defaults");
+            TourTexts::new()
+        }),
+        Ok(None) => TourTexts::new(),
+        Err(e) => {
+            tracing::warn!(error = %e, "Tour texts not loaded, using defaults");
+            TourTexts::new()
+        }
+    }
+}
+
+/// GET /api/settings/tours — any signed-in user; the tours use it.
+pub async fn get_tour_texts(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+) -> Result<impl IntoResponse> {
+    let token = auth::get_session_from_headers(&headers);
+    auth::get_current_user(&state, token.as_deref())
+        .await
+        .ok_or_else(|| AppError::Unauthorized("Not authenticated".to_string()))?;
+    Ok(Json(load_tour_texts(&state).await))
+}
+
+/// PUT /api/settings/tours — admin only; replaces all edits.
+pub async fn set_tour_texts(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(req): Json<TourTexts>,
+) -> Result<impl IntoResponse> {
+    let token = auth::get_session_from_headers(&headers);
+    let user = auth::get_current_user(&state, token.as_deref())
+        .await
+        .ok_or_else(|| AppError::Unauthorized("Not authenticated".to_string()))?;
+    if !user.role_enum().can_access_admin() {
+        return Err(AppError::Forbidden("Admin access required".to_string()));
+    }
+
+    for (tour, t) in &req {
+        for (step, s) in &t.steps {
+            let long = |v: &Option<String>, max: usize| {
+                v.as_ref().is_some_and(|v| v.chars().count() > max)
+            };
+            if long(&s.title, MAX_TITLE) || long(&s.text, MAX_TEXT) {
+                return Err(AppError::BadRequest(format!(
+                    "{tour} / {step}: title max {MAX_TITLE}, text max {MAX_TEXT} characters"
+                )));
+            }
+        }
+    }
+    let raw =
+        serde_json::to_string(&req).map_err(|e| AppError::Internal(format!("tour texts: {e}")))?;
+    if raw.len() > MAX_TOUR_TEXTS_BYTES {
+        return Err(AppError::BadRequest("Tour texts too long".to_string()));
+    }
+    db::set_setting(&state.db, TOUR_TEXTS, &raw)
+        .await
+        .map_err(AppError::Database)?;
+    tracing::info!(user = %user.username, tours = req.len(), "Tour texts updated");
+
+    Ok(Json(load_tour_texts(&state).await))
 }

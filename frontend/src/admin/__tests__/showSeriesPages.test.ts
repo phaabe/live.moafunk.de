@@ -112,6 +112,7 @@ let root: HTMLDivElement;
 let posted: FormData | undefined;
 let requests: string[];
 let brunchtime: SeriesDetail;
+let night: SeriesDetail;
 let slots: SeriesSlot[];
 let slotsFail: boolean;
 let streamActive: boolean;
@@ -147,6 +148,7 @@ beforeEach(() => {
   posted = undefined;
   requests = [];
   brunchtime = JSON.parse(JSON.stringify(BRUNCHTIME));
+  night = JSON.parse(JSON.stringify(NIGHT));
   slots = [slot('2026-11-01'), slot('2026-11-15')];
   slotsFail = false;
   streamActive = false;
@@ -188,7 +190,7 @@ beforeEach(() => {
         case '/api/series/brunchtime':
           return Response.json(brunchtime);
         case '/api/series/night-shift':
-          return Response.json(NIGHT);
+          return Response.json(night);
         case '/api/series/brunchtime/slots':
           return slotsFail
             ? Response.json({ error: 'boom' }, { status: 500 })
@@ -217,7 +219,8 @@ afterEach(() => {
 async function mount(
   role: User['role'],
   path: string,
-  username = role === 'host' ? 'lena' : 'operator'
+  username = role === 'host' ? 'lena' : 'operator',
+  id = 1
 ): Promise<Router> {
   const stub = (text: string) => ({ render: () => h('div', text) });
   const router = createRouter({
@@ -235,7 +238,7 @@ async function mount(
   const pinia = createPinia();
   app = createApp({ render: () => h(RouterView) });
   app.use(pinia).use(router);
-  useAuthStore(pinia).user = { id: 1, username, role };
+  useAuthStore(pinia).user = { id, username, role };
   await router.push(path);
   await router.isReady();
   app.mount(root);
@@ -382,8 +385,8 @@ describe('episode rows', () => {
 });
 
 describe('New Show', () => {
-  it('is the host screen at /shows/new; admins keep the wizard', async () => {
-    await mount('admin', '/shows/new');
+  it('is the host screen at /shows/new for hosts and admins; guests keep the wizard', async () => {
+    await mount('guest', '/shows/new');
     await vi.waitFor(() => expect(root.textContent).toContain('Show wizard'));
     app?.unmount();
 
@@ -391,7 +394,7 @@ describe('New Show', () => {
     await vi.waitFor(() => expect(root.textContent).toContain('New Show'));
     const text = root.textContent ?? '';
     for (const part of [
-      '< My Show',
+      '< Shows',
       'A show is your series. You book its episodes after this.',
       'Show cover · drop an image',
       'Name',
@@ -406,6 +409,10 @@ describe('New Show', () => {
       expect(text).toContain(part);
     }
     expect(text).not.toContain('Show wizard');
+    app?.unmount();
+
+    await mount('admin', '/shows/new');
+    await vi.waitFor(() => expect(root.textContent).toContain('Pick first date'));
   });
 
   it('starts on No fixed rhythm; a rhythm opens Day, Start and Length at Sunday 12:00 PM · 2 h', async () => {
@@ -839,7 +846,7 @@ describe('Show page (owner)', () => {
     expect(card?.querySelector('.cover-initials')?.textContent).toBe('B');
     // Read-only: no form fields on this page.
     expect(root.querySelectorAll('input, textarea, select')).toHaveLength(0);
-    expect(root.querySelector('.back-link')?.textContent).toBe('< My Show');
+    expect(root.querySelector('.back-link')?.textContent).toBe('< Shows');
 
     button('Edit').click();
     await vi.waitFor(() => expect(root.textContent).toContain('Editing show details'));
@@ -883,7 +890,7 @@ describe('Show page (owner)', () => {
     confirm.mockRestore();
   });
 
-  it('deletes the Show from its page and opens My Show', async () => {
+  it('deletes the Show from its page and opens Shows', async () => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
     const router = await mount('host', '/shows/brunchtime');
     button('Edit').click();
@@ -1123,11 +1130,44 @@ describe('Show page (another host)', () => {
     await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/shows/44'));
   });
 
+  it('opens on Past when nothing is upcoming; hosts and admins keep Upcoming', async () => {
+    const pastOnly = (show: SeriesDetail) =>
+      (show.episodes = show.episodes.filter((e) => e.status !== 'upcoming'));
+    pastOnly(night);
+    pastOnly(brunchtime);
+    const pressed = () =>
+      [...root.querySelectorAll('.list-switch [aria-pressed="true"]')].map((b) =>
+        b.textContent?.trim()
+      );
+    const remount = async (...args: Parameters<typeof mount>) => {
+      app?.unmount();
+      await mount(...args);
+    };
+
+    await mount('host', '/shows/night-shift');
+    expect(pressed()).toEqual(['Past']);
+    expect(rows('past')).toHaveLength(1);
+
+    // jonas hosts it (co-hosts have no can_edit either).
+    await remount('host', '/shows/night-shift', 'jonas', 7);
+    expect(pressed()).toEqual(['Upcoming']);
+
+    // An admin who is no host may book.
+    await remount('admin', '/shows/brunchtime', 'operator', 2);
+    expect(pressed()).toEqual(['Upcoming']);
+  });
+
   it('lets an admin book but not edit (Edit is for the Show’s hosts)', async () => {
-    await mount('admin', '/shows/brunchtime');
+    await mount('admin', '/shows/brunchtime', 'operator', 2);
     const offered = buttons();
     expect(offered).toContain('Book another date');
     expect(offered).not.toContain('Edit');
+    expect(root.querySelector('.back-link')?.textContent).toBe('< Dashboard');
+  });
+
+  it('lets an admin who hosts the Show edit it, as a host does', async () => {
+    await mount('admin', '/shows/brunchtime', 'lena', 1);
+    expect(buttons()).toContain('Edit');
     expect(root.querySelector('.back-link')?.textContent).toBe('< Shows');
   });
 });

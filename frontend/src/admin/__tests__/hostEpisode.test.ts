@@ -3,10 +3,11 @@ import { createApp, h, nextTick, type App } from 'vue';
 import { createPinia } from 'pinia';
 import { createMemoryHistory, createRouter, RouterView, type Router } from 'vue-router';
 import { useAuthStore } from '../stores/auth';
+import { useTourStore } from '../stores/tour';
 import { hostPage } from '../hostPage';
 import { currentReplaceTarget } from '../replaceFile';
 import type { SeriesHost, ShowDetail, User } from '../api';
-import type { RecordingEdit, Snippet } from '../components/recording-editor/edit';
+import { newEdit, type RecordingEdit, type Snippet } from '../components/recording-editor/edit';
 import { expectFlow } from '../flow/expectFlow';
 import {
   cropButton,
@@ -2421,8 +2422,8 @@ describe('Pre-announcement composer', () => {
 });
 
 describe('who sees what', () => {
-  it("keeps today's page for admins", async () => {
-    await mount('admin', 9);
+  it("keeps today's page for guests", async () => {
+    await mount('guest', 9);
     await vi.waitFor(() => expect(text()).toContain("Today's show page"));
   });
 
@@ -2573,6 +2574,7 @@ describe('who sees what', () => {
     }
   });
 
+  // Another host's finished episode is the listen page (flow rev 91), so the host's own.
   it('keeps the values from the end after the show', async () => {
     const since = Date.parse(`${PAST}T11:01:00Z`);
     current = episode({
@@ -2595,7 +2597,7 @@ describe('who sees what', () => {
         },
       },
     });
-    await mount('host', 7);
+    await mount();
     tab(1).click();
     await settle();
     expect(root.querySelector('.onair-badge')?.textContent).toBe('Aired');
@@ -2604,17 +2606,47 @@ describe('who sees what', () => {
     expect(panel()).toContain('128 kbps');
   });
 
-  it.each([
-    [true, 'Public track · Open on SoundCloud', true],
-    [false, 'Private track', false],
-  ])(
-    "links another host's SoundCloud track only when it is public (%s)",
-    async (isPublic, line, linked) => {
-      current = episode({
+  it("names the help tour of another host's episode, none for the own episode", async () => {
+    current = episode({ episode_status_label: 'Upcoming' });
+    await mount('host', 7);
+    await vi.waitFor(() => expect(useTourStore().variant).toBe('view'));
+
+    app!.unmount();
+    app = undefined;
+    expect(useTourStore().variant).toBeNull();
+    await mount();
+    expect(useTourStore().variant).toBeNull();
+  });
+
+  describe("another host's finished episode: the listen page (flow rev 91)", () => {
+    /** What Play played: jsdom has no audio. */
+    let played: string[];
+    beforeEach(() => {
+      played = [];
+      vi.stubGlobal(
+        'Audio',
+        class {
+          currentTime = 0;
+          preload = '';
+          constructor(src: string) {
+            played.push(src);
+          }
+          play() {
+            return Promise.resolve();
+          }
+          pause() {}
+          addEventListener() {}
+          removeAttribute() {}
+        }
+      );
+    });
+
+    const finished = (overrides: Partial<ShowDetail> = {}) =>
+      episode({
         date: PAST,
         episode_status: 'finished',
         soundcloud_url: 'https://soundcloud.com/radio-moafunk/brunchtime-31',
-        soundcloud_public: isPublic,
+        soundcloud_public: true,
         latest_recording: {
           id: 1,
           version: 'v1',
@@ -2622,19 +2654,86 @@ describe('who sees what', () => {
           duration_ms: 7120000,
           download_url: 'https://r2.example/v1.mp3',
         },
+        ...overrides,
       });
+    const went = () =>
+      [...root.querySelectorAll('.went > div')].map((d) => [
+        d.querySelector('dt')?.textContent,
+        d.querySelector('dd')?.textContent,
+      ]);
+    const play = async () => {
+      await vi.waitFor(() => expect(aria('Play')?.disabled).toBe(false));
+      aria('Play')!.click();
+      await settle();
+    };
+
+    it.each([
+      [true, 'Public track', true],
+      [false, 'Private track', false],
+    ])(
+      'plays the recording, also with a private track (public %s)',
+      async (isPublic, line, linked) => {
+        current = finished({ soundcloud_public: isPublic });
+        announcements = [
+          announcement('pre', { state: 'sent', sent_at: FR_2310_1800 }),
+          announcement('post', { state: 'sent', sent_at: FR_2310_1800 }),
+        ];
+        await mount('host', 7);
+        await play();
+        expect(played).toEqual(['https://r2.example/v1.mp3']);
+        expect(requests.map((r) => r.url)).toContain('/api/shows/42/recording/peaks');
+        expect(went()).toEqual([
+          ['On air', 'Live · 1:58:40'],
+          ['SoundCloud', line],
+          ['Instagram', 'Pre-announcement · Post-announcement'],
+        ]);
+        const sc = root.querySelector<HTMLAnchorElement>('a[href^="https://soundcloud.com"]');
+        expect(!!sc).toBe(linked);
+        if (sc) expect(sc.textContent).toBe('Open on SoundCloud');
+        // No step bar, no Instagram box, no cards, no downloads.
+        expect(tabs()).toHaveLength(0);
+        expect(root.querySelector('.ep-main')).toBeNull();
+        expect(root.querySelector('.ep-ig')).toBeNull();
+        expect(text()).not.toContain('Download');
+        expect(text()).toContain('Read only · only its hosts can edit');
+      }
+    );
+
+    it("plays the host's edit when there is one", async () => {
+      current = finished({
+        soundcloud_url: undefined,
+        soundcloud_public: undefined,
+        recording_edit_status: 'done',
+        edited_recording_url: 'https://r2.example/edited.mp3',
+      });
+      recordingEdit = { ...newEdit(7120), start: 60, end: 7000 };
       await mount('host', 7);
-      await vi.waitFor(() => expect(text()).toContain(line));
-      expect(!!root.querySelector('a[href^="https://soundcloud.com"]')).toBe(linked);
-      // The recording file itself stays with the episode's hosts.
-      expect(root.querySelector('.audio-player')).toBeNull();
-      // The same tabs as the owner's page: a finished episode opens on Recording.
-      expect(tabs().map((t) => t.state)).toEqual(['done', 'done', 'done', 'next']);
-      expect(tabs()[2].selected).toBe(true);
-      expect(shownCards()).toEqual(['Recording']);
-      expect(text()).not.toContain('Publish episode');
-    }
-  );
+      await play();
+      expect(played).toEqual(['https://r2.example/edited.mp3']);
+      expect(went()[1]).toEqual(['SoundCloud', 'No track yet']);
+      expect(went()[2]).toEqual(['Instagram', 'Nothing posted']);
+    });
+
+    it('has its own help tour, with the player and where it went', async () => {
+      current = finished();
+      await mount('host', 7);
+      await vi.waitFor(() => expect(useTourStore().variant).toBe('listen'));
+      expect(root.querySelector('[data-tour="listen-player"]')).not.toBeNull();
+      expect(root.querySelector('[data-tour="listen-went"]')).not.toBeNull();
+    });
+
+    it('says where the recording is when there is no file', async () => {
+      current = finished({ latest_recording: undefined, live_recorded: false });
+      await mount('host', 7);
+      await vi.waitFor(() =>
+        expect(root.querySelector('.listen')?.textContent).toContain(
+          'No usable recording · Record this show was off.'
+        )
+      );
+      expect(aria('Play')).toBeNull();
+      expect(went()[0]).toEqual(['On air', 'Live']);
+    });
+  });
 });
 describe('flow', () => {
   afterEach(() => {
@@ -2717,6 +2816,39 @@ describe('flow', () => {
     });
     await mount();
     await expectFlow('episode-view', root);
+  });
+
+  it('Episode (other host) · ended matches the flow', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-10-21T10:00:00Z'));
+    current = episode({
+      title: 'Night Shift',
+      date: '2026-10-20',
+      start_time: '20:00',
+      end_time: '22:00',
+      series_slug: 'night-shift',
+      series_name: 'Night Shift',
+      host_user_id: 7,
+      created_by: 7,
+      host_username: 'jonas',
+      episode_status: 'finished',
+      soundcloud_url: 'https://soundcloud.com/radio-moafunk/night-shift',
+      soundcloud_public: true,
+      latest_recording: {
+        id: 1,
+        version: 'v1',
+        status: 'raw',
+        duration_ms: 7120000,
+        download_url: 'https://r2.example/v1.mp3',
+      },
+    });
+    announcements = [
+      announcement('pre', { state: 'sent', sent_at: FR_2310_1800 }),
+      announcement('post', { state: 'sent', sent_at: FR_2310_1800 }),
+    ];
+    await mount();
+    await vi.waitFor(() => expect(aria('Play')).not.toBeNull());
+    await expectFlow('episode-view-ended', root);
   });
 
   it('Episode · Pre-recorded, no file matches the flow', async () => {

@@ -566,11 +566,7 @@ pub async fn api_get_series(
                 status,
                 status_label: status.label(),
                 has_file: e.has_file,
-                soundcloud: match (e.on_soundcloud, e.soundcloud_public) {
-                    (false, _) => None,
-                    (true, true) => Some("public"),
-                    (true, false) => Some("private"),
-                },
+                soundcloud: soundcloud_state(e.on_soundcloud, e.soundcloud_public),
                 instagram: posts.remove(&e.id).unwrap_or_default(),
             }
         })
@@ -581,6 +577,15 @@ pub async fn api_get_series(
         can_edit,
         episodes,
     }))
+}
+
+/// "public" | "private" once the recording is on SoundCloud, else None.
+fn soundcloud_state(on_soundcloud: bool, public: bool) -> Option<&'static str> {
+    match (on_soundcloud, public) {
+        (false, _) => None,
+        (true, true) => Some("public"),
+        (true, false) => Some("private"),
+    }
 }
 
 #[derive(sqlx::FromRow)]
@@ -597,6 +602,8 @@ struct UpcomingRow {
     series_id: i64,
     series_slug: String,
     host_username: String,
+    on_soundcloud: bool,
+    soundcloud_public: bool,
 }
 
 impl UpcomingRow {
@@ -643,7 +650,9 @@ const HOST_EPISODES_SQL: &str = "SELECT s.id, s.title, s.date, \
             COALESCE(s.start_time, t.start_time) AS start_time, \
             COALESCE(s.end_time, t.end_time) AS end_time, s.stream_mode, \
             s.wrapup_published_at, s.live_ended_at, t.name AS show_name, \
-            t.id AS series_id, t.slug AS series_slug, u.username AS host_username \
+            t.id AS series_id, t.slug AS series_slug, u.username AS host_username, \
+            s.soundcloud_url IS NOT NULL AS on_soundcloud, \
+            COALESCE(s.soundcloud_public, 0) != 0 AS soundcloud_public \
      FROM shows s \
      JOIN show_templates t ON t.id = s.template_id \
      JOIN users u ON u.id = t.owner_user_id \
@@ -710,6 +719,8 @@ pub struct PastEpisode {
     status: EpisodeStatus,
     /// "Finished · wrap-up open" | "Finished"
     status_label: &'static str,
+    /// "public" | "private" once the recording is on SoundCloud, else null.
+    soundcloud: Option<&'static str>,
 }
 
 /// All hosts' episodes whose broadcast is over (wrap-up open or finished),
@@ -748,6 +759,7 @@ pub async fn api_past_episodes(
         .into_iter()
         .take(PAST_EPISODES_LIMIT)
         .map(|(e, status)| PastEpisode {
+            soundcloud: soundcloud_state(e.on_soundcloud, e.soundcloud_public),
             episode: e.into_item(&names),
             status,
             status_label: status.label(),

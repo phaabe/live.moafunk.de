@@ -13,13 +13,12 @@ const mobileMenuOpen = ref(false);
 
 interface NavItem {
   label: string;
-  /** Hosts see the flow's name for the item. */
-  hostLabel?: string;
   path: string;
   roles?: string[];
   category: string;
 }
 
+// Admins see the host items plus Configuration.
 const navItems: NavItem[] = [
   {
     label: 'Dashboard',
@@ -28,28 +27,19 @@ const navItems: NavItem[] = [
     category: 'Radio',
   },
   {
-    label: 'Calendar',
-    path: '/calendar',
-    roles: ['admin', 'superadmin'],
-    category: 'Radio',
-  },
-  {
     label: 'Shows',
-    hostLabel: 'My Show',
     path: '/shows',
     roles: ['admin', 'superadmin', 'host'],
     category: 'Radio',
   },
-  { label: 'Artists', path: '/artists', roles: ['admin', 'superadmin'], category: 'UNHEARD' },
-  {
-    label: 'Overlay',
-    path: '/overlay-editor',
-    roles: ['admin', 'superadmin'],
-    category: 'UNHEARD',
-  },
-  { label: 'Recording', path: '/recording', roles: ['admin', 'superadmin'], category: 'UNHEARD' },
   { label: 'Users', path: '/users', roles: ['admin', 'superadmin'], category: 'Configuration' },
   { label: 'Config', path: '/config', roles: ['admin', 'superadmin'], category: 'Configuration' },
+  {
+    label: 'Help tours',
+    path: '/admin/tours',
+    roles: ['admin', 'superadmin'],
+    category: 'Configuration',
+  },
   {
     label: 'Instagram',
     path: '/admin/instagram',
@@ -59,22 +49,21 @@ const navItems: NavItem[] = [
 ];
 
 // Preserve category order
-const categoryOrder = ['Radio', 'UNHEARD', 'Configuration'];
+const categoryOrder = ['Radio', 'Configuration'];
 
 // Categories whose items are rendered inline (always visible, side by side)
-// on desktop instead of behind a hover dropdown.
+// instead of behind a hover dropdown (a section toggle on phones).
 const flatCategories = ['Radio'];
 
-const isHost = computed(() => authStore.user?.role === 'host');
 /** Hosts and admins have a profile (#1117); guests do not. */
 const hasProfile = computed(() =>
   ['host', 'admin', 'superadmin'].includes(authStore.user?.role ?? '')
 );
 
 const visibleNavItems = computed(() =>
-  navItems
-    .filter((item) => !item.roles || (authStore.user && item.roles.includes(authStore.user.role)))
-    .map((item) => (isHost.value && item.hostLabel ? { ...item, label: item.hostLabel } : item))
+  navItems.filter(
+    (item) => !item.roles || (authStore.user && item.roles.includes(authStore.user.role))
+  )
 );
 
 const groupedNavItems = computed(() => {
@@ -94,16 +83,24 @@ const groupedNavItems = computed(() => {
 });
 
 /** The "?" shows on pages with a help tour; its dot stays until the tour was opened once. */
-const tour = computed(() => tourFor(route.name, authStore.user?.role));
-const tourSeen = computed(() => tourStore.seen.includes(String(route.name)));
+const tourKey = computed(() =>
+  tourStore.variant ? `${String(route.name)}:${tourStore.variant}` : route.name
+);
+const tour = computed(() => tourFor(tourKey.value, authStore.user?.role, tourStore.texts));
+const tourSeen = computed(() => tourStore.seen.includes(String(tourKey.value)));
 
 function toggleTour() {
   if (tourStore.step) tourStore.stop();
-  else if (tour.value) tourStore.start(String(route.name), tour.value);
+  else if (tour.value) tourStore.start(String(tourKey.value), tour.value);
 }
 
 function isActive(path: string): boolean {
   return route.path.startsWith(path);
+}
+
+/** A dropdown's label looks active while one of its pages is open. */
+function isGroupActive(items: NavItem[]): boolean {
+  return items.some((item) => isActive(item.path));
 }
 
 // Mobile: track which section is expanded (click to toggle)
@@ -155,7 +152,9 @@ watch(
           </div>
           <!-- Collapsible category: label + hover dropdown -->
           <div v-else class="nav-group">
-            <span class="nav-category">{{ category }}</span>
+            <span :class="['nav-link', 'nav-category', { active: isGroupActive(items) }]">{{
+              category
+            }}</span>
             <div class="nav-group-items">
               <router-link
                 v-for="item in items"
@@ -247,21 +246,24 @@ watch(
         <button class="close-button" @click="closeMobileMenu" aria-label="Close menu">✕</button>
       </div>
       <div class="mobile-menu-links">
-        <!-- Hosts have two items (Dashboard, My Show): no category toggle. -->
-        <template v-if="isHost">
-          <router-link
-            v-for="item in visibleNavItems"
-            :key="item.path"
-            :to="item.path"
-            :class="['mobile-nav-link', { active: isActive(item.path) }]"
-            @click="closeMobileMenu"
-          >
-            {{ item.label }}
-          </router-link>
-        </template>
-        <template v-for="(items, category) in groupedNavItems" v-else :key="category">
-          <div class="mobile-nav-group">
-            <button class="mobile-nav-category" @click="toggleMobileSection(category as string)">
+        <template v-for="(items, category) in groupedNavItems" :key="category">
+          <!-- Flat category (Dashboard, Shows): no category toggle. -->
+          <template v-if="flatCategories.includes(category as string)">
+            <router-link
+              v-for="item in items"
+              :key="item.path"
+              :to="item.path"
+              :class="['mobile-nav-link', { active: isActive(item.path) }]"
+              @click="closeMobileMenu"
+            >
+              {{ item.label }}
+            </router-link>
+          </template>
+          <div v-else class="mobile-nav-group">
+            <button
+              :class="['mobile-nav-link', 'mobile-nav-category', { active: isGroupActive(items) }]"
+              @click="toggleMobileSection(category as string)"
+            >
               {{ category }}
               <span
                 class="mobile-nav-chevron"
@@ -375,16 +377,10 @@ watch(
   align-items: center;
 }
 
+/* Looks like the other nav links (.nav-link); it only opens the dropdown. */
 .nav-category {
-  color: var(--color-primary);
-  font-size: var(--font-size-base);
-  font-weight: var(--font-weight-bold);
-  text-transform: uppercase;
-  opacity: 0.8;
-  letter-spacing: 0.05em;
   user-select: none;
   cursor: default;
-  padding: var(--spacing-sm) var(--spacing-md);
 }
 
 .nav-group-items {
@@ -428,7 +424,8 @@ watch(
   white-space: nowrap;
 }
 
-.nav-link:hover {
+.nav-link:hover,
+.nav-group:hover .nav-category {
   color: var(--color-text);
   background-color: var(--color-surface-alt);
 }
@@ -457,9 +454,10 @@ watch(
   height: 32px;
   flex: none;
   border-radius: 50%;
-  border: 1.5px solid #444;
-  background: none;
-  color: #aaa;
+  /* Filled yellow; hover turns it to the yellow outline. */
+  border: 1.5px solid var(--color-primary);
+  background: var(--color-primary);
+  color: var(--color-primary-text);
   font-family: var(--font-family);
   font-size: var(--font-size-base);
   font-weight: var(--font-weight-bold);
@@ -705,6 +703,7 @@ watch(
   flex-direction: column;
 }
 
+/* Looks like the other menu links (.mobile-nav-link), with a chevron. */
 .mobile-nav-category {
   display: flex;
   align-items: center;
@@ -712,22 +711,14 @@ watch(
   width: 100%;
   background: none;
   border: none;
-  color: var(--color-primary);
   font-family: var(--font-family);
-  font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-medium);
-  text-transform: uppercase;
-  opacity: 0.7;
-  letter-spacing: 0.05em;
-  padding: var(--spacing-sm) var(--spacing-md);
+  text-align: left;
   cursor: pointer;
-  border-radius: var(--radius-md);
-  transition: all var(--transition-fast);
 }
 
-.mobile-nav-category:hover {
-  opacity: 1;
-  background-color: var(--color-surface-alt);
+/* Its pages sit one step further in. */
+.mobile-nav-items .mobile-nav-link {
+  padding-left: calc(var(--spacing-xl) + var(--spacing-md));
 }
 
 .mobile-nav-chevron {

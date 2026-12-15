@@ -89,6 +89,11 @@
       "why": "A click on the waveform jumps there; the flow note of the player describes it (#1082)."
     },
     {
+      "screen": "episode-view-ended",
+      "items": ["button: Waveform"],
+      "why": "A click on the waveform jumps there; the flow note of the player describes it (flow rev 91)."
+    },
+    {
       "screen": "episode-recording-instagram",
       "items": [
         "button: Whole set",
@@ -170,13 +175,13 @@
         "nav: Admin",
         "nav: Dashboard",
         "nav: Schedule",
-        "nav: My Shows",
+        "nav: Shows",
         "nav: Profile",
         "nav: Change Password",
         "nav: Recovery Email",
         "nav: Logout"
       ],
-      "why": "Redesign #1051 (approved in the issue): Schedule is no page of its own any more, so its check runs on the Show page, which has no nav (the nav is checked on Dashboard and My Show). Update the flow in Flow Lab, then pin the new rev."
+      "why": "Redesign #1051 (approved in the issue): Schedule is no page of its own any more, so its check runs on the Show page, which has no nav (the nav is checked on Dashboard and Shows). Update the flow in Flow Lab, then pin the new rev."
     },
     {
       "screen": "studio-onair",
@@ -309,20 +314,23 @@
     },
     {
       "screen": "dashboard",
-      "items": ["nav: Schedule", "nav: My Shows", "link: My Show"],
-      "why": "Redesign #1050 (approved in the issue): the host nav is Dashboard · My Show; Schedule and My Shows are gone (Schedule moves into the Show page, #1051). Update the flow in Flow Lab, then pin the new rev."
+      "items": ["nav: Schedule"],
+      "why": "Redesign #1050 (approved in the issue): the host nav is Dashboard · Shows; Schedule is gone (Schedule moves into the Show page, #1051). Update the flow in Flow Lab, then pin the new rev."
+    },
+    {
+      "screen": "dashboard",
+      "items": ["h2: Chalkboard", "field: Note for all hosts", "button: Post", "h2: Hosts"],
+      "why": "Anton (2026-12-15): the Hosts card (every host and admin, each links to the profile) replaces the Chalkboard. Update the flow in Flow Lab, then pin the new rev."
     },
     {
       "screen": "my-shows",
-      "items": ["nav: Schedule", "nav: My Shows", "link: My Show"],
-      "why": "Redesign #1050 (approved in the issue): the host nav is Dashboard · My Show; Schedule and My Shows are gone (Schedule moves into the Show page, #1051). Update the flow in Flow Lab, then pin the new rev."
+      "items": ["nav: Schedule"],
+      "why": "Redesign #1050 (approved in the issue): the host nav is Dashboard · Shows; Schedule is gone (Schedule moves into the Show page, #1051). Update the flow in Flow Lab, then pin the new rev."
     },
     {
       "screen": "my-shows",
       "items": [
-        "h1: My Shows",
         "row: Brunchtime | Sundays · 12:00–14:00",
-        "h1: My Show",
         "h2: Brunchtime",
         "link: Brunchtime",
         "button: Book Slot",
@@ -330,7 +338,7 @@
         "row: Rhythm | Every week · Sundays · 12:00–14:00",
         "row: Hosts | None"
       ],
-      "why": "Redesign #1050 (approved in the issue, card feedback of 2026-11-21): My Show shows each Show as a card, half the page wide also when there is only one (Flow Lab rev 66), with its name, the details as plain text in fixed places (Next episode, Rhythm, Hosts; Hosts in place of Instagram since Flow Lab rev 72), and Book Slot across the card; the whole card opens the Show page. No Edit: a Show is edited on its Show page. It replaces the title My Shows and the list row. Update the flow in Flow Lab, then pin the new rev."
+      "why": "Redesign #1050 (approved in the issue, card feedback of 2026-11-21): My Shows shows each of the host’s Shows as a card, half the page wide also when there is only one (Flow Lab rev 66), with its name, the details as plain text in fixed places (Next episode, Rhythm, Hosts; Hosts in place of Instagram since Flow Lab rev 72), and Book Slot across the card; the whole card opens the Show page. No Edit: a Show is edited on its Show page. It replaces the list row. Update the flow in Flow Lab, then pin the new rev."
     },
     {
       "screen": "episode",

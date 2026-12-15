@@ -60,19 +60,6 @@ export {
 } from './useAutoBitrate';
 export { useLiveChat, parseChatFrame, type ChatMessage, type ChatFrame } from './useLiveChat';
 export {
-  useRecordingSession,
-  type TrackType,
-  type TrackState,
-  type UseRecordingSessionOptions,
-} from './useRecordingSession';
-export {
-  useFinalizeProgress,
-  type FinalizePhase,
-  type FinalizeStatus,
-  type FinalizeProgressMessage,
-  type UseFinalizeProgressOptions,
-} from './useFinalizeProgress';
-export {
   getDefaultOverlayParams,
   buildFilterString,
   drawOverlayOnCanvas,

@@ -2,7 +2,7 @@
   "format": "flow-contract",
   "version": 1,
   "flow": "moafunk",
-  "rev": 84,
+  "rev": 98,
   "screens": [
     {
       "id": "dashboard",
@@ -10,8 +10,8 @@
       "who": "host",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/dashboard",
-      "hash": "ebd518fa",
-      "notesHash": "17b53505",
+      "hash": "48692a8a",
+      "notesHash": "d6d1ed9b",
       "elements": [
         {
           "k": "h1",
@@ -28,17 +28,21 @@
         },
         {
           "k": "text",
-          "text": "**Dub Kitchen** · mira · Pre-recorded · 18:00–20:00"
+          "text": "On air now"
         },
         {
           "k": "text",
-          "text": "00:42:10 · 37 listening"
+          "text": "**Dub Kitchen** · mira · 18:00–20:00"
         },
         {
           "k": "button",
           "text": "Listen live",
           "to": null,
           "primary": false
+        },
+        {
+          "k": "text",
+          "text": "00 Hours · 42 Min · 10 Sec · 37 Listening"
         },
         {
           "k": "h2",
@@ -79,21 +83,21 @@
         },
         {
           "k": "row",
-          "text": "Di 20.10. · 20:00–22:00 · Night Shift · jonas",
-          "meta": "Finished · Live",
-          "to": "episode-view"
+          "text": "Di 20.10. · 20:00–22:00 · Night Shift · Live · jonas",
+          "meta": "Finished · Public on SoundCloud",
+          "to": "episode-view-ended"
         },
         {
           "k": "row",
-          "text": "So 18.10. · 12:00–14:00 · Brunchtime · lena",
-          "meta": "Finished · wrap-up open · Live",
+          "text": "So 18.10. · 12:00–14:00 · Brunchtime · Live · lena",
+          "meta": "Wrap-up open · Not uploaded to SoundCloud",
           "to": "episode"
         },
         {
           "k": "row",
-          "text": "Fr 16.10. · 18:00–20:00 · Dub Kitchen · mira",
-          "meta": "Finished · Pre-recorded",
-          "to": "episode-view"
+          "text": "Fr 16.10. · 18:00–20:00 · Dub Kitchen · Pre-recorded · mira",
+          "meta": "Finished · Private on SoundCloud",
+          "to": "episode-view-ended"
         },
         {
           "k": "text",
@@ -139,38 +143,6 @@
           "primary": false
         },
         {
-          "k": "h2",
-          "text": "Shows"
-        },
-        {
-          "k": "text",
-          "text": "Most episodes first"
-        },
-        {
-          "k": "row",
-          "text": "Brunchtime · Yours",
-          "meta": "lena · 31 episodes",
-          "to": "show"
-        },
-        {
-          "k": "row",
-          "text": "Night Shift",
-          "meta": "jonas · 12 episodes",
-          "to": "show"
-        },
-        {
-          "k": "row",
-          "text": "UNHEARD",
-          "meta": "moafunk · 8 episodes",
-          "to": "show"
-        },
-        {
-          "k": "row",
-          "text": "Dub Kitchen",
-          "meta": "mira · 5 episodes",
-          "to": "show"
-        },
-        {
           "k": "nav",
           "text": "Admin",
           "to": "dashboard"
@@ -187,7 +159,7 @@
         },
         {
           "k": "nav",
-          "text": "My Shows",
+          "text": "Shows",
           "to": "my-shows"
         },
         {
@@ -233,12 +205,12 @@
       "who": "host",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/shows/brunchtime",
-      "hash": "b603d429",
+      "hash": "7f4291e8",
       "notesHash": "a4a0bb0c",
       "elements": [
         {
           "k": "back",
-          "text": "My Show",
+          "text": "Shows",
           "to": "my-shows"
         },
         {
@@ -375,7 +347,7 @@
         },
         {
           "k": "nav",
-          "text": "My Shows",
+          "text": "Shows",
           "to": "my-shows"
         },
         {
@@ -412,15 +384,25 @@
     },
     {
       "id": "my-shows",
-      "title": "My Shows",
+      "title": "Shows",
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/shows",
-      "hash": "923b62e5",
-      "notesHash": "8355e8c5",
+      "hash": "5dc93800",
+      "notesHash": "32025663",
       "elements": [
         {
           "k": "h1",
+          "text": "Shows"
+        },
+        {
+          "k": "button",
+          "text": "New show",
+          "to": "new-show",
+          "primary": false
+        },
+        {
+          "k": "h2",
           "text": "My Shows"
         },
         {
@@ -436,10 +418,24 @@
           "to": "unheard-pool"
         },
         {
-          "k": "button",
-          "text": "New show",
-          "to": "new-show",
-          "primary": false
+          "k": "h2",
+          "text": "Other Shows"
+        },
+        {
+          "k": "text",
+          "text": "Most episodes first"
+        },
+        {
+          "k": "row",
+          "text": "Night Shift",
+          "meta": "jonas · 12 episodes",
+          "to": "show"
+        },
+        {
+          "k": "row",
+          "text": "Dub Kitchen",
+          "meta": "mira · 5 episodes",
+          "to": "show"
         },
         {
           "k": "nav",
@@ -458,7 +454,7 @@
         },
         {
           "k": "nav",
-          "text": "My Shows",
+          "text": "Shows",
           "to": "my-shows"
         },
         {
@@ -504,12 +500,12 @@
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/shows/new",
-      "hash": "3026cd71",
-      "notesHash": "e396b6d6",
+      "hash": "e1724dd0",
+      "notesHash": "d289f052",
       "elements": [
         {
           "k": "back",
-          "text": "My Show",
+          "text": "Shows",
           "to": "my-shows"
         },
         {
@@ -659,12 +655,12 @@
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/shows/brunchtime",
-      "hash": "b09aa577",
+      "hash": "0727e98a",
       "notesHash": "d194fbb1",
       "elements": [
         {
           "k": "back",
-          "text": "My Show",
+          "text": "Shows",
           "to": "my-shows"
         },
         {
@@ -782,12 +778,12 @@
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/shows/brunchtime",
-      "hash": "aae889f3",
-      "notesHash": "aee86dba",
+      "hash": "dfde246c",
+      "notesHash": "60f891b4",
       "elements": [
         {
           "k": "back",
-          "text": "My Show",
+          "text": "Shows",
           "to": "my-shows"
         },
         {
@@ -1329,7 +1325,7 @@
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/shows/42",
       "hash": "a86bdac8",
-      "notesHash": "cca0588d",
+      "notesHash": "5acb8abc",
       "elements": [
         {
           "k": "back",
@@ -2315,7 +2311,7 @@
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/shows/44",
       "hash": "351c9885",
-      "notesHash": "d1aa9d74",
+      "notesHash": "5fb18897",
       "elements": [
         {
           "k": "back",
@@ -2345,6 +2341,88 @@
           "text": "Host",
           "meta": "jonas",
           "to": "profile-view"
+        }
+      ]
+    },
+    {
+      "id": "episode-view-ended",
+      "title": "Episode (other host) · ended",
+      "who": "host",
+      "lane": "showday",
+      "path": "admin.live.moafunk.de/#/shows/43",
+      "hash": "ca0cc98f",
+      "notesHash": "fd26eff6",
+      "elements": [
+        {
+          "k": "back",
+          "text": "Night Shift",
+          "to": "show"
+        },
+        {
+          "k": "media",
+          "text": "Show cover",
+          "to": null
+        },
+        {
+          "k": "text",
+          "text": "Di 20.10. · 20:00–22:00"
+        },
+        {
+          "k": "h1",
+          "text": "Night Shift"
+        },
+        {
+          "k": "pill",
+          "tone": "",
+          "text": "Finished"
+        },
+        {
+          "k": "text",
+          "text": "Live"
+        },
+        {
+          "k": "row",
+          "text": "Host",
+          "meta": "jonas",
+          "to": "profile-view"
+        },
+        {
+          "k": "text",
+          "text": "Read only · only its hosts can edit"
+        },
+        {
+          "k": "text",
+          "text": "Recording"
+        },
+        {
+          "k": "button",
+          "text": "Play",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Open on SoundCloud",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "row",
+          "text": "On air",
+          "meta": "Live · 1:58:40",
+          "to": null
+        },
+        {
+          "k": "row",
+          "text": "SoundCloud",
+          "meta": "Public track",
+          "to": null
+        },
+        {
+          "k": "row",
+          "text": "Instagram",
+          "meta": "Pre-announcement · Post-announcement",
+          "to": null
         }
       ]
     },
@@ -2540,7 +2618,7 @@
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/stream/live",
       "hash": "20d59d68",
-      "notesHash": "551e42c1",
+      "notesHash": "621689ac",
       "elements": [
         {
           "k": "back",
@@ -3228,7 +3306,7 @@
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/stream/live",
       "hash": "7ba91c90",
-      "notesHash": "89f26a6e",
+      "notesHash": "3ee87fba",
       "elements": [
         {
           "k": "back",
@@ -3273,7 +3351,7 @@
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/dashboard",
       "hash": "38437603",
-      "notesHash": "12188f26",
+      "notesHash": "c932679a",
       "elements": [
         {
           "k": "pill",
@@ -3386,7 +3464,7 @@
       "who": "host",
       "lane": "unheard",
       "path": "admin.live.moafunk.de/#/artists",
-      "hash": "6ed03dd1",
+      "hash": "1272a8ed",
       "notesHash": "70e29443",
       "elements": [
         {
@@ -3466,7 +3544,7 @@
         },
         {
           "k": "nav",
-          "text": "My Shows",
+          "text": "Shows",
           "to": "my-shows"
         },
         {

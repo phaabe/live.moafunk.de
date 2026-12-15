@@ -22,7 +22,7 @@ const props = defineProps<{
   empty: string;
 }>();
 
-/** Date chip per status: yellow while upcoming, amber while the wrap-up is open. */
+/** Date chip per status: yellow while upcoming, blue while the wrap-up is open. */
 const CHIP = { upcoming: 'mine', wrapup_open: 'wrapup', finished: '' } as const;
 
 const rows = computed(() =>
@@ -35,6 +35,7 @@ const rows = computed(() =>
     status: e.status,
     label: e.status_label,
     soundcloud: props.kind === 'past' ? soundcloudLabel(e.soundcloud) : null,
+    soundcloudState: e.soundcloud,
     tone: props.mine ? CHIP[e.status] : '',
     posts: socialItems(e.instagram ?? [], e.soundcloud === 'public'),
   }))
@@ -84,7 +85,7 @@ const rows = computed(() =>
             <span :class="['tag', `tag-${row.status}`]">{{ row.label }}</span>
             <template v-if="row.soundcloud">
               <span class="sep"> · </span>
-              <span class="tag tag-soundcloud">{{ row.soundcloud }}</span>
+              <span :class="['tag', `tag-${row.soundcloudState}`]">{{ row.soundcloud }}</span>
             </template>
           </span>
           <PostIcons :items="row.posts" small class="row-posts" />
@@ -118,11 +119,5 @@ const rows = computed(() =>
   .row-posts {
     display: none;
   }
-}
-
-.tag-soundcloud {
-  border-color: #ff7a2f;
-  background-color: rgba(255, 122, 47, 0.14);
-  color: #ffb38a;
 }
 </style>

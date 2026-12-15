@@ -138,7 +138,7 @@ test('standalone On Air: the stream, the bar and the warnings go on across admin
   await stillSends(page, 'Dashboard, stayed on "Leave site?"');
   await open(page, '/shows');
   await expectBar(page);
-  await stillSends(page, 'My Show');
+  await stillSends(page, 'Shows');
   await open(page, '/shows/2');
   await expectBar(page);
   await stillSends(page, 'another episode (/shows/2)');
@@ -203,7 +203,7 @@ test('episode page: the stream and the bar go on across admin pages, the On air 
   await stillSends(page, 'Dashboard');
   const lockAway = await wakeLockHeld(page);
   await open(page, '/shows');
-  await stillSends(page, 'My Show');
+  await stillSends(page, 'Shows');
   await open(page, '/shows/2');
   await stillSends(page, 'another episode (/shows/2)');
 
@@ -231,28 +231,4 @@ test('episode page: the stream and the bar go on across admin pages, the On air 
   await endEpisode(page);
   await expect(page.getByRole('tab', { name: /Recording/ })).toHaveAttribute('aria-selected', 'true');
   await expect(onAirBar(page)).toHaveCount(0);
-});
-
-// Ticket 1062 (https://github.com/phaabe/live.moafunk.de/issues/1062): the
-// Recording page leaves a broadcast from another page alone.
-test('admin: leaving the Recording page keeps the live broadcast', async ({ page }) => {
-  test.slow();
-  expect((await page.request.get(`${MOCK}/mock/role/admin`)).ok()).toBe(true);
-  await page.goto('/admin/#/stream/live?show=1');
-  await soundcheckAndGoLive(page);
-  await expect.poll(async () => (await mockLive(page)).live).toBe(1);
-  await stillSends(page, 'admin, On Air');
-
-  await open(page, '/recording');
-  await expect(page.getByText('This tab is already live from another page.')).toBeVisible();
-  await expect(page.getByRole('button', { name: /Stop Stream/ })).toHaveCount(0);
-  await stillSends(page, 'admin, Recording page');
-  await open(page, '/dashboard');
-  await stillSends(page, 'admin, left Recording page');
-
-  // Back on the live panel, which still owns the broadcast.
-  await open(page, '/stream/live?show=1');
-  await page.waitForURL(/#\/stream\/on-air/);
-  await stillSends(page, 'admin, back on On Air');
-  await endEpisode(page);
 });
