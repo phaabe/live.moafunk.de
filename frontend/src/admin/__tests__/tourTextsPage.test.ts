@@ -3,13 +3,15 @@ import { createApp, nextTick, type App } from 'vue';
 import { createPinia } from 'pinia';
 import TourTextsPage from '../pages/TourTextsPage.vue';
 import { useTourStore } from '../stores/tour';
-import { TOURS } from '../tour/tours';
-import type { TourTexts } from '../api';
+import { TOURS, WELCOME } from '../tour/tours';
+import type { TourTexts, WelcomeText } from '../api';
 
 let app: App | undefined;
 let root: HTMLDivElement;
 let stored: TourTexts;
 let puts: TourTexts[];
+let welcome: WelcomeText;
+let welcomePuts: WelcomeText[];
 let failGet: boolean;
 
 const ON_AIR = '[data-tour="on-air"]';
@@ -17,6 +19,8 @@ const ON_AIR = '[data-tour="on-air"]';
 beforeEach(() => {
   stored = { dashboard: { steps: { intro: { title: 'Start here' } } } };
   puts = [];
+  welcome = { version: 1 };
+  welcomePuts = [];
   failGet = false;
   root = document.createElement('div');
   document.body.appendChild(root);
@@ -30,6 +34,12 @@ beforeEach(() => {
         stored = JSON.parse(options!.body as string);
         puts.push(stored);
         return Response.json(stored);
+      }
+      if (url === '/api/settings/welcome' && method === 'GET') return Response.json(welcome);
+      if (url === '/api/settings/welcome' && method === 'PUT') {
+        welcome = JSON.parse(options!.body as string);
+        welcomePuts.push(welcome);
+        return Response.json(welcome);
       }
       throw new Error(`Unexpected API request: ${method} ${url}`);
     })
@@ -62,6 +72,12 @@ const tour = (key: string) =>
   [...root.querySelectorAll('details')].find((d) => d.querySelector('code')?.textContent === key)!;
 const field = (key: string, step: number, part: 'title' | 'text' | 'active') =>
   tour(key).querySelector<HTMLInputElement>(`[aria-label="Step ${step} ${part}"]`)!;
+const start = (part: 'emoji' | 'title' | 'text') =>
+  root.querySelector<HTMLInputElement>(`[aria-label="Start message ${part}"]`)!;
+const again = () =>
+  [...root.querySelectorAll('label')]
+    .find((l) => l.textContent?.includes('Show again on next login'))!
+    .querySelector('input')!;
 const saveButton = () =>
   [...root.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Save');
 
@@ -126,6 +142,33 @@ describe('Help tours page', () => {
     expect(puts).toEqual([{}]);
     expect(field('dashboard', 1, 'title').value).toBe('What this page is for');
     expect(field('dashboard', 2, 'text').value).toBe(TOURS.dashboard.steps[1].text);
+  });
+
+  it('edits the start message and shows it again on next login when asked', async () => {
+    const store = await mount();
+    expect(start('emoji').value).toBe(WELCOME.emoji);
+    expect(start('title').value).toBe(WELCOME.title);
+    expect(start('text').value).toBe(WELCOME.text);
+    expect(saveButton()!.disabled).toBe(true);
+
+    await type(start('emoji'), '📣');
+    await type(start('text'), 'New studio from Monday.');
+    await toggle(again());
+    saveButton()!.click();
+    await settle();
+
+    const saved = { emoji: '📣', text: 'New studio from Monday.', version: 2 };
+    expect(welcomePuts).toEqual([saved]);
+    expect(puts).toEqual([]);
+    expect(store.welcomeText).toEqual(saved);
+    expect(again().checked).toBe(false);
+    expect(saveButton()!.disabled).toBe(true);
+
+    // A text change alone keeps the version: only users who did not see it get it.
+    await type(start('title'), 'News, {name}!');
+    saveButton()!.click();
+    await settle();
+    expect(welcomePuts[1]).toEqual({ ...saved, title: 'News, {name}!' });
   });
 
   it('cannot save when the edits did not load, so it never wipes them', async () => {

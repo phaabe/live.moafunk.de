@@ -8,7 +8,7 @@ import { useAuthStore } from '../stores/auth';
 import { useTourStore } from '../stores/tour';
 import TourOverlay from '../tour/TourOverlay.vue';
 import { place, stepKey, tourFor, TOURS } from '../tour/tours';
-import type { TourTexts, User } from '../api';
+import type { TourTexts, User, WelcomeText } from '../api';
 
 describe('place', () => {
   const view = { width: 1200, height: 800 };
@@ -107,6 +107,8 @@ describe('page help tour', () => {
   let root: HTMLElement;
   /** What GET /api/settings/tours answers: the admin's edits. */
   let texts: TourTexts;
+  /** What GET /api/settings/welcome answers. */
+  let welcome: WelcomeText;
 
   /** A dashboard with only some of its tour targets: the rest are skipped. */
   const Page = {
@@ -127,10 +129,12 @@ describe('page help tour', () => {
     // lena had her welcome box already; the welcome tests clear this.
     items.set('welcome_seen', JSON.stringify(['1']));
     texts = {};
+    welcome = {};
     vi.stubGlobal(
       'fetch',
       vi.fn(async (url: string) => {
         if (url === '/api/settings/tours') return Response.json(texts);
+        if (url === '/api/settings/welcome') return Response.json(welcome);
         throw new Error(`Unexpected API request: ${url}`);
       })
     );
@@ -370,6 +374,28 @@ describe('page help tour', () => {
     await mount('host');
     await click(button('Not now'));
     expect(dialog()).toBeNull();
+
+    app!.unmount();
+    root.innerHTML = '';
+    await mount('host');
+    expect(dialog()).toBeNull();
+  });
+
+  it('shows the admin’s start message, and again once when they raise its version', async () => {
+    welcome = { emoji: '📣', title: 'News, {name}!', text: 'New studio.' };
+    // lena saw the first start message.
+    await mount('host');
+    expect(dialog()).toBeNull();
+
+    app!.unmount();
+    root.innerHTML = '';
+    welcome = { ...welcome, version: 1 };
+    await mount('host');
+    expect(text(dialog()!.querySelector('h2'))).toBe('News, lena!');
+    expect(text(dialog()!.querySelector('.badge'))).toBe('📣');
+    expect(text(dialog())).toContain('New studio.');
+    expect(JSON.parse(localStorage.getItem('welcome_seen')!)).toEqual(['1', '1:1']);
+    await click(button('Not now'));
 
     app!.unmount();
     root.innerHTML = '';
