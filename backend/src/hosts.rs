@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use serde::Serialize;
 use sqlx::SqlitePool;
 
-use crate::models::{Show, User};
+use crate::models::{Show, User, UserRole};
 
 pub async fn migrate(pool: &SqlitePool) -> Result<(), sqlx::Error> {
     sqlx::query(
@@ -93,7 +93,33 @@ pub async fn episode_access(
     user: &User,
     show: &Show,
 ) -> Result<Option<EpisodeAccess>, sqlx::Error> {
-    if user.role_enum().can_access_admin() || show.host_user_id == Some(user.id) {
+    if user.role_enum().can_access_admin() {
+        return Ok(Some(EpisodeAccess::Manage));
+    }
+    host_access(db, user, show).await
+}
+
+/// Like [`episode_access`], but for the episode page's host view: only a
+/// superadmin sees every episode as a host. Another admin who does not host
+/// the episode gets the read-only page, like any other visitor.
+pub async fn page_access(
+    db: &SqlitePool,
+    user: &User,
+    show: &Show,
+) -> Result<Option<EpisodeAccess>, sqlx::Error> {
+    if user.role_enum() == UserRole::Superadmin {
+        return Ok(Some(EpisodeAccess::Manage));
+    }
+    host_access(db, user, show).await
+}
+
+/// What `user` may do on `show` as one of its hosts, whatever their role.
+async fn host_access(
+    db: &SqlitePool,
+    user: &User,
+    show: &Show,
+) -> Result<Option<EpisodeAccess>, sqlx::Error> {
+    if show.host_user_id == Some(user.id) {
         return Ok(Some(EpisodeAccess::Manage));
     }
     let series: Option<(i64, i64)> = sqlx::query_as(

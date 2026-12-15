@@ -2673,7 +2673,7 @@ pub async fn api_show_detail(
         .await?;
 
     let show = show.ok_or_else(|| AppError::NotFound("Show not found".to_string()))?;
-    let access = hosts::episode_access(&state.db, &viewer, &show).await?;
+    let access = hosts::page_access(&state.db, &viewer, &show).await?;
     let episode_hosts = hosts::episode_hosts(&state.db, &show).await?;
 
     // Get assigned artists with file keys for URL generation and audio availability
