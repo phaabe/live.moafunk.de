@@ -2,7 +2,7 @@
   "format": "flow-contract",
   "version": 1,
   "flow": "moafunk",
-  "rev": 99,
+  "rev": 100,
   "screens": [
     {
       "id": "dashboard",
@@ -10,8 +10,8 @@
       "who": "host",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/dashboard",
-      "hash": "579e41ee",
-      "notesHash": "83dee341",
+      "hash": "2f4f2f01",
+      "notesHash": "0e679ce5",
       "elements": [
         {
           "k": "h1",
@@ -83,20 +83,20 @@
         },
         {
           "k": "row",
-          "text": "Di 20.10. · 20:00–22:00 · Night Shift · Live · jonas",
-          "meta": "Finished · Public on SoundCloud",
+          "text": "20.10. · 20:00–22:00 · Live · Night Shift · jonas",
+          "meta": "Public on SoundCloud",
           "to": "episode-view-ended"
         },
         {
           "k": "row",
-          "text": "So 18.10. · 12:00–14:00 · Brunchtime · Live · lena",
-          "meta": "Finished · Not uploaded to SoundCloud",
+          "text": "18.10. · 12:00–14:00 · Live · Brunchtime · Yours · lena",
+          "meta": "Not uploaded to SoundCloud",
           "to": "episode"
         },
         {
           "k": "row",
-          "text": "Fr 16.10. · 18:00–20:00 · Dub Kitchen · Pre-recorded · mira",
-          "meta": "Finished · Private on SoundCloud",
+          "text": "16.10. · 18:00–20:00 · Pre-recorded · Dub Kitchen · mira",
+          "meta": "Private on SoundCloud",
           "to": "episode-view-ended"
         },
         {

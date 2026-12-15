@@ -42,6 +42,33 @@ let mode = 'ok';
 const HOST_ID = 1;
 const JONAS_PHOTO = 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyIDIiPjxjaXJjbGUgY3g9IjEiIGN5PSIxIiByPSIxIiBmaWxsPSIjZjQ3MmI2Ii8+PC9zdmc+';
 const user = { id: HOST_ID, username: 'local-host', role: 'host', has_show: true };
+/** Three Dashboard rows, `sign` -1 in the past (newest first) or 1 upcoming (soonest first). */
+function dashboardEpisodes(sign) {
+  const day = (n) => new Date(Date.now() + sign * n * 86_400_000).toISOString().slice(0, 10);
+  const hosts = {
+    Brunchtime: [user.username, 'robi', 'richard', 'anton', 'cara'],
+    'Work Life Balance': ['antonhost'],
+    'Most Silent Steppers': ['fynn', 'malte'],
+  };
+  return [
+    [11, 3, '14:00', '22:00', 'Brunchtime', 'live', null],
+    [12, 16, '10:00', '12:00', 'Work Life Balance', 'live', 'private'],
+    [13, 26, '21:30', '23:59', 'Most Silent Steppers', 'prerecorded', 'public'],
+  ].map(([id, n, start, end, show, mode, soundcloud]) => ({
+    id,
+    title: `${show} #${id}`,
+    date: day(n),
+    start_time: start,
+    end_time: end,
+    show_name: show,
+    series_slug: show.toLowerCase().replace(/\s+/g, '-'),
+    host_username: hosts[show][0],
+    hosts: hosts[show],
+    mode,
+    mode_label: mode === 'live' ? 'Live' : 'Pre-recorded',
+    ...(sign < 0 && { status: 'finished', status_label: 'Finished', soundcloud }),
+  }));
+}
 /** Moafunkbot switches on the admin Config page. */
 const botSwitches = { enabled: true, live_chat: true, onair_message: true };
 /** Admin edits of the help tours (PUT /api/settings/tours replaces them). */
@@ -296,6 +323,22 @@ const routes = {
   'GET /api/stream/status': () => ({ active: false }),
   'GET /api/stream/metrics': () => ({ online: true, total_listeners: 0, mounts: [] }),
   'GET /api/recording/status': () => ({ is_recording: false }),
+  // Dashboard Episodes card: Brunchtime is the host's, the others are read-only.
+  'GET /api/past-episodes': () => ({ episodes: dashboardEpisodes(-1) }),
+  'GET /api/upcoming-episodes': () => ({ episodes: dashboardEpisodes(1) }),
+  'GET /api/series-overview': () => ({
+    series: [
+      {
+        id: 1,
+        slug: 'brunchtime',
+        name: 'Brunchtime',
+        cover_url: `http://localhost:${PORT}/mock/cover.svg`,
+        host_username: user.username,
+        hosts: [user.username, 'robi', 'richard', 'anton', 'cara'],
+        finished_episodes: 21,
+      },
+    ],
+  }),
 };
 
 /** Browsers listening to /test.mp3. */

@@ -1,26 +1,29 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import type { EpisodeStatus, PastEpisode, SeriesOverviewItem, UpcomingEpisode } from '../../api';
+import type { PastEpisode, SeriesOverviewItem, UpcomingEpisode } from '../../api';
+import { episodeDay } from '../../episodeRow';
 import BoardIcon from '../BoardIcon.vue';
-import DateChip from '../DateChip.vue';
 import EpisodeIcon from '../episode/EpisodeIcon.vue';
 import ShowCover from './ShowCover.vue';
 import { hostsOf, isMine, timeRange } from './dashboard';
 
-// Dashboard card "Episodes" (#1049, flow rev 86): all hosts' episodes, Past
+// Dashboard card "Episodes" (#1049, flow rev 100): all hosts' episodes, Past
 // (the default) or Upcoming, three at a time with arrows, so the card keeps
-// one height. A row: the Show cover with the date on its corner, the time, the
-// Show with a mode icon, the hosts; on the right the status and, for past
-// episodes, the SoundCloud state. Own episodes open the episode (white,
-// chevron); other hosts' ones open it read-only (gray, eye icon).
-// Row text stays "So 25.10. · 12:00–14:00 · Brunchtime · Live · lena | Upcoming".
+// one height. A row: a block with the date and time, the Show cover at full
+// row height, the Show with its mode icon in front (Book Slot's icons) and a
+// Yours tag on own episodes, the hosts under it; on the right the SoundCloud
+// state ("Upcoming" before the broadcast). No status tag: the tab says it.
+// Own episodes open the episode (white, chevron); other hosts' ones open it
+// read-only (gray, eye icon).
+// Row text stays "18.10. · 12:00–14:00 · Live · Brunchtime · Yours · lena | Upcoming".
 
 type Tab = 'past' | 'upcoming';
 
 interface Row extends UpcomingEpisode {
-  status: EpisodeStatus;
   soundcloud?: PastEpisode['soundcloud'];
 }
+
+type SoundcloudState = 'none' | 'private' | 'public' | 'upcoming';
 
 const props = defineProps<{
   past: PastEpisode[];
@@ -42,24 +45,19 @@ const PAGE = 3;
 /** More hosts than this read "phil, robi, richard +2". */
 const HOSTS_SHOWN = 3;
 
-const STATUS: Record<EpisodeStatus, string> = {
-  upcoming: 'Upcoming',
-  finished: 'Finished',
-};
 /** What the row shows next to the SoundCloud icon, and the words for screen readers. */
-const SOUNDCLOUD = {
+const SOUNDCLOUD: Record<SoundcloudState, readonly [string, string]> = {
   none: ['Not uploaded', ' to SoundCloud'],
   private: ['Private', ' on SoundCloud'],
   public: ['Public', ' on SoundCloud'],
-} as const;
+  upcoming: ['Upcoming', ''],
+};
 
 const tab = ref<Tab>('past');
 const tabEls = ref<HTMLButtonElement[]>([]);
 const page = ref(0);
 
-const all = computed<Row[]>(() =>
-  tab.value === 'past' ? props.past : props.upcoming.map((e) => ({ ...e, status: 'upcoming' }))
-);
+const all = computed<Row[]>(() => (tab.value === 'past' ? props.past : props.upcoming));
 const pages = computed(() => Math.max(1, Math.ceil(all.value.length / PAGE)));
 /** Clamped, so a reload with fewer episodes never leaves an empty page. */
 const current = computed(() => Math.min(page.value, pages.value - 1));
@@ -89,6 +87,9 @@ function mine(e: Row): boolean {
 
 const cover = (e: Row) => props.covers.get(e.series_slug);
 
+/** "18.10." from "So 18.10.": the block has no room for the weekday. */
+const dayMonth = (e: Row) => episodeDay(e.date).split(' ')[1];
+
 /** "phil, robi, richard" and the number left out (2). */
 function hostLine(e: Row): { names: string; more: number } {
   const hosts = hostsOf(e);
@@ -98,7 +99,9 @@ function hostLine(e: Row): { names: string; more: number } {
   };
 }
 
-const soundcloud = (e: Row) => SOUNDCLOUD[e.soundcloud ?? 'none'];
+const soundcloudState = (e: Row): SoundcloudState =>
+  tab.value === 'upcoming' ? 'upcoming' : (e.soundcloud ?? 'none');
+const soundcloud = (e: Row) => SOUNDCLOUD[soundcloudState(e)];
 
 /** Arrow keys move between the tabs, as in any tab list. */
 function onKey(event: KeyboardEvent) {
@@ -142,24 +145,26 @@ function onKey(event: KeyboardEvent) {
           <li v-for="e in rows" :key="e.id">
             <router-link :to="`/shows/${e.id}`" :class="['board-row', { mine: mine(e) }]">
               <span class="row-main">
+                <span class="row-date"
+                  ><b>{{ dayMonth(e) }}</b
+                  ><template v-if="timeRange(e)"
+                    ><span class="sep"> · </span><small>{{ timeRange(e) }}</small></template
+                  ></span
+                >
                 <span class="row-cover">
                   <ShowCover
                     :url="cover(e)?.cover_url"
                     :srcset="cover(e)?.cover_srcset"
-                    sizes="64px"
+                    sizes="88px"
                   />
-                  <DateChip :date="e.date" :tone="mine(e) ? 'mine' : ''" />
                 </span>
                 <span class="row-body">
-                  <span v-if="timeRange(e)" class="row-time"
-                    ><span class="sep"> · </span>{{ timeRange(e) }}</span
-                  >
                   <span class="row-line"
-                    ><span class="sep"> · </span><span class="row-title">{{ e.show_name }}</span
-                    ><BoardIcon :name="e.mode === 'live' ? 'mic' : 'disc'" :size="16" /><span
-                      class="sep"
-                    >
-                      · {{ e.mode_label }}</span
+                    ><BoardIcon :name="e.mode === 'live' ? 'live' : 'cassette'" /><span class="sep">
+                      · {{ e.mode_label }} · </span
+                    ><span class="row-title">{{ e.show_name }}</span
+                    ><span v-if="mine(e)" class="yours"
+                      ><span class="sep"> · </span>Yours</span
                     ></span
                   >
                   <span class="row-host" :title="hostsOf(e).join(', ')"
@@ -171,14 +176,10 @@ function onKey(event: KeyboardEvent) {
                 </span>
               </span>
               <span class="row-tags">
-                <span :class="['tag', `tag-${e.status}`]">{{ STATUS[e.status] }}</span>
-                <template v-if="tab === 'past'">
-                  <span class="sep"> · </span>
-                  <span :class="['sc-state', `sc-${e.soundcloud ?? 'none'}`]"
-                    ><EpisodeIcon name="soundcloud" :size="16" />{{ soundcloud(e)[0]
-                    }}<span class="sep">{{ soundcloud(e)[1] }}</span></span
-                  >
-                </template>
+                <span :class="['sc-state', `sc-${soundcloudState(e)}`]"
+                  ><EpisodeIcon name="soundcloud" :size="16" />{{ soundcloud(e)[0]
+                  }}<span v-if="soundcloud(e)[1]" class="sep">{{ soundcloud(e)[1] }}</span></span
+                >
               </span>
               <BoardIcon
                 :name="mine(e) ? 'chevron' : 'eye'"
@@ -215,7 +216,9 @@ function onKey(event: KeyboardEvent) {
 
 <style scoped>
 .episodes-card {
-  --row-h: 80px;
+  --row-h: 88px;
+  /* Mode icon (18px) and its gap: the hosts line starts under the Show name. */
+  --line-indent: 28px;
   container-type: inline-size;
 }
 
@@ -289,15 +292,17 @@ function onKey(event: KeyboardEvent) {
 .episodes > li + li::before {
   content: '';
   position: absolute;
+  z-index: 1;
   inset: 0 0 auto;
   border-top: 1px solid #1e1e34;
 }
 
+/* Flush to the card's left edge: the date block and the cover start the row. */
 .host-page .episodes-card .board-row {
   height: 100%;
   flex-wrap: nowrap;
   gap: 16px;
-  padding: 7px var(--spacing-md) 7px 22px;
+  padding: 0 var(--spacing-md) 0 0;
   border: 0;
   border-radius: 0;
   background: transparent;
@@ -308,75 +313,66 @@ function onKey(event: KeyboardEvent) {
 }
 
 .host-page .episodes-card .row-main {
-  gap: 16px;
+  align-self: stretch;
+  gap: 0;
 }
 
-/* The cover with the date as a sticker on its corner. */
-.row-cover {
-  position: relative;
+/* The date big, the time under it, in the card's own dark color. */
+.row-date {
   flex: none;
-  width: 64px;
-  height: 64px;
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  width: var(--row-h);
+  box-sizing: border-box;
+  border-right: 1px solid #2a2a42;
+  background: var(--color-surface);
+  color: #fff;
+  font-family: var(--font-family);
+  line-height: 1;
+}
+
+.row-date b {
+  font-size: 22px;
+}
+
+.row-date small {
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+/* Right after the date block, at full row height. */
+.row-cover {
+  flex: none;
+  align-self: center;
+  width: var(--row-h);
+  height: var(--row-h);
 }
 
 .row-cover .cover {
-  width: 64px;
-  height: 64px;
-  border-radius: var(--radius-lg);
-}
-
-.host-page .episodes-card .row-cover .date-chip {
-  position: absolute;
-  left: -8px;
-  bottom: -6px;
-  width: auto;
-  height: auto;
-  padding: 2px 5px;
-  border: 1px solid #2a2a42;
-  border-radius: 6px;
-  background: var(--color-surface-alt);
-  color: #d0d0dc;
-  line-height: 1.1;
-}
-
-.host-page .episodes-card :deep(.row-cover .date-chip small) {
-  font-size: 10px;
-}
-
-.host-page .episodes-card :deep(.row-cover .date-chip b) {
-  font-size: 12px;
-}
-
-/* Yours: a white sticker. */
-.host-page .episodes-card .row-cover .date-chip.mine {
-  border-color: #fff;
-  background: #fff;
-  color: #000;
-}
-
-.host-page .episodes-card :deep(.row-cover .date-chip.mine small) {
-  color: #333;
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
 }
 
 .host-page .episodes-card .row-body {
   flex-direction: column;
   flex-wrap: nowrap;
   align-items: stretch;
-  gap: 3px;
-}
-
-.host-page .episodes-card .row-time {
-  font-size: 12px;
-  letter-spacing: 0.06em;
-  color: #a0a0b4;
+  gap: 4px;
+  margin-left: 16px;
 }
 
 .row-line {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 10px;
   min-width: 0;
-  color: #d0d0dc;
+  color: #a0a0b4;
 }
 
 .row-line svg {
@@ -385,14 +381,29 @@ function onKey(event: KeyboardEvent) {
 
 .host-page .episodes-card .row-title {
   overflow: hidden;
-  font-size: 17px;
-  color: inherit;
+  font-size: 18px;
+  color: #d0d0dc;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 
+/* The host's own episode: a yellow outline, not a filled (next step) yellow. */
+.yours {
+  flex: none;
+  padding: 2px 8px;
+  border: 1px solid var(--color-primary);
+  border-radius: 6px;
+  color: var(--color-primary);
+  font:
+    700 11px system-ui,
+    sans-serif;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
 .host-page .episodes-card .row-host {
   overflow: hidden;
+  padding-left: var(--line-indent);
   font-weight: 400;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -403,8 +414,8 @@ function onKey(event: KeyboardEvent) {
 }
 
 /* Priority colors: yours white, others gray. */
-.host-page .episodes-card .board-row.mine .row-time,
 .host-page .episodes-card .board-row.mine .row-line,
+.host-page .episodes-card .board-row.mine .row-title,
 .host-page .episodes-card .board-row.mine .row-host,
 .host-page .episodes-card .row-icon {
   color: #fff;
@@ -421,8 +432,7 @@ function onKey(event: KeyboardEvent) {
   gap: 6px;
 }
 
-/* Status tag colors come from admin.css, the same as on the Show page.
-   SoundCloud: not uploaded red, private blue, public green. */
+/* SoundCloud: not uploaded red, private blue, public green, upcoming gray. */
 .sc-state {
   display: inline-flex;
   align-items: center;
@@ -443,6 +453,10 @@ function onKey(event: KeyboardEvent) {
 
 .sc-public {
   color: var(--color-success);
+}
+
+.sc-upcoming {
+  color: #b0b0c4;
 }
 
 .pager {
@@ -489,35 +503,84 @@ function onKey(event: KeyboardEvent) {
 }
 
 @media (max-width: 640px) {
-  /* Room for both tags under the row text, so every page keeps one height. */
+  /* A smaller date block and cover. One grid for the whole row, so the name
+     keeps its width: Yours goes before the hosts, the SoundCloud state under them. */
   .episodes-card {
-    --row-h: 144px;
+    --row-h: 72px;
   }
 
-  /* Tags go under the row text, lined up with it. */
   .host-page .episodes-card .board-row {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: 60px var(--row-h) 12px 18px 10px auto minmax(0, 1fr) auto;
+    grid-template-rows: auto auto auto;
     grid-template-areas:
-      'main icon'
-      'tags icon';
+      'date cover . mode . title title icon'
+      'date cover . . . yours host icon'
+      'date cover . . . tags tags icon';
     align-content: center;
-    row-gap: 8px;
+    column-gap: 0;
+    row-gap: 3px;
+    padding-right: 12px;
   }
 
-  .host-page .episodes-card .row-main {
-    grid-area: main;
+  /* Their parts join the row's grid. */
+  .host-page .episodes-card .row-main,
+  .host-page .episodes-card .row-body,
+  .row-line {
+    display: contents;
   }
 
-  /* Status, then the SoundCloud state under it, as on wide screens. */
+  .row-date {
+    grid-area: date;
+    width: 60px;
+  }
+
+  .row-date b {
+    font-size: 15px;
+  }
+
+  .row-date small {
+    font-size: 10px;
+    white-space: normal;
+    text-align: center;
+  }
+
+  .row-cover {
+    grid-area: cover;
+  }
+
+  .row-line svg {
+    grid-area: mode;
+    align-self: center;
+  }
+
+  .host-page .episodes-card .row-title {
+    grid-area: title;
+    font-size: 16px;
+  }
+
+  .yours {
+    grid-area: yours;
+    justify-self: start;
+    margin-right: 8px;
+  }
+
+  .host-page .episodes-card .row-host {
+    grid-area: host;
+    padding-left: 0;
+  }
+
   .host-page .episodes-card .row-tags {
     grid-area: tags;
+    align-self: center;
     align-items: flex-start;
-    margin-left: 80px;
+    margin-left: 0;
   }
 
   .host-page .episodes-card .row-icon {
     grid-area: icon;
+    align-self: center;
+    margin-left: 8px;
   }
 
   .host-page .episodes-card .board-card-head {
