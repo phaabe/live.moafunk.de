@@ -377,7 +377,7 @@ beforeEach(() => {
       }
       if (url === '/api/shows/42/soundcloud/track') return new Response('', { status: 404 });
       if (url === '/api/stream/status' && streamStatus) return Response.json(streamStatus);
-      if (url === '/api/hosts') return Response.json(ACCOUNTS);
+      if (url === '/api/hosts?admins=true') return Response.json(ACCOUNTS);
       const hostOf = url.match(/^\/api\/shows\/42\/hosts(?:\/(\d+))?$/);
       if (hostOf) {
         let hosts: SeriesHost[] = current.hosts ?? [];
@@ -957,18 +957,33 @@ describe('Episode', () => {
     );
   });
 
-  it.each([
-    ['on air', { on_air: true }, 'Edit · locked on air'],
-    [
-      'after the show',
-      { date: PAST, episode_status: 'finished' as const },
-      'Edit · locked after the show',
-    ],
-  ])('locks Edit %s', async (_name, overrides, label) => {
-    current = episode(overrides);
+  it('locks Edit on air', async () => {
+    current = episode({ on_air: true });
     await mount();
-    expect(editButton().textContent?.trim()).toBe(label);
+    expect(editButton().textContent?.trim()).toBe('Edit · locked on air');
     expect(editButton().disabled).toBe(true);
+  });
+
+  it('edits a finished episode: title yes, but not mode and no Cancel booking', async () => {
+    current = episode({ date: PAST, episode_status: 'finished' });
+    await mount();
+    expect(editButton().textContent?.trim()).toBe('Edit');
+    expect(editButton().disabled).toBe(false);
+    await openEdit();
+    expect(text()).toContain('Editing episode details');
+    expect((root.querySelector('input[value="prerecorded"]') as HTMLInputElement).disabled).toBe(
+      true
+    );
+    expect(text()).not.toContain('Cancel booking');
+    const input = root.querySelector('input[type="text"]') as HTMLInputElement;
+    input.value = 'Brunchtime #31 · Replay';
+    input.dispatchEvent(new Event('input'));
+    button('Save').click();
+    await vi.waitFor(() =>
+      expect(requests.find((r) => r.method === 'PUT')?.body).toEqual({
+        title: 'Brunchtime #31 · Replay',
+      })
+    );
   });
 
   it('asks for the set of a pre-recorded episode that has no file yet', async () => {

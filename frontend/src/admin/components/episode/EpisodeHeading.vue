@@ -12,12 +12,12 @@ import { timeRange, type EpisodePhase } from './phase';
 
 // Heading box of the episode page (#1052): cover, date and time, title,
 // description, status, mode and hosts as read-only text. Edit (the episode's
-// hosts, before the start) turns it into the form.
+// hosts, not while on air) turns it into the form.
 
 const props = defineProps<{
   show: ShowDetail;
   phase: EpisodePhase;
-  /** One of the episode's hosts: may edit before the start. */
+  /** One of the episode's hosts: may edit, except while on air. */
   canEdit?: boolean;
 }>();
 const emit = defineEmits<{ saved: []; hosts: [hosts: SeriesHost[]]; left: [] }>();
@@ -65,12 +65,8 @@ const pill = computed(() => {
   return { tone: 'idle', text };
 });
 
-/** Why Edit is locked: details change only before the start. */
-const locked = computed(() => {
-  if (props.phase === 'live') return 'locked on air';
-  if (props.phase === 'post') return 'locked after the show';
-  return null;
-});
+/** Why Edit is locked: not on air. After the show, title, description and hosts still change. */
+const locked = computed(() => (props.phase === 'live' ? 'locked on air' : null));
 
 function saved() {
   editing.value = false;

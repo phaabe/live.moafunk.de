@@ -63,7 +63,8 @@ const names = computed(() =>
 onMounted(async () => {
   if (!props.manage) return;
   try {
-    accounts.value = await hostsApi.list();
+    // Admins can host too.
+    accounts.value = await hostsApi.list({ admins: true });
   } catch (e) {
     error.value = e instanceof Error ? e.message : 'Could not load the hosts';
   }
