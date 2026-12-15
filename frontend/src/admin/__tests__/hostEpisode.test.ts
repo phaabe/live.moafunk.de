@@ -3,6 +3,7 @@ import { createApp, h, nextTick, type App } from 'vue';
 import { createPinia } from 'pinia';
 import { createMemoryHistory, createRouter, RouterView, type Router } from 'vue-router';
 import { useAuthStore } from '../stores/auth';
+import { useTourStore } from '../stores/tour';
 import { hostPage } from '../hostPage';
 import { currentReplaceTarget } from '../replaceFile';
 import type { SeriesHost, ShowDetail, User } from '../api';
@@ -2605,6 +2606,18 @@ describe('who sees what', () => {
     expect(panel()).toContain('128 kbps');
   });
 
+  it("names the help tour of another host's episode, none for the own episode", async () => {
+    current = episode({ episode_status_label: 'Upcoming' });
+    await mount('host', 7);
+    await vi.waitFor(() => expect(useTourStore().variant).toBe('view'));
+
+    app!.unmount();
+    app = undefined;
+    expect(useTourStore().variant).toBeNull();
+    await mount();
+    expect(useTourStore().variant).toBeNull();
+  });
+
   describe("another host's finished episode: the listen page (flow rev 91)", () => {
     /** What Play played: jsdom has no audio. */
     let played: string[];
@@ -2699,6 +2712,14 @@ describe('who sees what', () => {
       expect(played).toEqual(['https://r2.example/edited.mp3']);
       expect(went()[1]).toEqual(['SoundCloud', 'No track yet']);
       expect(went()[2]).toEqual(['Instagram', 'Nothing posted']);
+    });
+
+    it('has its own help tour, with the player and where it went', async () => {
+      current = finished();
+      await mount('host', 7);
+      await vi.waitFor(() => expect(useTourStore().variant).toBe('listen'));
+      expect(root.querySelector('[data-tour="listen-player"]')).not.toBeNull();
+      expect(root.querySelector('[data-tour="listen-went"]')).not.toBeNull();
     });
 
     it('says where the recording is when there is no file', async () => {

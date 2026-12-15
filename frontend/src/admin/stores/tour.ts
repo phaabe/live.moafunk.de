@@ -33,7 +33,9 @@ export const useTourStore = defineStore('tour', () => {
   const page = ref('');
   const steps = ref<TourStep[]>([]);
   const index = ref(0);
-  /** Route names whose tour was opened once; the "?" loses its dot. */
+  /** Set by a page with more than one tour, e.g. "listen" on another host's finished episode. */
+  const variant = ref<string | null>(null);
+  /** Tour keys (route names) whose tour was opened once; the "?" loses its dot. */
   const seen = ref<string[]>(readList(SEEN_KEY));
   /** User ids that got the welcome box. */
   const welcomed = ref<string[]>(readList(WELCOME_KEY));
@@ -89,5 +91,5 @@ export const useTourStore = defineStore('tour', () => {
     if (index.value > 0) index.value--;
   }
 
-  return { page, steps, index, step, last, seen, start, welcome, stop, next, back };
+  return { page, steps, index, step, last, variant, seen, start, welcome, stop, next, back };
 });

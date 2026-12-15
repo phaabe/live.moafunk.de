@@ -2,7 +2,7 @@
   "format": "flow-contract",
   "version": 1,
   "flow": "moafunk",
-  "rev": 91,
+  "rev": 98,
   "screens": [
     {
       "id": "dashboard",
@@ -10,8 +10,8 @@
       "who": "host",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/dashboard",
-      "hash": "8f0d6f1b",
-      "notesHash": "04c0b6ca",
+      "hash": "48692a8a",
+      "notesHash": "d6d1ed9b",
       "elements": [
         {
           "k": "h1",
@@ -28,17 +28,21 @@
         },
         {
           "k": "text",
-          "text": "**Dub Kitchen** · mira · Pre-recorded · 18:00–20:00"
+          "text": "On air now"
         },
         {
           "k": "text",
-          "text": "00:42:10 · 37 listening"
+          "text": "**Dub Kitchen** · mira · 18:00–20:00"
         },
         {
           "k": "button",
           "text": "Listen live",
           "to": null,
           "primary": false
+        },
+        {
+          "k": "text",
+          "text": "00 Hours · 42 Min · 10 Sec · 37 Listening"
         },
         {
           "k": "h2",
@@ -81,7 +85,7 @@
           "k": "row",
           "text": "Di 20.10. · 20:00–22:00 · Night Shift · Live · jonas",
           "meta": "Finished · Public on SoundCloud",
-          "to": "episode-view"
+          "to": "episode-view-ended"
         },
         {
           "k": "row",
@@ -93,7 +97,7 @@
           "k": "row",
           "text": "Fr 16.10. · 18:00–20:00 · Dub Kitchen · Pre-recorded · mira",
           "meta": "Finished · Private on SoundCloud",
-          "to": "episode-view"
+          "to": "episode-view-ended"
         },
         {
           "k": "text",
@@ -385,7 +389,7 @@
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/shows",
       "hash": "5dc93800",
-      "notesHash": "2acc9421",
+      "notesHash": "32025663",
       "elements": [
         {
           "k": "h1",
@@ -1321,7 +1325,7 @@
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/shows/42",
       "hash": "a86bdac8",
-      "notesHash": "cca0588d",
+      "notesHash": "5acb8abc",
       "elements": [
         {
           "k": "back",
@@ -2307,7 +2311,7 @@
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/shows/44",
       "hash": "351c9885",
-      "notesHash": "fdcbd1f7",
+      "notesHash": "5fb18897",
       "elements": [
         {
           "k": "back",
@@ -2347,7 +2351,7 @@
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/shows/43",
       "hash": "ca0cc98f",
-      "notesHash": "23e2c718",
+      "notesHash": "fd26eff6",
       "elements": [
         {
           "k": "back",
@@ -2614,7 +2618,7 @@
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/stream/live",
       "hash": "20d59d68",
-      "notesHash": "551e42c1",
+      "notesHash": "621689ac",
       "elements": [
         {
           "k": "back",

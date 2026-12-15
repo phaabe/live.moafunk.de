@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createApp, h, nextTick, type App } from 'vue';
+import { createApp, h, nextTick, type App, type Component } from 'vue';
 import { createPinia } from 'pinia';
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router';
 import NavBar from '@shared/components/NavBar.vue';
 import appRouter from '../router';
 import { useAuthStore } from '../stores/auth';
+import { useTourStore } from '../stores/tour';
 import TourOverlay from '../tour/TourOverlay.vue';
 import { place, tourFor, TOURS } from '../tour/tours';
 import type { User } from '../api';
@@ -51,7 +52,9 @@ describe('tourFor', () => {
       .getRoutes()
       .filter((r) => (r.meta.roles as string[] | undefined)?.includes('host'))
       .map((r) => String(r.name))
-      .concat(open);
+      .concat(open)
+      // Another host's episode: read-only, or for listening once finished.
+      .concat(['show-detail:view', 'show-detail:listen']);
     expect(pages.length).toBeGreaterThan(10);
     for (const name of pages) {
       const tour = tourFor(name, 'host');
@@ -69,6 +72,26 @@ describe('tourFor', () => {
     expect(tourFor('dashboard', undefined)).toBeNull();
     expect(tourFor('users', 'host')).toBeNull();
     expect(tourFor(undefined, 'host')).toBeNull();
+  });
+
+  it('points every step at a part that a page marks with data-tour', () => {
+    const sources = Object.values(
+      import.meta.glob(['../**/*.vue', '../../shared/**/*.vue'], {
+        query: '?raw',
+        import: 'default',
+        eager: true,
+      })
+    ).join('\n');
+    const marks = new Set([...sources.matchAll(/data-tour="([a-z0-9-]+)"/g)].map((m) => m[1]));
+    // The step bar builds its marks from the tab index.
+    if (sources.includes('`episode-tab-${'))
+      [0, 1, 2, 3].forEach((i) => marks.add(`episode-tab-${i}`));
+    for (const [key, tour] of Object.entries(TOURS)) {
+      for (const { target } of tour.steps) {
+        if (target)
+          expect(marks, `${key}: ${target}`).toContain(target.slice('[data-tour="'.length, -2));
+      }
+    }
   });
 });
 
@@ -96,10 +119,13 @@ describe('page help tour', () => {
     items.set('welcome_seen', JSON.stringify(['1']));
     root = document.createElement('div');
     document.body.appendChild(root);
-    // jsdom lays nothing out: give every element a box, so it counts as shown.
-    vi.spyOn(Element.prototype, 'getClientRects').mockReturnValue([
-      new DOMRect(0, 0, 10, 10),
-    ] as unknown as DOMRectList);
+    // jsdom lays nothing out: give every element a box, so it counts as shown,
+    // except inside [hidden] (a card of a step that is not open).
+    vi.spyOn(Element.prototype, 'getClientRects').mockImplementation(function (this: Element) {
+      return (this.closest('[hidden]')
+        ? []
+        : [new DOMRect(0, 0, 10, 10)]) as unknown as DOMRectList;
+    });
   });
 
   afterEach(() => {
@@ -110,11 +136,11 @@ describe('page help tour', () => {
     vi.unstubAllGlobals();
   });
 
-  async function mount(role: User['role'], name = 'dashboard') {
+  async function mount(role: User['role'], name = 'dashboard', page: Component = Page) {
     const router = createRouter({
       history: createMemoryHistory(),
       routes: [
-        { path: '/', name, component: Page },
+        { path: '/', name, component: page },
         { path: '/other', name: 'users', component: { render: () => h('p', 'Users') } },
       ],
     });
@@ -141,6 +167,72 @@ describe('page help tour', () => {
     await nextTick();
     await nextTick();
   }
+  /** Starts the tour and clicks through it: the step titles. */
+  async function walk() {
+    await click(help());
+    const titles: string[] = [];
+    for (let i = 0; i < 30 && dialog(); i++) {
+      titles.push(text(dialog()!.querySelector('h2')));
+      await click(button('Next →') ?? button('Done'));
+    }
+    return titles;
+  }
+
+  it('on an episode, walks through the parts of the open step’s card only', async () => {
+    const Episode = {
+      render: () =>
+        h('div', [
+          h('header', { 'data-tour': 'episode' }),
+          [0, 1, 2].map((i) => h('button', { 'data-tour': `episode-tab-${i}` })),
+          // The Soundcheck step is open; the other cards are hidden.
+          h('section', [
+            h('div', { 'data-tour': 'studio-input' }),
+            h('ol', { 'data-tour': 'studio-checks' }),
+          ]),
+          h('section', { hidden: true }, [h('div', { 'data-tour': 'broadcast' })]),
+          h('section', { hidden: true }, [h('div', { 'data-tour': 'rec-file' })]),
+        ]),
+    };
+    await mount('host', 'show-detail', Episode);
+    expect(await walk()).toEqual([
+      'What this page is for',
+      'This episode',
+      'Soundcheck',
+      'Audio input',
+      'Checks',
+      'On air',
+      'Recording',
+      'Help any time',
+    ]);
+  });
+
+  it('shows another host’s finished episode its own tour, named by the page', async () => {
+    const Listen = {
+      setup() {
+        useTourStore().variant = 'listen';
+        return () =>
+          h('div', [
+            h('header', { 'data-tour': 'episode' }),
+            h('section', { 'data-tour': 'listen-player' }),
+            h('dl', { 'data-tour': 'listen-went' }),
+          ]);
+      },
+    };
+    await mount('host', 'show-detail', Listen);
+    expect(help()!.classList.contains('fresh')).toBe(true);
+    await click(help());
+    expect(text(dialog())).toContain('Another host’s finished episode');
+    await click(button('Skip tour'));
+    expect(await walk()).toEqual([
+      'What this page is for',
+      'This episode',
+      'Recording',
+      'Where it went',
+      'Help any time',
+    ]);
+    // Seen per tour: the own Episode tour keeps its dot.
+    expect(JSON.parse(localStorage.getItem('tour_seen')!)).toEqual(['show-detail:listen']);
+  });
 
   it('walks through the steps on the page, then ends on the ? button', async () => {
     await mount('host');
@@ -278,6 +370,8 @@ describe('page help tour', () => {
   it('every page tour names its page', () => {
     expect(Object.values(TOURS).map((t) => t.page)).toEqual([
       'Dashboard',
+      'Episode',
+      'Episode',
       'Episode',
       'Shows',
       'Show',

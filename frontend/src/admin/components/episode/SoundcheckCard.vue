@@ -65,6 +65,7 @@ const status = computed<Status>(() =>
     <template v-if="!readOnly && phase === 'pre'" #actions>
       <BaseButton
         v-if="hasFile"
+        data-tour="set-file"
         variant="secondary"
         :disabled="busy || !show.series_slug"
         @click="emit('replaceFile')"
@@ -73,6 +74,7 @@ const status = computed<Status>(() =>
       </BaseButton>
       <BaseButton
         v-else
+        data-tour="set-file"
         class="xl"
         :variant="variant"
         :disabled="busy || !show.series_slug"

@@ -14,6 +14,7 @@ import {
   type ShowDetail,
 } from '../api';
 import { useAuthStore } from '../stores/auth';
+import { useTourStore } from '../stores/tour';
 import { liveStreamShowId, useHostFlow, type SoundcheckStep } from '../composables';
 import AnnounceComposer from '../components/AnnounceComposer.vue';
 import EpisodeRecordingCard from '../components/EpisodeRecordingCard.vue';
@@ -59,6 +60,7 @@ provide(EPISODE_TABS, true);
 const route = useRoute();
 const router = useRouter();
 const auth = useAuthStore();
+const tourStore = useTourStore();
 const hostFlow = useHostFlow();
 const { ended: liveEnded } = useLiveSession();
 
@@ -106,6 +108,12 @@ const tested = computed(
 const { now, phase, recording, segments, step } = useEpisode(show, announcements, tested);
 /** Another host's finished episode is a page for listening (flow rev 91): no step bar, no cards. */
 const listening = computed(() => !isMine.value && phase.value === 'post');
+/** Another host's episode has its own help tour: read-only, or for listening once finished. */
+watch(
+  () => (!show.value || isMine.value ? null : listening.value ? 'listen' : 'view'),
+  (variant) => (tourStore.variant = variant),
+  { immediate: true }
+);
 
 /** End Episode on On Air opens the Recording tab, also while the recording
  * is still being saved (the episode can be on air for a moment). */
@@ -200,6 +208,7 @@ function schedulePoll() {
 watch(id, () => load(true), { immediate: true });
 onUnmounted(() => {
   if (poll) clearTimeout(poll);
+  tourStore.variant = null;
 });
 
 /** This browser tab sends this episode's stream. `now` makes it look again every second. */

@@ -589,7 +589,7 @@ async function publish() {
 
       <div class="rec-rows">
         <!-- File -->
-        <div class="rec-row">
+        <div data-tour="rec-file" class="rec-row">
           <button
             type="button"
             class="rec-toggle"
@@ -704,7 +704,7 @@ async function publish() {
         </div>
 
         <!-- SoundCloud -->
-        <div class="rec-row">
+        <div data-tour="rec-soundcloud" class="rec-row">
           <button
             type="button"
             class="rec-toggle"
@@ -921,7 +921,7 @@ async function publish() {
         </div>
 
         <!-- Instagram -->
-        <div class="rec-row">
+        <div data-tour="rec-instagram" class="rec-row">
           <button
             type="button"
             class="rec-toggle"
@@ -968,6 +968,7 @@ async function publish() {
     <template v-if="!readOnly" #actions>
       <BaseButton
         v-if="phase === 'post' && show.episode_status !== 'finished'"
+        data-tour="rec-publish"
         class="xl"
         :disabled="recording.state === 'processing'"
         :loading="publishing"
