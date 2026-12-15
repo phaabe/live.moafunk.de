@@ -90,7 +90,7 @@ export const TOURS: Record<string, Tour> = {
     page: 'Episode',
     steps: [
       intro(
-        'Everything for one episode: do the soundcheck, go live, then check the recording and the Instagram posts.'
+        'Everything for one episode: do the soundcheck, go live, then check the recording and the Instagram posts. The tour also shows the card of the open step.'
       ),
       {
         target: at('episode'),
@@ -98,23 +98,97 @@ export const TOURS: Record<string, Tour> = {
         text: 'Name, date and time of the episode. Edit the details or cancel the booking here.',
         side: 'bottom',
       },
+      // Each step of the bar, then the parts of its card. Only the open step's
+      // card is on the page, so the parts of the other cards are skipped.
       {
         target: tab(TAB.soundcheck),
         title: 'Soundcheck',
-        text: 'Do this first: music, mic, server and return feed. The yellow step is the one to do now.',
+        text: 'Step 1, before the show: check your sound, or upload your set for a pre-recorded show. The yellow step is the one to do now.',
         side: 'bottom',
+      },
+      {
+        target: at('studio-input'),
+        title: 'Audio input',
+        text: 'Your sound card or mixer, picked here when the Studio is open. The gain below sets how loud it is sent.',
+        side: 'bottom',
+      },
+      {
+        target: at('studio-level'),
+        title: 'Level',
+        text: 'How loud your input is. Keep it out of the red.',
+        side: 'bottom',
+      },
+      {
+        target: at('studio-checks'),
+        title: 'Checks',
+        text: 'Test music and mic. Server and return feed check that listeners really hear you. Run test again repeats them.',
+        side: 'top',
+      },
+      {
+        target: at('set-file'),
+        title: 'Your set',
+        text: 'Upload your set before air time. Replace file swaps it for another one.',
+        side: 'top',
       },
       {
         target: tab(TAB.onAir),
         title: 'On air',
-        text: 'Counts down to your start. At start time it turns into Go Live. The step opens in the card below.',
+        text: 'Step 2, your show. Live: Go Live at your start time, then the live panel. Pre-recorded: your set plays by itself.',
         side: 'bottom',
+      },
+      {
+        target: at('broadcast'),
+        title: 'Your show',
+        text: 'Before the start it counts down, then Go Live starts the stream. While you are live: time on air, recording, the waveform and the time left.',
+        side: 'bottom',
+      },
+      {
+        target: at('end-episode'),
+        title: 'End Episode',
+        text: 'Stops the stream when your show is done. It asks once more first.',
+        side: 'bottom',
+      },
+      {
+        target: at('live-audio'),
+        title: 'Audio',
+        text: 'Your live level and what listeners hear. If your audio input goes away, pick it again here.',
+        side: 'right',
+      },
+      {
+        target: at('live-chat'),
+        title: 'Live chat',
+        text: 'Chat with your listeners.',
+        side: 'left',
       },
       {
         target: tab(TAB.recording),
         title: 'Recording',
-        text: 'After the show: listen to the recording, cut it and upload it to SoundCloud.',
+        text: 'Step 3, after the show: the recording, SoundCloud and the snippets for Instagram.',
         side: 'bottom',
+      },
+      {
+        target: at('rec-file'),
+        title: 'File',
+        text: 'Pick what goes to SoundCloud: the show recording or your own file. Listen to it, or cut it with Edit recording.',
+        side: 'bottom',
+      },
+      {
+        target: at('rec-soundcloud'),
+        title: 'SoundCloud',
+        text: 'Upload the file as a private track, then set its title and cover and make it public.',
+        side: 'bottom',
+      },
+      {
+        target: at('rec-instagram'),
+        title: 'Snippets',
+        text: 'Place short parts of your recording for the Instagram post after the show.',
+        side: 'top',
+      },
+      {
+        target: at('rec-publish'),
+        title: 'Publish episode',
+        text: 'Wraps up the episode once the recording is ready: its status turns to Finished.',
+        side: 'top',
       },
       {
         target: tab(TAB.instagram),

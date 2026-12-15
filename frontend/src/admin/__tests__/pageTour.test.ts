@@ -119,10 +119,13 @@ describe('page help tour', () => {
     items.set('welcome_seen', JSON.stringify(['1']));
     root = document.createElement('div');
     document.body.appendChild(root);
-    // jsdom lays nothing out: give every element a box, so it counts as shown.
-    vi.spyOn(Element.prototype, 'getClientRects').mockReturnValue([
-      new DOMRect(0, 0, 10, 10),
-    ] as unknown as DOMRectList);
+    // jsdom lays nothing out: give every element a box, so it counts as shown,
+    // except inside [hidden] (a card of a step that is not open).
+    vi.spyOn(Element.prototype, 'getClientRects').mockImplementation(function (this: Element) {
+      return (this.closest('[hidden]')
+        ? []
+        : [new DOMRect(0, 0, 10, 10)]) as unknown as DOMRectList;
+    });
   });
 
   afterEach(() => {
@@ -174,6 +177,34 @@ describe('page help tour', () => {
     }
     return titles;
   }
+
+  it('on an episode, walks through the parts of the open step’s card only', async () => {
+    const Episode = {
+      render: () =>
+        h('div', [
+          h('header', { 'data-tour': 'episode' }),
+          [0, 1, 2].map((i) => h('button', { 'data-tour': `episode-tab-${i}` })),
+          // The Soundcheck step is open; the other cards are hidden.
+          h('section', [
+            h('div', { 'data-tour': 'studio-input' }),
+            h('ol', { 'data-tour': 'studio-checks' }),
+          ]),
+          h('section', { hidden: true }, [h('div', { 'data-tour': 'broadcast' })]),
+          h('section', { hidden: true }, [h('div', { 'data-tour': 'rec-file' })]),
+        ]),
+    };
+    await mount('host', 'show-detail', Episode);
+    expect(await walk()).toEqual([
+      'What this page is for',
+      'This episode',
+      'Soundcheck',
+      'Audio input',
+      'Checks',
+      'On air',
+      'Recording',
+      'Help any time',
+    ]);
+  });
 
   it('shows another host’s finished episode its own tour, named by the page', async () => {
     const Listen = {
