@@ -21,6 +21,17 @@ async fn may_broadcast(state: &Arc<AppState>, user_id: i64, show: i64) -> bool {
         .is_ok()
 }
 
+async fn list_hosts(state: &Arc<AppState>, by: i64, admins: bool) -> Value {
+    let response = handlers::hosts::api_list_hosts(
+        State(state.clone()),
+        headers(state, by).await,
+        axum::extract::Query(handlers::hosts::HostsQuery { admins }),
+    )
+    .await
+    .unwrap();
+    json_of(response).await.1
+}
+
 fn body(user_id: i64) -> Json<handlers::hosts::AddHostRequest> {
     Json(serde_json::from_value(json!({ "user_id": user_id })).unwrap())
 }
@@ -289,13 +300,21 @@ async fn only_host_accounts_are_added_and_only_once() {
         .unwrap();
     let ep = episode(&state, series, "2099-01-04", "live").await;
 
-    let response =
-        handlers::hosts::api_list_hosts(State(state.clone()), headers(&state, lena).await)
-            .await
-            .unwrap();
     assert_eq!(
-        json_of(response).await.1,
-        json!([{"id": jonas, "username": "jonas"}, {"id": lena, "username": "lena"}])
+        list_hosts(&state, lena, false).await,
+        json!([
+            {"id": jonas, "username": "jonas"},
+            {"id": lena, "username": "lena"}
+        ])
+    );
+    // The Dashboard's Hosts card asks for the admins too; guests and expired stay out.
+    assert_eq!(
+        list_hosts(&state, lena, true).await,
+        json!([
+            {"id": admin, "username": "admin"},
+            {"id": jonas, "username": "jonas"},
+            {"id": lena, "username": "lena"}
+        ])
     );
 
     for id in [guest, admin, old] {
@@ -659,11 +678,7 @@ async fn hosts_come_with_their_profile_photo() {
     let shown = get(&state, lena, "brunchtime").await.unwrap();
     assert_eq!(shown["hosts"], hosts);
 
-    let response =
-        handlers::hosts::api_list_hosts(State(state.clone()), headers(&state, lena).await)
-            .await
-            .unwrap();
-    let accounts = json_of(response).await.1;
+    let accounts = list_hosts(&state, lena, false).await;
     assert_eq!(accounts[0]["username"], "jonas");
     assert_eq!(accounts[0]["photo_srcset"], hosts[1]["photo_srcset"]);
     assert!(accounts[1].get("photo_srcset").is_none());

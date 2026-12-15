@@ -57,7 +57,7 @@ export const TOURS: Record<string, Tour> = {
     page: 'Dashboard',
     steps: [
       intro(
-        'Your start page: who is on air now, your next show, the episodes of all shows and notes from the other hosts.'
+        'Your start page: who is on air now, your next show, the episodes of all shows and all hosts.'
       ),
       {
         target: at('on-air'),
@@ -78,9 +78,9 @@ export const TOURS: Record<string, Tour> = {
         side: 'top',
       },
       {
-        target: at('chalkboard'),
-        title: 'Chalkboard',
-        text: 'Short notes for all hosts. A note stays for 7 days, then it goes away.',
+        target: at('hosts'),
+        title: 'Hosts',
+        text: 'All hosts and admins. Click a name to open the profile.',
         side: 'left',
       },
       HELP,

@@ -8,7 +8,7 @@ import {
   type UpcomingEpisode,
 } from '../api';
 import { useAuthStore } from '../stores/auth';
-import ChalkboardCard from '../components/dashboard/ChalkboardCard.vue';
+import HostsCard from '../components/dashboard/HostsCard.vue';
 import EpisodesCard from '../components/dashboard/EpisodesCard.vue';
 import NextShowCard from '../components/dashboard/NextShowCard.vue';
 import OnAirCard from '../components/dashboard/OnAirCard.vue';
@@ -16,7 +16,7 @@ import { airWindow, airsAt, byEpisodes, hostsOf, isMine } from '../components/da
 
 // Flow screen `dashboard` (host at /dashboard), redesign #1049: On air and My
 // next show on top, all hosts' episodes (Past first, then Upcoming) and the
-// hosts' chalkboard. Every Show is on Shows (flow rev 87). The episode page
+// list of hosts and admins. Every Show is on Shows (flow rev 87). The episode page
 // shows the owner's screen or a read-only view.
 // Colors by priority: red = on air, yellow = your next step, white = yours,
 // gray = everything else.
@@ -148,7 +148,7 @@ onUnmounted(() => {
 
 <template>
   <div class="dashboard-page host-page">
-    <h1 class="page-title">Dashboard</h1>
+    <h1 class="sr-only">Dashboard</h1>
 
     <div class="dash-cols">
       <div class="dash-main">
@@ -191,7 +191,7 @@ onUnmounted(() => {
         />
       </div>
       <aside class="dash-side">
-        <ChalkboardCard data-tour="chalkboard" :username="username" />
+        <HostsCard data-tour="hosts" :username="username" />
       </aside>
     </div>
   </div>
@@ -201,6 +201,16 @@ onUnmounted(() => {
 /* Yellow is for your next step only, so card icons stay gray. */
 .dashboard-page :deep(.board-card-title svg) {
   color: #8e8ea4;
+}
+
+/* The nav says Dashboard: the heading is for screen readers only. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
 }
 
 .dash-cols {
@@ -234,7 +244,7 @@ onUnmounted(() => {
    tallest, My next show with two booking cards, fits; longer content grows. */
 @media (min-width: 641px) {
   .dash-duo > .board-card {
-    min-height: 21rem;
+    min-height: 19.5rem;
   }
 }
 

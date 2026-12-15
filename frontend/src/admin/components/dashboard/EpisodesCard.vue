@@ -216,7 +216,7 @@ function onKey(event: KeyboardEvent) {
 
 <style scoped>
 .episodes-card {
-  --row-h: 88px;
+  --row-h: 80px;
   container-type: inline-size;
 }
 
@@ -298,7 +298,7 @@ function onKey(event: KeyboardEvent) {
   height: 100%;
   flex-wrap: nowrap;
   gap: 16px;
-  padding: 12px var(--spacing-md) 12px 22px;
+  padding: 7px var(--spacing-md) 7px 22px;
   border: 0;
   border-radius: 0;
   background: transparent;

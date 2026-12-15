@@ -5,7 +5,7 @@ import { createMemoryHistory, createRouter, RouterView, type Router } from 'vue-
 import { useAuthStore } from '../stores/auth';
 import NavBar from '@shared/components/NavBar.vue';
 import HostDashboardPage from '../pages/HostDashboardPage.vue';
-import type { ChalkNote, PastEpisode, SeriesOverviewItem, UpcomingEpisode } from '../api';
+import type { HostAccount, PastEpisode, SeriesOverviewItem, UpcomingEpisode } from '../api';
 import {
   byEpisodes,
   clockParts,
@@ -117,10 +117,8 @@ let upcoming: UpcomingEpisode[];
 let past: PastEpisode[];
 /** What /api/series-overview answers. */
 let shows: SeriesOverviewItem[];
-/** The chalkboard's notes, as /api/chalkboard answers them. */
-let notes: ChalkNote[];
-/** Texts POSTed to /api/chalkboard. */
-let posted: string[];
+/** What /api/hosts?admins=true answers. */
+let people: HostAccount[];
 /** API paths that answer 500 in this test. */
 let failing: string[];
 
@@ -132,26 +130,18 @@ beforeEach(() => {
   past = [...PAST];
   shows = [...SHOWS];
   failing = [];
-  notes = [];
-  posted = [];
+  people = [];
   root = document.createElement('div');
   document.body.appendChild(root);
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(NOW);
   vi.stubGlobal(
     'fetch',
-    vi.fn(async (url: string, init?: RequestInit) => {
+    vi.fn(async (url: string) => {
       if (failing.includes(url)) return Response.json({ error: 'boom' }, { status: 500 });
-      if (url === '/api/chalkboard' && init?.method === 'POST') {
-        const { text } = JSON.parse(String(init.body)) as { text: string };
-        posted.push(text);
-        const note = { id: 100 + posted.length, author: 'lena', text, ts: NOW.getTime() / 1000 };
-        notes = [...notes, note];
-        return Response.json(note, { status: 201 });
-      }
       switch (url) {
-        case '/api/chalkboard':
-          return Response.json({ notes });
+        case '/api/hosts?admins=true':
+          return Response.json(people);
         case '/api/stream/status':
           return Response.json({ active: streamActive, user: streamUser, recording: false });
         case '/api/stream/metrics':
@@ -195,6 +185,8 @@ async function mount(component: Component = HostDashboardPage): Promise<Router> 
       { path: '/shows/:slug/book', component: stub('Book Slot') },
       { path: '/shows/:id(\\d+)', component: stub('Episode screen') },
       { path: '/stream/on-air', component: stub('On Air screen') },
+      { path: '/profile', component: stub('Own profile') },
+      { path: '/profile/:username', component: stub('Profile') },
     ],
   });
   const pinia = createPinia();
@@ -246,7 +238,7 @@ describe('Dashboard', () => {
       'On air',
       'My next show',
       'Episodes',
-      'Chalkboard',
+      'Hosts',
     ]);
     expect(root.textContent).not.toContain('Last show');
     expect(root.textContent).not.toContain('Telegram');
@@ -748,83 +740,40 @@ describe('Dashboard covers', () => {
   });
 });
 
-describe('Dashboard chalkboard', () => {
-  const at = (hhmm: string) => new Date(`2026-10-23T${hhmm}:00+02:00`).getTime() / 1000;
-  const NOTES: ChalkNote[] = [
-    { id: 1, author: 'jonas', text: 'Can someone take Di 03.11.?', ts: at('10:03') },
-    { id: 2, author: 'lena', text: 'I can do it.', ts: at('10:20') },
-    { id: 3, author: 'mira', text: 'Mic 2 is broken, use mic 1.', ts: at('18:01') },
+describe('Dashboard hosts', () => {
+  const PEOPLE: HostAccount[] = [
+    { id: 3, username: 'anna' },
+    { id: 2, username: 'jonas', photo_srcset: '/api/img?k=users%2F2%2Fphoto 64w' },
+    { id: 1, username: 'lena' },
   ];
-  const board = () =>
-    [...root.querySelectorAll('.chalk-note')].map((m) => ({
-      author: text(m.querySelector('.chalk-author')),
-      time: text(m.querySelector('.chalk-time')),
-      text: text(m.querySelector('.chalk-text')),
-      mine: m.classList.contains('mine'),
+  const list = () =>
+    [...root.querySelectorAll<HTMLAnchorElement>('.hosts-row')].map((a) => ({
+      name: text(a.querySelector('.hosts-name')),
+      photo: !!a.querySelector('img.host-avatar'),
+      mine: a.classList.contains('mine'),
+      href: a.getAttribute('href'),
     }));
 
-  it('shows the notes of all hosts and marks the host’s own', async () => {
-    notes = [...NOTES];
-    await mount();
-    await vi.waitFor(() => expect(board()).toHaveLength(3));
-    expect(board()).toEqual([
-      { author: 'jonas', time: '10:03', text: 'Can someone take Di 03.11.?', mine: false },
-      { author: 'lena · you', time: '10:20', text: 'I can do it.', mine: true },
-      { author: 'mira', time: '18:01', text: 'Mic 2 is broken, use mic 1.', mine: false },
+  it('lists every host and admin with a photo, each linking to the profile', async () => {
+    people = [...PEOPLE];
+    const router = await mount();
+    await vi.waitFor(() => expect(list()).toHaveLength(3));
+    expect(list()).toEqual([
+      { name: 'anna', photo: false, mine: false, href: '/profile/anna' },
+      { name: 'jonas', photo: true, mine: false, href: '/profile/jonas' },
+      { name: 'lena', photo: false, mine: true, href: '/profile' },
     ]);
+    expect(text(card('.hosts-card .hosts-count'))).toBe('3');
+    root.querySelectorAll<HTMLAnchorElement>('.hosts-row')[1].click();
+    await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/profile/jonas'));
   });
 
-  it('stacks a host’s notes written within 1 hour under one name', async () => {
-    notes = [
-      { id: 1, author: 'jonas', text: 'Who has a spare cable?', ts: at('10:03') },
-      { id: 2, author: 'jonas', text: 'XLR, 5 m.', ts: at('10:40') },
-      { id: 3, author: 'jonas', text: 'For Sunday.', ts: at('11:40') },
-      { id: 4, author: 'jonas', text: 'Found one.', ts: at('12:41') },
-      { id: 5, author: 'lena', text: 'Nice.', ts: at('12:45') },
-      { id: 6, author: 'jonas', text: 'Thanks.', ts: at('12:46') },
-    ];
-    await mount();
-    await vi.waitFor(() => expect(board()).toHaveLength(6));
-    expect(board().map((n) => [n.author, n.time, n.text])).toEqual([
-      ['jonas', '10:03', 'Who has a spare cable?'],
-      ['', '', 'XLR, 5 m.'],
-      ['', '', 'For Sunday.'],
-      ['jonas', '12:41', 'Found one.'],
-      ['lena · you', '12:45', 'Nice.'],
-      ['jonas', '12:46', 'Thanks.'],
-    ]);
-  });
-
-  it('writes a note on the board', async () => {
-    await mount();
-    await vi.waitFor(() => expect(root.textContent).toContain('The board is empty.'));
-    const input = root.querySelector('#dashboard-chalk-input') as HTMLInputElement;
-    const post = root.querySelector('.chalk-post') as HTMLButtonElement;
-    expect(post.disabled).toBe(true);
-    input.value = '  See you on Sunday ';
-    input.dispatchEvent(new Event('input'));
-    await nextTick();
-    expect(post.disabled).toBe(false);
-    root.querySelector('.chalk-compose')!.dispatchEvent(new Event('submit'));
-    await vi.waitFor(() => expect(board()).toHaveLength(1));
-    expect(posted).toEqual(['See you on Sunday']);
-    expect(board()[0]).toMatchObject({ author: 'lena · you', text: 'See you on Sunday' });
-    expect(input.value).toBe('');
-  });
-
-  it('keeps the draft when the note is not saved', async () => {
-    failing = ['/api/chalkboard'];
+  it('says so when the hosts cannot be loaded', async () => {
+    failing = ['/api/hosts?admins=true'];
     await mount();
     await vi.waitFor(() =>
-      expect(text(card('.chalkboard-card [role="alert"]'))).toBe('Could not load the chalkboard.')
+      expect(text(card('.hosts-card [role="alert"]'))).toBe('Could not load the hosts.')
     );
-    const input = root.querySelector('#dashboard-chalk-input') as HTMLInputElement;
-    input.value = 'Hello';
-    input.dispatchEvent(new Event('input'));
-    await nextTick();
-    root.querySelector('.chalk-compose')!.dispatchEvent(new Event('submit'));
-    await vi.waitFor(() => expect(root.textContent).toContain('The note was not saved.'));
-    expect(input.value).toBe('Hello');
   });
 });
 

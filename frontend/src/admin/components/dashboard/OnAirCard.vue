@@ -447,10 +447,6 @@ const lastLine = computed(() =>
   flex-direction: column;
   align-items: center;
   gap: 6px;
-  padding: 10px 0 8px;
-  border: 1px solid #2a2a42;
-  border-radius: 10px;
-  background: var(--color-surface-alt);
 }
 
 .air-tile-value {
@@ -468,11 +464,6 @@ const lastLine = computed(() =>
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--color-waiting-text);
-}
-
-.live .air-tile {
-  border-color: #3a1c1c;
-  background: #1f0e12;
 }
 
 .live .air-tile-label {
