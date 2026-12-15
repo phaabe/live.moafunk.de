@@ -13,7 +13,9 @@ import { hostsOf, isMine } from '../components/dashboard/dashboard';
 // parts. My Shows: the Shows the host owns or co-hosts, each a card half the
 // page wide, also when there is only one, so a card keeps its size; phones
 // show one per row. Cards only read: a Show is edited on its Show page.
-// Other Shows: every other Show as a tile, three per row. A Show is listed
+// A host without a Show gets one big yellow Create Show instead of the list
+// and no New show in the head.
+// Other Shows: every other Show as a tile, four per row. A Show is listed
 // once: one the host hosts is under My Shows only.
 // UNHEARD is parked, so it has no card here.
 
@@ -28,6 +30,8 @@ const error = ref<string | null>(null);
 /** Every Show of every host, for Other Shows. */
 const allShows = ref<SeriesOverviewItem[]>([]);
 const othersError = ref<string | null>(null);
+/** Loaded without error and the host has no Show. */
+const noShow = computed(() => loaded.value && !error.value && shows.value.length === 0);
 
 /** Not by the slugs of My Shows: a failed My Shows list must not move the host's Shows here. */
 const others = computed(() =>
@@ -67,7 +71,11 @@ onMounted(async () => {
   <div class="shows-page host-page">
     <div class="page-head">
       <h1 class="page-title">Shows</h1>
-      <BaseButton data-tour="new-show" variant="secondary" @click="router.push('/shows/new')"
+      <BaseButton
+        v-if="loaded && !noShow"
+        data-tour="new-show"
+        variant="secondary"
+        @click="router.push('/shows/new')"
         ><BoardIcon name="plus" :size="16" />New show</BaseButton
       >
     </div>
@@ -75,9 +83,13 @@ onMounted(async () => {
     <section class="shows-section" data-tour="my-shows">
       <h2 class="section-title">My Shows</h2>
       <p v-if="error" class="field-error" role="alert">{{ error }}</p>
-      <div v-else-if="loaded && shows.length === 0" class="board-card">
-        <p class="empty">You have no show yet. Create one, then book its episodes.</p>
-      </div>
+      <BaseButton
+        v-else-if="noShow"
+        size="lg"
+        class="create-show"
+        @click="router.push('/shows/new')"
+        ><BoardIcon name="plus" :size="20" />Create Show</BaseButton
+      >
       <div v-else class="show-grid">
         <MyShowCard
           v-for="show in shows"
@@ -114,6 +126,12 @@ onMounted(async () => {
   gap: var(--spacing-md);
 }
 
+/* A thin line between My Shows and Other Shows. */
+.shows-section + .shows-section {
+  padding-top: var(--spacing-lg);
+  border-top: 1px solid #2a2a42;
+}
+
 .section-head {
   display: flex;
   flex-wrap: wrap;
@@ -137,6 +155,12 @@ onMounted(async () => {
   color: #a0a0b4;
 }
 
+/* As wide as one My Shows card, so it reads as the page's one big step. */
+.create-show {
+  width: calc(50% - 12px);
+  min-height: 72px;
+}
+
 /* Always two columns, so one card is as wide as one of two; one per row on
    phones. Cards in a row share a height. */
 .show-grid {
@@ -146,6 +170,10 @@ onMounted(async () => {
 }
 
 @media (max-width: 640px) {
+  .create-show {
+    width: 100%;
+  }
+
   .show-grid {
     grid-template-columns: minmax(0, 1fr);
     gap: 16px;

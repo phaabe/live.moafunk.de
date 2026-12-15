@@ -40,13 +40,13 @@ const tiles = computed(() => byEpisodes(props.shows).map((s) => ({ ...s, hosts: 
 </template>
 
 <style scoped>
-/* Three per row, two on phones. */
+/* Four per row, two on phones. */
 .show-tiles {
   list-style: none;
   margin: 0;
   padding: 0;
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 24px;
 }
 
