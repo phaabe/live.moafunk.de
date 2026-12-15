@@ -562,11 +562,13 @@ describe('Dashboard my next show', () => {
     await vi.waitFor(() => expect(card('.next-show-card').textContent).toContain('Brunchtime #31'));
   });
 
+  /** The link cards: "label | name | line", target, yellow (the next step) and cover. */
   const actions = () =>
-    [...card('.next-show-card').querySelectorAll('a.card-action')].map((a) => ({
-      text: text(a),
+    [...card('.next-show-card').querySelectorAll('a.book-card')].map((a) => ({
+      text: [...a.querySelectorAll('.book-text > span')].map(text).join(' | '),
       href: a.getAttribute('href'),
-      primary: a.classList.contains('primary'),
+      next: a.classList.contains('next'),
+      cover: a.querySelector('img')?.getAttribute('src') ?? null,
     }));
 
   it('proposes booking the host’s one Show when there is no upcoming episode', async () => {
@@ -576,7 +578,12 @@ describe('Dashboard my next show', () => {
       expect(card('.next-show-card').textContent).toContain('You have no upcoming episode.')
     );
     expect(actions()).toEqual([
-      { text: 'Book Brunchtime', href: '/shows/brunchtime/book', primary: true },
+      {
+        text: 'Book next episode | Brunchtime | 31 episodes',
+        href: '/shows/brunchtime/book',
+        next: true,
+        cover: '/covers/brunchtime.jpg',
+      },
     ]);
   });
 
@@ -589,8 +596,18 @@ describe('Dashboard my next show', () => {
     const router = await mount();
     await vi.waitFor(() => expect(actions()).toHaveLength(2));
     expect(actions()).toEqual([
-      { text: 'Book Night Shift', href: '/shows/night-shift/book', primary: true },
-      { text: 'Book another show', href: '/shows', primary: false },
+      {
+        text: 'Book next episode | Night Shift | 40 episodes',
+        href: '/shows/night-shift/book',
+        next: true,
+        cover: '/covers/night.jpg',
+      },
+      {
+        text: 'Shows | Book another show | Pick one of your 2 Shows',
+        href: '/shows',
+        next: false,
+        cover: null,
+      },
     ]);
     (card('.next-show-card').querySelector('a[href="/shows"]') as HTMLAnchorElement).click();
     await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/shows'));
@@ -601,10 +618,17 @@ describe('Dashboard my next show', () => {
     shows = SHOWS.filter((s) => s.host_username !== 'lena');
     await mount();
     await vi.waitFor(() => expect(actions()).toHaveLength(1));
-    expect(actions()).toEqual([{ text: 'New show', href: '/shows/new', primary: true }]);
+    expect(actions()).toEqual([
+      {
+        text: 'Start here | New show | Create your first Show',
+        href: '/shows/new',
+        next: true,
+        cover: null,
+      },
+    ]);
   });
 
-  it('offers no button when the Shows cannot load', async () => {
+  it('offers no card when the Shows cannot load', async () => {
     upcoming = UPCOMING.filter((e) => e.host_username !== 'lena');
     failing = ['/api/series-overview'];
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
