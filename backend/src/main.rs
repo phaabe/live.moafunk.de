@@ -634,6 +634,10 @@ async fn main() -> anyhow::Result<()> {
             axum::routing::delete(handlers::hosts::api_remove_series_host),
         )
         .route(
+            "/api/series/:slug/owner",
+            axum::routing::put(handlers::hosts::api_set_series_owner),
+        )
+        .route(
             "/api/shows/:id/hosts",
             post(handlers::hosts::api_add_episode_host),
         )

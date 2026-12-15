@@ -831,7 +831,7 @@ async fn the_owner_edits_a_series_and_keeps_its_slug() {
 
     assert!(matches!(
         edit(other, none).await,
-        Err(AppError::NotFound(_))
+        Err(AppError::Forbidden(_))
     ));
     let empty: &[(&str, &str)] = &[("name", " "), ("repeat_rule", "none")];
     assert!(matches!(

@@ -286,8 +286,8 @@ pub async fn api_create_series(
     Ok((StatusCode::CREATED, Json(series_item(&state, row).await?)))
 }
 
-/// PUT /api/series/:slug — the owner or a co-host edits a series. Same multipart fields as
-/// POST /api/series; `cover` is optional and kept when left out. The slug
+/// PUT /api/series/:slug — the owner, a co-host or an admin edits a series. Same multipart
+/// fields as POST /api/series; `cover` is optional and kept when left out. The slug
 /// stays, so links keep working. Booked episodes keep their date and time.
 pub async fn api_update_series(
     State(state): State<Arc<AppState>>,
@@ -296,7 +296,7 @@ pub async fn api_update_series(
     multipart: Multipart,
 ) -> Result<impl IntoResponse> {
     let user = require_show_creator(&state, &headers).await?;
-    let row = load_hosted_series(&state, user.id, &slug).await?;
+    let row = load_series_for_editor(&state, &user, &slug).await?;
     let form = CreateSeriesForm::read(multipart).await?;
 
     let name = form.name.as_deref().map(str::trim).unwrap_or("");
@@ -323,7 +323,7 @@ pub async fn api_update_series(
     .execute(&state.db)
     .await?;
 
-    let row = load_hosted_series(&state, user.id, &slug).await?;
+    let row = load_series_by_slug(&state, &slug).await?;
     Ok(Json(series_item(&state, row).await?))
 }
 

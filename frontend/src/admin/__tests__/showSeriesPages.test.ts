@@ -1157,11 +1157,11 @@ describe('Show page (another host)', () => {
     expect(pressed()).toEqual(['Upcoming']);
   });
 
-  it('lets an admin book but not edit (Edit is for the Show’s hosts)', async () => {
+  it('lets an admin who is no host book and edit the Show', async () => {
     await mount('admin', '/shows/brunchtime', 'operator', 2);
     const offered = buttons();
     expect(offered).toContain('Book another date');
-    expect(offered).not.toContain('Edit');
+    expect(offered).toContain('Edit');
     expect(root.querySelector('.back-link')?.textContent).toBe('< Dashboard');
   });
 

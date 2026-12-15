@@ -110,6 +110,20 @@ beforeEach(() => {
         mySeries = mySeries.map((s) => (s.slug === series.slug ? { ...s, hosts } : s));
         return Response.json(hosts);
       }
+      const ownerOf = url.match(/^\/api\/series\/([^/]+)\/owner$/);
+      if (ownerOf && options?.method === 'PUT') {
+        const id = (JSON.parse(String(options.body)) as { user_id: number }).user_id;
+        const series = mySeries.find((s) => s.slug === ownerOf[1])!;
+        const rest = (series.hosts ?? []).filter((h) => h.role === 'cohost');
+        const owner = rest.find((h) => h.user_id === id)!;
+        const hosts: SeriesHost[] = [
+          { ...owner, role: 'owner' },
+          ...rest.filter((h) => h.user_id !== id),
+        ];
+        hostCalls.push(`OWNER ${id}`);
+        mySeries = mySeries.map((s) => (s.slug === series.slug ? { ...s, hosts } : s));
+        return Response.json(hosts);
+      }
       const slug = url.match(/^\/api\/series\/([^/]+)$/)?.[1];
       const show = mySeries.find((s) => s.slug === slug);
       if (show && options?.method === 'DELETE') {
@@ -169,7 +183,10 @@ let told: string[];
 const dirty = ref(false);
 
 /** One card in edit mode, as the Show page shows it. */
-async function mountEditing(show = BRUNCHTIME, user = { id: 1, username: 'lena' }) {
+async function mountEditing(
+  show = BRUNCHTIME,
+  user: { id: number; username: string; role?: 'host' | 'admin' } = { id: 1, username: 'lena' }
+) {
   told = [];
   dirty.value = false;
   /** The page keeps the Show; a host change comes back in through it. */
@@ -194,7 +211,7 @@ async function mountEditing(show = BRUNCHTIME, user = { id: 1, username: 'lena' 
   const pinia = createPinia();
   app = createApp({ render: () => h(RouterView) });
   app.use(pinia).use(router);
-  useAuthStore(pinia).user = { ...user, role: 'host' };
+  useAuthStore(pinia).user = { role: 'host', ...user };
   await router.push(`/shows/${show.slug}`);
   await router.isReady();
   app.mount(root);
@@ -494,6 +511,66 @@ describe('My Show co-hosts (#1047)', () => {
     expect(confirm).toHaveBeenCalledWith('Leave this show?');
     await vi.waitFor(() => expect(told).toEqual(['left']));
     expect(hostCalls).toEqual(['DELETE 2']);
+  });
+});
+
+describe('Hand over a Show', () => {
+  const MIRA: SeriesHost = { user_id: 3, username: 'mira', role: 'cohost' };
+  const dialog = () => document.body.querySelector('[role="dialog"]');
+  const picked = () =>
+    (dialog()?.querySelector('input[type="radio"]:checked') as HTMLInputElement | null)?.value;
+  async function pick(name: string) {
+    const choice = [...dialog()!.querySelectorAll('label')].find(
+      (l) => l.textContent?.trim() === name
+    )!;
+    choice.querySelector('input')!.click();
+    await nextTick();
+  }
+
+  it('lets the owner leave by picking a co-host as the new owner', async () => {
+    const show = { ...BRUNCHTIME, hosts: [...BRUNCHTIME.hosts!, MIRA] };
+    mySeries = [show];
+    await mountEditing(show);
+    const c = card('Brunchtime');
+
+    removeButton(c, 'lena').click();
+    await nextTick();
+    expect(dialog()?.textContent).toContain('You leave this Show and lose its ownership.');
+    expect(picked()).toBe('2');
+    button('Cancel', dialog()!).click();
+    await vi.waitFor(() => expect(dialog()).toBeNull());
+    expect(hostCalls).toEqual([]);
+
+    removeButton(c, 'lena').click();
+    await nextTick();
+    await pick('mira');
+    button('Hand over', dialog()!).click();
+    await vi.waitFor(() => expect(told).toEqual(['left']));
+    expect(hostCalls).toEqual(['OWNER 3']);
+    expect(confirm).not.toHaveBeenCalled();
+  });
+
+  it('keeps the owner without a co-host: nobody could take over', async () => {
+    const show = { ...BRUNCHTIME, hosts: [BRUNCHTIME.hosts![0]] };
+    mySeries = [show];
+    await mountEditing(show);
+    expect(removeButton(card('Brunchtime'), 'lena')).toBeNull();
+  });
+
+  it('lets an admin who is no host manage the hosts, hand the Show over and delete it', async () => {
+    await mountEditing(BRUNCHTIME, { id: 9, username: 'ada', role: 'admin' });
+    const c = card('Brunchtime');
+    expect(c.querySelector('.hosts-field [role="combobox"]')).not.toBeNull();
+    expect(hasButton('Delete show', c)).toBe(true);
+
+    removeButton(c, 'lena').click();
+    await nextTick();
+    expect(dialog()?.textContent).toContain('lena leaves this Show and loses its ownership.');
+    button('Hand over', dialog()!).click();
+    await vi.waitFor(() => expect(rows(c)).toEqual(['jonas']));
+    expect(hostCalls).toEqual(['OWNER 2']);
+    expect(told).toEqual([]);
+    await vi.waitFor(() => expect(dialog()).toBeNull());
   });
 });
 

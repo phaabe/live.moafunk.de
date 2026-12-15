@@ -380,6 +380,121 @@ async fn a_removed_cohost_loses_the_episodes_they_booked() {
     ));
 }
 
+async fn set_owner(state: &Arc<AppState>, by: i64, user_id: i64) -> Result<Value> {
+    let response = handlers::hosts::api_set_series_owner(
+        State(state.clone()),
+        Path("brunchtime".to_string()),
+        headers(state, by).await,
+        body(user_id),
+    )
+    .await?;
+    Ok(json_of(response).await.1)
+}
+
+async fn rename(state: &Arc<AppState>, by: i64, name: &str) -> Result<()> {
+    handlers::series::api_update_series(
+        State(state.clone()),
+        Path("brunchtime".to_string()),
+        headers(state, by).await,
+        form(&[("name", name), ("repeat_rule", "none")]).await,
+    )
+    .await
+    .map(|_| ())
+}
+
+/// The owner hands the Show to a co-host and leaves it. The new owner takes
+/// over the episodes the old owner hosted; the old owner keeps no rights.
+#[tokio::test]
+async fn the_owner_hands_the_show_to_a_cohost_and_leaves_it() {
+    let (state, _temp) = state().await;
+    let lena = add_user(&state, "lena", "host").await;
+    let jonas = add_user(&state, "jonas", "host").await;
+    let mira = add_user(&state, "mira", "host").await;
+    let kurt = add_user(&state, "kurt", "host").await;
+    let series = create(&state, lena, BRUNCHTIME).await.unwrap()["id"]
+        .as_i64()
+        .unwrap();
+    // How a booking stores it: the owner hosts the episode.
+    let ep = episode(&state, series, "2099-01-04", "live").await;
+    sqlx::query("UPDATE shows SET host_user_id = ? WHERE id = ?")
+        .bind(lena)
+        .bind(ep)
+        .execute(&state.db)
+        .await
+        .unwrap();
+    add_series_host(&state, lena, jonas).await.unwrap();
+    add_series_host(&state, lena, mira).await.unwrap();
+
+    // Only the owner hands it over, and only to a co-host.
+    assert!(matches!(
+        set_owner(&state, jonas, jonas).await,
+        Err(AppError::Forbidden(_))
+    ));
+    assert!(matches!(
+        set_owner(&state, lena, kurt).await,
+        Err(AppError::BadRequest(_))
+    ));
+
+    let hosts = set_owner(&state, lena, mira).await.unwrap();
+    assert_eq!(
+        names(&hosts),
+        pairs(&[("mira", "owner"), ("jonas", "cohost")])
+    );
+    let host: Option<i64> = sqlx::query_scalar("SELECT host_user_id FROM shows WHERE id = ?")
+        .bind(ep)
+        .fetch_one(&state.db)
+        .await
+        .unwrap();
+    assert_eq!(host, Some(mira));
+    assert!(may_broadcast(&state, mira, ep).await);
+
+    // Lena left: no rights on the Show or its episode, and she owns no Show.
+    assert!(!may_broadcast(&state, lena, ep).await);
+    assert_eq!(
+        get(&state, lena, "brunchtime").await.unwrap()["can_edit"],
+        false
+    );
+    assert_eq!(list(&state, lena).await["series"], json!([]));
+    assert!(matches!(
+        rename(&state, lena, "Lena's").await,
+        Err(AppError::Forbidden(_))
+    ));
+    assert!(matches!(
+        set_owner(&state, lena, jonas).await,
+        Err(AppError::Forbidden(_))
+    ));
+    assert_eq!(
+        crate::db::delete_user(&state.db, lena).await.unwrap(),
+        crate::db::UserDeletion::Deleted
+    );
+}
+
+/// An admin edits a Show they do not host and hands it to a co-host; another
+/// host may not edit it.
+#[tokio::test]
+async fn an_admin_edits_any_show_and_hands_it_over() {
+    let (state, _temp) = state().await;
+    let ada = add_user(&state, "ada", "admin").await;
+    let lena = add_user(&state, "lena", "host").await;
+    let jonas = add_user(&state, "jonas", "host").await;
+    let mira = add_user(&state, "mira", "host").await;
+    create(&state, lena, BRUNCHTIME).await.unwrap();
+    add_series_host(&state, lena, jonas).await.unwrap();
+
+    rename(&state, ada, "Brunch Club").await.unwrap();
+    assert_eq!(
+        get(&state, lena, "brunchtime").await.unwrap()["name"],
+        "Brunch Club"
+    );
+    assert!(matches!(
+        rename(&state, mira, "Mira's").await,
+        Err(AppError::Forbidden(_))
+    ));
+
+    let hosts = set_owner(&state, ada, jonas).await.unwrap();
+    assert_eq!(names(&hosts), pairs(&[("jonas", "owner")]));
+}
+
 /// Host rows go with their user, their episode and their Show.
 #[tokio::test]
 async fn host_rows_go_with_their_user_episode_and_show() {
