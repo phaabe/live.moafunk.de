@@ -547,7 +547,9 @@ pub async fn api_get_series(
                 ),
                 e.live_ended_at.as_deref(),
             );
-            let status = series::episode_status(end, on_air == Some(e.id), now);
+            let on_air =
+                series::on_air_for_status(on_air == Some(e.id), e.live_ended_at.as_deref());
+            let status = series::episode_status(end, on_air, now);
             let (mode, mode_label) = series::mode_of(e.stream_mode.as_deref());
             EpisodeItem {
                 id: e.id,
@@ -611,7 +613,9 @@ impl UpcomingRow {
             ),
             self.live_ended_at.as_deref(),
         );
-        series::episode_status(end, on_air == Some(self.id), now)
+        let on_air =
+            series::on_air_for_status(on_air == Some(self.id), self.live_ended_at.as_deref());
+        series::episode_status(end, on_air, now)
     }
 
     fn into_item(self, names: &HostNames) -> UpcomingEpisode {

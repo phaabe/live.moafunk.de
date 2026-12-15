@@ -2998,7 +2998,11 @@ pub async fn api_show_detail(
         ),
         view.live_ended_at.as_deref(),
     );
-    let episode_status = crate::series::episode_status(episode_end, on_air, chrono::Utc::now());
+    let episode_status = crate::series::episode_status(
+        episode_end,
+        crate::series::on_air_for_status(on_air, view.live_ended_at.as_deref()),
+        chrono::Utc::now(),
+    );
     let series_cover_url = match &view.series_cover_key {
         Some(key) => storage::get_presigned_url(&state, key, 3600).await.ok(),
         None => None,

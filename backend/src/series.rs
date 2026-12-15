@@ -361,8 +361,9 @@ pub fn episode_end_utc(
     berlin_to_utc(local)
 }
 
-/// An episode ends at its scheduled end, or earlier when the host ended it
-/// with End Episode (`live_ended_at`, RFC 3339).
+/// An episode ends at its scheduled end, or earlier at its end mark
+/// (`live_ended_at`, RFC 3339): End Episode, a drop after the end time, or
+/// another show went live over it.
 pub fn ended_by_host(
     end: Option<DateTime<Utc>>,
     live_ended_at: Option<&str>,
@@ -395,6 +396,14 @@ pub fn episode_status(
         Some(end) if now >= end && !on_air => EpisodeStatus::Finished,
         _ => EpisodeStatus::Upcoming,
     }
+}
+
+/// Whether an episode on air counts as on air for [`episode_status`]. An
+/// episode with an end mark (`live_ended_at`) is over, also while its
+/// recording still closes or waits for a reconnect. Going live again clears
+/// the mark.
+pub fn on_air_for_status(on_air: bool, live_ended_at: Option<&str>) -> bool {
+    on_air && live_ended_at.is_none()
 }
 
 /// "Live" or "Pre-recorded", from `shows.stream_mode`.
@@ -824,6 +833,21 @@ mod tests {
         // Still on air after the end time: the show goes on.
         assert_eq!(episode_status(end, true, after), EpisodeStatus::Upcoming);
         assert_eq!(EpisodeStatus::Finished.label(), "Finished");
+    }
+
+    #[test]
+    fn an_end_mark_finishes_an_episode_whose_recording_still_closes() {
+        let scheduled = Some(utc("2026-10-25T14:00:00Z"));
+        let mark = "2026-10-25T13:00:00+00:00";
+        let now = utc("2026-10-25T13:00:05Z");
+        // End Episode at 13:00: the recording still closes, so it is on air.
+        let on_air = on_air_for_status(true, Some(mark));
+        let end = ended_by_host(scheduled, Some(mark));
+        assert_eq!(episode_status(end, on_air, now), EpisodeStatus::Finished);
+        // Without a mark the open recording keeps it Upcoming.
+        let on_air = on_air_for_status(true, None);
+        let end = ended_by_host(scheduled, None);
+        assert_eq!(episode_status(end, on_air, now), EpisodeStatus::Upcoming);
     }
 
     #[tokio::test]
