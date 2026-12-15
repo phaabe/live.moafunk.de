@@ -1445,8 +1445,9 @@ export interface KnownHandle {
 
 /** Co-hosts of a Show and of one episode (#1047). Each change returns the new host list. */
 export const hostsApi = {
-  /** Every active host account (no guests, no admins). */
-  list: () => api.get<HostAccount[]>('/api/hosts'),
+  /** Every active host account (no guests); with `admins` the admins too. */
+  list: (opts: { admins?: boolean } = {}) =>
+    api.get<HostAccount[]>(opts.admins ? '/api/hosts?admins=true' : '/api/hosts'),
   /** Every Instagram handle on a host profile or a Show, for the Instagram card. */
   instagramHandles: () => api.get<KnownHandle[]>('/api/instagram-handles'),
   addToSeries: (slug: string, userId: number) =>
@@ -1459,20 +1460,6 @@ export const hostsApi = {
   /** The owner or a Show co-host removes an episode co-host, or one leaves. */
   removeFromEpisode: (showId: number, userId: number) =>
     api.delete<SeriesHost[]>(`/api/shows/${showId}/hosts/${userId}`),
-};
-
-/** A note on the Dashboard's chalkboard. `ts` is seconds since the epoch. */
-export interface ChalkNote {
-  id: number;
-  author: string;
-  text: string;
-  ts: number;
-}
-
-/** The hosts' and admins' chalkboard: the latest 50 notes, oldest first. */
-export const chalkboardApi = {
-  list: () => api.get<{ notes: ChalkNote[] }>('/api/chalkboard'),
-  add: (text: string) => api.post<ChalkNote>('/api/chalkboard', { text }),
 };
 
 async function sendSeries(method: 'POST' | 'PUT', url: string, input: NewSeries): Promise<Series> {

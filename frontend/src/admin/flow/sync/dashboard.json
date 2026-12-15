@@ -9,7 +9,12 @@
     }
   ],
   "missing": [
+    "h2: Chalkboard",
+    "field: Note for all hosts",
+    "button: Post",
     "nav: Schedule"
   ],
-  "extra": []
+  "extra": [
+    "h2: Hosts"
+  ]
 }

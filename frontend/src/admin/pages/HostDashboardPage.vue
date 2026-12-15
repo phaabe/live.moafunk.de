@@ -8,7 +8,7 @@ import {
   type UpcomingEpisode,
 } from '../api';
 import { useAuthStore } from '../stores/auth';
-import ChalkboardCard from '../components/dashboard/ChalkboardCard.vue';
+import HostsCard from '../components/dashboard/HostsCard.vue';
 import EpisodesCard from '../components/dashboard/EpisodesCard.vue';
 import NextShowCard from '../components/dashboard/NextShowCard.vue';
 import OnAirCard from '../components/dashboard/OnAirCard.vue';
@@ -16,7 +16,7 @@ import { airWindow, airsAt, byEpisodes, hostsOf, isMine } from '../components/da
 
 // Flow screen `dashboard` (host at /dashboard), redesign #1049: On air and My
 // next show on top, all hosts' episodes (Past first, then Upcoming) and the
-// hosts' chalkboard. Every Show is on Shows (flow rev 87). The episode page
+// list of hosts and admins. Every Show is on Shows (flow rev 87). The episode page
 // shows the owner's screen or a read-only view.
 // Colors by priority: red = on air, yellow = your next step, white = yours,
 // gray = everything else.
@@ -191,7 +191,7 @@ onUnmounted(() => {
         />
       </div>
       <aside class="dash-side">
-        <ChalkboardCard data-tour="chalkboard" :username="username" />
+        <HostsCard data-tour="hosts" :username="username" />
       </aside>
     </div>
   </div>

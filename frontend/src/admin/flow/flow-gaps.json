@@ -318,6 +318,11 @@
       "why": "Redesign #1050 (approved in the issue): the host nav is Dashboard · Shows; Schedule is gone (Schedule moves into the Show page, #1051). Update the flow in Flow Lab, then pin the new rev."
     },
     {
+      "screen": "dashboard",
+      "items": ["h2: Chalkboard", "field: Note for all hosts", "button: Post", "h2: Hosts"],
+      "why": "Anton (2026-12-15): the Hosts card (every host and admin, each links to the profile) replaces the Chalkboard. Update the flow in Flow Lab, then pin the new rev."
+    },
+    {
       "screen": "my-shows",
       "items": ["nav: Schedule"],
       "why": "Redesign #1050 (approved in the issue): the host nav is Dashboard · Shows; Schedule is gone (Schedule moves into the Show page, #1051). Update the flow in Flow Lab, then pin the new rev."
