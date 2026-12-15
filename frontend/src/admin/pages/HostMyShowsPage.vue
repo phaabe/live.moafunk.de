@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
-import { useRouter } from 'vue-router';
+import { RouterLink, useRouter } from 'vue-router';
 import { BaseButton } from '@shared/components';
 import { seriesApi, type Series, type SeriesOverviewItem, type UpcomingEpisode } from '../api';
 import { useAuthStore } from '../stores/auth';
@@ -10,11 +10,11 @@ import OtherShows from '../components/my-show/OtherShows.vue';
 import { hostsOf, isMine } from '../components/dashboard/dashboard';
 
 // Flow screen `my-shows` (host at /shows), "Shows" since flow rev 87, in two
-// parts. My Shows: the Shows the host owns or co-hosts, each a card half the
-// page wide, also when there is only one, so a card keeps its size; phones
-// show one per row. Cards only read: a Show is edited on its Show page.
-// A host without a Show gets one big yellow Create Show instead of the list
-// and no New show in the head.
+// parts. My Shows: the Shows the host owns or co-hosts, three per row (two on
+// narrow screens, one on phones), also when there is only one, so a card
+// keeps its size. Cards only read: a Show is edited on its Show page.
+// A host without a Show gets one full-width yellow Create Show box (a link
+// with a line that says why) instead of the list, and no New show in the head.
 // Other Shows: every other Show as a tile, four per row. A Show is listed
 // once: one the host hosts is under My Shows only.
 // UNHEARD is parked, so it has no card here.
@@ -83,13 +83,16 @@ onMounted(async () => {
     <section class="shows-section" data-tour="my-shows">
       <h2 class="section-title">My Shows</h2>
       <p v-if="error" class="field-error" role="alert">{{ error }}</p>
-      <BaseButton
-        v-else-if="noShow"
-        size="lg"
-        class="create-show"
-        @click="router.push('/shows/new')"
-        ><BoardIcon name="plus" :size="20" />Create Show</BaseButton
-      >
+      <RouterLink v-else-if="noShow" to="/shows/new" class="create-show">
+        <span class="create-icon"><BoardIcon name="plus" :size="24" /></span>
+        <span class="create-text">
+          <strong>Create Show</strong>
+          <small
+            >You have no show yet. Create your show first, then you can book its episodes.</small
+          >
+        </span>
+        <BoardIcon name="chevron" :size="24" />
+      </RouterLink>
       <div v-else class="show-grid">
         <MyShowCard
           v-for="show in shows"
@@ -155,23 +158,76 @@ onMounted(async () => {
   color: #a0a0b4;
 }
 
-/* As wide as one My Shows card, so it reads as the page's one big step. */
+/* A yellow box across the page, like an alert you can click: the page's one step. */
 .create-show {
-  width: calc(50% - 12px);
-  min-height: 72px;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 22px 24px;
+  border-radius: var(--radius-lg);
+  background: var(--color-primary);
+  color: var(--color-primary-text);
+  text-decoration: none;
 }
 
-/* Always two columns, so one card is as wide as one of two; one per row on
-   phones. Cards in a row share a height. */
+.create-show:hover {
+  background: var(--color-primary-hover);
+}
+
+.create-show:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 3px;
+}
+
+.create-icon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: #000;
+  color: var(--color-primary);
+}
+
+.create-text {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.create-text strong {
+  font: 700 20px var(--font-family);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.create-text small {
+  font: 500 15px var(--font-ui);
+  color: #3d3800;
+}
+
+/* Always three columns, so one card is as wide as one of three; two on narrow
+   screens, one per row on phones. Cards in a row share a height. */
 .show-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 24px;
+}
+
+@media (max-width: 1000px) {
+  .show-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 @media (max-width: 640px) {
   .create-show {
-    width: 100%;
+    gap: 14px;
+    padding: 18px 16px;
   }
 
   .show-grid {
