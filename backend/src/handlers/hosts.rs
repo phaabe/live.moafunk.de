@@ -8,7 +8,9 @@
 //! - A Show host's profile Instagram handles join the Show's list and leave
 //!   it with them; episode co-hosts do not change it.
 
+use std::collections::HashMap;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use axum::{
     extract::{Path, Query, State},
@@ -31,6 +33,33 @@ pub struct HostAccount {
     username: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     photo_srcset: Option<String>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    online: bool,
+}
+
+/// When each user's app last called `GET /api/auth/me`, by user id. The app
+/// calls it once a minute. Memory only: after a restart everyone is offline
+/// until their next call.
+pub type LastSeen = std::sync::Mutex<HashMap<i64, Instant>>;
+
+/// A minute between calls, plus slack for a background tab's late timer.
+pub const ONLINE_FOR: Duration = Duration::from_secs(150);
+
+pub fn mark_seen(state: &AppState, user_id: i64) {
+    state
+        .last_seen
+        .lock()
+        .unwrap()
+        .insert(user_id, Instant::now());
+}
+
+fn is_online(state: &AppState, user_id: i64) -> bool {
+    state
+        .last_seen
+        .lock()
+        .unwrap()
+        .get(&user_id)
+        .is_some_and(|seen| seen.elapsed() < ONLINE_FOR)
 }
 
 /// The Show's hosts with their profile photos.
@@ -50,6 +79,7 @@ pub struct HostsQuery {
 
 /// GET /api/hosts — every active host account by name: whom Add host offers.
 /// With `?admins=true` the admins join the list (the Dashboard's Hosts card).
+/// `online` is set for each account whose app checked in lately.
 pub async fn api_list_hosts(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
@@ -66,6 +96,7 @@ pub async fn api_list_hosts(
     let mut hosts = Vec::new();
     for u in users.into_iter().filter(|u| !u.is_expired()) {
         hosts.push(HostAccount {
+            online: is_online(&state, u.id),
             photo_srcset: profile::photo_srcset(&state, u.id).await?,
             id: u.id,
             username: u.username,

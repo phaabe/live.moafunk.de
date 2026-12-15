@@ -230,11 +230,12 @@ const routes = {
   'POST /api/series': () => routes['GET /api/series/brunchtime'](),
   'PUT /api/series/brunchtime': () => routes['GET /api/series/brunchtime'](),
   'DELETE /api/series/brunchtime': () => null,
-  // Add host: jonas has a photo (a pink circle), mira the initial.
+  // Add host: jonas has a photo (a pink circle), mira the initial. jonas and
+  // local-host are online (the Dashboard's green dot).
   'GET /api/hosts': () =>
     [
-      { id: 7, username: 'jonas', photo_srcset: `${JONAS_PHOTO} 160w` },
-      { id: HOST_ID, username: 'local-host' },
+      { id: 7, username: 'jonas', photo_srcset: `${JONAS_PHOTO} 160w`, online: true },
+      { id: HOST_ID, username: 'local-host', online: true },
       { id: 9, username: 'mira' },
       ...['anna', 'dj-kurt', 'nicola', 'paula', 'sam', 'tomek'].map((username, i) => ({ id: 20 + i, username })),
     ].sort((a, b) => a.username.localeCompare(b.username)),

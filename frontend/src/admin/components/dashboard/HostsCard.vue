@@ -1,17 +1,29 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue';
 import { hostsApi, type HostAccount } from '../../api';
+import { useMetadataRefresh } from '../../composables/useMetadataRefresh';
 import BoardIcon from '../BoardIcon.vue';
 import HostAvatar from '../HostAvatar.vue';
 import { profilePath } from '../show-page/showPage';
 
 // Dashboard card "Hosts": every host and admin with a photo. Each opens the
-// profile; the own name opens /profile. Replaced the Chalkboard.
+// profile; the own name opens /profile. Replaced the Chalkboard. A green dot
+// marks who has the app open.
 const props = defineProps<{ username: string | undefined }>();
 
 const people = ref<HostAccount[]>([]);
 const loaded = ref(false);
 const loadError = ref<string | null>(null);
+
+// Keeps the dots current while the Dashboard stays open. A failed refresh
+// keeps the last list.
+useMetadataRefresh(
+  () => hostsApi.list({ admins: true }),
+  (list) => {
+    people.value = list;
+    loadError.value = null;
+  }
+);
 
 onMounted(async () => {
   try {
@@ -40,7 +52,16 @@ onMounted(async () => {
             :to="profilePath(p.username, props.username)"
             :class="['hosts-row', { mine: p.username === props.username }]"
           >
-            <HostAvatar :name="p.username" :srcset="p.photo_srcset" :size="36" />
+            <span class="hosts-photo">
+              <HostAvatar :name="p.username" :srcset="p.photo_srcset" :size="36" />
+              <span
+                v-if="p.online"
+                class="hosts-online"
+                role="img"
+                aria-label="online"
+                title="Online"
+              ></span>
+            </span>
             <span class="hosts-name">{{ p.username }}</span>
           </router-link>
         </li>
@@ -97,6 +118,23 @@ onMounted(async () => {
 .hosts-row:hover,
 .hosts-row:focus-visible {
   background: var(--color-surface-alt);
+}
+
+.hosts-photo {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+
+.hosts-online {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--color-surface);
+  border-radius: 50%;
+  background: var(--color-success);
 }
 
 .hosts-name {

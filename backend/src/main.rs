@@ -126,6 +126,8 @@ pub struct AppState {
     pub chat_hub: Arc<chat_bridge::ChatHub>,
     /// Running and failed waveform jobs of the recording editor, by show.
     pub peaks_jobs: recording_edit::PeaksJobs,
+    /// When each user's app last checked in: who is online on the Hosts card.
+    pub last_seen: handlers::hosts::LastSeen,
 }
 
 // Stream handler wrappers that extract stream_state from AppState
@@ -371,6 +373,7 @@ async fn main() -> anyhow::Result<()> {
         telegram_edit_sessions,
         chat_hub: Arc::new(chat_bridge::ChatHub::new()),
         peaks_jobs: Default::default(),
+        last_seen: Default::default(),
     });
 
     // One-shot admin subcommands: run against the same config/db/R2 as the server,

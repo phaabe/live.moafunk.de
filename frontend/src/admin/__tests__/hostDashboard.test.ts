@@ -735,7 +735,7 @@ describe('Dashboard covers', () => {
 describe('Dashboard hosts', () => {
   const PEOPLE: HostAccount[] = [
     { id: 3, username: 'anna' },
-    { id: 2, username: 'jonas', photo_srcset: '/api/img?k=users%2F2%2Fphoto 64w' },
+    { id: 2, username: 'jonas', photo_srcset: '/api/img?k=users%2F2%2Fphoto 64w', online: true },
     { id: 1, username: 'lena' },
   ];
   const list = () =>
@@ -743,6 +743,7 @@ describe('Dashboard hosts', () => {
       name: text(a.querySelector('.hosts-name')),
       photo: !!a.querySelector('img.host-avatar'),
       mine: a.classList.contains('mine'),
+      online: !!a.querySelector('.hosts-online'),
       href: a.getAttribute('href'),
     }));
 
@@ -751,13 +752,29 @@ describe('Dashboard hosts', () => {
     const router = await mount();
     await vi.waitFor(() => expect(list()).toHaveLength(3));
     expect(list()).toEqual([
-      { name: 'anna', photo: false, mine: false, href: '/profile/anna' },
-      { name: 'jonas', photo: true, mine: false, href: '/profile/jonas' },
-      { name: 'lena', photo: false, mine: true, href: '/profile' },
+      { name: 'anna', photo: false, mine: false, online: false, href: '/profile/anna' },
+      { name: 'jonas', photo: true, mine: false, online: true, href: '/profile/jonas' },
+      { name: 'lena', photo: false, mine: true, online: false, href: '/profile' },
     ]);
     expect(text(card('.hosts-card .hosts-count'))).toBe('3');
     root.querySelectorAll<HTMLAnchorElement>('.hosts-row')[1].click();
     await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/profile/jonas'));
+  });
+
+  it('refreshes the online dots when the window gets focus again', async () => {
+    people = PEOPLE.map((p) => ({ ...p, online: false }));
+    await mount();
+    await vi.waitFor(() => expect(list()).toHaveLength(3));
+    expect(list().filter((p) => p.online)).toEqual([]);
+    people = PEOPLE.map((p) => ({ ...p, online: p.username !== 'jonas' }));
+    window.dispatchEvent(new Event('focus'));
+    await vi.waitFor(() =>
+      expect(
+        list()
+          .filter((p) => p.online)
+          .map((p) => p.name)
+      ).toEqual(['anna', 'lena'])
+    );
   });
 
   it('says so when the hosts cannot be loaded', async () => {

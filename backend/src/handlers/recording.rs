@@ -2526,6 +2526,7 @@ mod tests {
             telegram_edit_sessions: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
             chat_hub: Arc::new(crate::chat_bridge::ChatHub::new()),
             peaks_jobs: Default::default(),
+            last_seen: Default::default(),
         });
 
         let raw_key = format!("recordings/{}/{}/raw.webm", show_id, version);
@@ -2696,6 +2697,7 @@ mod tests {
             telegram_edit_sessions: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
             chat_hub: Arc::new(crate::chat_bridge::ChatHub::new()),
             peaks_jobs: Default::default(),
+            last_seen: Default::default(),
         });
         (state, temp)
     }

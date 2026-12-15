@@ -176,6 +176,7 @@ pub async fn api_me(
 
     match user {
         Some(u) => {
+            super::hosts::mark_seen(&state, u.id);
             // Look up linked artist and show assignment
             let artist_info: Option<(i64, String)> =
                 sqlx::query_as("SELECT a.id, a.name FROM artists a WHERE a.user_id = ?")

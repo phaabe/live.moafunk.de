@@ -798,3 +798,40 @@ async fn hosts_come_with_their_profile_photo() {
     assert_eq!(accounts[0]["photo_srcset"], hosts[1]["photo_srcset"]);
     assert!(accounts[1].get("photo_srcset").is_none());
 }
+
+fn online(accounts: &Value) -> Vec<String> {
+    accounts
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|a| a["online"] == true)
+        .map(|a| a["username"].as_str().unwrap().to_string())
+        .collect()
+}
+
+#[tokio::test]
+async fn the_hosts_card_shows_whose_app_checked_in_lately() {
+    let (state, _temp) = state().await;
+    let lena = add_user(&state, "lena", "host").await;
+    let jonas = add_user(&state, "jonas", "host").await;
+    let admin = add_user(&state, "admin", "admin").await;
+    // Asking for the list is no check-in, so lena stays offline.
+    assert!(online(&list_hosts(&state, lena, true).await).is_empty());
+
+    for id in [jonas, admin] {
+        handlers::api::api_me(State(state.clone()), headers(&state, id).await)
+            .await
+            .unwrap();
+    }
+    assert_eq!(
+        online(&list_hosts(&state, lena, true).await),
+        ["admin", "jonas"]
+    );
+
+    // A check-in older than the online window is offline again.
+    let late = std::time::Instant::now()
+        .checked_sub(handlers::hosts::ONLINE_FOR)
+        .unwrap();
+    state.last_seen.lock().unwrap().insert(jonas, late);
+    assert_eq!(online(&list_hosts(&state, lena, true).await), ["admin"]);
+}
