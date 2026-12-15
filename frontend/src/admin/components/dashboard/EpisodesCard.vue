@@ -44,7 +44,6 @@ const HOSTS_SHOWN = 3;
 
 const STATUS: Record<EpisodeStatus, string> = {
   upcoming: 'Upcoming',
-  wrapup_open: 'Wrap-up open',
   finished: 'Finished',
 };
 /** What the row shows next to the SoundCloud icon, and the words for screen readers. */

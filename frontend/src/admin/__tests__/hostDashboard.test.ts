@@ -59,14 +59,10 @@ const DUB_ON_AIR = episode([
   41,
 ]);
 
-const finished = (
-  row: Row,
-  soundcloud: PastEpisode['soundcloud'],
-  wrapupOpen = false
-): PastEpisode => ({
+const finished = (row: Row, soundcloud: PastEpisode['soundcloud']): PastEpisode => ({
   ...episode(row),
-  status: wrapupOpen ? 'wrapup_open' : 'finished',
-  status_label: wrapupOpen ? 'Finished · wrap-up open' : 'Finished',
+  status: 'finished',
+  status_label: 'Finished',
   soundcloud,
 });
 
@@ -75,11 +71,7 @@ const PAST: PastEpisode[] = [
     ['2026-10-20', '20:00', '22:00', 'Night Shift', 'jonas', 'Live', 'Night #11', 39],
     'public'
   ),
-  finished(
-    ['2026-10-18', '12:00', '14:00', 'Brunchtime', 'lena', 'Live', 'Brunch #30', 38],
-    null,
-    true
-  ),
+  finished(['2026-10-18', '12:00', '14:00', 'Brunchtime', 'lena', 'Live', 'Brunch #30', 38], null),
   finished(
     ['2026-10-16', '18:00', '20:00', 'Dub Kitchen', 'mira', 'Pre-recorded', 'Dub #4', 37],
     'private'
@@ -266,7 +258,7 @@ describe('Dashboard episodes', () => {
         href: '/shows/39',
       },
       {
-        text: 'So 18.10. · 12:00–14:00 · Brunchtime · Live · lena | Wrap-up open · Not uploaded to SoundCloud',
+        text: 'So 18.10. · 12:00–14:00 · Brunchtime · Live · lena | Finished · Not uploaded to SoundCloud',
         href: '/shows/38',
       },
       {
@@ -362,7 +354,7 @@ describe('Dashboard episodes', () => {
       {
         cover: '/covers/brunchtime.jpg',
         mic: true,
-        status: 'tag tag-wrapup_open',
+        status: 'tag tag-finished',
         soundcloud: 'sc-state sc-none',
       },
       { cover: null, mic: true, status: 'tag tag-finished', soundcloud: 'sc-state sc-private' },

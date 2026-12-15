@@ -22,8 +22,8 @@ const props = defineProps<{
   empty: string;
 }>();
 
-/** Date chip per status: yellow while upcoming, blue while the wrap-up is open. */
-const CHIP = { upcoming: 'mine', wrapup_open: 'wrapup', finished: '' } as const;
+/** Date chip per status: yellow while upcoming. */
+const CHIP = { upcoming: 'mine', finished: '' } as const;
 
 const rows = computed(() =>
   props.episodes.map((e) => ({

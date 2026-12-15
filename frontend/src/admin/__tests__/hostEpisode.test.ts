@@ -279,10 +279,6 @@ beforeEach(() => {
         current = { ...current, series_instagram_handles: list };
         return Response.json(list);
       }
-      if (url === '/api/shows/42/publish') {
-        current = { ...current, episode_status: 'finished' };
-        return Response.json({ id: 42, status: 'finished', status_label: 'Finished' });
-      }
       if (url === '/api/series/brunchtime') {
         await seriesGate;
         return Response.json({ ...BRUNCHTIME_SERIES, episodes: [] });
@@ -965,7 +961,7 @@ describe('Episode', () => {
     ['on air', { on_air: true }, 'Edit · locked on air'],
     [
       'after the show',
-      { date: PAST, episode_status: 'wrapup_open' as const },
+      { date: PAST, episode_status: 'finished' as const },
       'Edit · locked after the show',
     ],
   ])('locks Edit %s', async (_name, overrides, label) => {
@@ -1108,7 +1104,7 @@ describe('Episode · phases', () => {
 
   it('post-show: opens on Recording, with the aired length in Show time', async () => {
     at('14:20');
-    current = day({ episode_status: 'wrapup_open', latest_recording: ready });
+    current = day({ episode_status: 'finished', latest_recording: ready });
     await mount();
     expect(text()).not.toContain('Wrap-up');
     expect(tabs().map((t) => t.state)).toEqual(['done', 'done', 'now', 'next']);
@@ -1118,7 +1114,7 @@ describe('Episode · phases', () => {
     expect(badges(2)).toEqual(['Recording: ready', 'SoundCloud: no track yet']);
     expect(shownCards()).toEqual(['Recording']);
     expect(currentCards()).toEqual(['Recording']);
-    expect(yellow()).toEqual(['Publish episode']);
+    expect(yellow()).toEqual([]);
     expect(root.querySelector('.onair-badge')?.textContent).toBe('Aired');
     expect(root.querySelector('.on-air-clock')?.textContent).toBe('01:58:40');
     // The waveform is in the File row.
@@ -1129,18 +1125,12 @@ describe('Episode · phases', () => {
     expect(root.querySelector('.recording a[download]')?.getAttribute('href')).toBe(
       'https://r2.example/v1.mp3'
     );
-    // Publish episode closes the episode in place: Finished, the button goes.
-    button('Publish episode').click();
-    await vi.waitFor(() => expect(text()).not.toContain('Publish episode'));
-    expect(requests.some((r) => r.url === '/api/shows/42/publish')).toBe(true);
-    expect(tabs().map((t) => t.state)).toEqual(['done', 'done', 'done', 'next']);
-    expect(tabs()[2].selected).toBe(true);
   });
 
   it('post-show: shows the public track and the sent post', async () => {
     at('14:20');
     current = day({
-      episode_status: 'wrapup_open',
+      episode_status: 'finished',
       soundcloud_url: 'https://soundcloud.com/radio-moafunk/brunchtime-31',
       soundcloud_public: true,
       latest_recording: ready,
@@ -1158,13 +1148,11 @@ describe('Episode · phases', () => {
     expect(cardStatus('Recording')).toBe('Public on SoundCloud');
   });
 
-  it('keeps the one yellow button in the current card', async () => {
+  it('has no yellow button after the show', async () => {
     at('14:20');
-    current = day({ episode_status: 'wrapup_open', latest_recording: ready });
+    current = day({ episode_status: 'finished', latest_recording: ready });
     await mount();
-    const primary = [...root.querySelectorAll('button.variant-primary')];
-    expect(primary).toHaveLength(1);
-    expect(primary[0].closest('.ep-card')?.classList.contains('current')).toBe(true);
+    expect(root.querySelectorAll('button.variant-primary')).toHaveLength(0);
   });
 
   it('pre-recorded: shows the set with Replace file, and "Plays at" in Show time', async () => {
@@ -1358,7 +1346,7 @@ describe('Episode · Pre-recorded', () => {
       ...overrides,
     });
 
-  it('shows the set in the Soundcheck card and Publish episode only after the show', async () => {
+  it('shows the set in the Soundcheck card', async () => {
     current = prerecorded();
     await mount();
     for (const part of [
@@ -1372,15 +1360,15 @@ describe('Episode · Pre-recorded', () => {
       expect(text()).toContain(part);
     }
     const leftOut = LEFT_OUT.filter((p) => p !== 'SoundCloud' && p !== 'Instagram');
-    for (const part of [...leftOut, 'Cancel booking', 'Open Studio', 'Publish episode']) {
+    for (const part of [...leftOut, 'Cancel booking', 'Open Studio']) {
       expect(text()).not.toContain(part);
     }
     expect(cardStatus('Soundcheck')).toBe('Set uploaded');
     expect(cardStatus('Recording')).toBe('Set ready');
   });
 
-  it('opens on the Recording card after the show, with Publish episode', async () => {
-    current = prerecorded({ date: PAST, episode_status: 'wrapup_open' });
+  it('opens on the Recording card after the show', async () => {
+    current = prerecorded({ date: PAST, episode_status: 'finished' });
     await mount();
     expect(text()).not.toContain('Wrap-up');
     expect(shownCards()).toEqual(['Recording']);
@@ -1388,7 +1376,7 @@ describe('Episode · Pre-recorded', () => {
     expect(text()).not.toContain('Replace file');
     expect(cardStatus('On air')).toBe('Aired');
     expect(card('On air').querySelector('.big b')?.textContent).toBe('1:58:40');
-    expect(yellow()).toEqual(['Publish episode']);
+    expect(yellow()).toEqual([]);
   });
   it('names the booked set and its length next to the player', async () => {
     current = prerecorded();
@@ -1426,10 +1414,10 @@ describe('Episode · Pre-recorded', () => {
 });
 
 describe('Recording card after the show (no Wrap-up page)', () => {
-  it('publishes an ended episode in the Recording card', async () => {
+  it('shows an ended episode as Finished in the Recording card', async () => {
     current = episode({
       date: PAST,
-      episode_status: 'wrapup_open',
+      episode_status: 'finished',
       latest_recording: {
         id: 1,
         version: 'v1',
@@ -1438,30 +1426,23 @@ describe('Recording card after the show (no Wrap-up page)', () => {
         download_url: 'https://r2.example/v1.mp3',
       },
     });
-    const router = await mount();
+    await mount();
     expect(text()).not.toContain('Wrap-up');
-    expect(text()).toContain('Finished · wrap-up open');
+    expect(text()).toContain('Finished');
+    expect(text()).not.toContain('Publish episode');
     expect(shownCards()).toEqual(['Recording']);
     const leftOut = LEFT_OUT.filter((p) => p !== 'SoundCloud' && p !== 'Instagram');
     for (const part of leftOut) expect(text()).not.toContain(part);
-
-    button('Publish episode').click();
-    await vi.waitFor(() => expect(text()).not.toContain('Publish episode'));
-    expect(requests.filter((r) => r.url === '/api/shows/42/publish')).toHaveLength(1);
-    expect(text()).not.toContain('Episode published');
-    expect(shownCards()).toEqual(['Recording']);
-    expect(router.currentRoute.value.fullPath).toBe('/shows/42');
   });
 
   it('waits while the recording converts', async () => {
     current = episode({
       date: PAST,
-      episode_status: 'wrapup_open',
+      episode_status: 'finished',
       latest_recording: { id: 1, version: 'v1', status: 'raw' },
     });
     await mount();
     expect(card('Recording').textContent).toContain('Processing the recording');
-    expect(button('Publish episode').disabled).toBe(true);
   });
 
   it.each([
@@ -1471,11 +1452,10 @@ describe('Recording card after the show (no Wrap-up page)', () => {
       'No usable recording · Shorter than 1 minute',
     ],
     ['no recording long after the end', undefined, 'No usable recording · Nothing was recorded.'],
-  ])('lets %s be published', async (_name, latest_recording, line) => {
-    current = episode({ date: PAST, episode_status: 'wrapup_open', latest_recording });
+  ])('names %s', async (_name, latest_recording, line) => {
+    current = episode({ date: PAST, episode_status: 'finished', latest_recording });
     await mount();
     expect(card('Recording').textContent).toContain(line);
-    expect(button('Publish episode').disabled).toBe(false);
   });
 
   it('opens Recording after End Episode, while the recording is still saved', async () => {
@@ -1485,8 +1465,6 @@ describe('Recording card after the show (no Wrap-up page)', () => {
     expect(text()).not.toContain('Wrap-up');
     expect(tabs()[2].selected).toBe(true);
     expect(shownCards()).toEqual(['Recording']);
-    // Publish episode comes once the episode is off air.
-    expect(text()).not.toContain('Publish episode');
   });
 
   it.each([
@@ -1498,41 +1476,36 @@ describe('Recording card after the show (no Wrap-up page)', () => {
       'an older saved version',
       { id: 1, version: 'v1', status: 'raw' as const, download_url: 'https://r2.example/v1.mp3' },
     ],
-  ])('offers no Publish while on air, also with %s', async (_name, latest_recording) => {
-    // A restart mid-show leaves an older version; the server refuses Publish
-    // until the current session is saved.
+  ])('opens Recording while on air, also with %s', async (_name, latest_recording) => {
+    // A restart mid-show leaves an older version.
     current = episode({ on_air: true, latest_recording });
     await mount('host', 1, { episodeEnded: 42 });
     expect(tabs()[2].selected).toBe(true);
-    expect(text()).not.toContain('Publish episode');
   });
 
   it('counts the recording wait from an early End Episode', async () => {
     // Ended 20 min ago, long before its scheduled end; no recording was saved.
     current = episode({
-      episode_status: 'wrapup_open',
+      episode_status: 'finished',
       live_ended_at: new Date(Date.now() - 20 * 60 * 1000).toISOString(),
     });
     await mount('host', 1, { episodeEnded: 42 });
     expect(text()).toContain('No usable recording · Nothing was recorded.');
-    expect(button('Publish episode').disabled).toBe(false);
   });
 
   it('still waits right after an early End Episode', async () => {
     current = episode({
-      episode_status: 'wrapup_open',
+      episode_status: 'finished',
       live_ended_at: new Date(Date.now() - 60 * 1000).toISOString(),
     });
     await mount('host', 1, { episodeEnded: 42 });
     expect(card('Recording').textContent).toContain('Processing the recording');
-    expect(button('Publish episode').disabled).toBe(true);
   });
 
   it('says when "Record this show" was off', async () => {
-    current = episode({ episode_status: 'wrapup_open', live_recorded: false });
+    current = episode({ episode_status: 'finished', live_recorded: false });
     await mount('host', 1, { episodeEnded: 42 });
     expect(text()).toContain('No usable recording · Record this show was off.');
-    expect(button('Publish episode').disabled).toBe(false);
   });
 
   it('opens a finished episode on its Recording card, where the track can go public', async () => {
@@ -1553,10 +1526,10 @@ describe('Recording card after the show (no Wrap-up page)', () => {
     await mount();
     expect(text()).not.toContain('Episode published');
     expect(text()).not.toContain('Wrap-up');
-    expect(tabs().map((t) => t.state)).toEqual(['done', 'done', 'done', 'next']);
+    // Recording ready, the track still private: 1 of 3 steps done.
+    expect(tabs().map((t) => t.state)).toEqual(['done', 'done', 'now', 'next']);
     expect(tabs().map((t) => t.selected)).toEqual([false, false, true, false]);
     expect(shownCards()).toEqual(['Recording']);
-    expect(text()).not.toContain('Publish episode');
     await setPrivacy('Public');
     await vi.waitFor(() => expect(text()).toContain('Public on SoundCloud'));
   });
@@ -1793,7 +1766,7 @@ describe('Episode · Social media card', () => {
   });
 
   it('sets up the post-announcement after the show', async () => {
-    current = episode({ date: PAST, episode_status: 'wrapup_open' });
+    current = episode({ date: PAST, episode_status: 'finished' });
     await mount();
     tab(3).click();
     await settle();

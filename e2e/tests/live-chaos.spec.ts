@@ -129,19 +129,16 @@ test('a live show recovers by itself and ends in one recording', async () => {
     });
   }
 
-  await test.step('End Episode, Publish episode, Finished', async () => {
+  await test.step('End Episode, Finished', async () => {
     // End Episode asks once: the second click ends the broadcast.
     await page.getByRole('button', { name: 'End Episode' }).click();
     await expect(page.getByText('End the episode?')).toBeVisible();
     await page.getByRole('button', { name: 'End Episode' }).click();
     onAirMs = Date.now() - live - offAirMs;
     await page.waitForURL(new RegExp(`#/shows/${episode}$`));
-    // The episode opens on its Recording card, which waits while the recording converts.
-    const publish = page.getByRole('button', { name: 'Publish episode' });
-    await expect(publish).toBeEnabled({ timeout: 5 * 60_000 });
-    await publish.click();
-    await expect(publish).toHaveCount(0);
+    // An episode is Finished once it ends; the Show page lists it under Past.
     await page.goto(`/#/shows/${show!.slug}`);
+    await page.getByRole('button', { name: 'Past', exact: true }).click();
     await expect(page.getByText('Finished', { exact: true })).toBeVisible();
   });
 

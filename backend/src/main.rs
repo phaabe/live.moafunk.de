@@ -712,10 +712,6 @@ async fn main() -> anyhow::Result<()> {
             "/api/shows/:id/booking",
             axum::routing::delete(handlers::booking::api_cancel_booking),
         )
-        .route(
-            "/api/shows/:id/publish",
-            post(handlers::booking::api_publish_episode),
-        )
         // Note: distinct literal (not /api/shows/overview) to avoid a matchit
         // 0.7 static-vs-:id sibling conflict with the route below.
         .route(

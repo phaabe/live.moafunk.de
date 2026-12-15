@@ -587,9 +587,9 @@ export interface ShowDetail {
   /** The Show's cover, for hosts who view another host's episode. */
   series_cover_url?: string | null;
   series_cover_srcset?: string | null;
-  /** Same rule as the Show page: upcoming, wrap-up open or finished. */
+  /** Same rule as the Show page: upcoming or finished. */
   episode_status?: EpisodeStatus;
-  /** "Upcoming" | "Finished · wrap-up open" | "Finished" */
+  /** "Upcoming" | "Finished" */
   episode_status_label?: string;
   /** True while this episode is on air (recorded or not). */
   on_air?: boolean;
@@ -1197,7 +1197,7 @@ export interface Series {
   hosts?: SeriesHost[];
 }
 
-export type EpisodeStatus = 'upcoming' | 'wrapup_open' | 'finished';
+export type EpisodeStatus = 'upcoming' | 'finished';
 
 export interface SeriesEpisode {
   id: number;
@@ -1255,7 +1255,7 @@ export interface UpcomingEpisode {
 /** A past row of the host Dashboard: an episode of any host whose broadcast is over. */
 export interface PastEpisode extends UpcomingEpisode {
   status: Exclude<EpisodeStatus, 'upcoming'>;
-  /** "Finished · wrap-up open" | "Finished" */
+  /** "Finished" */
   status_label: string;
   /** "public" | "private" once the recording is on SoundCloud, else null. */
   soundcloud: 'public' | 'private' | null;
@@ -1271,7 +1271,7 @@ export interface SeriesOverviewItem {
   host_username: string;
   /** The owner, then the co-hosts. */
   hosts?: string[];
-  /** Episodes whose broadcast is over (wrap-up open or finished). */
+  /** Episodes whose broadcast is over. */
   finished_episodes: number;
 }
 
@@ -1394,12 +1394,6 @@ export const seriesApi = {
   cancelBooking: (showId: number) =>
     api.delete<{ success: boolean; series_slug: string | null }>(`/api/shows/${showId}/booking`),
 
-  /** Close the wrap-up of an ended episode: it becomes Finished. */
-  publish: (showId: number) =>
-    api.post<{ id: number; status: EpisodeStatus; status_label: string }>(
-      `/api/shows/${showId}/publish`
-    ),
-
   /** Swap the set of a booked pre-recorded episode; the booking stays. */
   replaceFile: (showId: number, uploadId: string) =>
     api.put<{ id: number; prerecorded_filename: string; duration: number | null }>(
@@ -1420,7 +1414,7 @@ export const seriesApi = {
   setInstagram: (slug: string, handles: string[]) =>
     api.put<string[]>(`${seriesPath(slug)}/instagram`, { handles }),
 
-  /** All hosts' past episodes (wrap-up open or finished), newest first, at most 50. */
+  /** All hosts' past episodes, newest first, at most 50. */
   past: () => api.get<{ episodes: PastEpisode[] }>('/api/past-episodes'),
 
   /** All hosts' Shows with cover, host and finished episodes, most episodes first. */

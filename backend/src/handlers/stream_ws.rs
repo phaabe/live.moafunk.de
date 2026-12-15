@@ -149,8 +149,8 @@ async fn defer_finalize(state: &Arc<AppState>) {
 }
 
 /// The host ended the live episode (End Episode): from now on it counts as
-/// ended, also before its scheduled end, so its wrap-up opens. `recorded`
-/// tells the wrap-up whether to wait for a recording.
+/// ended, also before its scheduled end. `recorded` says whether the
+/// broadcast was recorded.
 async fn note_episode_ended(state: &AppState, show_id: i64, recorded: bool) {
     let result = sqlx::query("UPDATE shows SET live_ended_at = ?, live_recorded = ? WHERE id = ?")
         .bind(chrono::Utc::now().to_rfc3339())

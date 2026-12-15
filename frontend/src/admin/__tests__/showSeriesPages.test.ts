@@ -70,7 +70,7 @@ const BRUNCHTIME: SeriesDetail = {
   episodes: [
     episode(43, '2026-11-08', 'Pre-recorded', 'upcoming', 'Upcoming'),
     episode(42, '2026-10-25', 'Live', 'upcoming', 'Upcoming'),
-    episode(41, '2026-10-18', 'Live', 'wrapup_open', 'Finished · wrap-up open'),
+    episode(41, '2026-10-18', 'Live', 'finished', 'Finished'),
     episode(40, '2026-10-11', 'Pre-recorded', 'finished', 'Finished', { soundcloud: 'public' }),
   ],
 };
@@ -356,7 +356,7 @@ const rows = (kind: 'upcoming' | 'past') =>
 
 const chips = (kind: 'upcoming' | 'past') =>
   [...root.querySelectorAll(`.${kind}-episodes .date-chip`)].map((c) =>
-    c.classList.contains('mine') ? 'mine' : c.classList.contains('wrapup') ? 'wrapup' : ''
+    c.classList.contains('mine') ? 'mine' : ''
   );
 
 describe('show routes', () => {
@@ -976,7 +976,7 @@ describe('Show page (owner)', () => {
     await showList('Past');
     expect(rows('past')).toEqual([
       {
-        text: 'So 18.10. · 12:00–14:00 · Live | Finished · wrap-up open',
+        text: 'So 18.10. · 12:00–14:00 · Live | Finished',
         href: '/shows/41',
       },
       {
@@ -984,7 +984,7 @@ describe('Show page (owner)', () => {
         href: '/shows/40',
       },
     ]);
-    expect(chips('past')).toEqual(['wrapup', '']);
+    expect(chips('past')).toEqual(['', '']);
     const rowsEl = root.querySelectorAll('.past-episodes > li');
     expect(posts(rowsEl[1])).toEqual([
       'Pre-announcement: Sent · Fr 09.10. · 18:00 [ok]',
