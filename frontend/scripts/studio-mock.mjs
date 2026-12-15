@@ -44,6 +44,8 @@ const JONAS_PHOTO = 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53M
 const user = { id: HOST_ID, username: 'local-host', role: 'host', has_show: true };
 /** Moafunkbot switches on the admin Config page. */
 const botSwitches = { enabled: true, live_chat: true, onair_message: true };
+/** Admin edits of the help tours (PUT /api/settings/tours replaces them). */
+let tourTexts = {};
 /** What the host's browser saved for the episode. */
 let studioLog = {};
 
@@ -198,6 +200,7 @@ const routes = {
   'GET /api/auth/me': () => user,
   'GET /api/settings/notifications': () => botSwitches,
   'GET /api/settings/services': () => ({ soundcloud: true, instagram: true }),
+  'GET /api/settings/tours': () => tourTexts,
   'GET /api/my-show': () =>
     user.id === HOST_ID ? { assigned: true, shows: [show()] } : { assigned: false, shows: [] },
   'GET /api/shows/1/announcements/status': () => announcements.filter((a) => a.state !== 'draft'),
@@ -585,6 +588,13 @@ const server = createServer((req, res) => {
   }
   if (path === '/api/shows/1/recording/edit') {
     res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(editState()));
+    return;
+  }
+  if (req.method === 'PUT' && path === '/api/settings/tours') {
+    readJson(req, (body) => {
+      tourTexts = body;
+      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(body));
+    });
     return;
   }
   if (AFTER && req.method === 'PUT' && path === '/api/shows/1/recording/source') {

@@ -1,0 +1,304 @@
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue';
+import { BaseButton } from '@shared/components';
+import { settingsApi, type StepText, type TourTexts } from '../api';
+import { useFlash } from '../composables/useFlash';
+import { useTourStore } from '../stores/tour';
+import { stepKey, TOURS, type TourStep } from '../tour/tours';
+
+/**
+ * Configuration › Help tours (admins): the text of every help tour step, and which
+ * tours and steps are shown. Only changes are stored; the rest follows the
+ * default texts in tours.ts.
+ */
+interface StepRow {
+  key: string;
+  def: TourStep;
+  title: string;
+  text: string;
+  on: boolean;
+}
+interface TourRow {
+  key: string;
+  page: string;
+  on: boolean;
+  steps: StepRow[];
+}
+
+const flash = useFlash();
+const tourStore = useTourStore();
+
+const rows = ref<TourRow[]>([]);
+const loading = ref(true);
+/** Saving after a failed load would delete the stored edits. */
+const loadFailed = ref(false);
+const saving = ref(false);
+const saved = ref('');
+
+function build(texts: TourTexts): TourRow[] {
+  return Object.entries(TOURS).map(([key, tour]) => ({
+    key,
+    page: tour.page,
+    on: !texts[key]?.off,
+    steps: tour.steps.map((def) => {
+      const edit = texts[key]?.steps?.[stepKey(def)];
+      return {
+        key: stepKey(def),
+        def,
+        title: edit?.title || def.title,
+        text: edit?.text || def.text,
+        on: !edit?.off,
+      };
+    }),
+  }));
+}
+
+/** What differs from the defaults; an empty field means the default. */
+function edits(): TourTexts {
+  const out: TourTexts = {};
+  for (const tour of rows.value) {
+    const steps: Record<string, StepText> = {};
+    for (const s of tour.steps) {
+      const edit: StepText = {};
+      const title = s.title.trim();
+      const text = s.text.trim();
+      if (title && title !== s.def.title) edit.title = title;
+      if (text && text !== s.def.text) edit.text = text;
+      if (!s.on) edit.off = true;
+      if (Object.keys(edit).length > 0) steps[s.key] = edit;
+    }
+    const changed = Object.keys(steps).length > 0;
+    if (!tour.on || changed) {
+      out[tour.key] = { ...(tour.on ? {} : { off: true }), ...(changed ? { steps } : {}) };
+    }
+  }
+  return out;
+}
+
+const dirty = computed(() => !loading.value && JSON.stringify(edits()) !== saved.value);
+
+const edited = (s: StepRow) => s.title !== s.def.title || s.text !== s.def.text;
+const activeCount = (tour: TourRow) => tour.steps.filter((s) => s.on).length;
+const tourEdited = (tour: TourRow) => !tour.on || tour.steps.some((s) => !s.on || edited(s));
+
+function reset(s: StepRow) {
+  s.title = s.def.title;
+  s.text = s.def.text;
+}
+
+function show(texts: TourTexts) {
+  rows.value = build(texts);
+  saved.value = JSON.stringify(edits());
+}
+
+async function load() {
+  try {
+    show(await settingsApi.getTours());
+  } catch (e) {
+    loadFailed.value = true;
+    flash.error(`Help tours not loaded: ${(e as Error).message}`);
+  } finally {
+    loading.value = false;
+  }
+}
+
+async function save() {
+  saving.value = true;
+  try {
+    const texts = await settingsApi.setTours(edits());
+    show(texts);
+    // The "?" on the other pages uses them at once.
+    tourStore.texts = texts;
+    flash.success('Help tours saved');
+  } catch (e) {
+    flash.error(`Not saved: ${(e as Error).message}`);
+  } finally {
+    saving.value = false;
+  }
+}
+
+onMounted(load);
+</script>
+
+<template>
+  <div class="tour-texts-page">
+    <div class="page-header">
+      <h1 class="page-title">Help tours</h1>
+    </div>
+    <p class="text-muted intro">
+      What the ? on each page explains. Unchecked tours and steps are not shown. An empty field uses
+      the default text.
+    </p>
+
+    <p v-if="loading" class="text-muted">Loading…</p>
+    <template v-else-if="!loadFailed">
+      <details v-for="tour in rows" :key="tour.key" class="card tour">
+        <summary>
+          <span class="tour-name">{{ tour.page }}</span>
+          <code class="tour-key">{{ tour.key }}</code>
+          <span class="tour-state text-muted">
+            <template v-if="!tour.on">Off</template>
+            <template v-else>{{ activeCount(tour) }} of {{ tour.steps.length }} steps</template>
+            <template v-if="tourEdited(tour)"> · edited</template>
+          </span>
+        </summary>
+
+        <label class="check tour-on">
+          <input v-model="tour.on" type="checkbox" />
+          Tour active
+        </label>
+
+        <ol class="steps" :class="{ off: !tour.on }">
+          <li v-for="(s, i) in tour.steps" :key="s.key" class="step" :class="{ off: !s.on }">
+            <div class="step-head">
+              <label class="check">
+                <input v-model="s.on" type="checkbox" :aria-label="`Step ${i + 1} active`" />
+                Step {{ i + 1 }}
+              </label>
+              <button v-if="edited(s)" type="button" class="reset" @click="reset(s)">
+                Reset to default
+              </button>
+            </div>
+            <input
+              v-model="s.title"
+              class="input"
+              maxlength="200"
+              :placeholder="s.def.title"
+              :aria-label="`Step ${i + 1} title`"
+            />
+            <textarea
+              v-model="s.text"
+              class="input"
+              rows="3"
+              maxlength="1000"
+              :placeholder="s.def.text"
+              :aria-label="`Step ${i + 1} text`"
+            ></textarea>
+          </li>
+        </ol>
+      </details>
+
+      <div class="save-bar">
+        <span class="text-muted">{{ dirty ? 'Unsaved changes' : 'All saved' }}</span>
+        <BaseButton :disabled="!dirty" :loading="saving" @click="save">Save</BaseButton>
+      </div>
+    </template>
+  </div>
+</template>
+
+<style scoped>
+.tour-texts-page {
+  max-width: var(--page-narrow);
+  margin-inline: auto;
+}
+
+.intro {
+  margin: calc(-1 * var(--spacing-md)) 0 var(--spacing-lg);
+}
+
+.tour {
+  padding: 0;
+  margin-bottom: var(--spacing-sm);
+}
+
+summary {
+  display: flex;
+  align-items: baseline;
+  gap: var(--spacing-sm);
+  padding: var(--spacing-md) var(--spacing-lg);
+  cursor: pointer;
+}
+
+.tour-name {
+  font-weight: var(--font-weight-bold);
+}
+
+.tour-key {
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
+.tour-state {
+  margin-left: auto;
+  font-size: var(--font-size-sm);
+}
+
+.tour[open] summary {
+  border-bottom: 1px solid var(--color-border);
+}
+
+.tour-on {
+  padding: var(--spacing-md) var(--spacing-lg) 0;
+}
+
+.steps {
+  list-style: none;
+  margin: 0;
+  padding: var(--spacing-md) var(--spacing-lg) var(--spacing-lg);
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-lg);
+}
+
+.steps.off,
+.step.off .input {
+  opacity: 0.5;
+}
+
+.step {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xs);
+}
+
+.step-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+  font-weight: var(--font-weight-medium);
+  cursor: pointer;
+}
+
+.input {
+  width: 100%;
+  padding: var(--spacing-sm);
+  background: var(--color-bg);
+  color: var(--color-text);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  font: inherit;
+}
+
+textarea.input {
+  resize: vertical;
+}
+
+.reset {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--color-primary);
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+}
+
+/* Stays in sight while a long tour is open. */
+.save-bar {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--spacing-md);
+  margin-top: var(--spacing-lg);
+  padding: var(--spacing-md) 0;
+  background: var(--color-bg);
+  border-top: 1px solid var(--color-border);
+}
+</style>

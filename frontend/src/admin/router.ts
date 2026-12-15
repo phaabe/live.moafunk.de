@@ -402,6 +402,13 @@ const router = createRouter({
       meta: { requiresAuth: true, roles: ['admin', 'superadmin'] },
     },
     {
+      // Configuration › Help tours: the texts of the page help tours, on or off per tour and step.
+      path: '/admin/tours',
+      name: 'admin-tours',
+      component: () => import('./pages/TourTextsPage.vue'),
+      meta: { requiresAuth: true, roles: ['admin', 'superadmin'] },
+    },
+    {
       path: '/admin/instagram',
       name: 'admin-instagram',
       component: () => import('./pages/AdminInstagramPage.vue'),

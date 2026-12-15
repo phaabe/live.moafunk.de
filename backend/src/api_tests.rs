@@ -1761,6 +1761,50 @@ async fn service_switches_read_by_all_set_by_admins() {
     assert_eq!(get(Some(p.host)).await, (OK, off));
 }
 
+/// Tour texts: everyone signed in reads them, only admins change them, and
+/// over-long texts are refused.
+#[tokio::test]
+async fn tour_texts_read_by_all_set_by_admins() {
+    use handlers::settings::{get_tour_texts, set_tour_texts};
+    let (state, _temp) = state().await;
+    let p = people(&state).await;
+    let get = |user| {
+        let state = state.clone();
+        async move { reply(get_tour_texts(State(state.clone()), login(&state, user).await).await).await }
+    };
+    let put = |user, body: Value| {
+        let state = state.clone();
+        async move {
+            reply(set_tour_texts(State(state.clone()), login(&state, user).await, req(body)).await)
+                .await
+        }
+    };
+    let edits = json!({
+        "dashboard": { "steps": { "intro": { "text": "Start here." }, "[data-tour=\"chalkboard\"]": { "off": true } } },
+        "profile": { "off": true },
+    });
+
+    assert_eq!(get(None).await.0, NOBODY);
+    assert_eq!(get(Some(p.host)).await, (OK, json!({})));
+    assert_eq!(put(None, edits.clone()).await.0, NOBODY);
+    assert_eq!(put(Some(p.guest), edits.clone()).await.0, DENIED);
+    assert_eq!(put(Some(p.host), edits.clone()).await.0, DENIED);
+    assert_eq!(put(Some(p.admin), edits.clone()).await, (OK, edits.clone()));
+    assert_eq!(get(Some(p.host)).await, (OK, edits.clone()));
+
+    // False switches and empty step lists are not stored.
+    let noisy = json!({ "shows": { "off": false, "steps": { "intro": { "off": false, "title": "Hi" } } }, "users": {} });
+    let clean = json!({ "shows": { "steps": { "intro": { "title": "Hi" } } }, "users": {} });
+    assert_eq!(put(Some(p.superadmin), noisy).await, (OK, clean));
+
+    let long = json!({ "dashboard": { "steps": { "intro": { "text": "x".repeat(1001) } } } });
+    assert_eq!(put(Some(p.admin), long).await.0, StatusCode::BAD_REQUEST);
+    assert_eq!(
+        get(Some(p.host)).await.1["shows"]["steps"]["intro"]["title"],
+        "Hi"
+    );
+}
+
 /// Moafunkbot switches: admins only, and a PUT changes only the fields it has.
 #[tokio::test]
 async fn moafunkbot_switches_change_one_at_a_time() {

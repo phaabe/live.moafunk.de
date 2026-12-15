@@ -1506,6 +1506,16 @@ export interface ServiceSettings {
   instagram: boolean;
 }
 
+/** An admin's edit of one help tour step; missing fields keep the app's default. */
+export interface StepText {
+  title?: string;
+  text?: string;
+  off?: boolean;
+}
+
+/** Admin edits of the help tours, by tour key, then by step key (its target, or `intro`). */
+export type TourTexts = Record<string, { off?: boolean; steps?: Record<string, StepText> }>;
+
 export const settingsApi = {
   getNotifications: () => api.get<NotificationSettings>('/api/settings/notifications'),
 
@@ -1517,6 +1527,11 @@ export const settingsApi = {
 
   setServices: (services: ServiceSettings) =>
     api.put<ServiceSettings>('/api/settings/services', services),
+
+  getTours: () => api.get<TourTexts>('/api/settings/tours'),
+
+  /** Admins only; replaces all edits. */
+  setTours: (texts: TourTexts) => api.put<TourTexts>('/api/settings/tours', texts),
 };
 
 // Users API

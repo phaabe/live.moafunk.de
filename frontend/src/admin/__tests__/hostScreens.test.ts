@@ -264,6 +264,7 @@ describe('nav', () => {
         ['Shows', '/shows'],
         ['Users', '/users'],
         ['Config', '/config'],
+        ['Help tours', '/admin/tours'],
         ['Instagram', '/admin/instagram'],
       ];
       expect(links('.nav-links')).toEqual(expected);
