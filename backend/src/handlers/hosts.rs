@@ -1,7 +1,7 @@
 //! Add, remove and leave the co-hosts of a Show (series) and of one episode.
 //!
 //! - Only the Show's owner (or an admin) changes the Show's co-hosts. A
-//!   co-host may leave.
+//!   co-host may leave. The owner leaves by handing the Show to a co-host.
 //! - The owner, a Show co-host (or an admin) changes an episode's co-hosts.
 //!   An episode co-host may leave.
 //! - Only host accounts can be added: no guests, no admins.
@@ -21,7 +21,7 @@ use sqlx::SqlitePool;
 
 use super::api::{require_episode_access, require_show_creator, require_show_manager};
 use super::profile;
-use super::series::{load_series_by_slug, MAX_SHOW_HANDLES};
+use super::series::{load_series_by_slug, on_air_show_id, MAX_SHOW_HANDLES};
 use crate::hosts::{self, EpisodeAccess, Host};
 use crate::{announcements, models, AppError, AppState, Result};
 
@@ -255,6 +255,74 @@ pub async fn api_remove_series_host(
         return Err(AppError::NotFound("Not a co-host of this Show".to_string()));
     }
     follow_host_handles(&state.db, row.id, user_id, false).await?;
+    Ok(Json(series_hosts_with_photos(&state, row.id).await?))
+}
+
+/// PUT /api/series/:slug/owner — the owner or an admin hands the Show to one
+/// of its co-hosts. The old owner leaves the Show, and the new owner takes
+/// over every episode the old owner hosted. Refused while an episode of the
+/// Show is on air.
+pub async fn api_set_series_owner(
+    State(state): State<Arc<AppState>>,
+    Path(slug): Path<String>,
+    headers: HeaderMap,
+    Json(req): Json<AddHostRequest>,
+) -> Result<impl IntoResponse> {
+    let user = require_show_creator(&state, &headers).await?;
+    let row = load_series_by_slug(&state, &slug).await?;
+    if !user.role_enum().can_access_admin() && row.owner_user_id != user.id {
+        return Err(AppError::Forbidden(
+            "Only the Show's owner can hand it over".to_string(),
+        ));
+    }
+    if hosts::find_host_account(&state.db, req.user_id)
+        .await?
+        .filter(|u| !u.is_expired())
+        .is_none()
+    {
+        return Err(AppError::BadRequest(
+            "The new owner must be an active host account".to_string(),
+        ));
+    }
+    if let Some(on_air) = on_air_show_id(&state).await {
+        let template: Option<i64> =
+            sqlx::query_scalar("SELECT template_id FROM shows WHERE id = ?")
+                .bind(on_air)
+                .fetch_optional(&state.db)
+                .await?
+                .flatten();
+        if template == Some(row.id) {
+            return Err(AppError::Conflict(
+                "An episode of this Show is on air.".to_string(),
+            ));
+        }
+    }
+
+    let old = row.owner_user_id;
+    let mut tx = state.db.begin().await?;
+    let cohost = sqlx::query("DELETE FROM series_hosts WHERE series_id = ? AND user_id = ?")
+        .bind(row.id)
+        .bind(req.user_id)
+        .execute(&mut *tx)
+        .await?;
+    if cohost.rows_affected() == 0 {
+        return Err(AppError::BadRequest(
+            "The new owner must be a co-host of this Show".to_string(),
+        ));
+    }
+    sqlx::query("UPDATE show_templates SET owner_user_id = ? WHERE id = ?")
+        .bind(req.user_id)
+        .bind(row.id)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("UPDATE shows SET host_user_id = ? WHERE template_id = ? AND host_user_id = ?")
+        .bind(req.user_id)
+        .bind(row.id)
+        .bind(old)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    follow_host_handles(&state.db, row.id, old, false).await?;
     Ok(Json(series_hosts_with_photos(&state, row.id).await?))
 }
 

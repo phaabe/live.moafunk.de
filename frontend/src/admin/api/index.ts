@@ -1455,6 +1455,9 @@ export const hostsApi = {
   /** The owner removes a co-host, or a co-host leaves (their own id). */
   removeFromSeries: (slug: string, userId: number) =>
     api.delete<SeriesHost[]>(`${seriesPath(slug)}/hosts/${userId}`),
+  /** The owner or an admin hands the Show to a co-host; the old owner leaves it. */
+  setSeriesOwner: (slug: string, userId: number) =>
+    api.put<SeriesHost[]>(`${seriesPath(slug)}/owner`, { user_id: userId }),
   addToEpisode: (showId: number, userId: number) =>
     api.post<SeriesHost[]>(`/api/shows/${showId}/hosts`, { user_id: userId }),
   /** The owner or a Show co-host removes an episode co-host, or one leaves. */

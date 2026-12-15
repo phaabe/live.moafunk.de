@@ -1,8 +1,10 @@
 {
   "screen": "show-edit",
   "hash": "dfde246c",
-  "status": "ok",
+  "status": "drift",
   "leftOut": [],
   "missing": [],
-  "extra": []
+  "extra": [
+    "button: Remove lena"
+  ]
 }

@@ -49,9 +49,11 @@ const dirty = defineModel<boolean>('dirty', { default: false });
 
 const router = useRouter();
 const auth = useAuthStore();
-/** Only the owner changes the co-hosts (#1047). */
-const isOwner = computed(() =>
-  (props.show.hosts ?? []).some((h) => h.role === 'owner' && h.user_id === auth.user?.id)
+/** Only the owner or an admin changes the co-hosts (#1047) and deletes the Show. */
+const manages = computed(
+  () =>
+    auth.isAdmin ||
+    (props.show.hosts ?? []).some((h) => h.role === 'owner' && h.user_id === auth.user?.id)
 );
 
 const draft = ref<SeriesDraft>(draftOf(props.show));
@@ -152,7 +154,7 @@ async function deleteShow() {
           <HostsField
             :target="{ slug: show.slug }"
             :hosts="show.hosts ?? []"
-            :manage="isOwner"
+            :manage="manages"
             @changed="emit('hosts', $event)"
             @left="emit('left')"
           />
@@ -167,7 +169,7 @@ async function deleteShow() {
           Slot.
         </p>
         <BaseButton
-          v-if="isOwner"
+          v-if="manages"
           variant="danger"
           class="quiet-danger delete"
           :disabled="saving"
