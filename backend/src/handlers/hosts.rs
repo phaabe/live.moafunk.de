@@ -77,8 +77,8 @@ pub struct HostsQuery {
     pub admins: bool,
 }
 
-/// GET /api/hosts — every active host account by name: whom Add host offers.
-/// With `?admins=true` the admins join the list (the Dashboard's Hosts card).
+/// GET /api/hosts — every active host account by name. With `?admins=true`
+/// the admins join the list: whom Add host offers, and the Dashboard's Hosts card.
 /// `online` is set for each account whose app checked in lately.
 pub async fn api_list_hosts(
     State(state): State<Arc<AppState>>,
@@ -219,7 +219,9 @@ async fn host_to_add(state: &AppState, user_id: i64) -> Result<models::User> {
     hosts::find_host_account(&state.db, user_id)
         .await?
         .filter(|u| !u.is_expired())
-        .ok_or_else(|| AppError::BadRequest("Only host accounts can be added as hosts".to_string()))
+        .ok_or_else(|| {
+            AppError::BadRequest("Only host and admin accounts can be added as hosts".to_string())
+        })
 }
 
 /// POST /api/series/:slug/hosts — the owner adds a co-host to the Show.
@@ -312,7 +314,7 @@ pub async fn api_set_series_owner(
         .is_none()
     {
         return Err(AppError::BadRequest(
-            "The new owner must be an active host account".to_string(),
+            "The new owner must be an active host or admin account".to_string(),
         ));
     }
     if let Some(on_air) = on_air_show_id(&state).await {

@@ -92,7 +92,7 @@ beforeEach(() => {
           ? Response.json({ episodes: upcoming })
           : Response.json({ error: 'boom' }, { status: 500 });
       }
-      if (url === '/api/hosts') return Response.json(ACCOUNTS);
+      if (url === '/api/hosts?admins=true') return Response.json(ACCOUNTS);
       const hostsOf = url.match(/^\/api\/series\/([^/]+)\/hosts(?:\/(\d+))?$/);
       if (hostsOf) {
         const series = mySeries.find((s) => s.slug === hostsOf[1])!;

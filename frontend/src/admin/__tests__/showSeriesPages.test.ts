@@ -179,7 +179,7 @@ beforeEach(() => {
       if (url === '/api/series/brunchtime' && options?.method === 'DELETE') {
         return new Response(null, { status: 204 });
       }
-      if (url === '/api/hosts') return Response.json(ACCOUNTS);
+      if (url === '/api/hosts?admins=true') return Response.json(ACCOUNTS);
       if (url === '/api/series/brunchtime/hosts' && options?.method === 'POST') {
         hostPosts.push(JSON.parse(String(options.body)));
         return hostAddFails

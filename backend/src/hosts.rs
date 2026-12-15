@@ -306,9 +306,10 @@ pub async fn cohosts_an_episode_of(
     Ok(found.is_some())
 }
 
-/// The user a host may add as a co-host: a host account (no guests, no admins).
+/// The user a host may add as a co-host: a host or admin account (no guests,
+/// no superadmins).
 pub async fn find_host_account(db: &SqlitePool, user_id: i64) -> Result<Option<User>, sqlx::Error> {
-    sqlx::query_as("SELECT * FROM users WHERE id = ? AND role = 'host'")
+    sqlx::query_as("SELECT * FROM users WHERE id = ? AND role IN ('host', 'admin')")
         .bind(user_id)
         .fetch_optional(db)
         .await

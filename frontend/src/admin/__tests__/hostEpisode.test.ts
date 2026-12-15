@@ -377,7 +377,7 @@ beforeEach(() => {
       }
       if (url === '/api/shows/42/soundcloud/track') return new Response('', { status: 404 });
       if (url === '/api/stream/status' && streamStatus) return Response.json(streamStatus);
-      if (url === '/api/hosts') return Response.json(ACCOUNTS);
+      if (url === '/api/hosts?admins=true') return Response.json(ACCOUNTS);
       const hostOf = url.match(/^\/api\/shows\/42\/hosts(?:\/(\d+))?$/);
       if (hostOf) {
         let hosts: SeriesHost[] = current.hosts ?? [];
