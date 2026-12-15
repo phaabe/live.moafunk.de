@@ -110,6 +110,10 @@ export const authApi = {
 
   me: () => api.get<User>('/api/auth/me'),
 
+  /** Tell the backend this user's app is open (the Hosts card's online dot).
+   *  Plain fetch: a 401 here must not open the login page mid-show. */
+  checkIn: () => fetch('/api/auth/me', { credentials: 'include' }),
+
   // First-login password set: no current password required (session proves
   // identity); only valid while the account has must_change_password set.
   setInitialPassword: (newPassword: string) =>
@@ -1426,6 +1430,8 @@ export interface HostAccount {
   id: number;
   username: string;
   photo_srcset?: string | null;
+  /** Their app checked in within the last few minutes. */
+  online?: boolean;
 }
 
 /** An Instagram handle the station knows: on a host's profile or on a Show. */

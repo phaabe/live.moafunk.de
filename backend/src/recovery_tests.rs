@@ -50,6 +50,7 @@ async fn state() -> (
         telegram_edit_sessions: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
         chat_hub: Arc::new(chat_bridge::ChatHub::new()),
         peaks_jobs: Default::default(),
+        last_seen: Default::default(),
     });
     (state, temp, receiver, server)
 }

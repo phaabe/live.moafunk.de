@@ -53,6 +53,7 @@ pub(crate) async fn state_with(overrides: Value) -> (Arc<AppState>, tempfile::Te
         telegram_edit_sessions: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
         chat_hub: Arc::new(chat_bridge::ChatHub::new()),
         peaks_jobs: Default::default(),
+        last_seen: Default::default(),
     });
     (state, temp)
 }

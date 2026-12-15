@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, onUnmounted } from 'vue';
 import { useRoute } from 'vue-router';
+import { authApi } from './api';
 import { useAuthStore } from './stores/auth';
 import { NavBar } from '@shared/components';
 import FlashToast from './components/FlashToast.vue';
@@ -12,6 +13,13 @@ const route = useRoute();
 const authStore = useAuthStore();
 
 const showNav = computed(() => authStore.isAuthenticated && route.name !== 'login');
+
+// Once a minute, so the Dashboard's Hosts card shows this user online. A
+// missed check-in only greys the dot, so its errors are ignored.
+const checkIn = setInterval(() => {
+  if (authStore.isAuthenticated) authApi.checkIn().catch(() => undefined);
+}, 60_000);
+onUnmounted(() => clearInterval(checkIn));
 </script>
 
 <template>
