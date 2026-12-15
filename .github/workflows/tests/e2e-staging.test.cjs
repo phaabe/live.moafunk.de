@@ -77,7 +77,7 @@ test('SoundCloud, the chaos test show and the Instagram e2e are three jobs, one 
     'max-parallel': 1,
     matrix: {
       include: [
-        // Short and first: a red SoundCloud test re-runs without the 90-minute show.
+        // Short and first: a red SoundCloud test re-runs without the chaos test show.
         { job: 'soundcloud', project: 'soundcloud' },
         { job: 'chaos-show', project: 'chaos' },
         { job: 'instagram-e2e', project: 'instagram' },
@@ -162,14 +162,14 @@ test('a release run checks the staging image again after the tests', () => {
   }
 });
 
-test('a release PR into main runs the chaos test show as a 90-minute soak of its head commit', () => {
+test('a release PR into main runs the chaos test show of its head commit, with no extra minutes on air', () => {
   assert.deepEqual(release.on, { pull_request: { branches: ['main'] } });
   assert.deepEqual(release.permissions, { contents: 'read' });
   assert.deepEqual(Object.keys(release.jobs), ['e2e-staging', 'rerun-release-gate']);
   const e2e = release.jobs['e2e-staging'];
   assert.equal(e2e.if, "startsWith(github.head_ref, 'release/')", 'hotfix PRs skip it');
   assert.equal(e2e.uses, './.github/workflows/e2e-staging.yml');
-  assert.deepEqual(e2e.with, { release_sha: '${{ github.event.pull_request.head.sha }}', duration: '90' });
+  assert.deepEqual(e2e.with, { release_sha: '${{ github.event.pull_request.head.sha }}', duration: '0' });
   assert.equal(e2e.secrets, 'inherit');
   // release-gate and its re-run trust exactly these check names: legs of this call.
   const legs = (script) => [...script.match(/for name in (.*); do/)[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]);

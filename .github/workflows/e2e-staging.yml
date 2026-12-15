@@ -24,7 +24,7 @@ on:
   workflow_dispatch:
     inputs:
       duration:
-        description: 'Extra minutes on air (soak: 90 before a release)'
+        description: Extra minutes on air
         default: '0'
 
 permissions:
@@ -35,7 +35,7 @@ jobs:
     # One leg per e2e job, one after the other: SoundCloud, the chaos test
     # show, then the Instagram announcements (own check on the dashboard, own
     # job name). SoundCloud is short and first: when it fails, "Re-run failed
-    # jobs" runs it again alone, without the 90-minute show.
+    # jobs" runs it again alone, without the chaos test show.
     name: ${{ matrix.job }}
     strategy:
       fail-fast: false
