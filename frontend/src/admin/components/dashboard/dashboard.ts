@@ -74,6 +74,28 @@ export function startsIn(ms: number): string {
   return `Starts in ${mins} min`;
 }
 
+/** A span as the On air card's count tiles: whole days, hours, minutes and seconds. */
+export function clockParts(ms: number): {
+  days: number;
+  hours: number;
+  minutes: number;
+  seconds: number;
+} {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  return {
+    days: Math.floor(s / 86400),
+    hours: Math.floor((s % 86400) / 3600),
+    minutes: Math.floor((s % 3600) / 60),
+    seconds: s % 60,
+  };
+}
+
+/** "Today" on the episode's own day in Berlin, else "So 25.10.". */
+export function dayLabel(date: string, now: number): string {
+  const today = new Date(now).toLocaleDateString('sv-SE', { timeZone: 'Europe/Berlin' });
+  return date === today ? 'Today' : episodeDay(date);
+}
+
 /** "Live · Host: lena", "Live · Hosts: lena, jonas" */
 export function modeAndHosts(mode: string, hosts: string[]): string {
   if (!hosts.length) return mode;

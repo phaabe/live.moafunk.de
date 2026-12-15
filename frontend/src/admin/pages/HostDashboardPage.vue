@@ -12,7 +12,7 @@ import ChalkboardCard from '../components/dashboard/ChalkboardCard.vue';
 import EpisodesCard from '../components/dashboard/EpisodesCard.vue';
 import NextShowCard from '../components/dashboard/NextShowCard.vue';
 import OnAirCard from '../components/dashboard/OnAirCard.vue';
-import { airsAt, byEpisodes, hostsOf, isMine } from '../components/dashboard/dashboard';
+import { airWindow, airsAt, byEpisodes, hostsOf, isMine } from '../components/dashboard/dashboard';
 
 // Flow screen `dashboard` (host at /dashboard), redesign #1049: On air and My
 // next show on top, all hosts' episodes (Past first, then Upcoming) and the
@@ -49,7 +49,12 @@ const coverSrcsetOf = (e: UpcomingEpisode | null) =>
 const onAir = computed(
   () => (streamActive.value && upcoming.value.find((e) => airsAt(e, now.value))) || null
 );
-const notOnAir = computed(() => upcoming.value.filter((e) => e.id !== onAir.value?.id));
+/** Its end is past. The list loads once, so the page drops these itself. */
+const over = (e: UpcomingEpisode) => {
+  const window = airWindow(e);
+  return !!window && window.end !== null && window.end < now.value;
+};
+const notOnAir = computed(() => upcoming.value.filter((e) => e.id !== onAir.value?.id && !over(e)));
 const nextEpisode = computed(() => notOnAir.value[0] ?? null);
 const myNext = computed(
   () => notOnAir.value.find((e) => isMine(hostsOf(e), username.value)) ?? null
@@ -153,8 +158,11 @@ onUnmounted(() => {
             :active="streamActive"
             :episode="onAir"
             :next="nextEpisode"
-            :cover-url="coverOf(onAir)"
-            :cover-srcset="coverSrcsetOf(onAir)"
+            :cover-url="coverOf(streamActive ? onAir : nextEpisode)"
+            :cover-srcset="coverSrcsetOf(streamActive ? onAir : nextEpisode)"
+            :last="past[0] ?? null"
+            :last-cover-url="coverOf(past[0] ?? null)"
+            :last-cover-srcset="coverSrcsetOf(past[0] ?? null)"
             :username="username"
             :stream-user="streamUser"
             :now="now"

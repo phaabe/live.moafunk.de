@@ -6,7 +6,13 @@ import { useAuthStore } from '../stores/auth';
 import NavBar from '@shared/components/NavBar.vue';
 import HostDashboardPage from '../pages/HostDashboardPage.vue';
 import type { ChalkNote, PastEpisode, SeriesOverviewItem, UpcomingEpisode } from '../api';
-import { byEpisodes, progressOf, startsIn } from '../components/dashboard/dashboard';
+import {
+  byEpisodes,
+  clockParts,
+  dayLabel,
+  progressOf,
+  startsIn,
+} from '../components/dashboard/dashboard';
 import { expectFlow } from '../flow/expectFlow';
 
 // Host Dashboard, redesign #1049. The scene is the design's: Fr 23.10.2026,
@@ -438,55 +444,66 @@ describe('Dashboard episodes', () => {
 });
 
 describe('Dashboard on air', () => {
-  it('shows the show on air with its clock, progress and Listen live', async () => {
+  const air = () => card('.on-air-card');
+  /** The count tiles as "42 Min". */
+  const tiles = () => [...air().querySelectorAll('.air-tile')].map(text);
+  const dimTiles = () => [...air().querySelectorAll('.air-tile.dim')].map(text);
+  const tags = () => [...air().querySelectorAll('.air-tag')].map(text);
+
+  it('shows the show on air with its clock, listeners, progress and Listen live', async () => {
     streamActive = true;
     upcoming = [DUB_ON_AIR, ...UPCOMING];
     await mount();
-    const air = () => card('.on-air-card');
     await vi.waitFor(() => expect(air().textContent).toContain('Dub Kitchen'));
     expect(air().classList.contains('live')).toBe(true);
-    expect(text(air().querySelector('.head-line'))).toBe('mira · Pre-recorded');
-    expect(text(air().querySelector('.head-time'))).toBe('18:00–20:00');
-    expect(text(air().querySelector('.air-clock'))).toBe('00:42:10');
-    await vi.waitFor(() =>
-      expect(text(air().querySelector('.air-listeners'))).toBe('37 listening')
-    );
+    expect(text(air().querySelector('.air-state'))).toBe('Live now');
+    expect(tags()).toEqual(['On air now']);
+    // The mode is an icon; its word is for screen readers.
+    expect(text(air().querySelector('.air-name'))).toBe('Dub Kitchen · Pre-recorded');
+    expect(air().querySelector('.air-name svg')).not.toBeNull();
+    expect(text(air().querySelector('.air-hosts'))).toBe('mira');
+    await vi.waitFor(() => expect(tiles()).toEqual(['00Hours', '42Min', '10Sec', '37Listening']));
+    expect([...air().querySelectorAll('.air-progress-row > span')].map(text)).toEqual([
+      '18:00',
+      '20:00',
+    ]);
     expect(air().querySelector('[role="progressbar"]')?.getAttribute('aria-valuenow')).toBe('35');
+    expect(air().querySelector('.air-when')).toBeNull();
     const listen = air().querySelector('a');
     expect(text(listen)).toBe('Listen live');
     expect(listen?.getAttribute('href')).toBe('https://live.moafunk.de');
     expect(air().textContent).not.toContain('Back to On Air');
   });
 
-  it('leaves the listener count out while Icecast cannot be read', async () => {
+  it('leaves the listener tile out while Icecast cannot be read', async () => {
     streamActive = true;
     listening = null;
     upcoming = [DUB_ON_AIR, ...UPCOMING];
     await mount();
-    const air = () => card('.on-air-card');
     await vi.waitFor(() => expect(air().textContent).toContain('Dub Kitchen'));
     await vi.waitFor(() =>
       expect(vi.mocked(fetch).mock.calls.some(([url]) => url === '/api/stream/metrics')).toBe(true)
     );
-    expect(air().querySelector('.air-listeners')).toBeNull();
-    expect(air().textContent).not.toContain('listening');
+    expect(tiles()).toEqual(['00Hours', '42Min', '10Sec']);
+    expect(air().textContent).not.toContain('Listening');
   });
 
   it('does not read the listener count while nothing is on air', async () => {
     await mount();
     await vi.waitFor(() =>
-      expect(card('.on-air-card').textContent).toContain('Nothing on air right now.')
+      expect(text(air().querySelector('.air-state'))).toBe('Nothing live right now')
     );
+    expect(air().classList.contains('live')).toBe(false);
     expect(vi.mocked(fetch).mock.calls.some(([url]) => url === '/api/stream/metrics')).toBe(false);
   });
 
-  it('offers Back to On Air when the show on air is the host’s own', async () => {
+  it('offers Back to On Air and Yours when the show on air is the host’s own', async () => {
     streamActive = true;
     const own = { ...DUB_ON_AIR, show_name: 'Brunchtime', host_username: 'lena', id: 40 };
     upcoming = [own, ...UPCOMING];
     const router = await mount();
-    const air = () => card('.on-air-card');
     await vi.waitFor(() => expect(air().textContent).toContain('Back to On Air'));
+    expect(tags()).toEqual(['On air now', 'Yours']);
     expect(air().textContent).not.toContain('Listen live');
     (air().querySelector('a') as HTMLAnchorElement).click();
     await vi.waitFor(() =>
@@ -500,9 +517,9 @@ describe('Dashboard on air', () => {
     // lena co-hosts mira's Dub Kitchen; mira went live with it.
     upcoming = [{ ...DUB_ON_AIR, hosts: ['mira', 'lena'] }, ...UPCOMING];
     await mount();
-    const air = () => card('.on-air-card');
     await vi.waitFor(() => expect(air().textContent).toContain('Dub Kitchen'));
-    expect(text(air().querySelector('.head-line'))).toBe('mira · lena · Pre-recorded');
+    expect(text(air().querySelector('.air-hosts'))).toBe('mira · lena');
+    expect(tags()).toEqual(['On air now', 'Yours']);
     expect(text(air().querySelector('a'))).toBe('Listen live');
     expect(air().textContent).not.toContain('Back to On Air');
 
@@ -511,27 +528,87 @@ describe('Dashboard on air', () => {
     app?.unmount();
     root.innerHTML = '';
     await mount();
-    await vi.waitFor(() => expect(card('.on-air-card').textContent).toContain('Back to On Air'));
+    await vi.waitFor(() => expect(air().textContent).toContain('Back to On Air'));
   });
 
-  it('says so when nothing is on air, and names the next show', async () => {
+  it('counts down to the next show of any host, with its cover', async () => {
+    await mount();
+    await vi.waitFor(() => expect(air().textContent).toContain('Brunchtime'));
+    expect(tags()).toEqual(['Up next', 'Yours']);
+    expect(text(air().querySelector('.air-name'))).toBe('Brunchtime · Live');
+    expect(text(air().querySelector('.air-hosts'))).toBe('lena');
+    expect(text(air().querySelector('.air-when'))).toBe('So 25.10. · 12:00–14:00');
+    // Fr 23.10. 18:42:10 to So 25.10. 12:00; the clocks go back an hour that night.
+    expect(tiles()).toEqual(['01Days', '18Hours', '17Min', '50Sec']);
+    expect(dimTiles()).toEqual([]);
+    await vi.waitFor(() =>
+      expect(air().querySelector('.air-cover img')?.getAttribute('src')).toBe(
+        '/covers/brunchtime.jpg'
+      )
+    );
+    expect(air().querySelector('a')).toBeNull();
+    expect(air().querySelector('[role="progressbar"]')).toBeNull();
+  });
+
+  it('grays the leading zero tiles and says Today on the show’s own day', async () => {
+    const soon = { ...UPCOMING[1], date: '2026-10-23', start_time: '19:00', end_time: '21:00' };
+    upcoming = [soon, ...UPCOMING];
+    await mount();
+    await vi.waitFor(() => expect(air().textContent).toContain('Night Shift'));
+    expect(tags()).toEqual(['Up next']);
+    expect(text(air().querySelector('.air-when'))).toBe('Today · 19:00–21:00');
+    expect(tiles()).toEqual(['00Days', '00Hours', '17Min', '50Sec']);
+    expect(dimTiles()).toEqual(['00Days', '00Hours']);
+  });
+
+  it('says Late when the next show should have started and nobody is live', async () => {
     upcoming = [DUB_ON_AIR, ...UPCOMING];
     await mount();
-    const air = () => card('.on-air-card');
-    await vi.waitFor(() => expect(air().textContent).toContain('Nothing on air right now.'));
+    // The stream is off, so the episode at this time is not on air: it is late.
+    await vi.waitFor(() => expect(tags()).toEqual(['Late']));
     expect(air().classList.contains('live')).toBe(false);
-    // The stream is off, so the episode at this time is not on air: it is next.
-    expect(text(air().querySelector('.air-next'))).toBe(
-      'Next: Dub Kitchen · Fr 23.10. · 18:00–20:00 · mira'
+    expect(text(air().querySelector('.air-name'))).toBe('Dub Kitchen · Pre-recorded');
+    expect(text(air().querySelector('.air-when'))).toBe('Today · 18:00–20:00');
+    expect(text(air().querySelector('.air-late'))).toBe('Should be on air. Late by');
+    expect(tiles()).toEqual(['00Days', '00Hours', '42Min', '10Sec']);
+    expect(air().querySelector('[role="timer"]')?.getAttribute('aria-label')).toBe(
+      'Time since the show should have started'
     );
+    expect(air().querySelector('a')).toBeNull();
+  });
+
+  it('skips an episode whose time is over', async () => {
+    const over = { ...DUB_ON_AIR, id: 30, start_time: '14:00', end_time: '16:00' };
+    upcoming = [over, ...UPCOMING];
+    await mount();
+    await vi.waitFor(() => expect(air().textContent).toContain('Brunchtime'));
+    expect(tags()).toEqual(['Up next', 'Yours']);
+  });
+
+  it('shows the last show when nothing is booked', async () => {
+    upcoming = [];
+    await mount();
+    await vi.waitFor(() => expect(air().textContent).toContain('No show booked yet'));
+    expect(tags()).toEqual(['Nothing booked']);
+    expect(air().textContent).toContain('The next booked show appears here with a countdown.');
+    expect(text(air().querySelector('.air-last-label'))).toBe('Last on air');
+    expect(text(air().querySelector('.air-last-name'))).toBe('Night Shift');
+    expect(text(air().querySelector('.air-last-line'))).toBe('Di 20.10. · 20:00–22:00 · jonas');
+    await vi.waitFor(() =>
+      expect(air().querySelector('.air-last img')?.getAttribute('src')).toBe('/covers/night.jpg')
+    );
+    expect(tiles()).toEqual([]);
     expect(air().querySelector('a')).toBeNull();
   });
 
   it('offers Listen live while the stream is live outside any episode', async () => {
     streamActive = true;
     await mount();
-    const air = () => card('.on-air-card');
-    await vi.waitFor(() => expect(air().textContent).toContain('Live now'));
+    await vi.waitFor(() => expect(air().textContent).toContain('Live on moafunk'));
+    expect(text(air().querySelector('.air-state'))).toBe('Live now');
+    expect(tags()).toEqual(['On air now']);
+    expect(text(air().querySelector('.air-hosts'))).toBe('Not in the schedule');
+    await vi.waitFor(() => expect(tiles()).toEqual(['37Listening']));
     expect(text(air().querySelector('a'))).toBe('Listen live');
   });
 });
@@ -769,6 +846,24 @@ describe('Dashboard helpers', () => {
       elapsed: '01:30:00',
       percent: null,
     });
+  });
+
+  it('splits a span into the count tiles', () => {
+    const s = 1000;
+    expect(clockParts(((24 + 17) * 3600 + 17 * 60 + 50) * s)).toEqual({
+      days: 1,
+      hours: 17,
+      minutes: 17,
+      seconds: 50,
+    });
+    expect(clockParts(-5 * s)).toEqual({ days: 0, hours: 0, minutes: 0, seconds: 0 });
+  });
+
+  it('says Today on the episode’s day in Berlin', () => {
+    // 23:30 on Fr 23.10. in UTC is already Sa 24.10. in Berlin.
+    const at = new Date('2026-10-23T22:30:00Z').getTime();
+    expect(dayLabel('2026-10-24', at)).toBe('Today');
+    expect(dayLabel('2026-10-23', at)).toBe('Fr 23.10.');
   });
 
   it('orders Shows by finished episodes, then by name', () => {
