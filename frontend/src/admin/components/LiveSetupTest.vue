@@ -432,11 +432,15 @@ onUnmounted(() => {
           :media-stream="sentStream"
           label="Input level"
         />
-        <div v-if="readOnly" data-tour="studio-input" class="ls-field">
+        <div v-if="readOnly" data-tour="studio-input" class="ls-field ls-input">
           <span class="ls-label">Audio input</span>
           <p class="ls-select ls-value">{{ log?.input ?? 'Not chosen yet' }}</p>
         </div>
-        <label v-else data-tour="studio-input" :class="['ls-field', { 'ls-start': needsInput }]">
+        <label
+          v-else
+          data-tour="studio-input"
+          :class="['ls-field', 'ls-input', { 'ls-start': needsInput }]"
+        >
           <span class="ls-label">Audio input</span>
           <select v-model="selectedDevice" class="ls-select" @change="handleInputSelect">
             <option value="">Select audio input</option>
@@ -450,11 +454,10 @@ onUnmounted(() => {
             <option value="screen">Screen audio</option>
           </select>
         </label>
-        <p v-if="needsInput" class="ls-start-hint">Start here: pick your audio input.</p>
         <!-- The same fader as on air, so a host can run the mixer at its normal level. -->
         <GainFader
           v-if="!readOnly && !inputOnly"
-          class="ls-field"
+          class="ls-field ls-gain"
           :model-value="audioCapture.inputVolume.value"
           @update:model-value="audioCapture.setInputVolume"
         />
@@ -926,11 +929,12 @@ onUnmounted(() => {
   color: var(--color-text-muted);
 }
 
+/* Yellow as an outline, not a fill; dim yellow while it is off. */
 .ls-btn-primary {
   align-self: flex-start;
-  background: var(--color-primary);
-  color: var(--color-primary-text);
-  border: none;
+  background: none;
+  color: var(--color-primary);
+  border: 1.5px solid var(--color-primary);
   padding: var(--spacing-sm) var(--spacing-lg);
   border-radius: var(--radius-md);
   font-family: var(--font-ui);
@@ -940,7 +944,8 @@ onUnmounted(() => {
 }
 
 .ls-btn-primary:disabled {
-  opacity: 0.5;
+  border-color: #8f8536;
+  color: #8f8536;
   cursor: not-allowed;
 }
 
@@ -987,16 +992,10 @@ onUnmounted(() => {
   font-size: var(--font-size-sm);
 }
 
-/* No audio input yet: start here. */
+/* No audio input yet: start here. A thin yellow frame, no glow. */
 .ls-start .ls-select {
+  border-width: 1.5px;
   border-color: var(--color-primary);
-  box-shadow: 0 0 0 2px var(--color-primary);
-}
-
-.ls-start-hint {
-  margin: 0;
-  color: var(--color-primary);
-  font-size: var(--font-size-sm);
 }
 
 .ls-error {
@@ -1055,6 +1054,15 @@ onUnmounted(() => {
   gap: 14px;
 }
 
+/* More room above the input, and between the input and the gain. */
+.studio-chain:not(.input-only) .ls-input {
+  margin-top: 14px;
+}
+
+.ls-gain {
+  margin-top: 28px;
+}
+
 .studio-chain .ls-label {
   font-weight: 700;
   font-size: 11px;
@@ -1106,7 +1114,8 @@ onUnmounted(() => {
   align-self: auto;
 }
 
-.sc-buttons button:disabled {
+/* Start test is dim yellow when off, not faded too. */
+.sc-buttons button:disabled:not(.ls-btn-primary) {
   opacity: 0.5;
   cursor: not-allowed;
 }
