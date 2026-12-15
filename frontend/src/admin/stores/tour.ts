@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia';
 import { computed, ref } from 'vue';
-import { settingsApi, type TourTexts } from '../api';
+import { settingsApi, type TourTexts, type WelcomeText } from '../api';
 import { welcomeStep, type Tour, type TourStep } from '../tour/tours';
 
 const SEEN_KEY = 'tour_seen';
@@ -38,10 +38,12 @@ export const useTourStore = defineStore('tour', () => {
   const variant = ref<string | null>(null);
   /** Tour keys (route names) whose tour was opened once; the "?" loses its dot. */
   const seen = ref<string[]>(readList(SEEN_KEY));
-  /** User ids that got the welcome box. */
+  /** User ids that got the welcome box; `<id>:<version>` once an admin raised the version. */
   const welcomed = ref<string[]>(readList(WELCOME_KEY));
   /** Admin edits of the tour texts (Configuration › Help tours). */
   const texts = ref<TourTexts>({});
+  /** Admin edit of the start message (same page). */
+  const welcomeText = ref<WelcomeText>({});
   /** The edits were asked for once (or failed: then the defaults show). */
   const textsReady = ref(false);
   /** The tour that "Show me around" in the welcome box starts. */
@@ -64,27 +66,31 @@ export const useTourStore = defineStore('tour', () => {
 
   /**
    * A host's first visit: a welcome box, then the page tour if they want it.
+   * When an admin raises the start message's version, it shows once more.
    * shortcut: "first" is per browser (localStorage); a flag on the user would make it per account.
    */
   function welcome(userId: number, name: string, routeName: string, tour: Tour) {
-    const id = String(userId);
+    const version = welcomeText.value.version ?? 0;
+    // Version 0 keeps the bare id, so users who saw the box before this stay done.
+    const id = version ? `${userId}:${version}` : String(userId);
     if (welcomed.value.includes(id) || step.value) return;
     welcomed.value = [...welcomed.value, id];
     saveList(WELCOME_KEY, welcomed.value);
     afterWelcome = { routeName, tour };
     page.value = tour.page;
-    steps.value = [welcomeStep(name)];
+    steps.value = [welcomeStep(name, welcomeText.value)];
     index.value = 0;
   }
 
+  /** A failed load keeps the default texts. */
   async function loadTexts() {
-    try {
-      texts.value = await settingsApi.getTours();
-    } catch {
-      // The default texts show.
-    } finally {
-      textsReady.value = true;
-    }
+    const [tours, start] = await Promise.allSettled([
+      settingsApi.getTours(),
+      settingsApi.getWelcome(),
+    ]);
+    if (tours.status === 'fulfilled') texts.value = tours.value;
+    if (start.status === 'fulfilled') welcomeText.value = start.value;
+    textsReady.value = true;
   }
 
   function stop() {
@@ -115,6 +121,7 @@ export const useTourStore = defineStore('tour', () => {
     variant,
     seen,
     texts,
+    welcomeText,
     textsReady,
     loadTexts,
     start,

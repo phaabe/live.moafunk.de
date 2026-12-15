@@ -955,6 +955,10 @@ async fn main() -> anyhow::Result<()> {
         .route(
             "/api/settings/tours",
             get(handlers::settings::get_tour_texts).put(handlers::settings::set_tour_texts),
+        )
+        .route(
+            "/api/settings/welcome",
+            get(handlers::settings::get_welcome_text).put(handlers::settings::set_welcome_text),
         ) // Download routes (needed by SPA)
         .route(
             "/artists/:id/download",

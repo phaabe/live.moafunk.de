@@ -1,4 +1,4 @@
-import type { TourTexts } from '../api';
+import type { TourTexts, WelcomeText } from '../api';
 import { TAB } from '../components/episode/phase';
 
 /**
@@ -17,6 +17,8 @@ export interface TourStep {
   side: Side;
   /** The welcome box of a host's first visit: "Not now" or "Show me around". */
   welcome?: boolean;
+  /** In the round badge; "?" when not set. */
+  emoji?: string;
 }
 
 export interface Tour {
@@ -34,13 +36,24 @@ const intro = (text: string): TourStep => ({
   side: 'bottom',
 });
 
-/** The box a host sees on their first visit to the Dashboard. */
-export const welcomeStep = (name: string): TourStep => ({
-  title: `Hi ${name}!`,
+/** The start message: the box a host sees on their first visit to the Dashboard. */
+export const WELCOME = {
+  emoji: '👋',
+  title: 'Hi {name}!',
   text: 'Welcome to Moafunk. Here you book your show dates, do the soundcheck, go live and share your episodes. Want a short look around?',
-  side: 'bottom',
-  welcome: true,
-});
+};
+
+/** The start message with an admin's edits; `{name}` is the user's name. */
+export function welcomeStep(name: string, edit: WelcomeText = {}): TourStep {
+  const fill = (v: string) => v.replace(/\{name\}/g, name);
+  return {
+    emoji: edit.emoji || WELCOME.emoji,
+    title: fill(edit.title || WELCOME.title),
+    text: fill(edit.text || WELCOME.text),
+    side: 'bottom',
+    welcome: true,
+  };
+}
 
 /** Every tour ends on the "?" itself. */
 const HELP: TourStep = {

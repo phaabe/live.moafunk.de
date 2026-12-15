@@ -73,6 +73,8 @@ function dashboardEpisodes(sign) {
 const botSwitches = { enabled: true, live_chat: true, onair_message: true };
 /** Admin edits of the help tours (PUT /api/settings/tours replaces them). */
 let tourTexts = {};
+/** Admin edit of the start message (PUT /api/settings/welcome replaces it). */
+let welcomeText = {};
 /** What the host's browser saved for the episode. */
 let studioLog = {};
 
@@ -228,6 +230,7 @@ const routes = {
   'GET /api/settings/notifications': () => botSwitches,
   'GET /api/settings/services': () => ({ soundcloud: true, instagram: true }),
   'GET /api/settings/tours': () => tourTexts,
+  'GET /api/settings/welcome': () => welcomeText,
   'GET /api/my-show': () =>
     user.id === HOST_ID ? { assigned: true, shows: [show()] } : { assigned: false, shows: [] },
   'GET /api/shows/1/announcements/status': () => announcements.filter((a) => a.state !== 'draft'),
@@ -636,6 +639,13 @@ const server = createServer((req, res) => {
   if (req.method === 'PUT' && path === '/api/settings/tours') {
     readJson(req, (body) => {
       tourTexts = body;
+      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(body));
+    });
+    return;
+  }
+  if (req.method === 'PUT' && path === '/api/settings/welcome') {
+    readJson(req, (body) => {
+      welcomeText = body;
       res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(body));
     });
     return;

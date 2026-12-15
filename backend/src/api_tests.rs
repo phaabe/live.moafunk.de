@@ -1805,6 +1805,51 @@ async fn tour_texts_read_by_all_set_by_admins() {
     );
 }
 
+/// Start message: everyone signed in reads it, only admins change it, and
+/// over-long fields are refused.
+#[tokio::test]
+async fn welcome_text_read_by_all_set_by_admins() {
+    use handlers::settings::{get_welcome_text, set_welcome_text};
+    let (state, _temp) = state().await;
+    let p = people(&state).await;
+    let get = |user| {
+        let state = state.clone();
+        async move {
+            reply(get_welcome_text(State(state.clone()), login(&state, user).await).await).await
+        }
+    };
+    let put = |user, body: Value| {
+        let state = state.clone();
+        async move {
+            reply(
+                set_welcome_text(State(state.clone()), login(&state, user).await, req(body)).await,
+            )
+            .await
+        }
+    };
+    let edit =
+        json!({ "emoji": "📣", "title": "News, {name}!", "text": "New studio.", "version": 2 });
+
+    assert_eq!(get(None).await.0, NOBODY);
+    assert_eq!(get(Some(p.host)).await, (OK, json!({})));
+    assert_eq!(put(None, edit.clone()).await.0, NOBODY);
+    assert_eq!(put(Some(p.guest), edit.clone()).await.0, DENIED);
+    assert_eq!(put(Some(p.host), edit.clone()).await.0, DENIED);
+    assert_eq!(put(Some(p.admin), edit.clone()).await, (OK, edit.clone()));
+    assert_eq!(get(Some(p.host)).await, (OK, edit.clone()));
+
+    let long = json!({ "emoji": "x".repeat(17) });
+    assert_eq!(put(Some(p.admin), long).await.0, StatusCode::BAD_REQUEST);
+    assert_eq!(get(Some(p.host)).await, (OK, edit));
+
+    // Version 0 is not stored.
+    let plain = json!({ "text": "Hi.", "version": 0 });
+    assert_eq!(
+        put(Some(p.superadmin), plain).await,
+        (OK, json!({ "text": "Hi." }))
+    );
+}
+
 /// Moafunkbot switches: admins only, and a PUT changes only the fields it has.
 #[tokio::test]
 async fn moafunkbot_switches_change_one_at_a_time() {

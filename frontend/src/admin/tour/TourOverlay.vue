@@ -208,7 +208,7 @@ onBeforeUnmount(() => {
     >
       <span v-if="spot" class="notch" :style="notchStyle" aria-hidden="true"></span>
       <div class="head">
-        <span class="badge" aria-hidden="true">{{ tour.step.welcome ? '👋' : '?' }}</span>
+        <span class="badge" aria-hidden="true">{{ tour.step.emoji ?? '?' }}</span>
         <div class="who">
           <b>{{ tour.step.welcome ? 'Welcome' : 'Help' }}</b>
           <span v-if="!tour.step.welcome"

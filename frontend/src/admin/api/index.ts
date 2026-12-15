@@ -1513,6 +1513,15 @@ export interface StepText {
 /** Admin edits of the help tours, by tour key, then by step key (its target, or `intro`). */
 export type TourTexts = Record<string, { off?: boolean; steps?: Record<string, StepText> }>;
 
+/** An admin's edit of the start message; missing fields keep the app's default. */
+export interface WelcomeText {
+  emoji?: string;
+  title?: string;
+  text?: string;
+  /** Raised by an admin: users who saw the message get it again on their next login. */
+  version?: number;
+}
+
 export const settingsApi = {
   getNotifications: () => api.get<NotificationSettings>('/api/settings/notifications'),
 
@@ -1529,6 +1538,11 @@ export const settingsApi = {
 
   /** Admins only; replaces all edits. */
   setTours: (texts: TourTexts) => api.put<TourTexts>('/api/settings/tours', texts),
+
+  getWelcome: () => api.get<WelcomeText>('/api/settings/welcome'),
+
+  /** Admins only; replaces the edit. */
+  setWelcome: (welcome: WelcomeText) => api.put<WelcomeText>('/api/settings/welcome', welcome),
 };
 
 // Users API

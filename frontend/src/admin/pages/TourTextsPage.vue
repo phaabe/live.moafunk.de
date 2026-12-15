@@ -1,16 +1,18 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
 import { BaseButton } from '@shared/components';
-import { settingsApi, type StepText, type TourTexts } from '../api';
+import { settingsApi, type StepText, type TourTexts, type WelcomeText } from '../api';
 import { useFlash } from '../composables/useFlash';
 import { useTourStore } from '../stores/tour';
-import { stepKey, TOURS, type TourStep } from '../tour/tours';
+import { stepKey, TOURS, WELCOME, type TourStep } from '../tour/tours';
 
 /**
- * Configuration › Help tours (admins): the text of every help tour step, and which
- * tours and steps are shown. Only changes are stored; the rest follows the
- * default texts in tours.ts.
+ * Configuration › Help tours (admins): the start message, the text of every help
+ * tour step, and which tours and steps are shown. Only changes are stored; the
+ * rest follows the default texts in tours.ts.
  */
+type WelcomeField = keyof typeof WELCOME;
+const WELCOME_FIELDS = Object.keys(WELCOME) as WelcomeField[];
 interface StepRow {
   key: string;
   def: TourStep;
@@ -34,6 +36,8 @@ const loading = ref(true);
 const loadFailed = ref(false);
 const saving = ref(false);
 const saved = ref('');
+const welcome = ref({ ...WELCOME, version: 0, again: false });
+const savedWelcome = ref('');
 
 function build(texts: TourTexts): TourRow[] {
   return Object.entries(TOURS).map(([key, tour]) => ({
@@ -75,7 +79,24 @@ function edits(): TourTexts {
   return out;
 }
 
-const dirty = computed(() => !loading.value && JSON.stringify(edits()) !== saved.value);
+/** The start message's differences from the default; `again` raises the version. */
+function welcomeEdit(): WelcomeText {
+  const out: WelcomeText = {};
+  for (const k of WELCOME_FIELDS) {
+    const v = welcome.value[k].trim();
+    if (v && v !== WELCOME[k]) out[k] = v;
+  }
+  const version = welcome.value.version + (welcome.value.again ? 1 : 0);
+  if (version) out.version = version;
+  return out;
+}
+
+const toursDirty = computed(() => !loading.value && JSON.stringify(edits()) !== saved.value);
+const welcomeDirty = computed(
+  () => !loading.value && JSON.stringify(welcomeEdit()) !== savedWelcome.value
+);
+const dirty = computed(() => toursDirty.value || welcomeDirty.value);
+const welcomeEdited = computed(() => WELCOME_FIELDS.some((k) => welcome.value[k] !== WELCOME[k]));
 
 const edited = (s: StepRow) => s.title !== s.def.title || s.text !== s.def.text;
 const activeCount = (tour: TourRow) => tour.steps.filter((s) => s.on).length;
@@ -86,14 +107,31 @@ function reset(s: StepRow) {
   s.text = s.def.text;
 }
 
+function resetWelcome() {
+  Object.assign(welcome.value, WELCOME);
+}
+
 function show(texts: TourTexts) {
   rows.value = build(texts);
   saved.value = JSON.stringify(edits());
 }
 
+function showWelcome(w: WelcomeText) {
+  welcome.value = {
+    emoji: w.emoji || WELCOME.emoji,
+    title: w.title || WELCOME.title,
+    text: w.text || WELCOME.text,
+    version: w.version ?? 0,
+    again: false,
+  };
+  savedWelcome.value = JSON.stringify(welcomeEdit());
+}
+
 async function load() {
   try {
-    show(await settingsApi.getTours());
+    const [texts, w] = await Promise.all([settingsApi.getTours(), settingsApi.getWelcome()]);
+    show(texts);
+    showWelcome(w);
   } catch (e) {
     loadFailed.value = true;
     flash.error(`Help tours not loaded: ${(e as Error).message}`);
@@ -105,10 +143,22 @@ async function load() {
 async function save() {
   saving.value = true;
   try {
-    const texts = await settingsApi.setTours(edits());
-    show(texts);
-    // The "?" on the other pages uses them at once.
-    tourStore.texts = texts;
+    // The "?" and the start message on the other pages use the edits at once.
+    if (toursDirty.value) {
+      const texts = await settingsApi.setTours(edits());
+      show(texts);
+      tourStore.texts = texts;
+    }
+    if (welcomeDirty.value) {
+      const again = welcome.value.again;
+      const w = await settingsApi.setWelcome(welcomeEdit());
+      showWelcome(w);
+      tourStore.welcomeText = w;
+      if (again) {
+        flash.success('Saved. Users see the start message again on their next login.');
+        return;
+      }
+    }
     flash.success('Help tours saved');
   } catch (e) {
     flash.error(`Not saved: ${(e as Error).message}`);
@@ -132,6 +182,47 @@ onMounted(load);
 
     <p v-if="loading" class="text-muted">Loading…</p>
     <template v-else-if="!loadFailed">
+      <section class="card welcome" aria-labelledby="welcome-heading">
+        <div class="step-head">
+          <h2 id="welcome-heading" class="welcome-heading">Start message</h2>
+          <button v-if="welcomeEdited" type="button" class="reset" @click="resetWelcome">
+            Reset to default
+          </button>
+        </div>
+        <p class="text-muted hint">
+          The box a user gets on their first visit to the Dashboard. Not shown while the Dashboard
+          tour is off. <code>{name}</code> is the user's name.
+        </p>
+        <div class="welcome-row">
+          <input
+            v-model="welcome.emoji"
+            class="input emoji"
+            maxlength="16"
+            :placeholder="WELCOME.emoji"
+            aria-label="Start message emoji"
+          />
+          <input
+            v-model="welcome.title"
+            class="input"
+            maxlength="200"
+            :placeholder="WELCOME.title"
+            aria-label="Start message title"
+          />
+        </div>
+        <textarea
+          v-model="welcome.text"
+          class="input"
+          rows="3"
+          maxlength="1000"
+          :placeholder="WELCOME.text"
+          aria-label="Start message text"
+        ></textarea>
+        <label class="check">
+          <input v-model="welcome.again" type="checkbox" />
+          Show again on next login, also to users who saw it before
+        </label>
+      </section>
+
       <details v-for="tour in rows" :key="tour.key" class="card tour">
         <summary>
           <span class="tour-name">{{ tour.page }}</span>
@@ -286,6 +377,39 @@ textarea.input {
   color: var(--color-primary);
   font-size: var(--font-size-sm);
   cursor: pointer;
+}
+
+/* Same field look as a step, in its own card above the tours. */
+.welcome {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xs);
+  margin-bottom: var(--spacing-lg);
+}
+
+.welcome-heading {
+  margin: 0;
+  font-size: var(--font-size-lg);
+}
+
+.hint {
+  margin: 0 0 var(--spacing-xs);
+  font-size: var(--font-size-sm);
+}
+
+.welcome-row {
+  display: flex;
+  gap: var(--spacing-xs);
+}
+
+.input.emoji {
+  flex: none;
+  width: 4.5rem;
+  text-align: center;
+}
+
+.welcome .check {
+  margin-top: var(--spacing-xs);
 }
 
 /* Stays in sight while a long tour is open. */
