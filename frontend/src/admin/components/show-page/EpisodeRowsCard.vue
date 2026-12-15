@@ -9,7 +9,8 @@ import PostIcons from './PostIcons.vue';
 import { episodeTime, soundcloudLabel } from './showPage';
 
 // Upcoming or Past episodes of the show detail page, as M46 rows: date,
-// time, Live / Pre-recorded and the status (past rows add SoundCloud).
+// time, the episode title with its mode icon in front (Book Slot's icons)
+// and the status (past rows add SoundCloud).
 // Every row opens its episode, also a finished one; rows of a Show the
 // viewer does not manage open it read-only.
 
@@ -30,6 +31,7 @@ const rows = computed(() =>
     id: e.id,
     date: e.date,
     time: episodeTime(e),
+    title: e.title,
     mode: e.mode_label,
     live: e.mode === 'live',
     status: e.status,
@@ -64,7 +66,7 @@ const rows = computed(() =>
       <slot name="switch" />
     </div>
     <p v-if="!rows.length" class="empty">{{ empty }}</p>
-    <!-- Row text stays "So 25.10. · 12:00–14:00 · Live | Upcoming". -->
+    <!-- Row text stays "So 25.10. · 12:00–14:00 · Live · Brunchtime | Upcoming". -->
     <ul v-else :class="['episodes', 'board-rows', `${kind}-episodes`]">
       <li v-for="row in rows" :key="row.id">
         <RouterLink :to="`/shows/${row.id}`" class="board-row">
@@ -77,7 +79,9 @@ const rows = computed(() =>
               </template>
               <span class="sep"> · </span>
               <span class="row-title row-mode"
-                ><BoardIcon :name="row.live ? 'mic' : 'disc'" :size="16" />{{ row.mode }}</span
+                ><BoardIcon :name="row.live ? 'live' : 'cassette'" :size="16" /><span class="sep"
+                  >{{ row.mode }} · </span
+                >{{ row.title }}</span
               >
             </span>
           </span>
@@ -107,6 +111,7 @@ const rows = computed(() =>
 }
 
 .row-mode svg {
+  flex: none;
   color: #a0a0b4;
 }
 
