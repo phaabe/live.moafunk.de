@@ -180,7 +180,7 @@ function after(date) {
     start_time: '12:00',
     end_time: '14:00',
     on_air: false,
-    episode_status: 'wrapup_open',
+    episode_status: 'finished',
     latest_recording: { id: 1, version: 'v1', status: 'raw', duration_ms: 1_800_000, download_url: url },
     recording_source: recordingSource,
     recording_edit_status: recording.status,

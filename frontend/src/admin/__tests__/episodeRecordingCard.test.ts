@@ -17,7 +17,7 @@ const SHOW: Partial<ShowDetail> = {
   id: 42,
   date: '2026-10-25',
   title: 'Brunchtime #31',
-  episode_status: 'wrapup_open',
+  episode_status: 'finished',
   recording_source: 'show',
   latest_recording: {
     id: 1,

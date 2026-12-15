@@ -207,13 +207,12 @@ struct Episode {
     prerecorded_key: Option<String>,
     prerecorded_filename: Option<String>,
     prerecorded_confirmed_at: Option<String>,
-    wrapup_published_at: Option<String>,
 }
 
 async fn episode(state: &Arc<AppState>, id: i64) -> Option<Episode> {
     sqlx::query_as(
         "SELECT title, template_id, host_user_id, created_by, show_type, stream_mode, \
-         prerecorded_key, prerecorded_filename, prerecorded_confirmed_at, wrapup_published_at \
+         prerecorded_key, prerecorded_filename, prerecorded_confirmed_at \
          FROM shows WHERE id = ?",
     )
     .bind(id)
@@ -241,12 +240,6 @@ async fn insert_episode(state: &Arc<AppState>, series_id: i64, host: i64, date: 
 
 async fn cancel(state: &Arc<AppState>, user: i64, id: i64) -> Result<()> {
     booking::api_cancel_booking(State(state.clone()), Path(id), headers(state, user).await)
-        .await
-        .map(|_| ())
-}
-
-async fn publish(state: &Arc<AppState>, user: i64, id: i64) -> Result<()> {
-    booking::api_publish_episode(State(state.clone()), Path(id), headers(state, user).await)
         .await
         .map(|_| ())
 }
@@ -1136,15 +1129,12 @@ async fn cancel_frees_the_slot_only_before_the_start() {
 }
 
 #[tokio::test]
-async fn publish_closes_the_wrapup_of_an_ended_episode_once() {
+async fn an_ended_episode_is_finished() {
     let (state, _temp, _r2) = booking_state().await;
     let host = add_user(&state, "host", "host").await;
     let (series_id, slug) = series(&state, host).await;
-    let ended = insert_episode(&state, series_id, host, "2020-01-05").await;
+    insert_episode(&state, series_id, host, "2020-01-05").await;
 
-    publish(&state, host, ended).await.unwrap();
-    let published = episode(&state, ended).await.unwrap().wrapup_published_at;
-    assert!(published.is_some());
     let detail = handlers::series::api_get_series(
         State(state.clone()),
         Path(slug.clone()),
@@ -1153,40 +1143,14 @@ async fn publish_closes_the_wrapup_of_an_ended_episode_once() {
     .await
     .unwrap();
     let (_, detail) = json_of(detail).await;
+    assert_eq!(detail["episodes"][0]["status"], "finished");
     assert_eq!(detail["episodes"][0]["status_label"], "Finished");
-
-    // A second publish changes nothing.
-    assert!(matches!(
-        publish(&state, host, ended).await,
-        Err(AppError::Conflict(_))
-    ));
-    assert_eq!(
-        episode(&state, ended).await.unwrap().wrapup_published_at,
-        published
-    );
-
-    // Before the end there is nothing to publish.
-    let free = slots(&state, host, &slug).await.unwrap();
-    let upcoming = book(&state, host, &slug, &free[0], "live", None)
-        .await
-        .unwrap()["id"]
-        .as_i64()
-        .unwrap();
-    assert!(matches!(
-        publish(&state, host, upcoming).await,
-        Err(AppError::BadRequest(_))
-    ));
-    assert!(episode(&state, upcoming)
-        .await
-        .unwrap()
-        .wrapup_published_at
-        .is_none());
 }
 
-/// End Episode before the scheduled end ends the episode: its wrap-up opens
-/// and can be published at once.
+/// End Episode before the scheduled end ends the episode: it is Finished at
+/// once.
 #[tokio::test]
-async fn an_episode_ended_early_can_be_published() {
+async fn an_episode_ended_early_is_finished() {
     let (state, _temp, _r2) = booking_state().await;
     let host = add_user(&state, "host", "host").await;
     let (_series_id, slug) = series(&state, host).await;
@@ -1204,17 +1168,9 @@ async fn an_episode_ended_early_can_be_published() {
         .await
         .unwrap();
 
-    // The wrap-up reads the early end, so its recording wait starts there.
     let view = detail(&state, host, id).await;
-    assert_eq!(view["episode_status"], "wrapup_open");
+    assert_eq!(view["episode_status"], "finished");
     assert_eq!(view["live_ended_at"], ended_at.as_str());
-
-    publish(&state, host, id).await.unwrap();
-    assert!(episode(&state, id)
-        .await
-        .unwrap()
-        .wrapup_published_at
-        .is_some());
 }
 
 #[tokio::test]
@@ -1223,14 +1179,13 @@ async fn other_hosts_get_403_and_admins_may_book() {
     let alice = add_user(&state, "alice", "host").await;
     let bob = add_user(&state, "bob", "host").await;
     let admin = add_user(&state, "admin", "admin").await;
-    let (series_id, slug) = series(&state, alice).await;
+    let (_series_id, slug) = series(&state, alice).await;
     let free = slots(&state, alice, &slug).await.unwrap();
     let booked = book(&state, alice, &slug, &free[0], "live", None)
         .await
         .unwrap()["id"]
         .as_i64()
         .unwrap();
-    let ended = insert_episode(&state, series_id, alice, "2020-01-05").await;
     let upload = upload_set(&state, alice, &slug, "set.wav").await;
 
     let forbidden = |result: Result<()>| matches!(result, Err(AppError::Forbidden(_)));
@@ -1246,7 +1201,6 @@ async fn other_hosts_get_403_and_admins_may_book() {
             .map(|_| ())
     ));
     assert!(forbidden(cancel(&state, bob, booked).await));
-    assert!(forbidden(publish(&state, bob, ended).await));
     assert!(forbidden(replace_file(&state, bob, booked, &upload).await));
     assert!(episode(&state, booked).await.is_some());
 
@@ -1265,7 +1219,6 @@ async fn other_hosts_get_403_and_admins_may_book() {
         (row.host_user_id, row.created_by),
         (Some(alice), Some(admin))
     );
-    publish(&state, admin, ended).await.unwrap();
     cancel(&state, admin, by_admin).await.unwrap();
 }
 
@@ -1300,11 +1253,6 @@ async fn show_detail_carries_the_episode_view() {
     assert_eq!(view["prerecorded_duration_secs"], 1);
 
     let ended = insert_episode(&state, series_id, host, "2020-01-05").await;
-    assert_eq!(
-        detail(&state, host, ended).await["episode_status"],
-        "wrapup_open"
-    );
-    publish(&state, host, ended).await.unwrap();
     assert_eq!(
         detail(&state, host, ended).await["episode_status"],
         "finished"

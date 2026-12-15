@@ -3,7 +3,6 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { BaseButton } from '@shared/components';
 import {
   recordingEditApi,
-  seriesApi,
   showsApi,
   type RecordingEditState,
   type RecordingFile,
@@ -27,8 +26,8 @@ import type { RecordingPill } from './episode/useEpisode';
 // which file it has, private or public) and Instagram (the post-announcement
 // waits for a public track; the snippets for it, flow `episode-recording-instagram`). A picked own file uploads at once and becomes the
 // file for SoundCloud. Only an admin upload starts SoundCloud on its own. The
-// post-announcement goes out at its booked time only while public. Publish episode turns "Finished · wrap-up
-// open" into "Finished". Other hosts see the status and a public track's link.
+// post-announcement goes out at its booked time only while public. Other hosts
+// see the status and a public track's link.
 
 const props = defineProps<{
   show: ShowDetail;
@@ -52,7 +51,6 @@ const sending = ref(false);
 const trackUrl = ref<string | null>(null);
 const error = ref<string | null>(null);
 const switching = ref(false);
-const publishing = ref(false);
 const picking = ref(false);
 /** Set after a switch here, until the parent reloads the show. */
 const publicNow = ref<boolean | null>(null);
@@ -450,7 +448,7 @@ watch(
   { immediate: true }
 );
 
-// ---- Status, upload, publish ----------------------------------------------
+// ---- Status, upload ----------------------------------------------
 
 // While the server makes the edited file, look again every 5 s.
 let poll: ReturnType<typeof setInterval> | undefined;
@@ -533,20 +531,6 @@ function drop(event: DragEvent) {
   dragging.value = false;
   const file = event.dataTransfer?.files?.[0];
   if (file) void uploadFile(file);
-}
-
-/** Close the episode; the server waits for the final recording (processing). */
-async function publish() {
-  publishing.value = true;
-  error.value = null;
-  try {
-    await seriesApi.publish(s.value.id);
-    emit('changed');
-  } catch (e) {
-    error.value = e instanceof Error ? e.message : 'Could not publish the episode';
-  } finally {
-    publishing.value = false;
-  }
 }
 </script>
 
@@ -963,18 +947,6 @@ async function publish() {
           <BaseButton variant="ghost" @click="emit('social')">Go to Instagram</BaseButton>
         </div>
       </div>
-    </template>
-
-    <template v-if="!readOnly" #actions>
-      <BaseButton
-        v-if="phase === 'post' && show.episode_status !== 'finished'"
-        data-tour="rec-publish"
-        class="xl"
-        :disabled="recording.state === 'processing'"
-        :loading="publishing"
-        @click="publish"
-        >Publish episode</BaseButton
-      >
     </template>
   </EpisodeCard>
 </template>

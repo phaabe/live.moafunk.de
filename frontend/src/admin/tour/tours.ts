@@ -186,12 +186,6 @@ export const TOURS: Record<string, Tour> = {
         side: 'top',
       },
       {
-        target: at('rec-publish'),
-        title: 'Publish episode',
-        text: 'Wraps up the episode once the recording is ready: its status turns to Finished.',
-        side: 'top',
-      },
-      {
         target: tab(TAB.instagram),
         title: 'Instagram',
         text: 'A post before the show, a story while you are on air, a post after. Click the box to set them up.',

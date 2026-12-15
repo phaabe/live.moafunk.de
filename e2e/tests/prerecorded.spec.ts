@@ -32,11 +32,11 @@ test.afterAll(async () => {
   await page.close();
 });
 
-test('an uploaded set starts by itself and is published', async () => {
+test('an uploaded set starts by itself and is finished after its slot', async () => {
   test.setTimeout((MIN_LENGTH + 8) * 60_000);
   const start = nextMinute(90);
   // The shortest slot Book Slot takes. The 70 s set ends long before it, but
-  // the wrap-up opens only at the slot end.
+  // the episode is Finished only at the slot end.
   const end = new Date(start.getTime() + MIN_LENGTH * 60_000);
 
   await test.step('create a Show, book it a minute ahead, upload the set', async () => {
@@ -57,15 +57,11 @@ test('an uploaded set starts by itself and is published', async () => {
     await toneBack(SET_STARTS_S);
   });
 
-  await test.step('after its end: Publish episode, Finished', async () => {
+  await test.step('after its end: Finished', async () => {
     await page.waitForTimeout(Math.max(0, end.getTime() - Date.now()) + 5_000);
-    // After its end the episode is "wrapup_open": the page opens on its Recording card.
-    await page.reload();
-    const publish = page.getByRole('button', { name: 'Publish episode' });
-    await expect(publish).toBeEnabled({ timeout: 60_000 });
-    await publish.click();
-    await expect(publish).toHaveCount(0);
+    // The Show page lists the ended episode under Past.
     await page.goto(`/#/shows/${show!.slug}`);
+    await page.getByRole('button', { name: 'Past', exact: true }).click();
     await expect(page.getByText('Finished', { exact: true })).toBeVisible();
   });
 });

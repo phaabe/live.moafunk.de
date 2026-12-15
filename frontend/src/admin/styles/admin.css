@@ -179,7 +179,6 @@ a.board-row:hover {
 
 /* Status and SoundCloud tags, the same on every page: upcoming gray (the
    plain tag), waiting blue, done green. */
-.tag-wrapup_open,
 .tag-private {
   border-color: var(--color-waiting);
   background-color: var(--color-waiting-bg);

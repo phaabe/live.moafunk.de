@@ -219,18 +219,15 @@ export function progress({ show, now, phase, tested, social, steps }: ProgressIn
     steps.trackPublic && 'track public',
     steps.postSent && 'post sent',
   ].filter((x): x is string => !!x);
-  const finished = show.episode_status === 'finished';
   let postLabel = show.end_time ? `after ${show.end_time}` : '';
   if (phase === 'post') {
-    postLabel = finished
-      ? 'published'
-      : `${done.length} of 3${done.length ? ` · ${done[done.length - 1]}` : ''}`;
+    postLabel = `${done.length} of 3${done.length ? ` · ${done[done.length - 1]}` : ''}`;
   }
   const post: Segment = {
     name: 'Recording',
     short: 'Recording',
-    state: phase === 'post' && finished ? 'done' : state(TAB.recording),
-    fill: phase !== 'post' ? 0 : finished ? 100 : clamp((done.length / 3) * 100),
+    state: phase === 'post' && done.length === 3 ? 'done' : state(TAB.recording),
+    fill: phase !== 'post' ? 0 : clamp((done.length / 3) * 100),
     label: postLabel,
   };
   return [pre, live, post, setup];

@@ -53,7 +53,6 @@ const mode = computed(() => (props.show.stream_mode === 'prerecorded' ? 'Pre-rec
 
 const STATUS = {
   upcoming: 'Upcoming',
-  wrapup_open: 'Finished · wrap-up open',
   finished: 'Finished',
 };
 const pill = computed(() => {
@@ -62,7 +61,7 @@ const pill = computed(() => {
   if (props.phase === 'live') return { tone: 'warn', text: `Show time · until ${s.end_time}` };
   const text = s.episode_status_label || STATUS[s.episode_status ?? 'upcoming'];
   if (s.episode_status === 'finished') return { tone: 'ok', text };
-  if (s.episode_status === 'wrapup_open' || props.phase === 'post') return { tone: 'wait', text };
+  if (props.phase === 'post') return { tone: 'wait', text };
   return { tone: 'idle', text };
 });
 
