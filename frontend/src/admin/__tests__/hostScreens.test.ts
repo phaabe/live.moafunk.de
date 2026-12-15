@@ -438,16 +438,18 @@ describe('My Shows', () => {
     }
   });
 
-  it('offers one big yellow Create Show and no New show when the host has no Shows yet', async () => {
+  it('offers a full-width Create Show box and no New show when the host has no Shows yet', async () => {
     mySeries = [];
     const router = await mount(HostMyShowsPage, 'host');
     await vi.waitFor(() => expect(root.querySelector('.create-show')).not.toBeNull());
-    const create = root.querySelector('.create-show')!;
-    expect(create.textContent?.trim()).toBe('Create Show');
-    expect(create.classList.contains('variant-primary')).toBe(true);
+    const create = root.querySelector<HTMLAnchorElement>('a.create-show')!;
+    expect(create.querySelector('strong')?.textContent).toBe('Create Show');
+    expect(create.querySelector('small')?.textContent).toBe(
+      'You have no show yet. Create your show first, then you can book its episodes.'
+    );
     expect(root.textContent).not.toContain('New show');
     expect(root.querySelectorAll('.my-show-card')).toHaveLength(0);
-    (create as HTMLButtonElement).click();
+    create.click();
     await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/shows/new'));
   });
 });
