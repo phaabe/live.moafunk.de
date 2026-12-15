@@ -12,7 +12,7 @@ import ChalkboardCard from '../components/dashboard/ChalkboardCard.vue';
 import EpisodesCard from '../components/dashboard/EpisodesCard.vue';
 import NextShowCard from '../components/dashboard/NextShowCard.vue';
 import OnAirCard from '../components/dashboard/OnAirCard.vue';
-import { airsAt, hostsOf, isMine } from '../components/dashboard/dashboard';
+import { airsAt, byEpisodes, hostsOf, isMine } from '../components/dashboard/dashboard';
 
 // Flow screen `dashboard` (host at /dashboard), redesign #1049: On air and My
 // next show on top, all hosts' episodes (Past first, then Upcoming) and the
@@ -30,6 +30,8 @@ const shows = ref<SeriesOverviewItem[]>([]);
 const upcomingError = ref<string | null>(null);
 const pastError = ref<string | null>(null);
 const episodesLoaded = ref(false);
+/** The Shows loaded (stays false when they fail). */
+const showsLoaded = ref(false);
 const streamActive = ref(false);
 /** Who sends the stream; unknown when the server does not say. */
 const streamUser = ref<string | undefined>(undefined);
@@ -51,6 +53,12 @@ const notOnAir = computed(() => upcoming.value.filter((e) => e.id !== onAir.valu
 const nextEpisode = computed(() => notOnAir.value[0] ?? null);
 const myNext = computed(
   () => notOnAir.value.find((e) => isMine(hostsOf(e), username.value)) ?? null
+);
+/** The host's own Shows, most episodes first, null until they load: My next show proposes the first. */
+const myShows = computed(() =>
+  showsLoaded.value
+    ? byEpisodes(shows.value.filter((s) => isMine(hostsOf(s), username.value)))
+    : null
 );
 
 function logError(what: string) {
@@ -83,10 +91,11 @@ async function loadEpisodes() {
   episodesLoaded.value = true;
 }
 
-/** Only for the covers: without them the cards show initials. */
+/** For the covers (without them the cards show initials) and My next show's booking buttons. */
 async function loadShows() {
   try {
     shows.value = (await seriesApi.overview()).series;
+    showsLoaded.value = true;
   } catch (e) {
     logError('shows')(e);
   }
@@ -156,6 +165,7 @@ onUnmounted(() => {
             :episode="myNext"
             :cover-url="coverOf(myNext)"
             :cover-srcset="coverSrcsetOf(myNext)"
+            :my-shows="myShows"
             :error="upcomingError"
             :loaded="episodesLoaded"
             :now="now"

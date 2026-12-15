@@ -109,6 +109,8 @@ let streamUser: string | undefined;
 let listening: number | null;
 let upcoming: UpcomingEpisode[];
 let past: PastEpisode[];
+/** What /api/series-overview answers. */
+let shows: SeriesOverviewItem[];
 /** The chalkboard's notes, as /api/chalkboard answers them. */
 let notes: ChalkNote[];
 /** Texts POSTed to /api/chalkboard. */
@@ -122,6 +124,7 @@ beforeEach(() => {
   listening = 37;
   upcoming = [...UPCOMING];
   past = [...PAST];
+  shows = [...SHOWS];
   failing = [];
   notes = [];
   posted = [];
@@ -156,7 +159,7 @@ beforeEach(() => {
         case '/api/past-episodes':
           return Response.json({ episodes: past });
         case '/api/series-overview':
-          return Response.json({ series: SHOWS });
+          return Response.json({ series: shows });
         default:
           throw new Error(`Unexpected API request: ${url}`);
       }
@@ -183,6 +186,7 @@ async function mount(component: Component = HostDashboardPage): Promise<Router> 
       { path: '/schedule', component: stub('Schedule screen') },
       { path: '/shows', component: stub('Shows') },
       { path: '/shows/:slug', component: stub('Show page') },
+      { path: '/shows/:slug/book', component: stub('Book Slot') },
       { path: '/shows/:id(\\d+)', component: stub('Episode screen') },
       { path: '/stream/on-air', component: stub('On Air screen') },
     ],
@@ -558,13 +562,59 @@ describe('Dashboard my next show', () => {
     await vi.waitFor(() => expect(card('.next-show-card').textContent).toContain('Brunchtime #31'));
   });
 
-  it('says so when the host has no upcoming episode', async () => {
+  const actions = () =>
+    [...card('.next-show-card').querySelectorAll('a.card-action')].map((a) => ({
+      text: text(a),
+      href: a.getAttribute('href'),
+      primary: a.classList.contains('primary'),
+    }));
+
+  it('proposes booking the host’s one Show when there is no upcoming episode', async () => {
     upcoming = UPCOMING.filter((e) => e.host_username !== 'lena');
     await mount();
     await vi.waitFor(() =>
       expect(card('.next-show-card').textContent).toContain('You have no upcoming episode.')
     );
-    expect(card('.next-show-card').querySelector('a')).toBeNull();
+    expect(actions()).toEqual([
+      { text: 'Book Brunchtime', href: '/shows/brunchtime/book', primary: true },
+    ]);
+  });
+
+  it('proposes the host’s Show with the most episodes and links to Shows', async () => {
+    upcoming = UPCOMING.filter((e) => e.host_username !== 'lena');
+    // lena co-hosts Night Shift, which has more episodes than her Brunchtime.
+    shows = SHOWS.map((s) =>
+      s.slug === 'night-shift' ? { ...s, hosts: ['jonas', 'lena'], finished_episodes: 40 } : s
+    );
+    const router = await mount();
+    await vi.waitFor(() => expect(actions()).toHaveLength(2));
+    expect(actions()).toEqual([
+      { text: 'Book Night Shift', href: '/shows/night-shift/book', primary: true },
+      { text: 'Book another show', href: '/shows', primary: false },
+    ]);
+    (card('.next-show-card').querySelector('a[href="/shows"]') as HTMLAnchorElement).click();
+    await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/shows'));
+  });
+
+  it('offers New show to a host without a Show', async () => {
+    upcoming = UPCOMING.filter((e) => e.host_username !== 'lena');
+    shows = SHOWS.filter((s) => s.host_username !== 'lena');
+    await mount();
+    await vi.waitFor(() => expect(actions()).toHaveLength(1));
+    expect(actions()).toEqual([{ text: 'New show', href: '/shows/new', primary: true }]);
+  });
+
+  it('offers no button when the Shows cannot load', async () => {
+    upcoming = UPCOMING.filter((e) => e.host_username !== 'lena');
+    failing = ['/api/series-overview'];
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await mount();
+    await vi.waitFor(() =>
+      expect(logged).toHaveBeenCalledWith('Failed to load shows:', expect.anything())
+    );
+    expect(card('.next-show-card').textContent).toContain('You have no upcoming episode.');
+    expect(actions()).toEqual([]);
+    logged.mockRestore();
   });
 });
 
