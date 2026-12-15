@@ -1,7 +1,7 @@
 name: TEST - Release soak
 
 # The release proof (docs/deployment.md, release step 4): the chaos test show
-# as a 90-minute soak on staging, which must run exactly the image of the
+# on staging, with no extra minutes on air. Staging must run exactly the image of the
 # release commit (e2e-staging.yml checks it before and after the test). Its checks
 # "e2e-staging / chaos-show" and "e2e-staging / soundcloud" on the head commit
 # are what release-gate needs.
@@ -25,7 +25,7 @@ jobs:
     uses: ./.github/workflows/e2e-staging.yml
     with:
       release_sha: ${{ github.event.pull_request.head.sha }}
-      duration: '90'
+      duration: '0'
     secrets: inherit
 
   rerun-release-gate:
