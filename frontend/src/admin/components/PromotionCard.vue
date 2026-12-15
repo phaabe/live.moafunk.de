@@ -126,7 +126,7 @@ function status(slot: AnnouncementSlot, a: Row | undefined): { tone: Tone; text:
     case 'rejected':
       return { tone: 'red', text: 'Rejected' };
     case 'pending_approval':
-      return { tone: 'amber', text: 'Moafunk checks it' };
+      return { tone: 'blue', text: 'Moafunk checks it' };
     case 'waiting_soundcloud':
       return { tone: 'amber', text: 'Ready · no time booked' };
     default:

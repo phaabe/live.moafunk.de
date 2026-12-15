@@ -103,7 +103,7 @@ const publishing = computed<{ label: string; cls: string; hint: string | null }>
   if (props.show.soundcloud_url) {
     return props.show.soundcloud_public
       ? { label: 'Published on SoundCloud', cls: 'done', hint: null }
-      : { label: '🔒 Private on SoundCloud', cls: 'warn', hint: '1 step left — publish below' };
+      : { label: '🔒 Private on SoundCloud', cls: 'busy', hint: '1 step left — publish below' };
   }
   if (props.recordingState === 'ready') {
     return { label: 'Audio ready', cls: 'done', hint: 'Not on SoundCloud yet' };
@@ -218,7 +218,7 @@ const publishing = computed<{ label: string; cls: string; hint: string | null }>
 }
 
 .ss-value.busy {
-  color: #3b82f6;
+  color: var(--color-waiting-text);
 }
 
 .ss-value.muted {

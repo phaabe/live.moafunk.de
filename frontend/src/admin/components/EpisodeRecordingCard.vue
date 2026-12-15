@@ -473,12 +473,12 @@ const status = computed<Status>(() => {
   if (link.value) {
     return isPublic.value
       ? { tone: 'green', text: 'Public on SoundCloud' }
-      : { tone: 'orange', text: 'Private on SoundCloud' };
+      : { tone: 'blue', text: 'Private on SoundCloud' };
   }
   if (post.value) {
     if (props.recording.state === 'ok' || hasRecording.value)
       return { tone: 'green', text: 'Recording ready' };
-    if (props.recording.state === 'processing') return { tone: 'amber', text: 'Processing' };
+    if (props.recording.state === 'processing') return { tone: 'blue', text: 'Processing' };
     return { tone: 'red', text: 'No recording' };
   }
   if (prerecorded.value) {
