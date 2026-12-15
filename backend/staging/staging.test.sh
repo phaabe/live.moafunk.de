@@ -397,9 +397,36 @@ set_key "$BOX/.env" STAGING_E2E_HOST_PASSWORD_HASH -
 expect_refused "users refuses .env without the e2e host hash" "a host login needs a username and an argon2 hash" staging users
 write_good
 
+# An old staging recording: the copy reuses show ids, so the API would attach it to a new show.
+leftover="$BOX/data/recordings-temp/recording_84_2026-12-01T20-13-01"
+mkdir -p "$leftover.segs"
+touch "$leftover.webm" "$leftover.segs/seg_000.ts"
+
 printf 'not a database' >"$TMP/broken.db"
 expect_refused "seed-db refuses a damaged copy" "staging DB not changed" seed_from_stdin "$TMP/broken.db"
 expect_fact "a refused seed leaves the staging DB alone" "$BOX/data/unheard.db" "artists 1"
+if [[ -f "$leftover.webm" ]]; then
+  pass "a refused seed leaves old recordings in recordings-temp"
+else
+  fail "a refused seed leaves old recordings in recordings-temp"
+fi
+
+expect_ok "seed-db installs a copy over old recordings" seed_from_stdin "$TMP/raw.db"
+stale=("$BOX"/data/recordings-temp-stale-*)
+name="$(basename "$leftover")"
+if [[ ${#stale[@]} -eq 1 && -f "${stale[0]}/$name.webm" && -f "${stale[0]}/$name.segs/seg_000.ts" ]] \
+  && [[ -d "$BOX/data/recordings-temp" && -z "$(ls -A "$BOX/data/recordings-temp")" ]]; then
+  pass "seed-db moves old recordings out of recordings-temp into one dated folder"
+else
+  fail "seed-db moves old recordings out of recordings-temp into one dated folder: $(cd "$BOX/data" && find recordings-temp* | sort | tr '\n' ' ')"
+fi
+expect_ok "seed-db installs a copy over an empty recordings-temp" seed_from_stdin "$TMP/raw.db"
+stale=("$BOX"/data/recordings-temp-stale-*)
+if [[ ${#stale[@]} -eq 1 ]]; then
+  pass "seed-db with no old recordings adds no folder"
+else
+  fail "seed-db with no old recordings adds no folder: ${stale[*]}"
+fi
 
 echo "--- hold and the CI key"
 DIGEST="sha256:$(printf '%064d' 7)"
