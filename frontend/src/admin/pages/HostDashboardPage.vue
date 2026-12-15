@@ -222,6 +222,14 @@ onUnmounted(() => {
   gap: var(--spacing-lg);
 }
 
+/* Desktop: On air and My next show keep one height in every state. The
+   tallest, My next show with two booking cards, fits; longer content grows. */
+@media (min-width: 641px) {
+  .dash-duo > .board-card {
+    min-height: 21rem;
+  }
+}
+
 @media (max-width: 640px) {
   .dash-cols,
   .dash-main,
