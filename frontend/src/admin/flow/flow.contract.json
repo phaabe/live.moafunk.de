@@ -2,7 +2,7 @@
   "format": "flow-contract",
   "version": 1,
   "flow": "moafunk",
-  "rev": 100,
+  "rev": 101,
   "screens": [
     {
       "id": "dashboard",
@@ -206,7 +206,7 @@
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/shows/brunchtime",
       "hash": "7f4291e8",
-      "notesHash": "a4a0bb0c",
+      "notesHash": "2d2a30ff",
       "elements": [
         {
           "k": "back",
@@ -656,7 +656,7 @@
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/shows/brunchtime",
       "hash": "0727e98a",
-      "notesHash": "d194fbb1",
+      "notesHash": "14e1836e",
       "elements": [
         {
           "k": "back",

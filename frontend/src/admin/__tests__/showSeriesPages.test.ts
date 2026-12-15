@@ -93,6 +93,7 @@ const NIGHT: SeriesDetail = {
       end_time: '22:00',
     }),
     episode(39, '2026-10-13', 'Live', 'finished', 'Finished', {
+      title: 'Night Shift',
       start_time: '20:00',
       end_time: '22:00',
       soundcloud: 'private',
@@ -340,7 +341,7 @@ function option(name: string): HTMLElement {
   return found as HTMLElement;
 }
 
-/** A row's parts as the flow check reads them: "So 25.10. · 12:00–14:00 · Live | Upcoming". */
+/** A row's parts as the flow check reads them: "So 25.10. · 12:00–14:00 · Live · Brunchtime | Upcoming". */
 const rowParts = (row: Element | null) =>
   [...(row?.children ?? [])]
     .map((c) => (c.textContent ?? '').replace(/\s+/g, ' ').trim())
@@ -976,11 +977,11 @@ describe('Show page (owner)', () => {
     await showList('Past');
     expect(rows('past')).toEqual([
       {
-        text: 'So 18.10. · 12:00–14:00 · Live | Finished',
+        text: 'So 18.10. · 12:00–14:00 · Live · Brunchtime #41 | Finished',
         href: '/shows/41',
       },
       {
-        text: 'So 11.10. · 12:00–14:00 · Pre-recorded | Finished · Public on SoundCloud',
+        text: 'So 11.10. · 12:00–14:00 · Pre-recorded · Brunchtime #40 | Finished · Public on SoundCloud',
         href: '/shows/40',
       },
     ]);
@@ -1119,7 +1120,7 @@ describe('Show page (another host)', () => {
     await showList('Past');
     expect(rows('past')).toEqual([
       {
-        text: 'Di 13.10. · 20:00–22:00 · Live | Finished · Private on SoundCloud',
+        text: 'Di 13.10. · 20:00–22:00 · Live · Night Shift | Finished · Private on SoundCloud',
         href: '/shows/39',
       },
     ]);
