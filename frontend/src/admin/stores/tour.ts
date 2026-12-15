@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia';
 import { computed, ref } from 'vue';
+import { settingsApi, type TourTexts } from '../api';
 import { welcomeStep, type Tour, type TourStep } from '../tour/tours';
 
 const SEEN_KEY = 'tour_seen';
@@ -39,6 +40,10 @@ export const useTourStore = defineStore('tour', () => {
   const seen = ref<string[]>(readList(SEEN_KEY));
   /** User ids that got the welcome box. */
   const welcomed = ref<string[]>(readList(WELCOME_KEY));
+  /** Admin edits of the tour texts (Configuration › Help tours). */
+  const texts = ref<TourTexts>({});
+  /** The edits were asked for once (or failed: then the defaults show). */
+  const textsReady = ref(false);
   /** The tour that "Show me around" in the welcome box starts. */
   let afterWelcome: { routeName: string; tour: Tour } | null = null;
 
@@ -72,6 +77,16 @@ export const useTourStore = defineStore('tour', () => {
     index.value = 0;
   }
 
+  async function loadTexts() {
+    try {
+      texts.value = await settingsApi.getTours();
+    } catch {
+      // The default texts show.
+    } finally {
+      textsReady.value = true;
+    }
+  }
+
   function stop() {
     steps.value = [];
     index.value = 0;
@@ -91,5 +106,21 @@ export const useTourStore = defineStore('tour', () => {
     if (index.value > 0) index.value--;
   }
 
-  return { page, steps, index, step, last, variant, seen, start, welcome, stop, next, back };
+  return {
+    page,
+    steps,
+    index,
+    step,
+    last,
+    variant,
+    seen,
+    texts,
+    textsReady,
+    loadTexts,
+    start,
+    welcome,
+    stop,
+    next,
+    back,
+  };
 });

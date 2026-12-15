@@ -35,6 +35,12 @@ const navItems: NavItem[] = [
   { label: 'Users', path: '/users', roles: ['admin', 'superadmin'], category: 'Configuration' },
   { label: 'Config', path: '/config', roles: ['admin', 'superadmin'], category: 'Configuration' },
   {
+    label: 'Help tours',
+    path: '/admin/tours',
+    roles: ['admin', 'superadmin'],
+    category: 'Configuration',
+  },
+  {
     label: 'Instagram',
     path: '/admin/instagram',
     roles: ['admin', 'superadmin'],
@@ -80,7 +86,7 @@ const groupedNavItems = computed(() => {
 const tourKey = computed(() =>
   tourStore.variant ? `${String(route.name)}:${tourStore.variant}` : route.name
 );
-const tour = computed(() => tourFor(tourKey.value, authStore.user?.role));
+const tour = computed(() => tourFor(tourKey.value, authStore.user?.role, tourStore.texts));
 const tourSeen = computed(() => tourStore.seen.includes(String(tourKey.value)));
 
 function toggleTour() {

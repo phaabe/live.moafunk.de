@@ -1,3 +1,4 @@
+import type { TourTexts } from '../api';
 import { TAB } from '../components/episode/phase';
 
 /**
@@ -614,10 +615,34 @@ export const TOURS: Record<string, Tour> = {
   },
 };
 
+/** How the admin edits name a step: its target, or `intro` for the box in the middle. */
+export const stepKey = (step: TourStep) => step.target ?? 'intro';
+
+/**
+ * The tour with an admin's edits (Configuration › Help tours): new titles and texts,
+ * inactive steps left out. Null when the tour, or every step, is inactive.
+ */
+export function withTexts(tour: Tour, edits: TourTexts[string] | undefined): Tour | null {
+  if (!edits) return tour;
+  if (edits.off) return null;
+  const steps = tour.steps.flatMap((step) => {
+    const edit = edits.steps?.[stepKey(step)];
+    if (!edit) return [step];
+    if (edit.off) return [];
+    return [{ ...step, title: edit.title || step.title, text: edit.text || step.text }];
+  });
+  return steps.length > 0 ? { ...tour, steps } : null;
+}
+
 /** Hosts and admins: guests get other pages on these routes. */
-export function tourFor(routeName: unknown, role: string | undefined): Tour | null {
+export function tourFor(
+  routeName: unknown,
+  role: string | undefined,
+  texts: TourTexts = {}
+): Tour | null {
   if (!role || role === 'guest' || typeof routeName !== 'string') return null;
-  return TOURS[routeName] ?? null;
+  const tour = TOURS[routeName];
+  return tour ? withTexts(tour, texts[routeName]) : null;
 }
 
 export interface Box {

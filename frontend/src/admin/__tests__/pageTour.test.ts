@@ -7,8 +7,8 @@ import appRouter from '../router';
 import { useAuthStore } from '../stores/auth';
 import { useTourStore } from '../stores/tour';
 import TourOverlay from '../tour/TourOverlay.vue';
-import { place, tourFor, TOURS } from '../tour/tours';
-import type { User } from '../api';
+import { place, stepKey, tourFor, TOURS } from '../tour/tours';
+import type { TourTexts, User } from '../api';
 
 describe('place', () => {
   const view = { width: 1200, height: 800 };
@@ -74,6 +74,13 @@ describe('tourFor', () => {
     expect(tourFor(undefined, 'host')).toBeNull();
   });
 
+  it('names every step of a tour by a different key, for the admin edits', () => {
+    for (const [key, tour] of Object.entries(TOURS)) {
+      const keys = tour.steps.map(stepKey);
+      expect(new Set(keys).size, key).toBe(keys.length);
+    }
+  });
+
   it('points every step at a part that a page marks with data-tour', () => {
     const sources = Object.values(
       import.meta.glob(['../**/*.vue', '../../shared/**/*.vue'], {
@@ -98,6 +105,8 @@ describe('tourFor', () => {
 describe('page help tour', () => {
   let app: App | undefined;
   let root: HTMLElement;
+  /** What GET /api/settings/tours answers: the admin's edits. */
+  let texts: TourTexts;
 
   /** A dashboard with only some of its tour targets: the rest are skipped. */
   const Page = {
@@ -117,6 +126,14 @@ describe('page help tour', () => {
     });
     // lena had her welcome box already; the welcome tests clear this.
     items.set('welcome_seen', JSON.stringify(['1']));
+    texts = {};
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (url === '/api/settings/tours') return Response.json(texts);
+        throw new Error(`Unexpected API request: ${url}`);
+      })
+    );
     root = document.createElement('div');
     document.body.appendChild(root);
     // jsdom lays nothing out: give every element a box, so it counts as shown,
@@ -151,7 +168,11 @@ describe('page help tour', () => {
     await router.push('/');
     await router.isReady();
     app.mount(root);
-    await nextTick();
+    // The admin's text edits load first.
+    for (let i = 0; i < 4; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await nextTick();
+    }
     return router;
   }
 
@@ -364,6 +385,31 @@ describe('page help tour', () => {
     app!.unmount();
     root.innerHTML = '';
     await mount('guest');
+    expect(dialog()).toBeNull();
+  });
+
+  it('shows the admin’s texts and leaves out the steps they turned off', async () => {
+    texts = {
+      dashboard: {
+        steps: {
+          intro: { title: 'Start here', text: 'Your page.' },
+          '[data-tour="on-air"]': { off: true },
+        },
+      },
+    };
+    await mount('host');
+    await click(help());
+    expect(text(dialog())).toContain('Your page.');
+    expect(text(dialog())).toContain('Dashboard · step 1 of 3');
+    await click(button('Skip tour'));
+    expect(await walk()).toEqual(['Start here', 'Episodes', 'Help any time']);
+  });
+
+  it('has no ? and no welcome box when the admin turned the tour off', async () => {
+    localStorage.setItem('welcome_seen', '[]');
+    texts = { dashboard: { off: true } };
+    await mount('host');
+    expect(help()).toBeNull();
     expect(dialog()).toBeNull();
   });
 

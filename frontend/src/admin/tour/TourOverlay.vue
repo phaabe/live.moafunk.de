@@ -163,13 +163,25 @@ watch(
   () => tour.stop()
 );
 
-// A host's first visit to the Dashboard opens the welcome box.
+// Hosts and admins get the tours: load the admin's text edits once per user.
 watch(
-  () => [route.name, auth.user?.id],
+  () => auth.user?.id,
+  () => {
+    if (auth.user && auth.user.role !== 'guest') void tour.loadTexts();
+  },
+  { immediate: true }
+);
+
+// A host's first visit to the Dashboard opens the welcome box; not when the
+// admin turned the Dashboard tour off.
+watch(
+  () => [route.name, auth.user?.id, tour.textsReady],
   () => {
     const user = auth.user;
-    const dashboard = route.name === 'dashboard' ? tourFor(route.name, user?.role) : null;
-    if (user && dashboard) tour.welcome(user.id, user.username, 'dashboard', dashboard);
+    if (!user || !tour.textsReady) return;
+    const dashboard =
+      route.name === 'dashboard' ? tourFor(route.name, user.role, tour.texts) : null;
+    if (dashboard) tour.welcome(user.id, user.username, 'dashboard', dashboard);
   },
   { immediate: true }
 );
