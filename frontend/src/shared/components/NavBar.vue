@@ -445,9 +445,10 @@ watch(
   height: 32px;
   flex: none;
   border-radius: 50%;
-  border: 1.5px solid #444;
-  background: none;
-  color: #aaa;
+  /* Filled yellow; hover turns it to the yellow outline. */
+  border: 1.5px solid var(--color-primary);
+  background: var(--color-primary);
+  color: var(--color-primary-text);
   font-family: var(--font-family);
   font-size: var(--font-size-base);
   font-weight: var(--font-weight-bold);
