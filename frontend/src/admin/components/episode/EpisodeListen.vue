@@ -85,7 +85,7 @@ const instagram = computed(
 </script>
 
 <template>
-  <section class="listen" aria-label="Recording">
+  <section data-tour="listen-player" class="listen" aria-label="Recording">
     <RecordingPlayer
       v-if="hasFile && fileKey"
       :show-id="show.id"
@@ -100,7 +100,7 @@ const instagram = computed(
       ><span>Open on SoundCloud</span><EpisodeIcon name="external"
     /></a>
   </section>
-  <dl class="went">
+  <dl data-tour="listen-went" class="went">
     <div>
       <dt>On air</dt>
       <dd>{{ onAir }}</dd>

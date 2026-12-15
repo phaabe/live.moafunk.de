@@ -51,7 +51,7 @@ const HELP: TourStep = {
 
 const tab = (i: number) => at(`episode-tab-${i}`);
 
-/** By route name. */
+/** By route name, or `<route name>:<variant>` for a page with more than one tour. */
 export const TOURS: Record<string, Tour> = {
   dashboard: {
     page: 'Dashboard',
@@ -68,7 +68,7 @@ export const TOURS: Record<string, Tour> = {
       {
         target: at('next-show'),
         title: 'My next show',
-        text: 'Your next booked episode. Open it for the soundcheck, the Instagram posts and Go Live.',
+        text: 'Your next booked episode. Open it for the soundcheck, the Instagram posts and Go Live. With nothing booked, book the next episode here, or start a new show.',
         side: 'bottom',
       },
       {
@@ -125,6 +125,67 @@ export const TOURS: Record<string, Tour> = {
       HELP,
     ],
   },
+  // Another host's episode: the page names the variant (see the tour store).
+  'show-detail:view': {
+    page: 'Episode',
+    steps: [
+      intro(
+        'Another host’s episode: you can look at everything, but only its hosts can change it or go live.'
+      ),
+      {
+        target: at('episode'),
+        title: 'This episode',
+        text: 'Show, date, time and mode, and its hosts. A host’s name opens their profile.',
+        side: 'bottom',
+      },
+      {
+        target: tab(TAB.soundcheck),
+        title: 'Soundcheck',
+        text: 'The host’s soundcheck, read-only. It shows the results saved at Go Live; before that it reads Not checked yet.',
+        side: 'bottom',
+      },
+      {
+        target: tab(TAB.onAir),
+        title: 'On air',
+        text: 'While the host is live: time on air, recording, input and connection. Listen live opens the stream.',
+        side: 'bottom',
+      },
+      {
+        target: tab(TAB.instagram),
+        title: 'Instagram',
+        text: 'The Instagram posts of this episode, read-only.',
+        side: 'bottom',
+      },
+      HELP,
+    ],
+  },
+  'show-detail:listen': {
+    page: 'Episode',
+    steps: [
+      intro(
+        'Another host’s finished episode: listen to it and see where it went. Only its hosts can change it.'
+      ),
+      {
+        target: at('episode'),
+        title: 'This episode',
+        text: 'Show, date, time and mode, and its hosts. A host’s name opens their profile.',
+        side: 'bottom',
+      },
+      {
+        target: at('listen-player'),
+        title: 'Recording',
+        text: 'Play the episode; click the waveform to jump. Open on SoundCloud shows when the track is public.',
+        side: 'bottom',
+      },
+      {
+        target: at('listen-went'),
+        title: 'Where it went',
+        text: 'How long it was on air, its SoundCloud track and the Instagram posts that went out.',
+        side: 'top',
+      },
+      HELP,
+    ],
+  },
   shows: {
     page: 'Shows',
     steps: [
@@ -134,7 +195,7 @@ export const TOURS: Record<string, Tour> = {
       {
         target: at('my-shows'),
         title: 'My Shows',
-        text: 'The shows you run or co-host, each as a card. Click a card to open the Show page with all its episodes.',
+        text: 'The shows you run or co-host. Click a card to open the Show page with all its episodes. No show yet? Create Show starts your first one.',
         side: 'bottom',
       },
       {
