@@ -12,9 +12,11 @@ import { hostsOf, isMine } from '../components/dashboard/dashboard';
 // Flow screen `my-shows` (host at /shows), "Shows" since flow rev 87, in two
 // parts. My Shows: the Shows the host owns or co-hosts, three per row (two on
 // narrow screens, one on phones), also when there is only one, so a card
-// keeps its size. Cards only read: a Show is edited on its Show page.
-// A host without a Show gets one full-width yellow Create Show box (a link
-// with a line that says why) instead of the list, and no New show in the head.
+// keeps its size. Cards only read: a Show is edited on its Show page. Each
+// card says how many episodes were already on air (flow rev 105).
+// No visible page title: the nav says Shows. A yellow New show sits in the
+// My Shows row. A host without a Show gets one full-width yellow Create Show
+// box (a link with a line that says why) instead of the list, and no New show.
 // Other Shows: every other Show as a tile, four per row. A Show is listed
 // once: one the host hosts is under My Shows only.
 // UNHEARD is parked, so it has no card here.
@@ -37,6 +39,9 @@ const noShow = computed(() => loaded.value && !error.value && shows.value.length
 const others = computed(() =>
   allShows.value.filter((s) => !isMine(hostsOf(s), auth.user?.username))
 );
+
+/** Episodes on air per Show, from the overview; empty when it could not load. */
+const finished = computed(() => new Map(allShows.value.map((s) => [s.slug, s.finished_episodes])));
 
 /** A Show's next episode; null when none is booked, undefined when the episodes could not load. */
 const nextOf = (slug: string) =>
@@ -69,19 +74,15 @@ onMounted(async () => {
 
 <template>
   <div class="shows-page host-page">
-    <div class="page-head">
-      <h1 class="page-title">Shows</h1>
-      <BaseButton
-        v-if="loaded && !noShow"
-        data-tour="new-show"
-        variant="secondary"
-        @click="router.push('/shows/new')"
-        ><BoardIcon name="plus" :size="16" />New show</BaseButton
-      >
-    </div>
+    <h1 class="sr-only">Shows</h1>
 
     <section class="shows-section" data-tour="my-shows">
-      <h2 class="section-title">My Shows</h2>
+      <div class="section-head my-head">
+        <h2 class="section-title">My Shows</h2>
+        <BaseButton v-if="loaded && !noShow" data-tour="new-show" @click="router.push('/shows/new')"
+          ><BoardIcon name="plus" :size="16" />New show</BaseButton
+        >
+      </div>
       <p v-if="error" class="field-error" role="alert">{{ error }}</p>
       <RouterLink v-else-if="noShow" to="/shows/new" class="create-show">
         <span class="create-icon"><BoardIcon name="plus" :size="24" /></span>
@@ -99,6 +100,7 @@ onMounted(async () => {
           :key="show.slug"
           :show="show"
           :next="nextOf(show.slug)"
+          :episodes="finished.get(show.slug)"
           compact
         />
       </div>
@@ -115,12 +117,14 @@ onMounted(async () => {
 </template>
 
 <style scoped>
-.page-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--spacing-md);
+/* The nav says Shows: the heading is for screen readers only. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
 }
 
 .shows-section {
@@ -141,6 +145,11 @@ onMounted(async () => {
   align-items: baseline;
   justify-content: space-between;
   gap: 4px var(--spacing-md);
+}
+
+/* The button is taller than the title: center them. */
+.my-head {
+  align-items: center;
 }
 
 /* Like a card title, one step bigger: it heads a part of the page. */

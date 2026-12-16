@@ -9,6 +9,7 @@ import { getBerlinNowISO } from '../../showTime';
 import { useAuthStore } from '../../stores/auth';
 import BoardIcon from '../BoardIcon.vue';
 import CoverDrop from '../CoverDrop.vue';
+import { episodeCount } from '../dashboard/dashboard';
 import HostAvatar from '../HostAvatar.vue';
 import HostsField from '../HostsField.vue';
 import SeriesFields from '../SeriesFields.vue';
@@ -35,6 +36,8 @@ const props = defineProps<{
   editing?: boolean;
   /** In the grid: a 4:3 cover (one Show: a 3:1 banner) and a smaller name. */
   compact?: boolean;
+  /** Episodes already on air, a small line under the name; undefined: no line. */
+  episodes?: number;
 }>();
 const emit = defineEmits<{
   cancel: [];
@@ -196,13 +199,16 @@ async function deleteShow() {
         >
       </div>
       <div class="body">
-        <h2 class="show-name">
-          <!-- The one link of the card; it stretches over the whole card. -->
-          <router-link :to="showPath" class="name-link"
-            ><span>{{ show.name }}</span
-            ><BoardIcon name="chevron" :size="compact ? 22 : 28"
-          /></router-link>
-        </h2>
+        <hgroup class="title">
+          <h2 class="show-name">
+            <!-- The one link of the card; it stretches over the whole card. -->
+            <router-link :to="showPath" class="name-link"
+              ><span>{{ show.name }}</span
+              ><BoardIcon name="chevron" :size="compact ? 22 : 28"
+            /></router-link>
+          </h2>
+          <p v-if="episodes !== undefined" class="show-count">{{ episodeCount(episodes) }}</p>
+        </hgroup>
         <dl class="facts" data-tour="show-facts">
           <div v-for="fact in facts" :key="fact.label" :class="fact.tone">
             <dt>{{ fact.label }}</dt>
@@ -351,6 +357,20 @@ async function deleteShow() {
 .compact .text {
   flex: 1 1 0;
   gap: 8px;
+}
+
+.title {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+}
+
+/* "12 episodes": small and grey, like a section's sub line. */
+.show-count {
+  margin: 0;
+  font: 600 13px var(--font-ui);
+  color: #a0a0b4;
 }
 
 .show-name {

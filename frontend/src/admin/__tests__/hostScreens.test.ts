@@ -417,8 +417,16 @@ describe('My Shows', () => {
   it('puts more Shows in a grid, each card opening its Show page', async () => {
     await mount(HostMyShowsPage, 'host');
     await vi.waitFor(() => expect(root.querySelectorAll('.my-show-card')).toHaveLength(2));
-    expect(root.querySelector('h1')?.textContent).toBe('Shows');
+    // The nav says Shows: the page title is for screen readers only.
+    expect(root.querySelector('h1.sr-only')?.textContent).toBe('Shows');
     const cards = [...root.querySelectorAll('.show-grid > .my-show-card.compact')];
+    // Under each name: the episodes already on air, from the overview.
+    await vi.waitFor(() =>
+      expect(cards.map((c) => c.querySelector('hgroup .show-count')?.textContent)).toEqual([
+        '31 episodes',
+        '20 episodes',
+      ])
+    );
     expect(cards.map((c) => c.querySelector('.name-link')?.getAttribute('href'))).toEqual([
       '/shows/brunchtime',
       '/shows/night',
@@ -437,6 +445,14 @@ describe('My Shows', () => {
     for (const card of cards) {
       expect(cardButtons(card)).toEqual([{ text: 'Book Slot', primary: false }]);
     }
+  });
+
+  it('puts a yellow New show in the My Shows row', async () => {
+    await mount(HostMyShowsPage, 'host');
+    await vi.waitFor(() => expect(root.querySelectorAll('.my-show-card')).toHaveLength(2));
+    const head = root.querySelector('[data-tour="my-shows"] > .section-head')!;
+    expect(head.querySelector('h2')?.textContent).toBe('My Shows');
+    expect(cardButtons(head)).toEqual([{ text: 'New show', primary: true }]);
   });
 
   it('offers a full-width Create Show box and no New show when the host has no Shows yet', async () => {
@@ -565,6 +581,8 @@ describe('Other Shows', () => {
       expect(root.querySelector('[role="alert"]')?.textContent).toBe('Could not load the shows.')
     );
     expect(root.querySelectorAll('.my-show-card')).toHaveLength(2);
+    // Without the overview the cards leave the episode count out.
+    expect(root.querySelector('.show-count')).toBeNull();
   });
 });
 
