@@ -862,10 +862,15 @@ describe('Episode', () => {
       tab(3).click();
       await settle();
       expect(tabs()[1].selected).toBe(true);
+      // End Episode: On air stays open until the server has stopped the stream.
+      current = { ...current, on_air: true };
       live.showId = null;
       button('End Episode').click();
       await settle();
-      expect(tabs()[2].selected).toBe(true);
+      expect(tabs()[1].selected).toBe(true);
+      expect(button('End Episode').classList.contains('loading')).toBe(true);
+      current = { ...current, on_air: false };
+      await vi.waitFor(() => expect(tabs()[2].selected).toBe(true), { timeout: 3000 });
       expect(shownCards()).toEqual(['Recording']);
     } finally {
       vi.useRealTimers();
@@ -1597,13 +1602,29 @@ describe('Recording card after the show (no Wrap-up page)', () => {
     expect(card('Recording').textContent).toContain(line);
   });
 
-  it('opens Recording after End Episode, while the recording is still saved', async () => {
-    // Ended before its scheduled end, and the session is still closing.
+  it('keeps On air open after End Episode until the stream stopped, then opens Recording on File', async () => {
+    // Ended before its scheduled end; the server still stops the stream.
     current = episode({ on_air: true });
     await mount('host', 1, { episodeEnded: 42 });
     expect(text()).not.toContain('Wrap-up');
-    expect(tabs()[2].selected).toBe(true);
+    expect(tabs()[1].selected).toBe(true);
+    expect(button('End Episode').disabled).toBe(true);
+    expect(button('End Episode').classList.contains('loading')).toBe(true);
+    expect(text()).not.toContain('Back to On Air');
+    // A row the host opened before does not hide File once the stream stopped.
+    root.querySelector<HTMLButtonElement>('button[aria-controls="rec-42-soundcloud"]')!.click();
+    await settle();
+    // The next look (1 s later): off air.
+    current = episode({
+      episode_status: 'finished',
+      live_ended_at: new Date(Date.now() - 1000).toISOString(),
+    });
+    await vi.waitFor(() => expect(tabs()[2].selected).toBe(true), { timeout: 3000 });
+    await settle();
     expect(shownCards()).toEqual(['Recording']);
+    const file = root.querySelector('button[aria-controls="rec-42-file"]');
+    expect(file?.getAttribute('aria-expanded')).toBe('true');
+    expect(card('Recording').textContent).toContain('Processing the recording');
   });
 
   it.each([
@@ -1615,12 +1636,15 @@ describe('Recording card after the show (no Wrap-up page)', () => {
       'an older saved version',
       { id: 1, version: 'v1', status: 'raw' as const, download_url: 'https://r2.example/v1.mp3' },
     ],
-  ])('opens Recording while on air, also with %s', async (_name, latest_recording) => {
-    // A restart mid-show leaves an older version.
-    current = episode({ on_air: true, latest_recording });
-    await mount('host', 1, { episodeEnded: 42 });
-    expect(tabs()[2].selected).toBe(true);
-  });
+  ])(
+    'keeps On air open after End Episode while on air, also with %s',
+    async (_name, latest_recording) => {
+      // A restart mid-show leaves an older version.
+      current = episode({ on_air: true, latest_recording });
+      await mount('host', 1, { episodeEnded: 42 });
+      expect(tabs()[1].selected).toBe(true);
+    }
+  );
 
   it('counts the recording wait from an early End Episode', async () => {
     // Ended 20 min ago, long before its scheduled end; no recording was saved.
