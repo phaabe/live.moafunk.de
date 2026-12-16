@@ -2,7 +2,7 @@
   "format": "flow-contract",
   "version": 1,
   "flow": "moafunk",
-  "rev": 104,
+  "rev": 108,
   "screens": [
     {
       "id": "dashboard",
@@ -201,7 +201,7 @@
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/shows/brunchtime",
       "hash": "1246e193",
-      "notesHash": "2d2a30ff",
+      "notesHash": "47257256",
       "elements": [
         {
           "k": "back",
@@ -378,22 +378,22 @@
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/shows",
-      "hash": "ca5855bb",
-      "notesHash": "32025663",
+      "hash": "1a3b1baa",
+      "notesHash": "88065434",
       "elements": [
         {
           "k": "h1",
           "text": "Shows"
         },
         {
+          "k": "h2",
+          "text": "My Shows"
+        },
+        {
           "k": "button",
           "text": "New show",
           "to": "new-show",
-          "primary": false
-        },
-        {
-          "k": "h2",
-          "text": "My Shows"
+          "primary": true
         },
         {
           "k": "row",
@@ -641,7 +641,7 @@
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/shows/brunchtime",
       "hash": "0727e98a",
-      "notesHash": "14e1836e",
+      "notesHash": "2933d463",
       "elements": [
         {
           "k": "back",
@@ -3839,8 +3839,8 @@
       "who": "host",
       "lane": "first",
       "path": "admin.live.moafunk.de/#/welcome",
-      "hash": "3ebfdbb4",
-      "notesHash": "6b9b45b5",
+      "hash": "791fd278",
+      "notesHash": "19f415d2",
       "elements": [
         {
           "k": "media",
@@ -3864,8 +3864,12 @@
           "text": "Photo, name and email"
         },
         {
+          "k": "text",
+          "text": "* Required"
+        },
+        {
           "k": "media",
-          "text": "Profile photo · round",
+          "text": "Profile photo · square",
           "to": null
         },
         {
@@ -3876,7 +3880,7 @@
         },
         {
           "k": "text",
-          "text": "JPG or PNG. You crop it to a circle."
+          "text": "JPG or PNG. A square photo works best."
         },
         {
           "k": "field",
@@ -3886,6 +3890,11 @@
         {
           "k": "text",
           "text": "Empty = your username."
+        },
+        {
+          "k": "field",
+          "text": "Also known as",
+          "value": "DJ Lena"
         },
         {
           "k": "field",
@@ -3914,8 +3923,8 @@
       "who": "host",
       "lane": "first",
       "path": "admin.live.moafunk.de/#/welcome",
-      "hash": "b297dbfb",
-      "notesHash": "673e01b7",
+      "hash": "15d6145e",
+      "notesHash": "dd329859",
       "elements": [
         {
           "k": "media",
@@ -3940,8 +3949,32 @@
         },
         {
           "k": "field",
+          "text": "Tagline",
+          "value": "Soul, disco and slow house."
+        },
+        {
+          "k": "field",
           "text": "About me",
           "value": "Sunday brunch sounds: soul, disco and slow house. Every Sunday from 12:00."
+        },
+        {
+          "k": "field",
+          "text": "Sounds like",
+          "value": "Soul, Disco, House"
+        },
+        {
+          "k": "text",
+          "text": "Separate with commas."
+        },
+        {
+          "k": "field",
+          "text": "Crew",
+          "value": "Sunday Club"
+        },
+        {
+          "k": "field",
+          "text": "City",
+          "value": "Berlin"
         },
         {
           "k": "notice",
@@ -4368,8 +4401,8 @@
       "who": "host",
       "lane": "account",
       "path": "admin.live.moafunk.de/#/profile",
-      "hash": "e82244ff",
-      "notesHash": "57db670c",
+      "hash": "32f642cd",
+      "notesHash": "008280c5",
       "elements": [
         {
           "k": "button",
@@ -4495,13 +4528,13 @@
           "k": "row",
           "text": "Brunchtime #30",
           "meta": "Brunchtime · So 18.10.",
-          "to": "episode"
+          "to": null
         },
         {
           "k": "row",
           "text": "Brunchtime #29",
           "meta": "Brunchtime · So 11.10.",
-          "to": "episode"
+          "to": null
         }
       ]
     },
@@ -4684,7 +4717,7 @@
       "lane": "account",
       "path": "admin.live.moafunk.de/#/profile/jonas",
       "hash": "a77e467b",
-      "notesHash": "67f810ee",
+      "notesHash": "84186efb",
       "elements": [
         {
           "k": "back",

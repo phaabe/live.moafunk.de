@@ -201,16 +201,36 @@ describe('Welcome form', () => {
     expect(button('Skip the rest')).toBeTruthy();
   });
 
-  it('keeps the saved profile fields the form does not show', async () => {
-    own = { ...EMPTY, aka: 'DJ Lena', tags: ['Soul'], city: 'Berlin' };
+  it('marks only the email as required, with a legend in the card head', async () => {
+    await mount();
+    const head = root.querySelector('.board-card-head');
+    expect(head?.querySelector('.legend')?.textContent).toBe('* Required');
+    const email = input('input[type="email"]');
+    expect(email?.getAttribute('aria-required')).toBe('true');
+    expect(email?.closest('label')?.querySelector('.mark')?.textContent).toBe('*');
+    const marked = [...root.querySelectorAll('label .mark')];
+    expect(marked).toHaveLength(1);
+  });
+
+  it('shows every saved profile field and saves what is typed', async () => {
+    own = { ...EMPTY, aka: 'DJ Lena', tags: ['Soul', 'Disco'], city: 'Berlin' };
     recovery.email = 'lena@example.org';
     await mount();
+    const value = (selector: string) => (input(selector) as HTMLInputElement).value;
+    expect(value('input[placeholder="Other names you play as"]')).toBe('DJ Lena');
     await click('Continue');
-    expect(saved[0]).toMatchObject({
+    expect(value('#welcome-tags')).toBe('Soul, Disco');
+    expect(value('input[autocomplete="address-level2"]')).toBe('Berlin');
+
+    type(input('input[placeholder="One line about your sound"]'), 'Soul, disco and slow house.');
+    type(input('#welcome-tags'), 'Soul, Disco, , House ');
+    type(input('input[placeholder="Label or collective"]'), 'Sunday Club');
+    await click('Continue');
+    expect(saved.at(-1)).toMatchObject({
       aka: 'DJ Lena',
-      tagline: '',
-      tags: ['Soul'],
-      crew: '',
+      tagline: 'Soul, disco and slow house.',
+      tags: ['Soul', 'Disco', 'House'],
+      crew: 'Sunday Club',
       city: 'Berlin',
     });
   });
@@ -219,6 +239,7 @@ describe('Welcome form', () => {
     recovery.enabled = false;
     await mount();
     expect(input('input[type="email"]')).toBeNull();
+    expect(root.querySelector('.legend')).toBeNull();
     expect(button('Continue').getAttribute('aria-disabled')).toBe('false');
     await click('Continue');
     expect(requests).not.toContain('POST /api/auth/welcome/email');
