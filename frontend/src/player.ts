@@ -1,10 +1,12 @@
 import flvjs from 'flv.js';
 import { config } from './config';
-import { isIOSDevice } from './streamDetector';
+import { episodeDay } from './admin/episodeRow';
+import { isIOSDevice, type StreamStatus } from './streamDetector';
 
 let video: HTMLMediaElement | null = null;
 let btn: HTMLElement | null = null;
-let isLive = false;
+/** Something plays: a show or the playlist. */
+let isOn = false;
 let flvPlayer: ReturnType<typeof flvjs.createPlayer> | null = null;
 
 /**
@@ -104,20 +106,41 @@ export function restartPlayer(): void {
   initializePlayer();
 }
 
-/**
- * Updates the live status indicator
- */
-export function updateLiveStatus(live: boolean): void {
-  isLive = live;
-  const statusElement = document.querySelector('#status');
+/** One line of the small text under the status. */
+function line(text: string, tag: 'span' | 'b' = 'span'): Node[] {
+  const el = document.createElement(tag);
+  el.textContent = text;
+  return [el, document.createElement('br')];
+}
 
-  if (statusElement) {
-    if (live) {
-      statusElement.innerHTML = 'Live now';
-    } else {
-      statusElement.innerHTML =
-        'Off air<br/><span style="font-size:13pt;">(we announce shows via Tele- and Instagram)</span>';
+/**
+ * Updates the status text: live, playlist (track and next show) or off air.
+ * Track and show names come from uploads and forms, so they are set as text.
+ */
+export function updateLiveStatus({ active, playlist, next_show }: StreamStatus): void {
+  isOn = !!active || !!playlist;
+  const statusElement = document.querySelector('#status');
+  if (!statusElement) return;
+
+  if (active) {
+    statusElement.textContent = 'Live now';
+  } else if (playlist) {
+    const small = document.createElement('span');
+    small.style.fontSize = '13pt';
+    if (playlist.title) small.append(...line(playlist.title, 'b'));
+    if (playlist.artist) small.append(...line(playlist.artist));
+    if (next_show) {
+      small.append(
+        document.createElement('br'),
+        ...line('Next live show:'),
+        ...line(next_show.name),
+        ...line(`${episodeDay(next_show.date)} ${next_show.start_time}`)
+      );
     }
+    statusElement.replaceChildren('Playlist', document.createElement('br'), small);
+  } else {
+    statusElement.innerHTML =
+      'Off air<br/><span style="font-size:13pt;">(we announce shows via Tele- and Instagram)</span>';
   }
 }
 
@@ -134,7 +157,7 @@ export function play(): void {
     video.pause();
     btn.className = 'btn';
   } else {
-    if (isLive) {
+    if (isOn) {
       video.play();
       btn.className = 'btn btn-pause';
     }
