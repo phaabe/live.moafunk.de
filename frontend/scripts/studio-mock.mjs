@@ -174,6 +174,8 @@ function show() {
 // ---- Social media (#1091): announcements in memory ----
 const SOON = process.env.MOCK_EPISODE === 'soon';
 let announcements = [];
+/** The on-air Telegram message (#1056); null: none yet. */
+let telegramOnAir = null;
 
 /** 12:00 and 18:00 Berlin (UTC+1 in winter, rough) in the slot's window; every third day full. */
 function feedTimes(slot) {
@@ -256,7 +258,11 @@ const routes = {
     needs_approval: false,
     post_now: true,
     services: { soundcloud: true, instagram: true },
+    telegram: true,
   }),
+  'GET /api/shows/1/telegram/onair': () => telegramOnAir,
+  'DELETE /api/shows/1/telegram/onair': () =>
+    (telegramOnAir = telegramOnAir && { ...telegramOnAir, state: 'cancelled' }),
   // Book Slot (#1118): /shows/brunchtime/book (Sundays 12:00–14:00) and
   // /shows/night/book (no fixed rhythm). Tomorrow 21:00–23:00 is taken.
   'GET /api/series/brunchtime': () => ({
@@ -782,6 +788,16 @@ const server = createServer((req, res) => {
       const state = slotOf[1] === 'onair' ? 'armed' : at ? 'scheduled' : 'waiting_soundcloud';
       const row = announcement(slotOf[1], { ...body, state, scheduled_at: at, requested_at: null });
       res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(row));
+    });
+    return;
+  }
+  if (path === '/api/shows/1/telegram/onair' && req.method === 'PUT') {
+    readJson(req, (body) => {
+      telegramOnAir = {
+        id: 1, show_id: 1, state: 'scheduled', text: body.text, image_source: 'cover',
+        image_key: null, silent: false, pin: true, sent_at: null, permalink: null, error: null,
+      };
+      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(telegramOnAir));
     });
     return;
   }

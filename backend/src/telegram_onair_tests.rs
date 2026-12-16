@@ -145,6 +145,16 @@ async fn hosts_save_and_change_the_message_until_it_is_sent() {
 }
 
 #[tokio::test]
+async fn available_follows_the_admin_switch() {
+    let (state, _temp, _fake, _r2, _host) = setup().await;
+    assert!(available(&state).await);
+    db::set_setting(&state.db, db::TELEGRAM_ONAIR_ENABLED, "false")
+        .await
+        .unwrap();
+    assert!(!available(&state).await);
+}
+
+#[tokio::test]
 async fn it_goes_out_once_at_go_live_silent_and_pinned() {
     let (state, _temp, fake, _r2, host) = setup().await;
     let body = json!({ "text": "Live now", "image_source": "none", "silent": true, "pin": true });

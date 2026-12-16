@@ -506,6 +506,11 @@
       "why": "Co-hosts (https://github.com/phaabe/live.moafunk.de/issues/1047): the Hosts row and the Add host search sit in the heading box's Edit form, like Save and Cancel booking. The read-only heading says “Hosts: lena, jonas · mira”. Guests (DJ Lumen) come with https://github.com/phaabe/live.moafunk.de/issues/739."
     },
     {
+      "screen": "episode",
+      "items": ["row: Telegram message | Not set up"],
+      "why": "Telegram on-air message (https://github.com/phaabe/live.moafunk.de/issues/1056, Anton 2026-12-16): the On air tile also sets up the message to the Moafunk Telegram channel, sent at go-live. A blue text bubble sits next to the story (Instagram pink, Telegram blue) and a second row names its status; the on-air popup gets a Telegram message field. Update the flow in Flow Lab, then pin the new rev."
+    },
+    {
       "screen": "show-edit",
       "items": ["button: Remove lena"],
       "why": "Anton (2026-12-15): the owner (or an admin) removes the owner when the Show has a co-host. A dialog picks the new owner and warns that the old owner loses ownership. Update the flow in Flow Lab, then pin the new rev."

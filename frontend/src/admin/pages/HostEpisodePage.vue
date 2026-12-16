@@ -7,11 +7,13 @@ import {
   seriesApi,
   showsApi,
   streamApi,
+  telegramOnAirApi,
   type Announcement,
   type AnnouncementSlot,
   type AnnouncementStatus,
   type ServiceSettings,
   type ShowDetail,
+  type TelegramOnAir,
 } from '../api';
 import { useAuthStore } from '../stores/auth';
 import { useTourStore } from '../stores/tour';
@@ -73,6 +75,9 @@ const announcements = ref<(Announcement | AnnouncementStatus)[]>([]);
 const paused = ref(false);
 /** Admin switches; off reads "temporarily not available". */
 const services = ref<ServiceSettings>({ soundcloud: true, instagram: true });
+/** The on-air Telegram message (#1056); undefined on another host's episode. */
+const telegram = ref<TelegramOnAir | null | undefined>(undefined);
+const telegramOff = ref(true);
 /** The slot whose post widget is open in the popup. */
 const composing = ref<AnnouncementSlot | null>(null);
 let poll: ReturnType<typeof setTimeout> | null = null;
@@ -161,6 +166,7 @@ async function load(reset: boolean) {
 
 /** Another host's episode: where each slot is; no text, image or error. */
 async function loadSlots() {
+  telegram.value = undefined;
   try {
     announcements.value = await announcementsApi.status(id.value);
   } catch {
@@ -170,13 +176,16 @@ async function loadSlots() {
 }
 
 async function loadPromotion() {
-  const [list, meta] = await Promise.all([
+  const [list, meta, onair] = await Promise.all([
     announcementsApi.list(id.value),
     announcementsApi.meta(id.value),
+    telegramOnAirApi.get(id.value),
   ]);
   announcements.value = list;
   paused.value = meta.paused;
   services.value = meta.services;
+  telegram.value = onair;
+  telegramOff.value = !meta.telegram;
 }
 
 async function reloadPromotion() {
@@ -490,6 +499,8 @@ function replaceFile() {
         :paused="paused"
         :instagram-off="!services.instagram"
         :read-only="!isMine"
+        :telegram="telegram"
+        :telegram-off="telegramOff"
         @compose="openComposer"
       />
       <SoundcheckCard

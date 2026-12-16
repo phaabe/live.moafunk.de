@@ -10,9 +10,12 @@ import {
   type AnnouncementSlot,
   type AnnouncementTime,
   type ShowDetail,
+  type TelegramOnAir,
+  telegramOnAirApi,
 } from '../api';
 import BoardIcon from './BoardIcon.vue';
 import BookTime from './BookTime.vue';
+import EpisodeIcon from './episode/EpisodeIcon.vue';
 import ImageCropDialog from './ImageCropDialog.vue';
 import type { Snippet } from './recording-editor/edit';
 import SnippetEditor from './recording-editor/SnippetEditor.vue';
@@ -38,7 +41,8 @@ import {
 // The post widget of one announcement slot (#1052): photo, text, people,
 // time and a live preview. The episode page shows it in a popup; the flow
 // screen `announce` (/shows/<id>/announce/<pre|post>) shows it as a page.
-// The on-air story has no text and no people: it goes out at go-live. The
+// The on-air story has no text and no people: it goes out at go-live, with the
+// Telegram message to the Moafunk channel (#1056) set up next to it. The
 // pre-announcement is a story too (flow rev 109): a headline and a booked
 // time, but no caption and no people.
 
@@ -84,6 +88,27 @@ const cropDialog = ref<InstanceType<typeof ImageCropDialog> | null>(null);
 const feed = computed(() => props.slot === 'post');
 /** Pre and post have a headline and a booked time; the on-air story goes out at go-live. */
 const booked = computed(() => props.slot !== 'onair');
+
+/** Telegram's caption limit: the message goes out with the episode cover. */
+const TG_MAX = 1024;
+/** The on-air slot also holds the Telegram message; empty means none. */
+const withTelegram = computed(() => props.slot === 'onair');
+const tg = ref<TelegramOnAir | null>(null);
+const tgText = ref('');
+/** Bot, channel and the admin switch are on (announcements meta). */
+const telegramOn = ref(false);
+const tgSent = computed(() => tg.value?.state === 'sent');
+const tgError = computed(() =>
+  tgText.value.length > TG_MAX ? `Telegram: max ${TG_MAX} characters.` : null
+);
+/** Save writes the Telegram message: new text, or an empty field cancels a set-up one. */
+const tgPart = computed(
+  () =>
+    withTelegram.value &&
+    telegramOn.value &&
+    !tgSent.value &&
+    (tgText.value.trim() !== '' || ['scheduled', 'failed'].includes(tg.value?.state ?? ''))
+);
 /**
  * Shape (width / height) of the photo in the image the server draws
  * (announcement_image.rs): pre band 1080×1920, pre split 1080×1152, on-air
@@ -120,6 +145,7 @@ const valid = computed(
     (!booked.value || (!headlineError.value && headline.value.trim() !== '')) &&
     (!feed.value || (!captionError.value && caption.value.trim() !== '')) &&
     (image.value !== 'upload' || !!imageKey.value) &&
+    !tgError.value &&
     !uploading.value &&
     !loading.value &&
     (!needsTime.value || when.value !== '')
@@ -146,13 +172,17 @@ async function load() {
   error.value = null;
   loading.value = true;
   try {
-    const [loaded, announcements, offered, meta] = await Promise.all([
+    const [loaded, announcements, offered, meta, telegram] = await Promise.all([
       showsApi.get(props.showId),
       announcementsApi.list(props.showId),
       booked.value ? announcementsApi.times(props.showId, props.slot) : [],
       announcementsApi.meta(props.showId),
+      withTelegram.value ? telegramOnAirApi.get(props.showId) : null,
     ]);
     show.value = loaded;
+    tg.value = telegram;
+    tgText.value = telegram && telegram.state !== 'cancelled' ? telegram.text : '';
+    telegramOn.value = !!meta.telegram;
     paused.value = meta.paused;
     instagramOff.value = !meta.services.instagram;
     needsApproval.value = meta.needs_approval;
@@ -270,42 +300,54 @@ function addTag() {
 
 const remove = (from: string[], h: string) => from.splice(from.indexOf(h), 1);
 
+/** Instagram off: the on-air widget still saves its Telegram message. */
+const canSave = computed(() => !instagramOff.value || tgPart.value);
+
+async function saveTelegram() {
+  const text = tgText.value.trim();
+  tg.value = text
+    ? await telegramOnAirApi.save(props.showId, { text })
+    : await telegramOnAirApi.cancel(props.showId);
+}
+
 async function schedule() {
-  if (!valid.value || saving.value || sent.value) return;
+  if (!valid.value || saving.value || sent.value || !canSave.value) return;
   saving.value = true;
   error.value = null;
   const photo = image.value === 'upload' && imageKey.value ? { image_key: imageKey.value } : {};
   try {
-    await announcementsApi.save(
-      props.showId,
-      props.slot,
-      booked.value
-        ? {
-            headline: headline.value.trim(),
-            // The pre story has no caption and no people.
-            caption: feed.value ? caption.value.trim() : '',
-            image_source: image.value,
-            ...photo,
-            layout: layout.value,
-            // The Show's handles are in extra_collaborators now (flow rev 55).
-            collaborator: false,
-            ...(feed.value ? { extra_collaborators: extras.value, user_tags: tags.value } : {}),
-            ...(when.value === NOW
-              ? { send_now: true }
-              : when.value
-                ? { scheduled_at: when.value }
-                : {}),
-          }
-        : {
-            headline: '',
-            caption: '',
-            image_source: image.value,
-            ...photo,
-            layout: 'band',
-            // A story takes no collaborator.
-            collaborator: false,
-          }
-    );
+    if (!instagramOff.value)
+      await announcementsApi.save(
+        props.showId,
+        props.slot,
+        booked.value
+          ? {
+              headline: headline.value.trim(),
+              // The pre story has no caption and no people.
+              caption: feed.value ? caption.value.trim() : '',
+              image_source: image.value,
+              ...photo,
+              layout: layout.value,
+              // The Show's handles are in extra_collaborators now (flow rev 55).
+              collaborator: false,
+              ...(feed.value ? { extra_collaborators: extras.value, user_tags: tags.value } : {}),
+              ...(when.value === NOW
+                ? { send_now: true }
+                : when.value
+                  ? { scheduled_at: when.value }
+                  : {}),
+            }
+          : {
+              headline: '',
+              caption: '',
+              image_source: image.value,
+              ...photo,
+              layout: 'band',
+              // A story takes no collaborator.
+              collaborator: false,
+            }
+      );
+    if (tgPart.value) await saveTelegram();
     emit('done');
   } catch (e) {
     // A 409 names the taken slot or the limit.
@@ -343,8 +385,15 @@ function picked(value: string) {
   <div class="composer cols">
     <section class="board-card main">
       <div class="board-card-body">
-        <fieldset data-tour="post-image" class="group" :disabled="sent || loading">
-          <h2 class="board-card-title"><BoardIcon name="image" />Image</h2>
+        <fieldset
+          data-tour="post-image"
+          :class="['group', { ig: withTelegram }]"
+          :disabled="sent || loading"
+        >
+          <h2 v-if="withTelegram" class="board-card-title">
+            <EpisodeIcon name="instagram" :size="20" />Instagram story
+          </h2>
+          <h2 v-else class="board-card-title"><BoardIcon name="image" />Image</h2>
           <div class="choices">
             <label class="check"
               ><input v-model="image" type="radio" value="cover" />Episode cover</label
@@ -399,6 +448,32 @@ function picked(value: string) {
             </label>
             <p v-if="captionError" class="field-error">{{ captionError }}</p>
           </template>
+        </fieldset>
+
+        <fieldset
+          v-if="withTelegram"
+          class="group tg"
+          :disabled="sent || tgSent || loading || !telegramOn"
+        >
+          <h2 class="board-card-title">
+            <EpisodeIcon name="telegram" :size="20" />Telegram message
+          </h2>
+          <label class="field">
+            <span class="label">Message</span>
+            <textarea
+              v-model="tgText"
+              class="input"
+              rows="4"
+              placeholder="We are live now on Moafunk!"
+            ></textarea>
+            <span class="hint"
+              >Goes to the Moafunk Telegram channel with the episode cover, pinned while you are on
+              air. Leave it empty for no message. {{ tgText.length }} / {{ TG_MAX }}</span
+            >
+          </label>
+          <p v-if="!telegramOn" class="hint">Telegram is temporarily not available.</p>
+          <p v-if="tgError" class="field-error">{{ tgError }}</p>
+          <p v-if="tg?.state === 'failed' && tg.error" class="field-error">{{ tg.error }}</p>
         </fieldset>
 
         <div v-if="slot === 'post'" data-tour="post-snippets" class="group">
@@ -568,7 +643,7 @@ function picked(value: string) {
           <BaseButton variant="secondary" @click="emit('cancel')">Cancel</BaseButton>
           <BaseButton
             class="xl"
-            :disabled="!valid || sent || instagramOff"
+            :disabled="!valid || sent || !canSave"
             :loading="saving"
             @click="schedule"
             >{{ action }}</BaseButton
@@ -592,6 +667,30 @@ function picked(value: string) {
 
 .group:last-child {
   margin-bottom: 0;
+}
+
+/* On-air widget (#1056): Instagram pink, Telegram blue, each a framed group. */
+.group.ig,
+.group.tg {
+  padding: 14px 16px;
+  border: 1px solid;
+  border-radius: var(--radius-lg);
+}
+
+.group.ig {
+  border-color: rgb(225 48 108 / 55%);
+}
+
+.group.tg {
+  border-color: rgb(42 171 238 / 55%);
+}
+
+.group.ig > .board-card-title {
+  color: #e1306c;
+}
+
+.group.tg > .board-card-title {
+  color: #2aabee;
 }
 
 .field {

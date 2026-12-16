@@ -345,6 +345,8 @@ pub struct AnnouncementMeta {
     pub post_now: bool,
     /// The admin service switches; off reads "temporarily not available".
     pub services: crate::handlers::settings::ServiceSettings,
+    /// The Telegram on-air message can be saved (bot, channel and admin switch).
+    pub telegram: bool,
 }
 
 /// GET /api/shows/:id/announcements/meta
@@ -364,6 +366,7 @@ pub async fn api_announcement_meta(
         needs_approval,
         post_now,
         services: crate::handlers::settings::load_services(&state).await,
+        telegram: crate::telegram_onair::available(&state).await,
     }))
 }
 
