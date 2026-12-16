@@ -47,7 +47,7 @@ const marks = computed(() => {
       <span
         v-for="b in blocks"
         :key="b.from"
-        :class="['part', b.kind, { now: b.kind === 'plan' && isNow(b) }]"
+        :class="['part', b.kind, { now: b.kind === 'plan' && isNow(b), short: b.to - b.from < 90 }]"
         :style="{ left: share(b.from), width: share(b.to - b.from) }"
         :title="`${nameOf(b)} ${blockTime(b)}`"
         ><span>{{ nameOf(b) }}</span></span
@@ -103,6 +103,14 @@ const marks = computed(() => {
   line-height: 32px;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+
+/* No room for a name: without the side spaces the part keeps its true width. */
+.part.short,
+.part.short > span {
+  box-sizing: border-box;
+  padding: 0;
+  font-size: 0;
 }
 
 .part.plan > span {

@@ -237,6 +237,15 @@ describe('flow screens', () => {
   });
 });
 
+describe('today bar', () => {
+  it('marks a part without room for a name as short', async () => {
+    info.slots = [{ ...info.slots[0], days: [1, 2, 3, 4, 5, 6, 7], start: '23:58', end: '00:00' }];
+    await open('/playlists');
+    const parts = [...root.querySelectorAll('.today .part')];
+    expect(parts.map((p) => p.classList.contains('short'))).toEqual([false, true]);
+  });
+});
+
 describe('nav', () => {
   it('has Playlists only where the server has them', async () => {
     await open('/playlists', true);
