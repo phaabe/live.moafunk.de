@@ -1234,7 +1234,7 @@ export interface SeriesHost {
 }
 
 export interface SeriesDetail extends Series {
-  /** The caller may book and manage its episodes: its owner, a co-host or an admin. */
+  /** The caller may book and manage its episodes: its owner or a co-host (not other admins). */
   can_edit?: boolean;
   /** Newest first. */
   episodes: SeriesEpisode[];

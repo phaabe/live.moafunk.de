@@ -121,6 +121,8 @@ let overview: ShowOverviewItem[];
 /** POST /api/series/brunchtime/hosts bodies; the request fails while hostAddFails. */
 let hostPosts: unknown[];
 let hostAddFails: boolean;
+/** GET /api/hosts?admins=true: every host and admin account. */
+let accounts: typeof ACCOUNTS;
 
 const JONAS_PHOTO = '/api/img?k=users%2F7%2Fphoto&w=160 160w';
 /** Every host account: whom Add host offers. jonas has a photo, mira none. */
@@ -156,6 +158,7 @@ beforeEach(() => {
   overview = [airing(42, 'Brunchtime #42', 'lena')];
   hostPosts = [];
   hostAddFails = false;
+  accounts = [...ACCOUNTS];
   root = document.createElement('div');
   document.body.appendChild(root);
   vi.useFakeTimers({ toFake: ['Date'] });
@@ -180,7 +183,7 @@ beforeEach(() => {
       if (url === '/api/series/brunchtime' && options?.method === 'DELETE') {
         return new Response(null, { status: 204 });
       }
-      if (url === '/api/hosts?admins=true') return Response.json(ACCOUNTS);
+      if (url === '/api/hosts?admins=true') return Response.json(accounts);
       if (url === '/api/series/brunchtime/hosts' && options?.method === 'POST') {
         hostPosts.push(JSON.parse(String(options.body)));
         return hostAddFails
@@ -1153,17 +1156,33 @@ describe('Show page (another host)', () => {
     await remount('host', '/shows/night-shift', 'jonas', 7);
     expect(pressed()).toEqual(['Upcoming']);
 
-    // An admin who is no host may book.
+    // An admin who is no host may not book, but may edit: Upcoming too.
+    brunchtime.can_edit = false;
     await remount('admin', '/shows/brunchtime', 'operator', 2);
     expect(pressed()).toEqual(['Upcoming']);
   });
 
-  it('lets an admin who is no host book and edit the Show', async () => {
+  it('lets an admin who is no host edit the Show, and book once they add themselves', async () => {
+    brunchtime.can_edit = false;
+    accounts.push({ id: 2, username: 'operator' });
     await mount('admin', '/shows/brunchtime', 'operator', 2);
-    const offered = buttons();
-    expect(offered).toContain('Book another date');
-    expect(offered).toContain('Edit');
+    expect(buttons()).not.toContain('Book another date');
+    expect(buttons()).toContain('Edit');
+    expect(requests).not.toContain('/api/series/brunchtime/slots');
     expect(root.querySelector('.back-link')?.textContent).toBe('< Dashboard');
+
+    button('Edit').click();
+    await settle();
+    brunchtime.hosts = [
+      ...(brunchtime.hosts ?? []),
+      { user_id: 2, username: 'operator', role: 'cohost' },
+    ];
+    await openHosts();
+    option('operator').click();
+    await settle();
+    expect(hostPosts).toEqual([{ user_id: 2 }]);
+    expect(requests).toContain('/api/series/brunchtime/slots');
+    expect(buttons()).toContain('Book another date');
   });
 
   it('lets an admin who hosts the Show edit it, as a host does', async () => {

@@ -255,7 +255,7 @@ const router = createRouter({
     },
     {
       // A Show (series) by its slug, with its episodes. Every host may view
-      // it; only its owner (or an admin) books (API `can_edit`).
+      // it; only its owner or a co-host books (API `can_edit`).
       path: '/shows/:slug',
       name: 'show-series',
       component: ShowSeriesPage,

@@ -1,8 +1,9 @@
 //! Booking API for host episodes: Book Slot, the upload-first pre-recorded
 //! set, Replace file, Cancel booking and Publish.
 //!
-//! Series routes take the slug and allow the series owner, its co-hosts or
-//! an admin. Episode routes take the show id and allow its hosts or an admin
+//! Series routes take the slug and allow only the series owner and its
+//! co-hosts: an admin who does not host the Show adds themselves as a co-host
+//! first. Episode routes take the show id and allow its hosts or an admin
 //! (`require_show_editor`). Cancel booking also refuses an episode
 //! co-host (`require_show_manager`). Everyone else gets 403.
 
@@ -24,7 +25,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use super::api::{self, require_show_creator, require_show_editor};
-use super::series::{load_series_by_slug, load_series_for_editor, SeriesRow};
+use super::series::{load_series_by_slug, load_series_for_booker, SeriesRow};
 use crate::series as model;
 use crate::{audio, scheduler, storage, AppError, AppState, Result};
 
@@ -98,7 +99,7 @@ async fn series_for_slots(
     slug: &str,
 ) -> Result<SeriesRow> {
     let user = require_show_creator(state, headers).await?;
-    match load_series_for_editor(state, &user, slug).await {
+    match load_series_for_booker(state, &user, slug).await {
         Err(AppError::Forbidden(message)) => {
             let series = load_series_by_slug(state, slug).await?;
             if !crate::hosts::cohosts_an_episode_of(&state.db, series.id, user.id).await? {
@@ -532,7 +533,7 @@ pub async fn api_book_episode(
     Json(req): Json<BookRequest>,
 ) -> Result<impl IntoResponse> {
     let user = require_show_creator(&state, &headers).await?;
-    let series = load_series_for_editor(&state, &user, &slug).await?;
+    let series = load_series_for_booker(&state, &user, &slug).await?;
 
     let slot = Slot {
         date: req.date,
@@ -597,7 +598,7 @@ pub async fn api_book_episode(
     .bind(api::HOST_DEFAULT_SHOW_TYPE)
     .bind(&slot.start_time)
     .bind(&slot.end_time)
-    // The series owner hosts; an admin booking for a host stays the creator.
+    // The series owner hosts; a co-host booking for them stays the creator.
     .bind(series.owner_user_id)
     .bind(user.id)
     .bind(stream_mode)
@@ -721,7 +722,7 @@ pub async fn api_series_upload_init(
     Json(req): Json<UploadInitRequest>,
 ) -> Result<impl IntoResponse> {
     let user = require_show_creator(&state, &headers).await?;
-    let series = load_series_for_editor(&state, &user, &slug).await?;
+    let series = load_series_for_booker(&state, &user, &slug).await?;
     let filename = req.filename.trim();
     if audio_content_type(filename).is_none() {
         return Err(AppError::BadRequest(
@@ -789,7 +790,7 @@ pub async fn api_series_upload_chunk(
     mut multipart: Multipart,
 ) -> Result<impl IntoResponse> {
     let user = require_show_creator(&state, &headers).await?;
-    let series = load_series_for_editor(&state, &user, &slug).await?;
+    let series = load_series_for_booker(&state, &user, &slug).await?;
     let upload = open_upload(&state, series.id, &session_id).await?;
     if upload.file_key.is_some() {
         return Err(AppError::BadRequest(
@@ -876,7 +877,7 @@ pub async fn api_series_upload_finalize(
 ) -> Result<impl IntoResponse> {
     let user = require_show_creator(&state, &headers).await?;
     let _busy = crate::metrics::busy(crate::metrics::Work::SetUpload);
-    let series = load_series_for_editor(&state, &user, &slug).await?;
+    let series = load_series_for_booker(&state, &user, &slug).await?;
     let upload = open_upload(&state, series.id, &session_id).await?;
     if upload.file_key.is_some() {
         return Ok(Json(json!({
