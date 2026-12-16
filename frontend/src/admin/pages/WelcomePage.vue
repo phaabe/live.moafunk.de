@@ -1,7 +1,8 @@
 <script setup lang="ts">
-// Flow screens welcome-you, welcome-about and welcome-links (flow rev 104): the
-// one-time form after Set Your Password. Only the email is required. Finishing
-// or Skip the rest ends it for good; until then the router keeps the user here.
+// Flow screens welcome-you, welcome-about and welcome-links (flow rev 108): the
+// one-time form after Set Your Password, with all fields of Edit profile. Only
+// the email is required (marked *). Finishing or Skip the rest ends it for good;
+// until then the router keeps the user here.
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { BaseButton } from '@shared/components';
@@ -29,7 +30,12 @@ const error = ref('');
 const saving = ref(false);
 
 const name = ref('');
+const aka = ref('');
+const tagline = ref('');
 const about = ref('');
+const tagsText = ref('');
+const crew = ref('');
+const city = ref('');
 const email = ref('');
 /** The address the last confirm link went to, so Back and Continue send no second one. */
 let sentTo = '';
@@ -57,8 +63,14 @@ onMounted(async () => {
     profile.value = own.profile;
     platforms.value = own.platforms;
     status.value = recovery;
-    name.value = own.profile.display_name ?? '';
-    about.value = own.profile.about ?? '';
+    const p = own.profile;
+    name.value = p.display_name ?? '';
+    aka.value = p.aka ?? '';
+    tagline.value = p.tagline ?? '';
+    about.value = p.about ?? '';
+    tagsText.value = p.tags.join(', ');
+    crew.value = p.crew ?? '';
+    city.value = p.city ?? '';
     email.value = recovery?.email ?? '';
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e);
@@ -101,20 +113,21 @@ async function run(action: () => Promise<void>) {
   }
 }
 
-/** Name, About me and links, as typed so far. */
+/** Every profile field and the links, as typed so far. */
 async function saveProfile() {
   const links = linksEditor.value?.payload();
   if (!links) throw new Error('Please try again.');
-  const p = profile.value;
   profile.value = await profileApi.save({
     display_name: name.value,
+    aka: aka.value,
+    tagline: tagline.value,
     about: about.value,
-    // No fields for these here; Save replaces the whole profile, so send what is saved.
-    aka: p?.aka ?? '',
-    tagline: p?.tagline ?? '',
-    tags: p?.tags ?? [],
-    crew: p?.crew ?? '',
-    city: p?.city ?? '',
+    tags: tagsText.value
+      .split(',')
+      .map((t) => t.trim())
+      .filter(Boolean),
+    crew: crew.value,
+    city: city.value,
     links,
   });
 }
@@ -179,6 +192,7 @@ const finish = () =>
       <section v-show="step === 1" class="board-card">
         <div class="board-card-head">
           <h2 class="board-card-title">Photo, name and email</h2>
+          <span v-if="askEmail" class="legend"><span class="mark">*</span> Required</span>
         </div>
         <div class="board-card-body">
           <div class="photo-row">
@@ -195,7 +209,7 @@ const finish = () =>
               <BaseButton variant="secondary" @click="fileInput?.click()"
                 ><BoardIcon name="upload" :size="16" />Upload photo</BaseButton
               >
-              <p class="hint">JPG or PNG. You crop it to a circle.</p>
+              <p class="hint">JPG or PNG. A square photo works best.</p>
             </div>
             <input
               ref="fileInput"
@@ -219,17 +233,23 @@ const finish = () =>
           </label>
           <p class="hint">Empty = your username.</p>
 
+          <label class="field">
+            <span class="field-label label">Also known as</span>
+            <input v-model="aka" type="text" maxlength="80" placeholder="Other names you play as" />
+          </label>
+
           <template v-if="askEmail">
             <label class="field" :class="{ 'has-error': emailError }">
-              <span class="field-top"
-                ><span class="field-label label">Email</span
-                ><span class="required">Required</span></span
+              <span class="field-label"
+                ><span class="label">Email</span>
+                <span class="mark" aria-hidden="true">*</span></span
               >
               <input
                 v-model="email"
                 type="email"
                 maxlength="254"
                 autocomplete="email"
+                aria-required="true"
                 :aria-invalid="emailError"
                 aria-describedby="welcome-email-hint"
               />
@@ -255,6 +275,15 @@ const finish = () =>
           <h2 class="board-card-title">About you</h2>
         </div>
         <div class="board-card-body">
+          <label class="field">
+            <span class="field-label label">Tagline</span>
+            <input
+              v-model="tagline"
+              type="text"
+              maxlength="80"
+              placeholder="One line about your sound"
+            />
+          </label>
           <div class="field">
             <div class="field-top">
               <label class="field-label" for="welcome-about">About me</label>
@@ -267,6 +296,27 @@ const finish = () =>
               :maxlength="MAX_ABOUT"
               placeholder="Who you are, what you play, what your show is about."
             ></textarea>
+          </div>
+          <div class="field">
+            <label class="field-label" for="welcome-tags">Sounds like</label>
+            <input
+              id="welcome-tags"
+              v-model="tagsText"
+              type="text"
+              placeholder="Soul, Disco, House"
+              aria-describedby="welcome-tags-hint"
+            />
+            <p id="welcome-tags-hint" class="hint">Separate with commas.</p>
+          </div>
+          <div class="pair">
+            <label class="field">
+              <span class="field-label label">Crew</span>
+              <input v-model="crew" type="text" maxlength="80" placeholder="Label or collective" />
+            </label>
+            <label class="field">
+              <span class="field-label label">City</span>
+              <input v-model="city" type="text" maxlength="60" autocomplete="address-level2" />
+            </label>
           </div>
           <p class="notice tip">You can change all of this later on your Profile page.</p>
           <div class="actions">
@@ -373,7 +423,7 @@ const finish = () =>
 .photo {
   width: 96px;
   height: 96px;
-  border-radius: 50%;
+  border-radius: var(--radius-lg);
   object-fit: cover;
   background: #26263e;
   flex: none;
@@ -412,11 +462,21 @@ const finish = () =>
   color: #b0b0c4;
 }
 
-.required {
-  font: 700 11px var(--font-ui);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+/* The required marker, and its legend in the card head. */
+.mark {
   color: var(--color-primary);
+  font-size: 13px;
+}
+
+.legend {
+  font-size: var(--font-size-sm);
+  color: #b0b0c4;
+}
+
+.pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: var(--spacing-md) 12px;
 }
 
 .count {
