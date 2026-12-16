@@ -15,6 +15,7 @@ import {
 } from '../api';
 import { useAuthStore } from '../stores/auth';
 import { useTourStore } from '../stores/tour';
+import { STEP_TOURS, tourFor } from '../tour/tours';
 import { liveStreamShowId, useHostFlow, type SoundcheckStep } from '../composables';
 import AnnounceComposer from '../components/AnnounceComposer.vue';
 import EpisodeRecordingCard from '../components/EpisodeRecordingCard.vue';
@@ -114,6 +115,18 @@ watch(
   (variant) => (tourStore.variant = variant),
   { immediate: true }
 );
+
+/** The ? on each step of the bar, for the episode's hosts; an admin may turn a step's tour off. */
+const stepHelp = computed(() =>
+  STEP_TOURS.map((key) => (isMine.value ? tourFor(key, auth.user?.role, tourStore.texts) : null))
+);
+/** A step's ? opens that step first, then walks through the parts of its card. */
+function openStepHelp(i: number) {
+  const tour = stepHelp.value[i];
+  if (!tour) return;
+  picked.value = i;
+  void tourStore.startWhenShown(STEP_TOURS[i], tour);
+}
 
 /** End Episode on On Air opens the Recording tab, also while the recording
  * is still being saved (the episode can be on air for a moment). */
@@ -454,7 +467,13 @@ function replaceFile() {
       :recording="recording"
       :announcements="announcements"
     />
-    <EpisodeTabs v-else-if="!igOpen" v-bind="tabsProps" @select="picked = $event" />
+    <EpisodeTabs
+      v-else-if="!igOpen"
+      v-bind="tabsProps"
+      :help="stepHelp.map(Boolean)"
+      @select="picked = $event"
+      @help="openStepHelp"
+    />
     <div
       v-if="!listening"
       :id="panelId"

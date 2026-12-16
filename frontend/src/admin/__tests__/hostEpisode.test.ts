@@ -691,6 +691,27 @@ describe('Episode', () => {
     expect(root.querySelector('.ep-main')?.getAttribute('role')).toBe('tabpanel');
   });
 
+  it('has a ? on each step: it opens that step, then starts the step’s own help tour', async () => {
+    // jsdom lays nothing out: a part counts as shown unless v-show hides it.
+    vi.spyOn(Element.prototype, 'getClientRects').mockImplementation(function (this: Element) {
+      return (isShown(this) ? [new DOMRect(0, 0, 10, 10)] : []) as unknown as DOMRectList;
+    });
+    await mount();
+    const help = [...root.querySelectorAll<HTMLButtonElement>('.ep-tabs .step-help')];
+    expect(help.map((b) => b.getAttribute('aria-label'))).toEqual([
+      'Help for Soundcheck',
+      'Help for On air',
+      'Help for Recording',
+    ]);
+    // Recording is not open: its ? opens it first.
+    help[2].click();
+    await settle();
+    expect(tabs().map((t) => t.selected)).toEqual([false, false, true, false]);
+    const tour = useTourStore();
+    await vi.waitFor(() => expect(tour.page).toBe('Recording'));
+    expect(tour.steps.map((s) => s.title).slice(0, 2)).toEqual(['What this step is for', 'File']);
+  });
+
   it('opens the Studio in the Soundcheck tab, with this episode selected, from 30 min before the start', async () => {
     const { useHostFlow } = await import('../composables');
     vi.useFakeTimers({ toFake: ['Date'] });
@@ -2598,6 +2619,8 @@ describe('who sees what', () => {
     current = episode({ episode_status_label: 'Upcoming' });
     await mount('host', 7);
     await vi.waitFor(() => expect(useTourStore().variant).toBe('view'));
+    // The steps' own tours are for the episode's hosts.
+    expect(root.querySelector('.step-help')).toBeNull();
 
     app!.unmount();
     app = undefined;

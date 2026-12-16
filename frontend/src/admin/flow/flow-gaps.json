@@ -75,6 +75,24 @@
   ],
   "allowed": [
     {
+      "screen": "episode-pre",
+      "items": [
+        "button: Help for Soundcheck",
+        "button: Help for On air",
+        "button: Help for Recording"
+      ],
+      "why": "Each step of the bar has a small ? that starts that step's help tour; the Episode screen's flow note describes it (flow rev 102)."
+    },
+    {
+      "screen": "episode-pre-nofile",
+      "items": [
+        "button: Help for Soundcheck",
+        "button: Help for On air",
+        "button: Help for Recording"
+      ],
+      "why": "Each step of the bar has a small ? that starts that step's help tour; the Episode screen's flow note describes it (flow rev 102)."
+    },
+    {
       "screen": "profile-edit",
       "items": ["button: Remove Website", "button: Remove Mixtapes"],
       "why": "Each added line has a remove button (×); the flow note of + Add link describes it (#1117)."
