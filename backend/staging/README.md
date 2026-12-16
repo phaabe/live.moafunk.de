@@ -129,6 +129,8 @@ ssh root@178.104.160.103 'bash -s -- export-db' < backend/staging/staging.sh \
 
 The copy has no sessions, no stored tokens (SoundCloud), no reset links or recovery emails, no pending uploads and no usable passwords. The scrub refuses the copy if a column that looks like a credential holds data it does not know about. Staging keeps its own settings (`app_settings`): its SoundCloud login, service switches and test settings stay, so a seed does not log staging out of SoundCloud. `seed-db` adds `staging-admin`, `staging-host`, `staging-host-2` and `e2e-host`. Other users you create by hand are gone after a seed. To test as a production user, reset that user's password in the staging admin. Files in the production buckets (artist images, recordings) are not copied, so older entries show no media on staging.
 
+The copy also sets the next show id back to production's, so new shows get ids that staging used before. When the API starts, it would attach an old staging recording in `data/recordings-temp/` (`recording_<show>_<time>`) to the new show with that id. So `seed-db` moves everything in `data/recordings-temp/` to `data/recordings-temp-stale-<UTC time>/`. It never deletes them. Delete that folder by hand when you no longer need it.
+
 ## Tests
 
 `bash backend/staging/staging.test.sh` checks the env rules, `install-env` and the DB scrub. It needs bash 3.2+ and python3, no Docker and no server. CI runs it on every change under `backend/staging/`.

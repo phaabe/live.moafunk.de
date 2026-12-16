@@ -957,7 +957,7 @@ PY
 }
 
 cmd_seed_db() {
-  local src="${1:-}" data="$STAGING_DIR/data" was_running=0
+  local src="${1:-}" data="$STAGING_DIR/data" was_running=0 stale
   [[ -n "$src" ]] || die "usage: staging.sh seed-db <file>, or - to read the copy from stdin"
   check_env
   finish_checks
@@ -984,6 +984,16 @@ cmd_seed_db() {
     rm -f "$data/seed.tmp.db"
     if ((was_running)); then compose start api; fi
     die "staging DB not changed"
+  fi
+  # The copy sets the next show id back to production's, so new shows get ids
+  # staging used before. On start the API would attach an old staging
+  # recording (recording_<show>_<time>) to the new show with that id. Move
+  # them all out of recordings-temp; never delete them.
+  if [[ -d "$data/recordings-temp" && -n "$(ls -A "$data/recordings-temp")" ]]; then
+    stale="$data/recordings-temp-stale-$(date -u +%Y%m%dT%H%M%SZ)"
+    mkdir -p "$stale"
+    (shopt -s dotglob && mv "$data/recordings-temp"/* "$stale/")
+    echo "moved the old recordings in recordings-temp to $stale"
   fi
   mv "$data/seed.tmp.db" "$data/unheard.db"
   rm -f "$data/unheard.db-wal" "$data/unheard.db-shm"
