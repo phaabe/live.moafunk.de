@@ -9,6 +9,7 @@ import { currentReplaceTarget } from '../replaceFile';
 import type { SeriesHost, ShowDetail, User } from '../api';
 import { newEdit, type RecordingEdit, type Snippet } from '../components/recording-editor/edit';
 import { expectFlow } from '../flow/expectFlow';
+import { config } from '@/config';
 import {
   cropButton,
   cropClosed,
@@ -3298,6 +3299,13 @@ describe('co-hosts (#1047)', () => {
 
   it("shows a co-host who did not go live what the host's browser saved, read-only", async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
+    // As on staging and prod: a public stream is set, so On air has "What listeners hear".
+    const stream = config.stream as { icecast: string };
+    const icecast = stream.icecast;
+    stream.icecast = 'https://stream.example/live.mp3';
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
+    vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
+    vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {});
     try {
       // 12:42 in Berlin; on air since 12:01, the last save 10 s ago.
       vi.setSystemTime(new Date(`${FUTURE}T11:42:00Z`));
@@ -3347,10 +3355,15 @@ describe('co-hosts (#1047)', () => {
       expect(panel()).not.toContain('listening');
       expect(panel()).not.toContain('Moments');
       expect(root.querySelector('.wave')).toBeNull();
-      // Read-only: no fader, quality buttons, reply or Unmute.
-      expect(
-        root.querySelector('.on-air')!.querySelectorAll('button, input, select, textarea')
-      ).toHaveLength(0);
+      // Read-only: no gain fader, quality buttons or reply. Only "What listeners hear"
+      // works (Unmute, Monitor volume): it changes nothing but this tab's sound.
+      const controls = [
+        ...root.querySelector('.on-air')!.querySelectorAll('button, input, select, textarea'),
+      ].map((e) => {
+        const label = (e as HTMLInputElement).labels?.[0];
+        return label ? (label.querySelector('.label') ?? label).textContent : e.textContent?.trim();
+      });
+      expect(controls).toEqual(['Unmute', 'Monitor volume']);
 
       // No save for a minute: the bar says the values may be old.
       vi.setSystemTime(new Date(`${FUTURE}T11:43:00Z`));
@@ -3359,6 +3372,7 @@ describe('co-hosts (#1047)', () => {
       expect(panel()).toContain('Last update');
     } finally {
       vi.useRealTimers();
+      stream.icecast = icecast;
     }
   });
 
