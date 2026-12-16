@@ -1,6 +1,7 @@
 // The host's browser saves the soundcheck at Go Live and the live panel while
-// on air; another host sees both read-only on the episode page, also after
-// the show. Against the local mock (it keeps the saved log like the backend).
+// on air, also at End Episode. Another host gets the episode read-only, without
+// Studio and live panel (flow rev 110). Against the local mock (it keeps the
+// saved log like the backend).
 import { test, expect, type Page } from "@playwright/test";
 import { pickInput, runSoundcheck } from "../lib/studio";
 
@@ -21,7 +22,7 @@ test.afterEach(async ({ page }) => {
   await page.request.get(`${MOCK}/mock/mode/ok`);
 });
 
-test("another host sees the saved soundcheck and live panel, read-only", async ({
+test("saves the soundcheck and live panel; another host gets the episode read-only", async ({
   page,
   context,
 }) => {
@@ -53,33 +54,20 @@ test("another host sees the saved soundcheck and live panel, read-only", async (
   const input = (await savedLog(page)).on_air!.input;
   expect(input).not.toBe("Audio input");
 
-  // Another host opens the episode: the live panel read-only, no controls.
+  // Another host opens the episode: a page to look at, no Studio, no live panel.
   await page.request.get(`${MOCK}/mock/viewer/2`);
   const other = await context.newPage();
   await other.goto("/admin/#/shows/1");
   await expect(
     other.getByText("Read only · only its hosts can edit"),
   ).toBeVisible();
-  const view = other.locator(".on-air");
-  await expect(view.locator(".onair-badge")).toHaveText("On air");
-  await expect(view).toContainText(`Input ${input}`);
-  await expect(view.getByRole("link", { name: /Listen live/ })).toBeVisible();
-  await expect(view.locator("button, input, select, textarea")).toHaveCount(0);
+  await expect(other.getByText("On air now")).toBeVisible();
+  await expect(other.getByRole("link", { name: /Listen live/ })).toBeVisible();
+  await expect(other.getByRole("tab")).toHaveCount(0);
+  await expect(other.getByLabel("Studio, read-only")).toHaveCount(0);
+  await expect(other.locator(".on-air")).toHaveCount(0);
   await other.screenshot({
     path: "test-results/studio-log-other-live.png",
-    fullPage: true,
-  });
-  // Its Soundcheck tab: the Studio card with what the host went live with.
-  await other.getByRole("tab", { name: /Soundcheck/ }).click();
-  const studio = other.getByLabel("Studio, read-only");
-  await expect(studio).toContainText("Soundcheck · saved at Go Live");
-  await expect(studio).toContainText(input);
-  await expect(
-    studio.getByRole("listitem").filter({ hasText: "Music" }),
-  ).toContainText("Good");
-  await expect(studio.locator("button, select")).toHaveCount(0);
-  await other.screenshot({
-    path: "test-results/studio-log-other-soundcheck.png",
     fullPage: true,
   });
 
@@ -90,14 +78,4 @@ test("another host sees the saved soundcheck and live panel, read-only", async (
   await expect
     .poll(async () => (await savedLog(page)).on_air?.ended)
     .toBe(true);
-
-  await page.request.get(`${MOCK}/mock/viewer/2`);
-  await other.reload();
-  await other.getByRole("tab", { name: /On air/ }).click();
-  await expect(other.locator(".on-air .onair-badge")).toHaveText("Aired");
-  await expect(other.locator(".on-air")).toContainText(`Input ${input}`);
-  await other.screenshot({
-    path: "test-results/studio-log-other-aired.png",
-    fullPage: true,
-  });
 });

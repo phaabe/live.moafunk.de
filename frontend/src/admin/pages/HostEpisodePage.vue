@@ -51,7 +51,7 @@ import { SLOT_NAMES } from '../promotion';
 // tab. On air has no soundcheck: it starts the show with the Studio's Go Live, or
 // warns and leads to Soundcheck, then shows the live panel. After the show the
 // Recording card holds the recording. Another host's
-// episode is the same page read-only: no Edit, no Studio, no card buttons.
+// episode is a page to look at (EpisodeListen): no step bar, no Studio, no cards.
 // A live episode's Soundcheck and On air tabs always show the Studio card
 // and the live panel: working in the host's own tab, else read-only with what
 // the host's browser saved (StudioView, OnAirView).
@@ -112,11 +112,11 @@ const tested = computed(
   () => !!show.value && hostFlow.showId.value === show.value.id && hostFlow.liveTestPassed.value
 );
 const { now, phase, recording, segments, step } = useEpisode(show, announcements, tested);
-/** Another host's finished episode is a page for listening (flow rev 91): no step bar, no cards. */
-const listening = computed(() => !isMine.value && phase.value === 'post');
-/** Another host's episode has its own help tour: read-only, or for listening once finished. */
+/** Another host's episode is a page to look at in every phase (flow rev 91, rev 110): no step bar, no cards. */
+const listening = computed(() => !!show.value && !isMine.value);
+/** Another host's episode has its own help tour: before and during the show, or for listening once finished. */
 watch(
-  () => (!show.value || isMine.value ? null : listening.value ? 'listen' : 'view'),
+  () => (!listening.value ? null : phase.value === 'post' ? 'listen' : 'view'),
   (variant) => (tourStore.variant = variant),
   { immediate: true }
 );
@@ -473,6 +473,7 @@ function replaceFile() {
     <EpisodeListen
       v-if="listening"
       :show="show"
+      :phase="phase"
       :recording="recording"
       :announcements="announcements"
     />
