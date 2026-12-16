@@ -1,0 +1,15 @@
+{
+  "screen": "playlist-week",
+  "hash": "15fe08e8",
+  "status": "drift",
+  "leftOut": [
+    {
+      "item": "nav: Pool",
+      "release": "UNHEARD"
+    }
+  ],
+  "missing": [
+    "nav: Schedule"
+  ],
+  "extra": []
+}

@@ -836,6 +836,7 @@ describe('flow', () => {
     streamActive = true;
     upcoming = [DUB_ON_AIR, ...UPCOMING];
     await mount({ render: () => [h(NavBar), h(HostDashboardPage)] });
+    useAuthStore().user!.playlists = true;
     await vi.waitFor(() => expect(rows()).toHaveLength(3));
     await vi.waitFor(() => expect(root.textContent).toContain('Listen live'));
     await expectFlow('dashboard', root);

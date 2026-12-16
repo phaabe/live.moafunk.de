@@ -97,6 +97,8 @@ export interface User {
   welcome_pending?: boolean;
   /** The profile photo for the nav bar (#1117): a srcset of small copies. */
   photo_srcset?: string | null;
+  /** This server has playlists: the nav shows them. */
+  playlists?: boolean;
 }
 
 export interface LoginResponse {
@@ -1330,6 +1332,8 @@ export interface SeriesSlot {
 
 /** A booked show's date, times and name (Book Slot marks them as taken and lists them). */
 export interface BookedTime {
+  /** The episode, at /shows/<id>. */
+  id?: number;
   date: string;
   start_time: string;
   end_time: string | null;
@@ -1637,7 +1641,25 @@ export const guestsApi = {
 export interface StreamStatus {
   active: boolean;
   user?: string;
+  /** What plays when no show is live; missing while one is, and without playlists. */
+  playlist?: PlaylistStatus;
 }
+
+/** The track on the stream. While a jingle plays it is the last one. */
+export interface PlaylistTrack {
+  title: string;
+  artist: string;
+  song_id: string;
+  /** The playlist's name. */
+  playlist: string;
+  elapsed: number;
+  duration: number;
+  jingle: string | null;
+  next: { title: string; artist: string } | null;
+}
+
+/** Down: only the state, listeners hear the backup track. */
+export type PlaylistStatus = { state: 'starting' | 'ok' | 'down' } & Partial<PlaylistTrack>;
 
 /** Per-mount Icecast telemetry (#177). */
 export interface StreamMountMetrics {
@@ -1665,6 +1687,112 @@ export const streamApi = {
   metrics: () => api.get<StreamMetrics>('/api/stream/metrics'),
 
   stop: () => api.post<void>('/api/stream/stop'),
+};
+
+// Playlists API: the music when no show is live
+export interface Playlist {
+  id: number;
+  name: string;
+  created_by: string | null;
+  tracks: number;
+  seconds: number;
+  shuffle: boolean;
+  jingles: boolean;
+  /** Plays when nothing is planned. Exactly one playlist is the standard. */
+  standard: boolean;
+  can_delete: boolean;
+}
+
+/** An entry of the week plan. */
+export interface PlaylistSlot {
+  id: number;
+  playlist_id: number;
+  /** 1 = Monday. */
+  days: number[];
+  start: string;
+  /** Before or at `start`: ends on the next day. */
+  end: string;
+  /** Monday of the one week it plays in, null = every week. */
+  week: string | null;
+  /** Starts on time and cuts the current track. */
+  cut: boolean;
+}
+
+export interface PlaylistsInfo {
+  state: PlaylistStatus['state'];
+  now: PlaylistTrack | null;
+  /** The show on air; its name is null outside the schedule. */
+  live: { name: string | null } | null;
+  next_show: { name: string; date: string; start_time: string } | null;
+  playlists: Playlist[];
+  slots: PlaylistSlot[];
+  jingles: { every: number; shuffle: boolean; tracks: number; seconds: number };
+}
+
+export interface TrackItem {
+  id: number;
+  song_id: string;
+  title: string;
+  artist: string;
+  length: number;
+  added_by: string | null;
+  can_remove: boolean;
+}
+
+/** Whose tracks: a playlist's id, or the jingles. */
+export type TrackOwner = number | 'jingles';
+
+const TRACK_PART_SIZE = 2 * 1024 * 1024;
+
+export const playlistsApi = {
+  info: () => api.get<PlaylistsInfo>('/api/playlists'),
+  create: (name: string) => api.post<{ id: number }>('/api/playlists', { name }),
+  update: (
+    id: number,
+    change: { name?: string; shuffle?: boolean; jingles?: boolean; standard?: true }
+  ) => api.put<void>(`/api/playlists/${id}`, change),
+  remove: (id: number) => api.delete<void>(`/api/playlists/${id}`),
+  /** Start the next track after a few seconds. */
+  skip: () => api.post<void>('/api/playlists/skip'),
+  updateJingles: (change: { every?: number; shuffle?: boolean }) =>
+    api.put<void>('/api/playlists/jingles', change),
+
+  tracks: (owner: TrackOwner) =>
+    api.get<{ tracks: TrackItem[] }>(`/api/playlists/${owner}/tracks`).then((r) => r.tracks),
+  removeTrack: (owner: TrackOwner, track: number) =>
+    api.delete<void>(`/api/playlists/${owner}/tracks/${track}`),
+  /** All track ids from top to bottom. */
+  setOrder: (id: number, tracks: number[]) =>
+    api.put<void>(`/api/playlists/${id}/order`, { tracks }),
+
+  /** Add one file, sent in parts. Resolves when the track is in the playlist. */
+  addTrack: async (owner: TrackOwner, file: File, onProgress?: (percent: number) => void) => {
+    const parts = Math.max(1, Math.ceil(file.size / TRACK_PART_SIZE));
+    const upload = crypto.randomUUID();
+    for (let part = 1; part <= parts; part++) {
+      const query = new URLSearchParams({
+        upload,
+        filename: file.name,
+        part: String(part),
+        parts: String(parts),
+        size: String(file.size),
+      });
+      const resp = await apiFetch(`/api/playlists/${owner}/tracks?${query}`, {
+        method: 'POST',
+        credentials: 'include',
+        body: file.slice((part - 1) * TRACK_PART_SIZE, part * TRACK_PART_SIZE),
+      });
+      if (!resp.ok) throw await errorOf(resp);
+      onProgress?.(Math.round((part / parts) * 100));
+    }
+  },
+
+  /** Add an entry to the week plan, or change the one with this id. */
+  saveSlot: ({ id, ...slot }: Omit<PlaylistSlot, 'id'> & { id?: number }) =>
+    id
+      ? api.put<{ id: number }>(`/api/playlist-slots/${id}`, slot)
+      : api.post<{ id: number }>('/api/playlist-slots', slot),
+  removeSlot: (id: number) => api.delete<void>(`/api/playlist-slots/${id}`),
 };
 
 // Recording API

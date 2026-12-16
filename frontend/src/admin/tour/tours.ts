@@ -347,6 +347,124 @@ export const TOURS: Record<string, Tour> = {
       HELP,
     ],
   },
+  playlists: {
+    page: 'Playlists',
+    steps: [
+      intro('The music between the shows. One playlist plays at a time, when nobody is live.'),
+      {
+        target: at('pl-now'),
+        title: 'Now on the stream',
+        text: 'What listeners hear right now, the next track and the next playlist. Skip track starts the next one after a few seconds.',
+        side: 'bottom',
+      },
+      {
+        target: at('pl-today'),
+        title: 'Today',
+        text: 'Which playlist plays when today. Violet is planned, dashed is the standard playlist.',
+        side: 'bottom',
+      },
+      {
+        target: at('pl-card'),
+        title: 'A playlist',
+        text: 'Click its name to add tracks. Shuffle mixes the tracks inside this playlist; Jingles plays short clips between them.',
+        side: 'right',
+      },
+      {
+        target: at('pl-new'),
+        title: 'New playlist',
+        text: 'Make a playlist and add your tracks. Every host can do this.',
+        side: 'bottom',
+      },
+      {
+        target: at('pl-tabs'),
+        title: 'Week plan and Jingles',
+        text: 'Week plan says which playlist plays when. Jingles has the short clips between the tracks.',
+        side: 'bottom',
+      },
+      HELP,
+    ],
+  },
+  playlist: {
+    page: 'Playlist',
+    steps: [
+      intro('One playlist: its tracks, how they play and when.'),
+      {
+        target: at('pl-tracks'),
+        title: 'Tracks',
+        text: 'All tracks of this playlist. The violet one plays now. × removes a track.',
+        side: 'right',
+      },
+      {
+        target: at('pl-drop'),
+        title: 'Add tracks',
+        text: 'Drop one or more files here, or pick them. Title and artist come from the file.',
+        side: 'bottom',
+      },
+      {
+        target: at('pl-how'),
+        title: 'How it plays',
+        text: 'Shuffle on: mixed. Off: from top to bottom, in the order you drag them. Jingles can be off for this playlist.',
+        side: 'left',
+      },
+      {
+        target: at('pl-when'),
+        title: 'When it plays',
+        text: 'Its times in the week plan. The standard playlist plays when nothing is planned.',
+        side: 'left',
+      },
+      HELP,
+    ],
+  },
+  'playlist-week': {
+    page: 'Week plan',
+    steps: [
+      intro('Which playlist plays when. A live show always goes first.'),
+      {
+        target: at('pl-week'),
+        title: 'The week',
+        text: 'Violet is a planned playlist, dashed is the standard playlist, red is a booked show. Click a block to see or change it.',
+        side: 'right',
+      },
+      {
+        target: at('pl-add'),
+        title: 'Add to the week',
+        text: 'Pick a playlist, its days and its time, every week or only once.',
+        side: 'bottom',
+      },
+      {
+        target: at('pl-empty'),
+        title: 'Empty hours',
+        text: 'The standard playlist fills every hour without a plan. Pick another one here.',
+        side: 'left',
+      },
+      HELP,
+    ],
+  },
+  'playlist-jingles': {
+    page: 'Jingles',
+    steps: [
+      intro('Short clips between the tracks, like the station name.'),
+      {
+        target: at('pl-tracks'),
+        title: 'All jingles',
+        text: 'Drop your clips here. One file is one jingle.',
+        side: 'right',
+      },
+      {
+        target: at('pl-jingle-when'),
+        title: 'When jingles play',
+        text: 'How many tracks play before the next jingle, and if jingles come mixed or from top to bottom.',
+        side: 'left',
+      },
+      {
+        target: at('pl-jingle-in'),
+        title: 'Jingles in',
+        text: 'Turn jingles on or off for each playlist.',
+        side: 'left',
+      },
+      HELP,
+    ],
+  },
   'show-series': {
     page: 'Show',
     steps: [
