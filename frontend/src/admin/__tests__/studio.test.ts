@@ -429,12 +429,13 @@ describe('On Air', () => {
     expect(root.querySelector('h1')!.textContent).toBe('Studio');
     // The flow's pill, read as one line.
     expect(root.querySelector('.pill')!.textContent).toBe('On air · 00:00:03 · REC');
-    for (const part of ['Brunchtime', '12:00–14:00', 'ends in 1:17:47', 'End Episode']) {
+    for (const part of ['Brunchtime', '12:00–14:00', 'End Episode']) {
       expect(bar().textContent).toContain(part);
     }
-    expect(root.querySelector('.progress')!.getAttribute('aria-label')).toBe(
-      'Show progress 35 percent'
-    );
+    // One clock (flow rev 116): no "ends in" and no progress line; the
+    // Episode's On air step shows the progress.
+    expect(bar().textContent).not.toMatch(/ends in|over by/);
+    expect(root.querySelector('.progress')).toBeNull();
     expect([...root.querySelectorAll('h2')].map((h) => h.textContent?.trim())).toEqual([
       'Audio',
       'Connection',

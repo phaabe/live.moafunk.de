@@ -67,20 +67,11 @@ const BADGE = { live: 'On air', off: 'Not on air', aired: 'Aired' } as const;
         <b>{{ bar.title }}</b
         ><span v-if="bar.slot">{{ bar.slot }}</span>
       </div>
-      <span v-if="bar.left" :class="['bar-left', { soon: bar.soon }]">{{ bar.left }}</span>
       <p v-if="bar.alert" class="bar-alert" role="status">
         <span class="warn-chip">{{ bar.alert.chip }}</span
         ><span class="bar-alert-text">{{ bar.alert.text }}</span>
       </p>
       <slot name="end" />
-      <div
-        v-if="bar.progress !== null"
-        class="progress"
-        role="img"
-        :aria-label="`Show progress ${bar.progress} percent`"
-      >
-        <i :style="{ width: `${bar.progress}%` }"></i>
-      </div>
       <div v-if="wave" class="wave"><ShowWave :wave="wave" /></div>
     </section>
 
@@ -128,7 +119,7 @@ const BADGE = { live: 'On air', off: 'Not on air', aired: 'Aired' } as const;
   grid-template-columns: auto auto minmax(0, 1fr) auto minmax(0, 1fr);
   grid-template-areas:
     'onair rec chip clock end'
-    'title title title left end'
+    'title title title clock end'
     'alert alert alert alert alert';
   align-items: center;
   gap: 10px 12px;
@@ -255,19 +246,6 @@ const BADGE = { live: 'On air', off: 'Not on air', aired: 'Aired' } as const;
   color: #fbbf24;
 }
 
-.bar-left {
-  grid-area: left;
-  justify-self: center;
-  align-self: start;
-  font: 700 14px var(--font-family);
-  color: #ffb3ab;
-  white-space: nowrap;
-}
-
-.bar-left.soon {
-  color: #fbbf24;
-}
-
 .bar-alert {
   grid-area: alert;
   display: flex;
@@ -293,22 +271,7 @@ const BADGE = { live: 'On air', off: 'Not on air', aired: 'Aired' } as const;
   white-space: nowrap;
 }
 
-.progress {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 6px;
-  background: #3a1c1c;
-}
-
-.progress i {
-  display: block;
-  height: 100%;
-  background: var(--color-error);
-}
-
-/* The show's waveform, above the progress line. */
+/* The show's waveform, at the bottom of the bar. */
 .bar.waved {
   padding-bottom: 106px;
 }
@@ -319,14 +282,6 @@ const BADGE = { live: 'On air', off: 'Not on air', aired: 'Aired' } as const;
   right: 0;
   bottom: 10px;
   height: 80px;
-}
-
-.bar.warn .progress {
-  background: #3a2a10;
-}
-
-.bar.warn .progress i {
-  background: var(--color-warning);
 }
 
 .bar.off,
@@ -347,15 +302,6 @@ const BADGE = { live: 'On air', off: 'Not on air', aired: 'Aired' } as const;
 
 .bar.off .on-air-clock {
   color: #8e8ea4;
-}
-
-.bar.off .progress,
-.bar.aired .progress {
-  background: #26263a;
-}
-
-.bar.aired .progress i {
-  background: #22c55e;
 }
 
 /* ---------- the bar's buttons (slot `end`) ---------- */
@@ -396,14 +342,9 @@ const BADGE = { live: 'On air', off: 'Not on air', aired: 'Aired' } as const;
     grid-template-areas:
       'onair rec chip'
       'clock clock clock'
-      'title title left'
+      'title title title'
       'alert alert alert'
       'end end end';
-  }
-
-  .bar-left {
-    justify-self: end;
-    align-self: center;
   }
 
   :slotted(.end) {
@@ -421,7 +362,7 @@ const BADGE = { live: 'On air', off: 'Not on air', aired: 'Aired' } as const;
     grid-template-areas:
       'onair rec chip'
       'clock clock clock'
-      'title title left'
+      'title title title'
       'alert alert alert';
     gap: 8px;
     padding: 14px 16px 18px;
@@ -437,10 +378,6 @@ const BADGE = { live: 'On air', off: 'Not on air', aired: 'Aired' } as const;
 
   .bar-title b {
     font-size: 16px;
-  }
-
-  .bar-left {
-    font-size: 13px;
   }
 
   .dock {

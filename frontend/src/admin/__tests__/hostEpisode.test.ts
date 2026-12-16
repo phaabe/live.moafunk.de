@@ -571,6 +571,13 @@ const tabClock = () => ({
   clock: tab(1).querySelector('.n')?.textContent?.replace(' · ', '').trim(),
   sub: tab(1).querySelector('.s')?.textContent?.replace(' · ', '').trim(),
 });
+/** On air, the On air tab's progress bar instead of its clock (flow rev 116). */
+const tabProgress = () => ({
+  label: tab(1).querySelector('.pbar')?.getAttribute('aria-label'),
+  fill: tab(1).querySelector<HTMLElement>('.pbar i')?.style.width,
+  ends: tab(1).querySelector('.ends')?.textContent,
+  clock: tab(1).querySelector('.n'),
+});
 
 /** Not hidden by v-show (the tab panel shows one card at a time). */
 function isShown(el: Element | null): boolean {
@@ -826,7 +833,12 @@ describe('Episode', () => {
       expect(root.querySelector('.onair-stub')?.textContent).toContain('Live panel · embedded');
       expect(tabs()[1].selected).toBe(true);
       expect(root.querySelector('.studio-stub')).toBeNull();
-      expect(tabClock()).toEqual({ clock: '00:01:00', sub: 'of 2:00:00' });
+      expect(tabProgress()).toEqual({
+        label: 'On air · show progress 1 percent, 12:00 to 14:00',
+        fill: '1%',
+        ends: '12:00 – 14:00',
+        clock: null,
+      });
       expect(badges(2)[0]).toBe('Recording: on air');
       // Another tab hides the live panel but keeps it running; the on-air bar shows.
       expect(root.querySelector('.onair-stub')?.getAttribute('data-shown')).toBe('true');
@@ -1155,7 +1167,7 @@ describe('Episode · phases', () => {
     expect(frames().map((f) => f.frame)).toEqual(['next', 'next']);
   });
 
-  it('on air: shows the time on air in the Show time tab', async () => {
+  it('on air: shows the show progress in the On air tab, no clock', async () => {
     at('12:42');
     current = day({ on_air: true });
     announcements = [
@@ -1164,15 +1176,58 @@ describe('Episode · phases', () => {
     ];
     await mount();
     expect(tabs().map((t) => t.state)).toEqual(['done', 'now', 'next', 'next']);
-    expect(tabClock()).toEqual({ clock: '00:42:00', sub: 'of 2:00:00' });
+    // No stream start saved yet: from the slot start, 42 of 120 min.
+    expect(tabProgress()).toEqual({
+      label: 'On air · show progress 35 percent, 12:00 to 14:00',
+      fill: '35%',
+      ends: '12:00 – 14:00',
+      clock: null,
+    });
     expect(badges(3)[0]).toBe('Pre-announcement: Sent · Fr 23.10. · 18:00');
-    expect(badges(1)).toEqual(['On air']);
+    expect(badges(1)).toEqual(['On air · show progress 35 percent, 12:00 to 14:00']);
     // Frames follow the steps; Instagram is no step and stays gray.
     expect(frames().map((f) => f.frame)).toEqual(['next', 'next']);
     expect(root.querySelector('section.ep-embed.now .on-air')).not.toBeNull();
     // Nothing saved by the host's browser yet: the time by the schedule.
     expect(root.querySelector('.on-air-clock')?.textContent).toBe('00:42:00');
     expect(yellow()).toEqual(['Back to On Air']);
+  });
+
+  it('on air: the progress starts when the stream started; one clock, no ends in', async () => {
+    at('12:42');
+    // The host's browser went live at 12:10 and saved the live panel at 12:41:50.
+    const since = Date.UTC(2026, 9, 25, 11, 10);
+    current = day({
+      on_air: true,
+      studio_log: {
+        on_air: {
+          at: Date.UTC(2026, 9, 25, 11, 41, 50),
+          since,
+          ended: false,
+          input: 'Focusrite USB',
+          gain: 1,
+          connection: 'stable',
+          upload_kbps: 320,
+          buffer_s: 0.5,
+          rtt_ms: 40,
+          history: [320],
+          target_kbps: 320,
+          quality: 'auto',
+        },
+      },
+    });
+    await mount();
+    // 32 of 110 min from 12:10 to the slot end.
+    expect(tabProgress()).toEqual({
+      label: 'On air · show progress 29 percent, 12:10 to 14:00',
+      fill: '29%',
+      ends: '12:10 – 14:00',
+      clock: null,
+    });
+    // The live panel's clock counts from the same start.
+    expect(root.querySelector('.on-air-clock')?.textContent).toBe('00:32:00');
+    expect(root.querySelector('.bar')?.textContent).not.toMatch(/ends in|over by/);
+    expect(root.querySelector('.bar .progress')).toBeNull();
   });
 
   it('post-show: opens on Recording, with the aired length in Show time', async () => {

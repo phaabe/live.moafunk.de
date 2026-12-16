@@ -137,7 +137,8 @@ describe('On Air at the end time', () => {
     const { default: StudioOnAir } = await import('../pages/flow/StudioOnAir.vue');
     await mountPage(StudioOnAir);
     const bar = root.querySelector('.bar')!;
-    expect(bar.textContent).toContain('ends in 5:10');
+    // No "ends in" line (flow rev 116); only the warning in the last 5 minutes.
+    expect(bar.textContent).not.toContain('ends in');
     expect(bar.classList).not.toContain('warn');
     expect(root.querySelector('.bar-alert')).toBeNull();
 

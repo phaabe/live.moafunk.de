@@ -65,7 +65,7 @@ const router = useRouter();
 const auth = useAuthStore();
 const tourStore = useTourStore();
 const hostFlow = useHostFlow();
-const { ended: liveEnded } = useLiveSession();
+const { ended: liveEnded, session: liveSession } = useLiveSession();
 
 const show = ref<ShowDetail | null>(null);
 const error = ref<string | null>(null);
@@ -356,9 +356,16 @@ const showTimeAlert = computed(() => {
   if (failed) return { chip: 'Go Live failed', text: failed };
   return goLiveWarn.value ? { chip: 'Soundcheck', text: goLiveWarn.value } : null;
 });
+/** When the stream started: this tab's live session, else what the host's tab saved. */
+const liveSince = computed(() => {
+  const session = liveSession.value;
+  if (session && liveHere.value && session.showId === show.value?.id) return session.since;
+  const log = show.value?.studio_log?.on_air;
+  return log && !log.ended ? log.since : null;
+});
 const tabClock = computed(() =>
   show.value
-    ? showClock(show.value, phase.value, now.value, onAirNow.value)
+    ? showClock(show.value, phase.value, now.value, onAirNow.value, liveSince.value)
     : { kind: 'pre' as const, clock: '', sub: '' }
 );
 const tabRecording = computed(() =>
