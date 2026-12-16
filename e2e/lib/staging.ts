@@ -162,10 +162,8 @@ export async function bookSlot(
   mode: 'live' | 'prerecorded' = 'live'
 ): Promise<number> {
   const from = berlinSlot(start);
-  const to = berlinSlot(end);
-  // shortcut: a slot that runs past midnight is cut at 23:59, because staging.sh
-  // e2e-free-slot clears one date only; runs start long before midnight.
-  const endTime = to.date === from.date ? to.time : '23:59';
+  // An end at or before the start is on the next day (the API's rule), so a run may start at any time.
+  const endTime = berlinSlot(end).time;
   // Staging has copies of production shows and people's own test shows: move the ones in this slot away.
   console.log(staging(`e2e-free-slot ${from.date} ${from.time} ${endTime}`));
   const res = await page.request.post(`/api/series/${encodeURIComponent(slug)}/episodes`, {
