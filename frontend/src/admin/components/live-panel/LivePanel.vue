@@ -98,6 +98,7 @@ const BADGE = { live: 'On air', off: 'Not on air', aired: 'Aired' } as const;
           <template #input><slot name="input" /></template>
         </LiveAudioCard>
         <LiveConnectionCard
+          data-tour="live-connection"
           v-bind="link"
           :read-only="readOnly"
           @update:quality="emit('update:quality', $event)"

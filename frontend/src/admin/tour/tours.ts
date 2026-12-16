@@ -207,6 +207,12 @@ export const TOURS: Record<string, Tour> = {
         side: 'right',
       },
       {
+        target: at('live-connection'),
+        title: 'Connection',
+        text: 'Is your internet fast enough? Keep the upload line above the dashed line. Auto lowers the upload quality when the buffer grows.',
+        side: 'right',
+      },
+      {
         target: at('live-chat'),
         title: 'Live chat',
         text: 'Chat with your listeners.',
@@ -559,6 +565,12 @@ export const TOURS: Record<string, Tour> = {
         target: at('live-audio'),
         title: 'Audio',
         text: 'Your live level and what listeners hear. If your audio input goes away, pick it again here.',
+        side: 'right',
+      },
+      {
+        target: at('live-connection'),
+        title: 'Connection',
+        text: 'Is your internet fast enough? Keep the upload line above the dashed line. Auto lowers the upload quality when the buffer grows.',
         side: 'right',
       },
       {
