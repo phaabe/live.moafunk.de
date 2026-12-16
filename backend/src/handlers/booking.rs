@@ -25,7 +25,7 @@ use serde_json::json;
 
 use super::api::{self, require_show_creator, require_show_editor};
 use super::series::{load_series_by_slug, load_series_for_editor, SeriesRow};
-use crate::series::{self as model, EpisodeStatus};
+use crate::series as model;
 use crate::{audio, scheduler, storage, AppError, AppState, Result};
 
 // ============================================================================
@@ -1063,68 +1063,4 @@ pub async fn api_cancel_booking(
     let _ = storage::delete_show_cover(&state, id).await;
 
     Ok(Json(json!({ "success": true, "series_slug": slug })))
-}
-
-/// POST /api/shows/:id/publish — close the wrap-up of an ended episode:
-/// "Finished · wrap-up open" becomes "Finished". Before the end: 400.
-/// Already published: 409.
-pub async fn api_publish_episode(
-    State(state): State<Arc<AppState>>,
-    Path(id): Path<i64>,
-    headers: HeaderMap,
-) -> Result<impl IntoResponse> {
-    let (_user, show) = require_show_editor(&state, &headers, id).await?;
-    let (published_at, rhythm_end, live_ended_at): (
-        Option<String>,
-        Option<String>,
-        Option<String>,
-    ) = sqlx::query_as(
-        "SELECT s.wrapup_published_at, t.end_time, s.live_ended_at FROM shows s \
-             LEFT JOIN show_templates t ON t.id = s.template_id WHERE s.id = ?",
-    )
-    .bind(id)
-    .fetch_one(&state.db)
-    .await?;
-    let end = model::ended_by_host(
-        model::episode_end_utc(
-            &show.date,
-            show.start_time.as_deref(),
-            show.end_time.as_deref(),
-            rhythm_end.as_deref(),
-        ),
-        live_ended_at.as_deref(),
-    );
-    let on_air = super::series::on_air_show_id(&state).await == Some(id);
-    match model::episode_status(end, published_at.is_some(), on_air, Utc::now()) {
-        EpisodeStatus::Upcoming => {
-            return Err(AppError::BadRequest(
-                "The episode has not ended yet".to_string(),
-            ))
-        }
-        EpisodeStatus::Finished => {
-            return Err(AppError::Conflict(
-                "This episode is already published".to_string(),
-            ))
-        }
-        EpisodeStatus::WrapupOpen => {}
-    }
-    let done = sqlx::query(
-        "UPDATE shows SET wrapup_published_at = datetime('now') \
-         WHERE id = ? AND wrapup_published_at IS NULL",
-    )
-    .bind(id)
-    .execute(&state.db)
-    .await?;
-    if done.rows_affected() == 0 {
-        return Err(AppError::Conflict(
-            "This episode is already published".to_string(),
-        ));
-    }
-
-    let status = EpisodeStatus::Finished;
-    Ok(Json(json!({
-        "id": id,
-        "status": status,
-        "status_label": status.label(),
-    })))
 }

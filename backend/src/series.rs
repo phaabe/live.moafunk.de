@@ -320,7 +320,6 @@ fn weeks_between(a: NaiveDate, b: NaiveDate) -> i64 {
 #[serde(rename_all = "snake_case")]
 pub enum EpisodeStatus {
     Upcoming,
-    WrapupOpen,
     Finished,
 }
 
@@ -328,7 +327,6 @@ impl EpisodeStatus {
     pub fn label(self) -> &'static str {
         match self {
             Self::Upcoming => "Upcoming",
-            Self::WrapupOpen => "Finished · wrap-up open",
             Self::Finished => "Finished",
         }
     }
@@ -363,8 +361,9 @@ pub fn episode_end_utc(
     berlin_to_utc(local)
 }
 
-/// An episode ends at its scheduled end, or earlier when the host ended it
-/// with End Episode (`live_ended_at`, RFC 3339).
+/// An episode ends at its scheduled end, or earlier at its end mark
+/// (`live_ended_at`, RFC 3339): End Episode, a drop after the end time, or
+/// another show went live over it.
 pub fn ended_by_host(
     end: Option<DateTime<Utc>>,
     live_ended_at: Option<&str>,
@@ -385,26 +384,26 @@ pub(crate) fn berlin_to_utc(local: NaiveDateTime) -> Option<DateTime<Utc>> {
         .map(|dt| dt.with_timezone(&Utc))
 }
 
-/// Before the end: Upcoming. After the end: wrap-up open until it is
-/// published, then Finished. An end that can't be computed counts as not
-/// reached yet. The end time never cuts a show: while the episode is on air
-/// it is not over, also past its end time or midnight.
+/// Before the end: Upcoming. After the end: Finished. An end that can't be
+/// computed counts as not reached yet. The end time never cuts a show: while
+/// the episode is on air it is not over, also past its end time or midnight.
 pub fn episode_status(
     end: Option<DateTime<Utc>>,
-    published: bool,
     on_air: bool,
     now: DateTime<Utc>,
 ) -> EpisodeStatus {
     match end {
-        Some(end) if now >= end && !on_air => {
-            if published {
-                EpisodeStatus::Finished
-            } else {
-                EpisodeStatus::WrapupOpen
-            }
-        }
+        Some(end) if now >= end && !on_air => EpisodeStatus::Finished,
         _ => EpisodeStatus::Upcoming,
     }
+}
+
+/// Whether an episode on air counts as on air for [`episode_status`]. An
+/// episode with an end mark (`live_ended_at`) is over, also while its
+/// recording still closes or waits for a reconnect. Going live again clears
+/// the mark.
+pub fn on_air_for_status(on_air: bool, live_ended_at: Option<&str>) -> bool {
+    on_air && live_ended_at.is_none()
 }
 
 /// "Live" or "Pre-recorded", from `shows.stream_mode`.
@@ -429,11 +428,10 @@ pub struct MigrationReport {
     pub without_rhythm: Vec<i64>,
     /// Upcoming host dates that stay unlinked (admins fix them by hand).
     pub upcoming_unlinked: Vec<i64>,
-    pub marked_finished: Vec<i64>,
 }
 
 /// Slugs for every template, the slug index, and once per database the data
-/// step: link dates to series, fill rhythms, close old wrap-ups. Returns
+/// step: link dates to series, fill rhythms, report unlinked dates. Returns
 /// `None` when the data step already ran. Safe to run on every boot.
 pub async fn migrate(pool: &SqlitePool) -> Result<Option<MigrationReport>, sqlx::Error> {
     sqlx::query(
@@ -558,17 +556,14 @@ async fn migrate_data(
         report.rhythms.push(template_id);
     }
 
-    // 3. Every date that already ended is Finished, not "wrap-up open".
-    //    Upcoming host dates that did not link are reported.
-    let dates: Vec<OpenDate> = sqlx::query_as(
+    // 3. Upcoming host dates that did not link are reported.
+    let dates: Vec<MigrationDate> = sqlx::query_as(
         "SELECT s.id, s.date, s.start_time, s.end_time, t.end_time AS rhythm_end, \
                 s.template_id, s.host_user_id, s.show_type \
-         FROM shows s LEFT JOIN show_templates t ON t.id = s.template_id \
-         WHERE s.wrapup_published_at IS NULL ORDER BY s.id",
+         FROM shows s LEFT JOIN show_templates t ON t.id = s.template_id ORDER BY s.id",
     )
     .fetch_all(&mut *conn)
     .await?;
-    let stamp = now.format("%Y-%m-%d %H:%M:%S").to_string();
     for d in dates {
         let end = episode_end_utc(
             &d.date,
@@ -576,14 +571,9 @@ async fn migrate_data(
             d.end_time.as_deref(),
             d.rhythm_end.as_deref(),
         );
-        if end.is_some_and(|end| end <= now) {
-            sqlx::query("UPDATE shows SET wrapup_published_at = ? WHERE id = ?")
-                .bind(&stamp)
-                .bind(d.id)
-                .execute(&mut *conn)
-                .await?;
-            report.marked_finished.push(d.id);
-        } else if d.template_id.is_none() && d.host_user_id.is_some() && d.show_type != "unheard" {
+        let ended = end.is_some_and(|end| end <= now);
+        if !ended && d.template_id.is_none() && d.host_user_id.is_some() && d.show_type != "unheard"
+        {
             report.upcoming_unlinked.push(d.id);
         }
     }
@@ -591,9 +581,9 @@ async fn migrate_data(
     Ok(report)
 }
 
-/// A date whose wrap-up is not published yet.
+/// A date that step 3 checks.
 #[derive(sqlx::FromRow)]
-struct OpenDate {
+struct MigrationDate {
     id: i64,
     date: String,
     start_time: Option<String>,
@@ -608,7 +598,6 @@ fn log_report(report: &MigrationReport) {
     tracing::info!(
         linked = report.linked.len(),
         rhythms = report.rhythms.len(),
-        marked_finished = report.marked_finished.len(),
         "series migration: done"
     );
     if !report.ambiguous.is_empty() {
@@ -834,32 +823,31 @@ mod tests {
     }
 
     #[test]
-    fn status_is_upcoming_then_wrapup_open_then_finished() {
+    fn status_is_upcoming_then_finished() {
         let end = Some(utc("2026-10-25T13:00:00Z"));
         let before = utc("2026-10-25T12:59:00Z");
         let after = utc("2026-10-25T13:00:00Z");
-        assert_eq!(
-            episode_status(end, false, false, before),
-            EpisodeStatus::Upcoming
-        );
-        assert_eq!(
-            episode_status(end, false, false, after),
-            EpisodeStatus::WrapupOpen
-        );
-        assert_eq!(
-            episode_status(end, true, false, after),
-            EpisodeStatus::Finished
-        );
-        assert_eq!(
-            episode_status(None, false, false, after),
-            EpisodeStatus::Upcoming
-        );
+        assert_eq!(episode_status(end, false, before), EpisodeStatus::Upcoming);
+        assert_eq!(episode_status(end, false, after), EpisodeStatus::Finished);
+        assert_eq!(episode_status(None, false, after), EpisodeStatus::Upcoming);
         // Still on air after the end time: the show goes on.
-        assert_eq!(
-            episode_status(end, false, true, after),
-            EpisodeStatus::Upcoming
-        );
-        assert_eq!(EpisodeStatus::WrapupOpen.label(), "Finished · wrap-up open");
+        assert_eq!(episode_status(end, true, after), EpisodeStatus::Upcoming);
+        assert_eq!(EpisodeStatus::Finished.label(), "Finished");
+    }
+
+    #[test]
+    fn an_end_mark_finishes_an_episode_whose_recording_still_closes() {
+        let scheduled = Some(utc("2026-10-25T14:00:00Z"));
+        let mark = "2026-10-25T13:00:00+00:00";
+        let now = utc("2026-10-25T13:00:05Z");
+        // End Episode at 13:00: the recording still closes, so it is on air.
+        let on_air = on_air_for_status(true, Some(mark));
+        let end = ended_by_host(scheduled, Some(mark));
+        assert_eq!(episode_status(end, on_air, now), EpisodeStatus::Finished);
+        // Without a mark the open recording keeps it Upcoming.
+        let on_air = on_air_for_status(true, None);
+        let end = ended_by_host(scheduled, None);
+        assert_eq!(episode_status(end, on_air, now), EpisodeStatus::Upcoming);
     }
 
     #[tokio::test]
@@ -1058,11 +1046,11 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn migration_closes_wrapups_of_dates_that_already_ended() {
+    async fn migration_reports_only_upcoming_unlinked_dates() {
         let pool = db().await;
         let alice = user(&pool, "alice").await;
         let brunch = legacy_template(&pool, alice, "Brunchtime").await;
-        let past = insert_date(&pool, Date::new("Old Show", "2020-01-05", alice)).await;
+        insert_date(&pool, Date::new("Old Show", "2020-01-05", alice)).await;
         let past_no_end = insert_date(
             &pool,
             Date {
@@ -1071,27 +1059,12 @@ mod tests {
             },
         )
         .await;
-        let future = insert_date(&pool, Date::new("Brunchtime", "2099-01-04", alice)).await;
+        let future = insert_date(&pool, Date::new("New Show", "2099-01-04", alice)).await;
         forget_migration(&pool).await;
 
         let report = migrate(&pool).await.unwrap().unwrap();
-        assert_eq!(report.marked_finished, [past, past_no_end]);
+        assert_eq!(report.upcoming_unlinked, [future]);
         assert_eq!(template_of(&pool, past_no_end).await, Some(brunch));
-
-        // A date that ends after the migration keeps its wrap-up open.
-        let later = insert_date(&pool, Date::new("Brunchtime", "2020-01-12", alice)).await;
-        crate::db::run_migrations(&pool).await.unwrap();
-        let published: Vec<(i64, Option<String>)> =
-            sqlx::query_as("SELECT id, wrapup_published_at FROM shows ORDER BY id")
-                .fetch_all(&pool)
-                .await
-                .unwrap();
-        let published: HashMap<i64, bool> = published
-            .into_iter()
-            .map(|(id, at)| (id, at.is_some()))
-            .collect();
-        assert!(published[&past] && published[&past_no_end]);
-        assert!(!published[&future] && !published[&later]);
     }
 
     #[tokio::test]
@@ -1108,8 +1081,7 @@ mod tests {
 
         async fn snapshot(pool: &SqlitePool) -> (Vec<String>, Vec<String>) {
             let shows = sqlx::query_scalar(
-                "SELECT id || '|' || IFNULL(template_id, '') || '|' || IFNULL(wrapup_published_at, '') \
-                 FROM shows ORDER BY id",
+                "SELECT id || '|' || IFNULL(template_id, '') FROM shows ORDER BY id",
             )
             .fetch_all(pool)
             .await

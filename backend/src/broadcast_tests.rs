@@ -53,6 +53,7 @@ pub(crate) async fn state_with(overrides: Value) -> (Arc<AppState>, tempfile::Te
         telegram_edit_sessions: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
         chat_hub: Arc::new(chat_bridge::ChatHub::new()),
         peaks_jobs: Default::default(),
+        last_seen: Default::default(),
     });
     (state, temp)
 }
@@ -341,6 +342,94 @@ async fn unticked_record_streams_the_show_without_recording_it() {
             .unwrap();
     assert!(ended.is_some());
     assert_eq!(recorded, Some(false));
+}
+
+/// A show of `host` on a day long ahead, so its end time is not reached.
+async fn future_show(state: &Arc<AppState>, id: i64, host: i64) {
+    sqlx::query(
+        "INSERT INTO shows (id, title, date, start_time, end_time, host_user_id) \
+         VALUES (?, 'Ahead', '2099-01-03', '12:00', '14:00', ?)",
+    )
+    .bind(id)
+    .bind(host)
+    .execute(&state.db)
+    .await
+    .unwrap();
+}
+
+async fn end_mark(state: &Arc<AppState>, id: i64) -> Option<String> {
+    sqlx::query_scalar("SELECT live_ended_at FROM shows WHERE id = ?")
+        .bind(id)
+        .fetch_one(&state.db)
+        .await
+        .unwrap()
+}
+
+/// A drop after the end time ends the episode, while the recording still
+/// waits for a reconnect. The reconnect reopens it.
+#[tokio::test]
+async fn a_drop_after_the_end_time_ends_the_episode_until_it_reconnects() {
+    let (state, _temp, addr) = serve_stream_socket().await;
+    let host = add_user(&state, "host", "host").await;
+    hosted_show(&state, host).await;
+
+    let first = connect_producer(&state, addr, host, "show_id=1&record=false").await;
+    close(first).await;
+    assert!(end_mark(&state, 1).await.is_some());
+    assert_eq!(handlers::series::on_air_show_id(&state).await, Some(1));
+
+    let _back = connect_producer(&state, addr, host, "show_id=1&record=false").await;
+    assert_eq!(end_mark(&state, 1).await, None);
+}
+
+#[tokio::test]
+async fn a_drop_before_the_end_time_leaves_the_episode_open() {
+    let (state, _temp, addr) = serve_stream_socket().await;
+    let host = add_user(&state, "host", "host").await;
+    future_show(&state, 1, host).await;
+
+    let first = connect_producer(&state, addr, host, "show_id=1&record=false").await;
+    close(first).await;
+    assert_eq!(end_mark(&state, 1).await, None);
+}
+
+/// End Episode, then live again in the same slot: the episode is open again.
+#[tokio::test]
+async fn going_live_again_after_end_episode_reopens_the_episode() {
+    let (state, _temp, addr) = serve_stream_socket().await;
+    let host = add_user(&state, "host", "host").await;
+    future_show(&state, 1, host).await;
+
+    let mut first = connect_producer(&state, addr, host, "show_id=1&record=false").await;
+    first.send(WsMessage::Text("stop".into())).await.unwrap();
+    close(first).await;
+    assert!(end_mark(&state, 1).await.is_some());
+
+    let _back = connect_producer(&state, addr, host, "show_id=1&record=false").await;
+    let (ended, recorded): (Option<String>, Option<bool>) =
+        sqlx::query_as("SELECT live_ended_at, live_recorded FROM shows WHERE id = 1")
+            .fetch_one(&state.db)
+            .await
+            .unwrap();
+    assert_eq!((ended, recorded), (None, None));
+}
+
+/// Another show goes live while the first waits for its reconnect: the first
+/// episode ends, the new one stays open.
+#[tokio::test]
+async fn another_show_going_live_ends_the_replaced_episode() {
+    let (state, _temp, addr) = serve_stream_socket().await;
+    let host = add_user(&state, "host", "host").await;
+    future_show(&state, 1, host).await;
+    future_show(&state, 2, host).await;
+
+    let first = connect_producer(&state, addr, host, "show_id=1&record=false").await;
+    close(first).await;
+    assert_eq!(end_mark(&state, 1).await, None);
+
+    let _second = connect_producer(&state, addr, host, "show_id=2&record=false").await;
+    assert!(end_mark(&state, 1).await.is_some());
+    assert_eq!(end_mark(&state, 2).await, None);
 }
 
 /// A show on air with no listeners can't be booked over: the scheduler notes

@@ -1,7 +1,7 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use axum::{extract::State, http::HeaderMap, response::IntoResponse, Json};
-use serde::{Deserialize, Serialize};
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
 use crate::{auth, db, telegram_notify, AppError, AppState, Result};
 
@@ -199,19 +199,24 @@ pub struct TourText {
 
 pub type TourTexts = BTreeMap<String, TourText>;
 
-/// The stored edits. Missing or unreadable means none: the app shows its defaults.
-async fn load_tour_texts(state: &AppState) -> TourTexts {
-    match db::get_setting(&state.db, TOUR_TEXTS).await {
+/// Stored admin edits (tour texts, start message). Missing or unreadable means
+/// none: the app shows its defaults.
+async fn load_edits<T: DeserializeOwned + Default>(state: &AppState, key: &str) -> T {
+    match db::get_setting(&state.db, key).await {
         Ok(Some(raw)) => serde_json::from_str(&raw).unwrap_or_else(|e| {
-            tracing::warn!(error = %e, "Stored tour texts unreadable, using defaults");
-            TourTexts::new()
+            tracing::warn!(key, error = %e, "Stored edits unreadable, using defaults");
+            T::default()
         }),
-        Ok(None) => TourTexts::new(),
+        Ok(None) => T::default(),
         Err(e) => {
-            tracing::warn!(error = %e, "Tour texts not loaded, using defaults");
-            TourTexts::new()
+            tracing::warn!(key, error = %e, "Edits not loaded, using defaults");
+            T::default()
         }
     }
+}
+
+async fn load_tour_texts(state: &AppState) -> TourTexts {
+    load_edits(state, TOUR_TEXTS).await
 }
 
 /// GET /api/settings/tours — any signed-in user; the tours use it.
@@ -263,4 +268,69 @@ pub async fn set_tour_texts(
     tracing::info!(user = %user.username, tours = req.len(), "Tour texts updated");
 
     Ok(Json(load_tour_texts(&state).await))
+}
+
+/// Admin edit of the start message: the box a host gets on their first
+/// Dashboard visit. Only changes are stored; the default lives in the app
+/// (`tour/tours.ts`).
+const WELCOME_TEXT: &str = "welcome_text";
+const MAX_EMOJI: usize = 16;
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+pub struct WelcomeText {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub emoji: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    /// Raised by an admin: users who saw the box get it again on their next login.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub version: u32,
+}
+
+fn is_zero(v: &u32) -> bool {
+    *v == 0
+}
+
+/// GET /api/settings/welcome — any signed-in user; the start message uses it.
+pub async fn get_welcome_text(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+) -> Result<impl IntoResponse> {
+    let token = auth::get_session_from_headers(&headers);
+    auth::get_current_user(&state, token.as_deref())
+        .await
+        .ok_or_else(|| AppError::Unauthorized("Not authenticated".to_string()))?;
+    Ok(Json(load_edits::<WelcomeText>(&state, WELCOME_TEXT).await))
+}
+
+/// PUT /api/settings/welcome — admin only; replaces the edit.
+pub async fn set_welcome_text(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(req): Json<WelcomeText>,
+) -> Result<impl IntoResponse> {
+    let token = auth::get_session_from_headers(&headers);
+    let user = auth::get_current_user(&state, token.as_deref())
+        .await
+        .ok_or_else(|| AppError::Unauthorized("Not authenticated".to_string()))?;
+    if !user.role_enum().can_access_admin() {
+        return Err(AppError::Forbidden("Admin access required".to_string()));
+    }
+
+    let long = |v: &Option<String>, max: usize| v.as_ref().is_some_and(|v| v.chars().count() > max);
+    if long(&req.emoji, MAX_EMOJI) || long(&req.title, MAX_TITLE) || long(&req.text, MAX_TEXT) {
+        return Err(AppError::BadRequest(format!(
+            "Start message: emoji max {MAX_EMOJI}, title max {MAX_TITLE}, text max {MAX_TEXT} characters"
+        )));
+    }
+    let raw = serde_json::to_string(&req)
+        .map_err(|e| AppError::Internal(format!("welcome text: {e}")))?;
+    db::set_setting(&state.db, WELCOME_TEXT, &raw)
+        .await
+        .map_err(AppError::Database)?;
+    tracing::info!(user = %user.username, version = req.version, "Start message updated");
+
+    Ok(Json(load_edits::<WelcomeText>(&state, WELCOME_TEXT).await))
 }

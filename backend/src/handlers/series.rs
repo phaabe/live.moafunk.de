@@ -286,8 +286,8 @@ pub async fn api_create_series(
     Ok((StatusCode::CREATED, Json(series_item(&state, row).await?)))
 }
 
-/// PUT /api/series/:slug — the owner or a co-host edits a series. Same multipart fields as
-/// POST /api/series; `cover` is optional and kept when left out. The slug
+/// PUT /api/series/:slug — the owner, a co-host or an admin edits a series. Same multipart
+/// fields as POST /api/series; `cover` is optional and kept when left out. The slug
 /// stays, so links keep working. Booked episodes keep their date and time.
 pub async fn api_update_series(
     State(state): State<Arc<AppState>>,
@@ -296,7 +296,7 @@ pub async fn api_update_series(
     multipart: Multipart,
 ) -> Result<impl IntoResponse> {
     let user = require_show_creator(&state, &headers).await?;
-    let row = load_hosted_series(&state, user.id, &slug).await?;
+    let row = load_series_for_editor(&state, &user, &slug).await?;
     let form = CreateSeriesForm::read(multipart).await?;
 
     let name = form.name.as_deref().map(str::trim).unwrap_or("");
@@ -323,7 +323,7 @@ pub async fn api_update_series(
     .execute(&state.db)
     .await?;
 
-    let row = load_hosted_series(&state, user.id, &slug).await?;
+    let row = load_series_by_slug(&state, &slug).await?;
     Ok(Json(series_item(&state, row).await?))
 }
 
@@ -444,7 +444,6 @@ struct EpisodeRow {
     start_time: Option<String>,
     end_time: Option<String>,
     stream_mode: Option<String>,
-    wrapup_published_at: Option<String>,
     live_ended_at: Option<String>,
     has_file: bool,
     on_soundcloud: bool,
@@ -463,7 +462,7 @@ pub struct EpisodeItem {
     /// "Live" | "Pre-recorded"
     mode_label: &'static str,
     status: EpisodeStatus,
-    /// "Upcoming" | "Finished · wrap-up open" | "Finished"
+    /// "Upcoming" | "Finished"
     status_label: &'static str,
     /// A pre-recorded episode has its set file.
     has_file: bool,
@@ -509,7 +508,7 @@ pub async fn api_get_series(
     let rhythm_end = row.rhythm().map(|r| r.end_time);
 
     let rows: Vec<EpisodeRow> = sqlx::query_as(
-        "SELECT id, title, date, start_time, end_time, stream_mode, wrapup_published_at, \
+        "SELECT id, title, date, start_time, end_time, stream_mode, \
                 live_ended_at, prerecorded_filename IS NOT NULL AS has_file, \
                 soundcloud_url IS NOT NULL AS on_soundcloud, \
                 COALESCE(soundcloud_public, 0) != 0 AS soundcloud_public \
@@ -548,12 +547,9 @@ pub async fn api_get_series(
                 ),
                 e.live_ended_at.as_deref(),
             );
-            let status = series::episode_status(
-                end,
-                e.wrapup_published_at.is_some(),
-                on_air == Some(e.id),
-                now,
-            );
+            let on_air =
+                series::on_air_for_status(on_air == Some(e.id), e.live_ended_at.as_deref());
+            let status = series::episode_status(end, on_air, now);
             let (mode, mode_label) = series::mode_of(e.stream_mode.as_deref());
             EpisodeItem {
                 id: e.id,
@@ -596,7 +592,6 @@ struct UpcomingRow {
     start_time: Option<String>,
     end_time: Option<String>,
     stream_mode: Option<String>,
-    wrapup_published_at: Option<String>,
     live_ended_at: Option<String>,
     show_name: String,
     series_id: i64,
@@ -607,7 +602,7 @@ struct UpcomingRow {
 }
 
 impl UpcomingRow {
-    /// Upcoming until its end (or while on air), then wrap-up open or finished.
+    /// Upcoming until its end (or while on air), then finished.
     fn status(&self, on_air: Option<i64>, now: chrono::DateTime<Utc>) -> EpisodeStatus {
         let end = series::ended_by_host(
             series::episode_end_utc(
@@ -618,12 +613,9 @@ impl UpcomingRow {
             ),
             self.live_ended_at.as_deref(),
         );
-        series::episode_status(
-            end,
-            self.wrapup_published_at.is_some(),
-            on_air == Some(self.id),
-            now,
-        )
+        let on_air =
+            series::on_air_for_status(on_air == Some(self.id), self.live_ended_at.as_deref());
+        series::episode_status(end, on_air, now)
     }
 
     fn into_item(self, names: &HostNames) -> UpcomingEpisode {
@@ -649,7 +641,7 @@ impl UpcomingRow {
 const HOST_EPISODES_SQL: &str = "SELECT s.id, s.title, s.date, \
             COALESCE(s.start_time, t.start_time) AS start_time, \
             COALESCE(s.end_time, t.end_time) AS end_time, s.stream_mode, \
-            s.wrapup_published_at, s.live_ended_at, t.name AS show_name, \
+            s.live_ended_at, t.name AS show_name, \
             t.id AS series_id, t.slug AS series_slug, u.username AS host_username, \
             s.soundcloud_url IS NOT NULL AS on_soundcloud, \
             COALESCE(s.soundcloud_public, 0) != 0 AS soundcloud_public \
@@ -715,16 +707,15 @@ const PAST_EPISODES_LIMIT: usize = 50;
 pub struct PastEpisode {
     #[serde(flatten)]
     episode: UpcomingEpisode,
-    /// "wrapup_open" | "finished"
+    /// "finished"
     status: EpisodeStatus,
-    /// "Finished · wrap-up open" | "Finished"
+    /// "Finished"
     status_label: &'static str,
     /// "public" | "private" once the recording is on SoundCloud, else null.
     soundcloud: Option<&'static str>,
 }
 
-/// All hosts' episodes whose broadcast is over (wrap-up open or finished),
-/// newest first.
+/// All hosts' episodes whose broadcast is over, newest first.
 async fn past_host_episodes(state: &Arc<AppState>) -> Result<Vec<(UpcomingRow, EpisodeStatus)>> {
     // An episode starts on its date (Berlin), so later dates are not over.
     let rows: Vec<UpcomingRow> = sqlx::query_as(&format!(
@@ -789,7 +780,7 @@ pub struct SeriesOverviewItem {
     host_username: String,
     /// The owner, then the co-hosts.
     hosts: Vec<String>,
-    /// Episodes whose broadcast is over (wrap-up open or finished).
+    /// Episodes whose broadcast is over.
     finished_episodes: usize,
 }
 

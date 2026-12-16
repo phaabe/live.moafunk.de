@@ -269,7 +269,37 @@ async fn reply<T: IntoResponse>(result: Result<T>) -> (StatusCode, Value) {
     };
     let status = response.status();
     let body = to_bytes(response.into_body(), 16 << 20).await.unwrap();
-    (status, serde_json::from_slice(&body).unwrap_or(Value::Null))
+    let mut value = serde_json::from_slice(&body).unwrap_or(Value::Null);
+    drop_signing_time(&mut value);
+    (status, value)
+}
+
+/// A presigned URL carries the second it was signed in (`X-Amz-Date`, and the
+/// signature over it). Drop both, so two reads a second apart compare equal.
+fn drop_signing_time(value: &mut Value) {
+    match value {
+        Value::String(url) if url.contains("X-Amz-Date=") => {
+            if let Some((base, query)) = url.split_once('?') {
+                let kept: Vec<&str> = query
+                    .split('&')
+                    .filter(|p| !p.starts_with("X-Amz-Date=") && !p.starts_with("X-Amz-Signature="))
+                    .collect();
+                *url = format!("{base}?{}", kept.join("&"));
+            }
+        }
+        Value::Array(items) => items.iter_mut().for_each(drop_signing_time),
+        Value::Object(map) => map.values_mut().for_each(drop_signing_time),
+        _ => {}
+    }
+}
+
+#[test]
+fn signing_time_is_dropped_from_presigned_urls() {
+    let mut v = serde_json::json!({"a": [
+        "http://x/k?x-id=GetObject&X-Amz-Date=20261215T223422Z&X-Amz-Expires=3600&X-Amz-Signature=ab"
+    ]});
+    drop_signing_time(&mut v);
+    assert_eq!(v["a"][0], "http://x/k?x-id=GetObject&X-Amz-Expires=3600");
 }
 
 async fn get_edit(s: &Setup) -> (StatusCode, Value) {

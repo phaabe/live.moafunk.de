@@ -283,12 +283,13 @@ async fn episode_cohost_runs_one_episode_but_does_not_manage_it() {
 
 /// Add host takes active host accounts only, and nobody hosts twice.
 #[tokio::test]
-async fn only_host_accounts_are_added_and_only_once() {
+async fn only_host_and_admin_accounts_are_added_and_only_once() {
     let (state, _temp) = state().await;
     let lena = add_user(&state, "lena", "host").await;
     let jonas = add_user(&state, "jonas", "host").await;
     let guest = add_user(&state, "guest", "guest").await;
     let admin = add_user(&state, "admin", "admin").await;
+    let root = add_user(&state, "root", "superadmin").await;
     let old = add_user(&state, "old", "host").await;
     sqlx::query("UPDATE users SET expires_at = '2020-01-01T00:00:00' WHERE id = ?")
         .bind(old)
@@ -307,7 +308,8 @@ async fn only_host_accounts_are_added_and_only_once() {
             {"id": lena, "username": "lena"}
         ])
     );
-    // The Dashboard's Hosts card asks for the admins too; guests and expired stay out.
+    // Add host and the Dashboard's Hosts card ask for the admins too; guests,
+    // superadmins and expired accounts stay out.
     assert_eq!(
         list_hosts(&state, lena, true).await,
         json!([
@@ -317,7 +319,7 @@ async fn only_host_accounts_are_added_and_only_once() {
         ])
     );
 
-    for id in [guest, admin, old] {
+    for id in [guest, root, old] {
         assert!(matches!(
             add_series_host(&state, lena, id).await,
             Err(AppError::BadRequest(_))
@@ -327,6 +329,12 @@ async fn only_host_accounts_are_added_and_only_once() {
             Err(AppError::BadRequest(_))
         ));
     }
+
+    // An admin added as an episode co-host gets that episode's host view.
+    assert_eq!(show_detail(&state, admin, ep).await["can_edit"], false);
+    add_episode_host(&state, lena, ep, admin).await.unwrap();
+    assert_eq!(show_detail(&state, admin, ep).await["can_edit"], true);
+    add_series_host(&state, lena, admin).await.unwrap();
 
     assert!(matches!(
         add_series_host(&state, lena, lena).await,
@@ -378,6 +386,154 @@ async fn a_removed_cohost_loses_the_episodes_they_booked() {
         handlers::api::require_show_editor(&state, &jonas_headers, ep).await,
         Err(AppError::Forbidden(_))
     ));
+}
+
+async fn set_owner(state: &Arc<AppState>, by: i64, user_id: i64) -> Result<Value> {
+    let response = handlers::hosts::api_set_series_owner(
+        State(state.clone()),
+        Path("brunchtime".to_string()),
+        headers(state, by).await,
+        body(user_id),
+    )
+    .await?;
+    Ok(json_of(response).await.1)
+}
+
+async fn rename(state: &Arc<AppState>, by: i64, name: &str) -> Result<()> {
+    handlers::series::api_update_series(
+        State(state.clone()),
+        Path("brunchtime".to_string()),
+        headers(state, by).await,
+        form(&[("name", name), ("repeat_rule", "none")]).await,
+    )
+    .await
+    .map(|_| ())
+}
+
+/// The owner hands the Show to a co-host and leaves it. The new owner takes
+/// over the episodes the old owner hosted; the old owner keeps no rights.
+#[tokio::test]
+async fn the_owner_hands_the_show_to_a_cohost_and_leaves_it() {
+    let (state, _temp) = state().await;
+    let lena = add_user(&state, "lena", "host").await;
+    let jonas = add_user(&state, "jonas", "host").await;
+    let mira = add_user(&state, "mira", "host").await;
+    let kurt = add_user(&state, "kurt", "host").await;
+    let series = create(&state, lena, BRUNCHTIME).await.unwrap()["id"]
+        .as_i64()
+        .unwrap();
+    // How a booking stores it: the owner hosts the episode.
+    let ep = episode(&state, series, "2099-01-04", "live").await;
+    sqlx::query("UPDATE shows SET host_user_id = ? WHERE id = ?")
+        .bind(lena)
+        .bind(ep)
+        .execute(&state.db)
+        .await
+        .unwrap();
+    add_series_host(&state, lena, jonas).await.unwrap();
+    add_series_host(&state, lena, mira).await.unwrap();
+
+    // Only the owner hands it over, and only to a co-host.
+    assert!(matches!(
+        set_owner(&state, jonas, jonas).await,
+        Err(AppError::Forbidden(_))
+    ));
+    assert!(matches!(
+        set_owner(&state, lena, kurt).await,
+        Err(AppError::BadRequest(_))
+    ));
+
+    let hosts = set_owner(&state, lena, mira).await.unwrap();
+    assert_eq!(
+        names(&hosts),
+        pairs(&[("mira", "owner"), ("jonas", "cohost")])
+    );
+    let host: Option<i64> = sqlx::query_scalar("SELECT host_user_id FROM shows WHERE id = ?")
+        .bind(ep)
+        .fetch_one(&state.db)
+        .await
+        .unwrap();
+    assert_eq!(host, Some(mira));
+    assert!(may_broadcast(&state, mira, ep).await);
+
+    // Lena left: no rights on the Show or its episode, and she owns no Show.
+    assert!(!may_broadcast(&state, lena, ep).await);
+    assert_eq!(
+        get(&state, lena, "brunchtime").await.unwrap()["can_edit"],
+        false
+    );
+    assert_eq!(list(&state, lena).await["series"], json!([]));
+    assert!(matches!(
+        rename(&state, lena, "Lena's").await,
+        Err(AppError::Forbidden(_))
+    ));
+    assert!(matches!(
+        set_owner(&state, lena, jonas).await,
+        Err(AppError::Forbidden(_))
+    ));
+    assert_eq!(
+        crate::db::delete_user(&state.db, lena).await.unwrap(),
+        crate::db::UserDeletion::Deleted
+    );
+}
+
+/// An admin edits a Show they do not host and hands it to a co-host; another
+/// host may not edit it.
+#[tokio::test]
+async fn an_admin_edits_any_show_and_hands_it_over() {
+    let (state, _temp) = state().await;
+    let ada = add_user(&state, "ada", "admin").await;
+    let lena = add_user(&state, "lena", "host").await;
+    let jonas = add_user(&state, "jonas", "host").await;
+    let mira = add_user(&state, "mira", "host").await;
+    create(&state, lena, BRUNCHTIME).await.unwrap();
+    add_series_host(&state, lena, jonas).await.unwrap();
+
+    rename(&state, ada, "Brunch Club").await.unwrap();
+    assert_eq!(
+        get(&state, lena, "brunchtime").await.unwrap()["name"],
+        "Brunch Club"
+    );
+    assert!(matches!(
+        rename(&state, mira, "Mira's").await,
+        Err(AppError::Forbidden(_))
+    ));
+
+    let hosts = set_owner(&state, ada, jonas).await.unwrap();
+    assert_eq!(names(&hosts), pairs(&[("jonas", "owner")]));
+}
+
+/// The episode page's host view is for the episode's hosts and superadmins.
+/// An admin who does not host the episode gets the read-only page.
+#[tokio::test]
+async fn only_hosts_and_superadmins_get_the_episode_host_view() {
+    let (state, _temp) = state().await;
+    let root = add_user(&state, "root", "superadmin").await;
+    let ada = add_user(&state, "ada", "admin").await;
+    let lena = add_user(&state, "lena", "host").await;
+    let kai = add_user(&state, "kai", "host").await;
+    let series = create(&state, lena, BRUNCHTIME).await.unwrap()["id"]
+        .as_i64()
+        .unwrap();
+    let ep = episode(&state, series, "2099-01-04", "live").await;
+
+    for (user, expected) in [(root, true), (lena, true), (ada, false), (kai, false)] {
+        let detail = show_detail(&state, user, ep).await;
+        assert_eq!(
+            (detail["can_edit"].clone(), detail["can_manage"].clone()),
+            (json!(expected), json!(expected)),
+            "user {user}"
+        );
+    }
+
+    // An admin who is the episode's assigned host gets the host view.
+    sqlx::query("UPDATE shows SET host_user_id = ? WHERE id = ?")
+        .bind(ada)
+        .bind(ep)
+        .execute(&state.db)
+        .await
+        .unwrap();
+    assert_eq!(show_detail(&state, ada, ep).await["can_edit"], true);
 }
 
 /// Host rows go with their user, their episode and their Show.
@@ -682,4 +838,41 @@ async fn hosts_come_with_their_profile_photo() {
     assert_eq!(accounts[0]["username"], "jonas");
     assert_eq!(accounts[0]["photo_srcset"], hosts[1]["photo_srcset"]);
     assert!(accounts[1].get("photo_srcset").is_none());
+}
+
+fn online(accounts: &Value) -> Vec<String> {
+    accounts
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|a| a["online"] == true)
+        .map(|a| a["username"].as_str().unwrap().to_string())
+        .collect()
+}
+
+#[tokio::test]
+async fn the_hosts_card_shows_whose_app_checked_in_lately() {
+    let (state, _temp) = state().await;
+    let lena = add_user(&state, "lena", "host").await;
+    let jonas = add_user(&state, "jonas", "host").await;
+    let admin = add_user(&state, "admin", "admin").await;
+    // Asking for the list is no check-in, so lena stays offline.
+    assert!(online(&list_hosts(&state, lena, true).await).is_empty());
+
+    for id in [jonas, admin] {
+        handlers::api::api_me(State(state.clone()), headers(&state, id).await)
+            .await
+            .unwrap();
+    }
+    assert_eq!(
+        online(&list_hosts(&state, lena, true).await),
+        ["admin", "jonas"]
+    );
+
+    // A check-in older than the online window is offline again.
+    let late = std::time::Instant::now()
+        .checked_sub(handlers::hosts::ONLINE_FOR)
+        .unwrap();
+    state.last_seen.lock().unwrap().insert(jonas, late);
+    assert_eq!(online(&list_hosts(&state, lena, true).await), ["admin"]);
 }

@@ -2,7 +2,7 @@
   "format": "flow-contract",
   "version": 1,
   "flow": "moafunk",
-  "rev": 98,
+  "rev": 101,
   "screens": [
     {
       "id": "dashboard",
@@ -10,8 +10,8 @@
       "who": "host",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/dashboard",
-      "hash": "48692a8a",
-      "notesHash": "d6d1ed9b",
+      "hash": "2f4f2f01",
+      "notesHash": "0e679ce5",
       "elements": [
         {
           "k": "h1",
@@ -83,20 +83,20 @@
         },
         {
           "k": "row",
-          "text": "Di 20.10. · 20:00–22:00 · Night Shift · Live · jonas",
-          "meta": "Finished · Public on SoundCloud",
+          "text": "20.10. · 20:00–22:00 · Live · Night Shift · jonas",
+          "meta": "Public on SoundCloud",
           "to": "episode-view-ended"
         },
         {
           "k": "row",
-          "text": "So 18.10. · 12:00–14:00 · Brunchtime · Live · lena",
-          "meta": "Wrap-up open · Not uploaded to SoundCloud",
+          "text": "18.10. · 12:00–14:00 · Live · Brunchtime · Yours · lena",
+          "meta": "Not uploaded to SoundCloud",
           "to": "episode"
         },
         {
           "k": "row",
-          "text": "Fr 16.10. · 18:00–20:00 · Dub Kitchen · Pre-recorded · mira",
-          "meta": "Finished · Private on SoundCloud",
+          "text": "16.10. · 18:00–20:00 · Pre-recorded · Dub Kitchen · mira",
+          "meta": "Private on SoundCloud",
           "to": "episode-view-ended"
         },
         {
@@ -206,7 +206,7 @@
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/shows/brunchtime",
       "hash": "7f4291e8",
-      "notesHash": "a4a0bb0c",
+      "notesHash": "2d2a30ff",
       "elements": [
         {
           "k": "back",
@@ -656,7 +656,7 @@
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/shows/brunchtime",
       "hash": "0727e98a",
-      "notesHash": "d194fbb1",
+      "notesHash": "14e1836e",
       "elements": [
         {
           "k": "back",
@@ -1325,7 +1325,7 @@
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/shows/42",
       "hash": "a86bdac8",
-      "notesHash": "5acb8abc",
+      "notesHash": "46a478be",
       "elements": [
         {
           "k": "back",
@@ -1531,8 +1531,8 @@
       "who": "host",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/shows/42",
-      "hash": "489cd0b1",
-      "notesHash": "b15d2db3",
+      "hash": "c321538f",
+      "notesHash": "3e4335f8",
       "elements": [
         {
           "k": "h2",
@@ -1618,12 +1618,6 @@
           "text": "Instagram",
           "meta": "",
           "to": "episode-recording-instagram"
-        },
-        {
-          "k": "button",
-          "text": "Publish episode",
-          "to": null,
-          "primary": true
         }
       ]
     },
@@ -1633,7 +1627,7 @@
       "who": "host",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/shows/42",
-      "hash": "c25e95a0",
+      "hash": "b301fdbc",
       "notesHash": "dc94eebc",
       "elements": [
         {
@@ -1699,12 +1693,6 @@
           "text": "Instagram",
           "meta": "",
           "to": null
-        },
-        {
-          "k": "button",
-          "text": "Publish episode",
-          "to": null,
-          "primary": true
         }
       ]
     },
@@ -1714,7 +1702,7 @@
       "who": "host",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/shows/42",
-      "hash": "d29e842d",
+      "hash": "945d54ab",
       "notesHash": "0dd8f6e4",
       "elements": [
         {
@@ -1766,12 +1754,6 @@
           "text": "Instagram",
           "meta": "",
           "to": null
-        },
-        {
-          "k": "button",
-          "text": "Publish episode",
-          "to": null,
-          "primary": true
         }
       ]
     },
@@ -1781,7 +1763,7 @@
       "who": "host",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/shows/42",
-      "hash": "a0a603c6",
+      "hash": "0cd10d4e",
       "notesHash": "6a55b441",
       "elements": [
         {
@@ -1864,12 +1846,6 @@
           "text": "Instagram",
           "meta": "",
           "to": null
-        },
-        {
-          "k": "button",
-          "text": "Publish episode",
-          "to": null,
-          "primary": true
         }
       ]
     },
@@ -1879,7 +1855,7 @@
       "who": "host",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/shows/42",
-      "hash": "f854c4db",
+      "hash": "8661c2e5",
       "notesHash": "daa30172",
       "elements": [
         {
@@ -1913,12 +1889,6 @@
           "text": "Go to Instagram",
           "to": "episode",
           "primary": false
-        },
-        {
-          "k": "button",
-          "text": "Publish episode",
-          "to": null,
-          "primary": true
         }
       ]
     },

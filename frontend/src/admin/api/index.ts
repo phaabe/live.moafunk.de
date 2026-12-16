@@ -110,6 +110,10 @@ export const authApi = {
 
   me: () => api.get<User>('/api/auth/me'),
 
+  /** Tell the backend this user's app is open (the Hosts card's online dot).
+   *  Plain fetch: a 401 here must not open the login page mid-show. */
+  checkIn: () => fetch('/api/auth/me', { credentials: 'include' }),
+
   // First-login password set: no current password required (session proves
   // identity); only valid while the account has must_change_password set.
   setInitialPassword: (newPassword: string) =>
@@ -587,9 +591,9 @@ export interface ShowDetail {
   /** The Show's cover, for hosts who view another host's episode. */
   series_cover_url?: string | null;
   series_cover_srcset?: string | null;
-  /** Same rule as the Show page: upcoming, wrap-up open or finished. */
+  /** Same rule as the Show page: upcoming or finished. */
   episode_status?: EpisodeStatus;
-  /** "Upcoming" | "Finished · wrap-up open" | "Finished" */
+  /** "Upcoming" | "Finished" */
   episode_status_label?: string;
   /** True while this episode is on air (recorded or not). */
   on_air?: boolean;
@@ -1197,7 +1201,7 @@ export interface Series {
   hosts?: SeriesHost[];
 }
 
-export type EpisodeStatus = 'upcoming' | 'wrapup_open' | 'finished';
+export type EpisodeStatus = 'upcoming' | 'finished';
 
 export interface SeriesEpisode {
   id: number;
@@ -1255,7 +1259,7 @@ export interface UpcomingEpisode {
 /** A past row of the host Dashboard: an episode of any host whose broadcast is over. */
 export interface PastEpisode extends UpcomingEpisode {
   status: Exclude<EpisodeStatus, 'upcoming'>;
-  /** "Finished · wrap-up open" | "Finished" */
+  /** "Finished" */
   status_label: string;
   /** "public" | "private" once the recording is on SoundCloud, else null. */
   soundcloud: 'public' | 'private' | null;
@@ -1271,7 +1275,7 @@ export interface SeriesOverviewItem {
   host_username: string;
   /** The owner, then the co-hosts. */
   hosts?: string[];
-  /** Episodes whose broadcast is over (wrap-up open or finished). */
+  /** Episodes whose broadcast is over. */
   finished_episodes: number;
 }
 
@@ -1394,12 +1398,6 @@ export const seriesApi = {
   cancelBooking: (showId: number) =>
     api.delete<{ success: boolean; series_slug: string | null }>(`/api/shows/${showId}/booking`),
 
-  /** Close the wrap-up of an ended episode: it becomes Finished. */
-  publish: (showId: number) =>
-    api.post<{ id: number; status: EpisodeStatus; status_label: string }>(
-      `/api/shows/${showId}/publish`
-    ),
-
   /** Swap the set of a booked pre-recorded episode; the booking stays. */
   replaceFile: (showId: number, uploadId: string) =>
     api.put<{ id: number; prerecorded_filename: string; duration: number | null }>(
@@ -1420,7 +1418,7 @@ export const seriesApi = {
   setInstagram: (slug: string, handles: string[]) =>
     api.put<string[]>(`${seriesPath(slug)}/instagram`, { handles }),
 
-  /** All hosts' past episodes (wrap-up open or finished), newest first, at most 50. */
+  /** All hosts' past episodes, newest first, at most 50. */
   past: () => api.get<{ episodes: PastEpisode[] }>('/api/past-episodes'),
 
   /** All hosts' Shows with cover, host and finished episodes, most episodes first. */
@@ -1432,6 +1430,8 @@ export interface HostAccount {
   id: number;
   username: string;
   photo_srcset?: string | null;
+  /** Their app checked in within the last few minutes. */
+  online?: boolean;
 }
 
 /** An Instagram handle the station knows: on a host's profile or on a Show. */
@@ -1455,6 +1455,9 @@ export const hostsApi = {
   /** The owner removes a co-host, or a co-host leaves (their own id). */
   removeFromSeries: (slug: string, userId: number) =>
     api.delete<SeriesHost[]>(`${seriesPath(slug)}/hosts/${userId}`),
+  /** The owner or an admin hands the Show to a co-host; the old owner leaves it. */
+  setSeriesOwner: (slug: string, userId: number) =>
+    api.put<SeriesHost[]>(`${seriesPath(slug)}/owner`, { user_id: userId }),
   addToEpisode: (showId: number, userId: number) =>
     api.post<SeriesHost[]>(`/api/shows/${showId}/hosts`, { user_id: userId }),
   /** The owner or a Show co-host removes an episode co-host, or one leaves. */
@@ -1516,6 +1519,15 @@ export interface StepText {
 /** Admin edits of the help tours, by tour key, then by step key (its target, or `intro`). */
 export type TourTexts = Record<string, { off?: boolean; steps?: Record<string, StepText> }>;
 
+/** An admin's edit of the start message; missing fields keep the app's default. */
+export interface WelcomeText {
+  emoji?: string;
+  title?: string;
+  text?: string;
+  /** Raised by an admin: users who saw the message get it again on their next login. */
+  version?: number;
+}
+
 export const settingsApi = {
   getNotifications: () => api.get<NotificationSettings>('/api/settings/notifications'),
 
@@ -1532,6 +1544,11 @@ export const settingsApi = {
 
   /** Admins only; replaces all edits. */
   setTours: (texts: TourTexts) => api.put<TourTexts>('/api/settings/tours', texts),
+
+  getWelcome: () => api.get<WelcomeText>('/api/settings/welcome'),
+
+  /** Admins only; replaces the edit. */
+  setWelcome: (welcome: WelcomeText) => api.put<WelcomeText>('/api/settings/welcome', welcome),
 };
 
 // Users API

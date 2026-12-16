@@ -154,13 +154,8 @@ async fn host_creates_a_series_and_sees_its_episodes_by_slug() {
         .unwrap();
     assert_eq!(linked, Some(series_id));
 
-    let open = episode(&state, series_id, "2020-01-12", "live").await;
+    let ended = episode(&state, series_id, "2020-01-12", "live").await;
     let finished = episode(&state, series_id, "2020-01-05", "prerecorded").await;
-    sqlx::query("UPDATE shows SET wrapup_published_at = datetime('now') WHERE id = ?")
-        .bind(finished)
-        .execute(&state.db)
-        .await
-        .unwrap();
     // A date of another series is not listed.
     let other = create(
         &state,
@@ -200,7 +195,7 @@ async fn host_creates_a_series_and_sees_its_episodes_by_slug() {
         rows,
         [
             row(upcoming, "Live", "upcoming", "Upcoming"),
-            row(open, "Live", "wrapup_open", "Finished · wrap-up open"),
+            row(ended, "Live", "finished", "Finished"),
             row(finished, "Pre-recorded", "finished", "Finished"),
         ]
     );
@@ -487,7 +482,7 @@ async fn an_episode_on_air_is_not_over_at_its_end_time() {
             .clone()
     };
     assert_eq!(status(on_air), "upcoming");
-    assert_eq!(status(over), "wrapup_open");
+    assert_eq!(status(over), "finished");
 }
 
 /// The host Dashboard lists every host's upcoming episodes, soonest first.
@@ -556,15 +551,6 @@ async fn dashboard_lists_all_hosts_upcoming_episodes() {
     );
 }
 
-/// Publish an episode's wrap-up, so it is Finished.
-async fn publish_wrapup(state: &Arc<AppState>, id: i64) {
-    sqlx::query("UPDATE shows SET wrapup_published_at = '2020-01-06T12:00:00Z' WHERE id = ?")
-        .bind(id)
-        .execute(&state.db)
-        .await
-        .unwrap();
-}
-
 /// The Dashboard's Past tab lists every host's past episodes, newest first,
 /// with their status; upcoming and on-air episodes stay out.
 #[tokio::test]
@@ -586,7 +572,6 @@ async fn dashboard_lists_all_hosts_past_episodes() {
         .unwrap();
 
     let older = episode(&state, brunch, "2020-01-05", "prerecorded").await;
-    publish_wrapup(&state, older).await;
     sqlx::query(
         "UPDATE shows SET soundcloud_url = 'https://soundcloud.com/x/1', \
          soundcloud_public = 1 WHERE id = ?",
@@ -626,7 +611,7 @@ async fn dashboard_lists_all_hosts_past_episodes() {
                 "date": "2020-01-07", "start_time": "12:00", "end_time": null,
                 "title": "Brunchtime", "show_name": "Night Shift", "series_slug": "night-shift",
                 "host_username": "jonas", "hosts": ["jonas"], "mode": "live", "mode_label": "Live", "id": newer,
-                "status": "wrapup_open", "status_label": "Finished · wrap-up open",
+                "status": "finished", "status_label": "Finished",
                 "soundcloud": null
             },
             {
@@ -641,7 +626,7 @@ async fn dashboard_lists_all_hosts_past_episodes() {
 }
 
 /// The Dashboard's Shows grid: every host's Show with its host and its
-/// finished episodes (wrap-up open or finished), most first, then by name.
+/// finished episodes, most first, then by name.
 #[tokio::test]
 async fn dashboard_lists_all_shows_by_finished_episodes() {
     let (state, _temp) = state().await;
@@ -676,9 +661,8 @@ async fn dashboard_lists_all_shows_by_finished_episodes() {
     .await
     .unwrap();
 
-    // Night Shift: two over (one still in wrap-up) and one upcoming.
-    let done = episode(&state, night, "2020-01-01", "live").await;
-    publish_wrapup(&state, done).await;
+    // Night Shift: two over and one upcoming.
+    episode(&state, night, "2020-01-01", "live").await;
     episode(&state, night, "2020-01-08", "live").await;
     episode(&state, night, "2099-01-01", "live").await;
     // Brunchtime: one over; the one on air and the upcoming one do not count.
@@ -831,7 +815,7 @@ async fn the_owner_edits_a_series_and_keeps_its_slug() {
 
     assert!(matches!(
         edit(other, none).await,
-        Err(AppError::NotFound(_))
+        Err(AppError::Forbidden(_))
     ));
     let empty: &[(&str, &str)] = &[("name", " "), ("repeat_rule", "none")];
     assert!(matches!(

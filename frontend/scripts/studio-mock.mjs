@@ -42,10 +42,39 @@ let mode = 'ok';
 const HOST_ID = 1;
 const JONAS_PHOTO = 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyIDIiPjxjaXJjbGUgY3g9IjEiIGN5PSIxIiByPSIxIiBmaWxsPSIjZjQ3MmI2Ii8+PC9zdmc+';
 const user = { id: HOST_ID, username: 'local-host', role: 'host', has_show: true };
+/** Three Dashboard rows, `sign` -1 in the past (newest first) or 1 upcoming (soonest first). */
+function dashboardEpisodes(sign) {
+  const day = (n) => new Date(Date.now() + sign * n * 86_400_000).toISOString().slice(0, 10);
+  const hosts = {
+    Brunchtime: [user.username, 'robi', 'richard', 'anton', 'cara'],
+    'Work Life Balance': ['antonhost'],
+    'Most Silent Steppers': ['fynn', 'malte'],
+  };
+  return [
+    [11, 3, '14:00', '22:00', 'Brunchtime', 'live', null],
+    [12, 16, '10:00', '12:00', 'Work Life Balance', 'live', 'private'],
+    [13, 26, '21:30', '23:59', 'Most Silent Steppers', 'prerecorded', 'public'],
+  ].map(([id, n, start, end, show, mode, soundcloud]) => ({
+    id,
+    title: `${show} #${id}`,
+    date: day(n),
+    start_time: start,
+    end_time: end,
+    show_name: show,
+    series_slug: show.toLowerCase().replace(/\s+/g, '-'),
+    host_username: hosts[show][0],
+    hosts: hosts[show],
+    mode,
+    mode_label: mode === 'live' ? 'Live' : 'Pre-recorded',
+    ...(sign < 0 && { status: 'finished', status_label: 'Finished', soundcloud }),
+  }));
+}
 /** Moafunkbot switches on the admin Config page. */
 const botSwitches = { enabled: true, live_chat: true, onair_message: true };
 /** Admin edits of the help tours (PUT /api/settings/tours replaces them). */
 let tourTexts = {};
+/** Admin edit of the start message (PUT /api/settings/welcome replaces it). */
+let welcomeText = {};
 /** What the host's browser saved for the episode. */
 let studioLog = {};
 
@@ -180,7 +209,7 @@ function after(date) {
     start_time: '12:00',
     end_time: '14:00',
     on_air: false,
-    episode_status: 'wrapup_open',
+    episode_status: 'finished',
     latest_recording: { id: 1, version: 'v1', status: 'raw', duration_ms: 1_800_000, download_url: url },
     recording_source: recordingSource,
     recording_edit_status: recording.status,
@@ -201,6 +230,7 @@ const routes = {
   'GET /api/settings/notifications': () => botSwitches,
   'GET /api/settings/services': () => ({ soundcloud: true, instagram: true }),
   'GET /api/settings/tours': () => tourTexts,
+  'GET /api/settings/welcome': () => welcomeText,
   'GET /api/my-show': () =>
     user.id === HOST_ID ? { assigned: true, shows: [show()] } : { assigned: false, shows: [] },
   'GET /api/shows/1/announcements/status': () => announcements.filter((a) => a.state !== 'draft'),
@@ -230,11 +260,12 @@ const routes = {
   'POST /api/series': () => routes['GET /api/series/brunchtime'](),
   'PUT /api/series/brunchtime': () => routes['GET /api/series/brunchtime'](),
   'DELETE /api/series/brunchtime': () => null,
-  // Add host: jonas has a photo (a pink circle), mira the initial.
+  // Add host: jonas has a photo (a pink circle), mira the initial. jonas and
+  // local-host are online (the Dashboard's green dot).
   'GET /api/hosts': () =>
     [
-      { id: 7, username: 'jonas', photo_srcset: `${JONAS_PHOTO} 160w` },
-      { id: HOST_ID, username: 'local-host' },
+      { id: 7, username: 'jonas', photo_srcset: `${JONAS_PHOTO} 160w`, online: true },
+      { id: HOST_ID, username: 'local-host', online: true },
       { id: 9, username: 'mira' },
       ...['anna', 'dj-kurt', 'nicola', 'paula', 'sam', 'tomek'].map((username, i) => ({ id: 20 + i, username })),
     ].sort((a, b) => a.username.localeCompare(b.username)),
@@ -296,6 +327,22 @@ const routes = {
   'GET /api/stream/status': () => ({ active: false }),
   'GET /api/stream/metrics': () => ({ online: true, total_listeners: 0, mounts: [] }),
   'GET /api/recording/status': () => ({ is_recording: false }),
+  // Dashboard Episodes card: Brunchtime is the host's, the others are read-only.
+  'GET /api/past-episodes': () => ({ episodes: dashboardEpisodes(-1) }),
+  'GET /api/upcoming-episodes': () => ({ episodes: dashboardEpisodes(1) }),
+  'GET /api/series-overview': () => ({
+    series: [
+      {
+        id: 1,
+        slug: 'brunchtime',
+        name: 'Brunchtime',
+        cover_url: `http://localhost:${PORT}/mock/cover.svg`,
+        host_username: user.username,
+        hosts: [user.username, 'robi', 'richard', 'anton', 'cara'],
+        finished_episodes: 21,
+      },
+    ],
+  }),
 };
 
 /** Browsers listening to /test.mp3. */
@@ -593,6 +640,13 @@ const server = createServer((req, res) => {
   if (req.method === 'PUT' && path === '/api/settings/tours') {
     readJson(req, (body) => {
       tourTexts = body;
+      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(body));
+    });
+    return;
+  }
+  if (req.method === 'PUT' && path === '/api/settings/welcome') {
+    readJson(req, (body) => {
+      welcomeText = body;
       res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(body));
     });
     return;

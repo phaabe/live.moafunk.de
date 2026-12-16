@@ -148,9 +148,9 @@ async fn defer_finalize(state: &Arc<AppState>) {
     }
 }
 
-/// The host ended the live episode (End Episode): from now on it counts as
-/// ended, also before its scheduled end, so its wrap-up opens. `recorded`
-/// tells the wrap-up whether to wait for a recording.
+/// The live episode ended (End Episode, or a drop after its end time): from
+/// now on it counts as ended, also before its scheduled end. `recorded` says whether the
+/// broadcast was recorded.
 async fn note_episode_ended(state: &AppState, show_id: i64, recorded: bool) {
     let result = sqlx::query("UPDATE shows SET live_ended_at = ?, live_recorded = ? WHERE id = ?")
         .bind(chrono::Utc::now().to_rfc3339())
@@ -161,6 +161,65 @@ async fn note_episode_ended(state: &AppState, show_id: i64, recorded: bool) {
     if let Err(e) = result {
         tracing::error!("Failed to save the end of show {}: {}", show_id, e);
     }
+}
+
+/// Another show went live over this one: it ends now, unless it ended before.
+async fn note_episode_replaced(state: &AppState, show_id: i64) {
+    let result =
+        sqlx::query("UPDATE shows SET live_ended_at = COALESCE(live_ended_at, ?) WHERE id = ?")
+            .bind(chrono::Utc::now().to_rfc3339())
+            .bind(show_id)
+            .execute(&state.db)
+            .await;
+    if let Err(e) = result {
+        tracing::error!("Failed to save the end of replaced show {}: {}", show_id, e);
+    }
+}
+
+/// The episode goes live again: it is no longer ended.
+async fn reopen_episode(state: &AppState, show_id: i64) {
+    let result = sqlx::query(
+        "UPDATE shows SET live_ended_at = NULL, live_recorded = NULL \
+         WHERE id = ? AND live_ended_at IS NOT NULL",
+    )
+    .bind(show_id)
+    .execute(&state.db)
+    .await;
+    if let Err(e) = result {
+        tracing::error!("Failed to reopen show {}: {}", show_id, e);
+    }
+}
+
+/// Whether the episode's scheduled end has passed. An end that can't be
+/// computed counts as not reached yet.
+async fn past_scheduled_end(state: &AppState, show_id: i64) -> bool {
+    #[derive(sqlx::FromRow)]
+    struct Schedule {
+        date: String,
+        start_time: Option<String>,
+        end_time: Option<String>,
+        rhythm_end: Option<String>,
+    }
+    let row: Option<Schedule> = sqlx::query_as(
+        "SELECT s.date, s.start_time, s.end_time, t.end_time AS rhythm_end \
+         FROM shows s LEFT JOIN show_templates t ON t.id = s.template_id WHERE s.id = ?",
+    )
+    .bind(show_id)
+    .fetch_optional(&state.db)
+    .await
+    .unwrap_or_else(|e| {
+        tracing::error!("Failed to read the end time of show {}: {}", show_id, e);
+        None
+    });
+    row.and_then(|s| {
+        crate::series::episode_end_utc(
+            &s.date,
+            s.start_time.as_deref(),
+            s.end_time.as_deref(),
+            s.rhythm_end.as_deref(),
+        )
+    })
+    .is_some_and(|end| end <= chrono::Utc::now())
 }
 
 /// Stop the stream this connection started as `generation`, unless a
@@ -231,6 +290,13 @@ async fn handle_stream_socket(
         return;
     }
 
+    // The show on air before this go-live: another show going live ends it.
+    let on_air_before = if test {
+        None
+    } else {
+        super::series::on_air_show_id(&state).await
+    };
+
     // Start the stream. `generation` identifies this connection's stream, so a
     // later reconnect or takeover can replace it without this connection
     // stopping its successor on the way out.
@@ -252,6 +318,15 @@ async fn handle_stream_socket(
             }
         }
     };
+
+    if !test {
+        if let Some(replaced) = on_air_before.filter(|&old| Some(old) != show_id) {
+            note_episode_replaced(&state, replaced).await;
+        }
+        if let Some(sid) = show_id {
+            reopen_episode(&state, sid).await;
+        }
+    }
 
     // Auto-record on go-live. A reconnect of the same show ends the grace wait
     // and resumes the existing recording (ensure_recording_started is a no-op
@@ -475,6 +550,7 @@ async fn handle_stream_socket(
     // - replaced       → leave it to the connection that replaced this one.
     // - explicit stop  → finalize + upload now.
     // - network drop    → defer finalize so a reconnect can resume the archive.
+    //   After the end time the episode counts as ended; a reconnect reopens it.
     // - soundcheck     → nothing: it runs in its own slot, apart from any
     //   live show and its recording.
     if superseded {
@@ -503,6 +579,9 @@ async fn handle_stream_socket(
     } else if !test {
         if let Some(sid) = show_id {
             stream_state.lock().await.note_dropped_show(sid);
+            if past_scheduled_end(&state, sid).await {
+                note_episode_ended(&state, sid, record).await;
+            }
         }
         defer_finalize(&state).await;
     }

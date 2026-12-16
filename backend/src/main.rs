@@ -126,6 +126,8 @@ pub struct AppState {
     pub chat_hub: Arc<chat_bridge::ChatHub>,
     /// Running and failed waveform jobs of the recording editor, by show.
     pub peaks_jobs: recording_edit::PeaksJobs,
+    /// When each user's app last checked in: who is online on the Hosts card.
+    pub last_seen: handlers::hosts::LastSeen,
 }
 
 // Stream handler wrappers that extract stream_state from AppState
@@ -371,6 +373,7 @@ async fn main() -> anyhow::Result<()> {
         telegram_edit_sessions,
         chat_hub: Arc::new(chat_bridge::ChatHub::new()),
         peaks_jobs: Default::default(),
+        last_seen: Default::default(),
     });
 
     // One-shot admin subcommands: run against the same config/db/R2 as the server,
@@ -634,6 +637,10 @@ async fn main() -> anyhow::Result<()> {
             axum::routing::delete(handlers::hosts::api_remove_series_host),
         )
         .route(
+            "/api/series/:slug/owner",
+            axum::routing::put(handlers::hosts::api_set_series_owner),
+        )
+        .route(
             "/api/shows/:id/hosts",
             post(handlers::hosts::api_add_episode_host),
         )
@@ -707,10 +714,6 @@ async fn main() -> anyhow::Result<()> {
         .route(
             "/api/shows/:id/booking",
             axum::routing::delete(handlers::booking::api_cancel_booking),
-        )
-        .route(
-            "/api/shows/:id/publish",
-            post(handlers::booking::api_publish_episode),
         )
         // Note: distinct literal (not /api/shows/overview) to avoid a matchit
         // 0.7 static-vs-:id sibling conflict with the route below.
@@ -955,6 +958,10 @@ async fn main() -> anyhow::Result<()> {
         .route(
             "/api/settings/tours",
             get(handlers::settings::get_tour_texts).put(handlers::settings::set_tour_texts),
+        )
+        .route(
+            "/api/settings/welcome",
+            get(handlers::settings::get_welcome_text).put(handlers::settings::set_welcome_text),
         ) // Download routes (needed by SPA)
         .route(
             "/artists/:id/download",

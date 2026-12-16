@@ -47,7 +47,7 @@ import { SLOT_NAMES } from '../promotion';
 // The Studio (soundcheck and Go Live) opens inside the page as the Soundcheck
 // tab. On air has no soundcheck: it starts the show with the Studio's Go Live, or
 // warns and leads to Soundcheck, then shows the live panel. After the show the
-// Recording card holds what the Wrap-up had (Publish episode). Another host's
+// Recording card holds the recording. Another host's
 // episode is the same page read-only: no Edit, no Studio, no card buttons.
 // A live episode's Soundcheck and On air tabs always show the Studio card
 // and the live panel: working in the host's own tab, else read-only with what
@@ -437,7 +437,8 @@ function replaceFile() {
       @hosts="show.hosts = $event"
       @left="router.push('/dashboard')"
     >
-      <template v-if="show.can_manage" #danger>
+      <!-- Only an episode that has not started can be cancelled (the backend refuses later). -->
+      <template v-if="show.can_manage && phase === 'pre'" #danger>
         <BaseButton variant="danger" class="quiet-danger" :disabled="busy" @click="cancelBooking">
           <BoardIcon name="close" :size="16" />Cancel booking
         </BaseButton>

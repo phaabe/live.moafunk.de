@@ -176,6 +176,7 @@ pub async fn api_me(
 
     match user {
         Some(u) => {
+            super::hosts::mark_seen(&state, u.id);
             // Look up linked artist and show assignment
             let artist_info: Option<(i64, String)> =
                 sqlx::query_as("SELECT a.id, a.name FROM artists a WHERE a.user_id = ?")
@@ -2056,9 +2057,9 @@ pub struct ShowDetailResponse {
     /// The Show's cover, for hosts who view another host's episode.
     series_cover_url: Option<String>,
     series_cover_srcset: Option<String>,
-    /// "upcoming" | "wrapup_open" | "finished", the same rule as the Show page.
+    /// "upcoming" | "finished", the same rule as the Show page.
     episode_status: crate::series::EpisodeStatus,
-    /// "Upcoming" | "Finished · wrap-up open" | "Finished"
+    /// "Upcoming" | "Finished"
     episode_status_label: &'static str,
     /// True while this episode is on air: its recording session is open (live
     /// or in the reconnect grace), or it streams with "Record this show" off.
@@ -2066,8 +2067,8 @@ pub struct ShowDetailResponse {
     /// Length of the pre-recorded set, when it was uploaded through Book Slot.
     prerecorded_duration_secs: Option<i64>,
     /// When the host ended the live broadcast with End Episode (RFC 3339).
-    /// None until one ended. The wrap-up counts its recording wait from here
-    /// when it is before the scheduled end.
+    /// None until one ended. The episode ends here when it is before the
+    /// scheduled end.
     live_ended_at: Option<String>,
     /// Whether the live broadcast the host ended with End Episode was
     /// recorded. None until one ended.
@@ -2672,7 +2673,7 @@ pub async fn api_show_detail(
         .await?;
 
     let show = show.ok_or_else(|| AppError::NotFound("Show not found".to_string()))?;
-    let access = hosts::episode_access(&state.db, &viewer, &show).await?;
+    let access = hosts::page_access(&state.db, &viewer, &show).await?;
     let episode_hosts = hosts::episode_hosts(&state.db, &show).await?;
 
     // Get assigned artists with file keys for URL generation and audio availability
@@ -2980,7 +2981,7 @@ pub async fn api_show_detail(
         "SELECT t.slug AS series_slug, t.name AS series_name, t.end_time AS rhythm_end, \
                 t.cover_key AS series_cover_key, \
                 t.instagram_handles AS series_instagram_handles, \
-                s.wrapup_published_at, s.prerecorded_duration_secs, s.live_ended_at, \
+                s.prerecorded_duration_secs, s.live_ended_at, \
                 s.live_recorded, s.studio_log \
          FROM shows s LEFT JOIN show_templates t ON t.id = s.template_id WHERE s.id = ?",
     )
@@ -2999,8 +3000,7 @@ pub async fn api_show_detail(
     );
     let episode_status = crate::series::episode_status(
         episode_end,
-        view.wrapup_published_at.is_some(),
-        on_air,
+        crate::series::on_air_for_status(on_air, view.live_ended_at.as_deref()),
         chrono::Utc::now(),
     );
     let series_cover_url = match &view.series_cover_key {
@@ -3091,7 +3091,6 @@ struct EpisodeViewRow {
     series_instagram_handles: Option<String>,
     series_cover_key: Option<String>,
     rhythm_end: Option<String>,
-    wrapup_published_at: Option<String>,
     prerecorded_duration_secs: Option<i64>,
     live_ended_at: Option<String>,
     live_recorded: Option<bool>,

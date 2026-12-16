@@ -59,14 +59,10 @@ const DUB_ON_AIR = episode([
   41,
 ]);
 
-const finished = (
-  row: Row,
-  soundcloud: PastEpisode['soundcloud'],
-  wrapupOpen = false
-): PastEpisode => ({
+const finished = (row: Row, soundcloud: PastEpisode['soundcloud']): PastEpisode => ({
   ...episode(row),
-  status: wrapupOpen ? 'wrapup_open' : 'finished',
-  status_label: wrapupOpen ? 'Finished · wrap-up open' : 'Finished',
+  status: 'finished',
+  status_label: 'Finished',
   soundcloud,
 });
 
@@ -75,11 +71,7 @@ const PAST: PastEpisode[] = [
     ['2026-10-20', '20:00', '22:00', 'Night Shift', 'jonas', 'Live', 'Night #11', 39],
     'public'
   ),
-  finished(
-    ['2026-10-18', '12:00', '14:00', 'Brunchtime', 'lena', 'Live', 'Brunch #30', 38],
-    null,
-    true
-  ),
+  finished(['2026-10-18', '12:00', '14:00', 'Brunchtime', 'lena', 'Live', 'Brunch #30', 38], null),
   finished(
     ['2026-10-16', '18:00', '20:00', 'Dub Kitchen', 'mira', 'Pre-recorded', 'Dub #4', 37],
     'private'
@@ -247,8 +239,8 @@ describe('Dashboard', () => {
   it('keeps yellow for the host’s next step only', async () => {
     await mount();
     await vi.waitFor(() => expect(rows()).toHaveLength(3));
-    // Own rows are marked, but not with the yellow `primary` chip of the old design.
-    expect(root.querySelectorAll('.episodes .date-chip.mine')).toHaveLength(1);
+    // Own rows carry a Yours tag: a yellow outline, not a filled `primary` yellow.
+    expect(root.querySelectorAll('.episodes .yours')).toHaveLength(1);
     expect(root.querySelectorAll('.card-action.primary')).toHaveLength(1);
     expect(text(root.querySelector('.card-action.primary'))).toBe('Open episode');
   });
@@ -262,15 +254,15 @@ describe('Dashboard episodes', () => {
     expect(tab('Upcoming').getAttribute('aria-selected')).toBe('false');
     expect(rows()).toEqual([
       {
-        text: 'Di 20.10. · 20:00–22:00 · Night Shift · Live · jonas | Finished · Public on SoundCloud',
+        text: '20.10. · 20:00–22:00 · Live · Night Shift · jonas | Public on SoundCloud',
         href: '/shows/39',
       },
       {
-        text: 'So 18.10. · 12:00–14:00 · Brunchtime · Live · lena | Wrap-up open · Not uploaded to SoundCloud',
+        text: '18.10. · 12:00–14:00 · Live · Brunchtime · Yours · lena | Not uploaded to SoundCloud',
         href: '/shows/38',
       },
       {
-        text: 'Fr 16.10. · 18:00–20:00 · Dub Kitchen · Pre-recorded · mira | Finished · Private on SoundCloud',
+        text: '16.10. · 18:00–20:00 · Pre-recorded · Dub Kitchen · mira | Private on SoundCloud',
         href: '/shows/37',
       },
     ]);
@@ -279,7 +271,7 @@ describe('Dashboard episodes', () => {
     await nextTick();
     expect(rows()).toEqual([
       {
-        text: 'So 11.10. · 12:00–14:00 · Brunchtime · Pre-recorded · lena | Finished · Not uploaded to SoundCloud',
+        text: '11.10. · 12:00–14:00 · Pre-recorded · Brunchtime · Yours · lena | Not uploaded to SoundCloud',
         href: '/shows/36',
       },
     ]);
@@ -296,19 +288,22 @@ describe('Dashboard episodes', () => {
     pager('Next episodes').click();
     await nextTick();
     all.push(...rows());
-    // No SoundCloud state before the broadcast.
+    // Before the broadcast the SoundCloud state reads Upcoming.
     expect(all).toEqual([
-      { text: 'So 25.10. · 12:00–14:00 · Brunchtime · Live · lena | Upcoming', href: '/shows/42' },
       {
-        text: 'Di 27.10. · 20:00–22:00 · Night Shift · Live · jonas | Upcoming',
+        text: '25.10. · 12:00–14:00 · Live · Brunchtime · Yours · lena | Upcoming',
+        href: '/shows/42',
+      },
+      {
+        text: '27.10. · 20:00–22:00 · Live · Night Shift · jonas | Upcoming',
         href: '/shows/44',
       },
       {
-        text: 'Fr 30.10. · 18:00–20:00 · Dub Kitchen · Pre-recorded · mira | Upcoming',
+        text: '30.10. · 18:00–20:00 · Pre-recorded · Dub Kitchen · mira | Upcoming',
         href: '/shows/45',
       },
       {
-        text: 'So 08.11. · 12:00–14:00 · Brunchtime · Pre-recorded · lena | Upcoming',
+        text: '08.11. · 12:00–14:00 · Pre-recorded · Brunchtime · Yours · lena | Upcoming',
         href: '/shows/43',
       },
     ]);
@@ -330,7 +325,7 @@ describe('Dashboard episodes', () => {
     await vi.waitFor(() => expect(rows()).toHaveLength(3));
     const marks = () =>
       [...root.querySelectorAll('.episodes li')].map((li) => ({
-        mine: li.querySelector('.date-chip')!.classList.contains('mine'),
+        mine: !!li.querySelector('.yours'),
         readOnly: li.querySelector('.row-icon')!.classList.contains('read-only'),
       }));
     const own = { mine: true, readOnly: false };
@@ -341,39 +336,51 @@ describe('Dashboard episodes', () => {
     expect(marks()).toEqual([own, other, other]);
   });
 
-  it('shows each row with its Show cover, mode icon and colored status and SoundCloud state', async () => {
+  it('shows each row with a date block, its Show cover, a mode icon and the SoundCloud state', async () => {
     await mount();
     await vi.waitFor(() => expect(rows()).toHaveLength(3));
     const look = () =>
       [...root.querySelectorAll('.episodes li')].map((li) => ({
+        date: text(li.querySelector('.row-date')),
         cover: li.querySelector('.row-cover img')?.getAttribute('src') ?? null,
-        mic: !!li.querySelector('.row-line svg'),
-        status: li.querySelector('.row-tags .tag')!.className,
+        // Book Slot's icons: Live starts with the center dot, Pre-recorded is a cassette.
+        mode: li.querySelector('.row-line svg path')!.getAttribute('d')!.startsWith('M4 6h16')
+          ? 'cassette'
+          : 'live',
+        tag: !!li.querySelector('.tag'),
         soundcloud: li.querySelector('.sc-state')?.className ?? null,
       }));
-    // Dub Kitchen has no cover: the placeholder icon stands in.
+    // Dub Kitchen has no cover: the placeholder icon stands in. No status tag: the tab says it.
     expect(look()).toEqual([
       {
+        date: '20.10. · 20:00–22:00',
         cover: '/covers/night.jpg',
-        mic: true,
-        status: 'tag tag-finished',
+        mode: 'live',
+        tag: false,
         soundcloud: 'sc-state sc-public',
       },
       {
+        date: '18.10. · 12:00–14:00',
         cover: '/covers/brunchtime.jpg',
-        mic: true,
-        status: 'tag tag-wrapup_open',
+        mode: 'live',
+        tag: false,
         soundcloud: 'sc-state sc-none',
       },
-      { cover: null, mic: true, status: 'tag tag-finished', soundcloud: 'sc-state sc-private' },
+      {
+        date: '16.10. · 18:00–20:00',
+        cover: null,
+        mode: 'cassette',
+        tag: false,
+        soundcloud: 'sc-state sc-private',
+      },
     ]);
     expect(root.querySelector('.episodes li:nth-child(3) .row-cover svg')).not.toBeNull();
     tab('Upcoming').click();
     await nextTick();
-    expect(look().map((r) => [r.status, r.soundcloud])).toEqual([
-      ['tag tag-upcoming', null],
-      ['tag tag-upcoming', null],
-      ['tag tag-upcoming', null],
+    expect(look().map((r) => r.soundcloud)).toEqual([
+      'sc-state sc-upcoming',
+      'sc-state sc-upcoming',
+      'sc-state sc-upcoming',
     ]);
   });
 
@@ -743,7 +750,7 @@ describe('Dashboard covers', () => {
 describe('Dashboard hosts', () => {
   const PEOPLE: HostAccount[] = [
     { id: 3, username: 'anna' },
-    { id: 2, username: 'jonas', photo_srcset: '/api/img?k=users%2F2%2Fphoto 64w' },
+    { id: 2, username: 'jonas', photo_srcset: '/api/img?k=users%2F2%2Fphoto 64w', online: true },
     { id: 1, username: 'lena' },
   ];
   const list = () =>
@@ -751,6 +758,7 @@ describe('Dashboard hosts', () => {
       name: text(a.querySelector('.hosts-name')),
       photo: !!a.querySelector('img.host-avatar'),
       mine: a.classList.contains('mine'),
+      online: !!a.querySelector('.hosts-online'),
       href: a.getAttribute('href'),
     }));
 
@@ -759,13 +767,29 @@ describe('Dashboard hosts', () => {
     const router = await mount();
     await vi.waitFor(() => expect(list()).toHaveLength(3));
     expect(list()).toEqual([
-      { name: 'anna', photo: false, mine: false, href: '/profile/anna' },
-      { name: 'jonas', photo: true, mine: false, href: '/profile/jonas' },
-      { name: 'lena', photo: false, mine: true, href: '/profile' },
+      { name: 'anna', photo: false, mine: false, online: false, href: '/profile/anna' },
+      { name: 'jonas', photo: true, mine: false, online: true, href: '/profile/jonas' },
+      { name: 'lena', photo: false, mine: true, online: false, href: '/profile' },
     ]);
     expect(text(card('.hosts-card .hosts-count'))).toBe('3');
     root.querySelectorAll<HTMLAnchorElement>('.hosts-row')[1].click();
     await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/profile/jonas'));
+  });
+
+  it('refreshes the online dots when the window gets focus again', async () => {
+    people = PEOPLE.map((p) => ({ ...p, online: false }));
+    await mount();
+    await vi.waitFor(() => expect(list()).toHaveLength(3));
+    expect(list().filter((p) => p.online)).toEqual([]);
+    people = PEOPLE.map((p) => ({ ...p, online: p.username !== 'jonas' }));
+    window.dispatchEvent(new Event('focus'));
+    await vi.waitFor(() =>
+      expect(
+        list()
+          .filter((p) => p.online)
+          .map((p) => p.name)
+      ).toEqual(['anna', 'lena'])
+    );
   });
 
   it('says so when the hosts cannot be loaded', async () => {

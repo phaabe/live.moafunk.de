@@ -70,7 +70,7 @@ const BRUNCHTIME: SeriesDetail = {
   episodes: [
     episode(43, '2026-11-08', 'Pre-recorded', 'upcoming', 'Upcoming'),
     episode(42, '2026-10-25', 'Live', 'upcoming', 'Upcoming'),
-    episode(41, '2026-10-18', 'Live', 'wrapup_open', 'Finished · wrap-up open'),
+    episode(41, '2026-10-18', 'Live', 'finished', 'Finished'),
     episode(40, '2026-10-11', 'Pre-recorded', 'finished', 'Finished', { soundcloud: 'public' }),
   ],
 };
@@ -93,6 +93,7 @@ const NIGHT: SeriesDetail = {
       end_time: '22:00',
     }),
     episode(39, '2026-10-13', 'Live', 'finished', 'Finished', {
+      title: 'Night Shift',
       start_time: '20:00',
       end_time: '22:00',
       soundcloud: 'private',
@@ -179,7 +180,7 @@ beforeEach(() => {
       if (url === '/api/series/brunchtime' && options?.method === 'DELETE') {
         return new Response(null, { status: 204 });
       }
-      if (url === '/api/hosts') return Response.json(ACCOUNTS);
+      if (url === '/api/hosts?admins=true') return Response.json(ACCOUNTS);
       if (url === '/api/series/brunchtime/hosts' && options?.method === 'POST') {
         hostPosts.push(JSON.parse(String(options.body)));
         return hostAddFails
@@ -340,7 +341,7 @@ function option(name: string): HTMLElement {
   return found as HTMLElement;
 }
 
-/** A row's parts as the flow check reads them: "So 25.10. · 12:00–14:00 · Live | Upcoming". */
+/** A row's parts as the flow check reads them: "So 25.10. · 12:00–14:00 · Live · Brunchtime | Upcoming". */
 const rowParts = (row: Element | null) =>
   [...(row?.children ?? [])]
     .map((c) => (c.textContent ?? '').replace(/\s+/g, ' ').trim())
@@ -356,7 +357,7 @@ const rows = (kind: 'upcoming' | 'past') =>
 
 const chips = (kind: 'upcoming' | 'past') =>
   [...root.querySelectorAll(`.${kind}-episodes .date-chip`)].map((c) =>
-    c.classList.contains('mine') ? 'mine' : c.classList.contains('wrapup') ? 'wrapup' : ''
+    c.classList.contains('mine') ? 'mine' : ''
   );
 
 describe('show routes', () => {
@@ -976,15 +977,15 @@ describe('Show page (owner)', () => {
     await showList('Past');
     expect(rows('past')).toEqual([
       {
-        text: 'So 18.10. · 12:00–14:00 · Live | Finished · wrap-up open',
+        text: 'So 18.10. · 12:00–14:00 · Live · Brunchtime #41 | Finished',
         href: '/shows/41',
       },
       {
-        text: 'So 11.10. · 12:00–14:00 · Pre-recorded | Finished · Public on SoundCloud',
+        text: 'So 11.10. · 12:00–14:00 · Pre-recorded · Brunchtime #40 | Finished · Public on SoundCloud',
         href: '/shows/40',
       },
     ]);
-    expect(chips('past')).toEqual(['wrapup', '']);
+    expect(chips('past')).toEqual(['', '']);
     const rowsEl = root.querySelectorAll('.past-episodes > li');
     expect(posts(rowsEl[1])).toEqual([
       'Pre-announcement: Sent · Fr 09.10. · 18:00 [ok]',
@@ -1119,7 +1120,7 @@ describe('Show page (another host)', () => {
     await showList('Past');
     expect(rows('past')).toEqual([
       {
-        text: 'Di 13.10. · 20:00–22:00 · Live | Finished · Private on SoundCloud',
+        text: 'Di 13.10. · 20:00–22:00 · Live · Night Shift | Finished · Private on SoundCloud',
         href: '/shows/39',
       },
     ]);
@@ -1157,11 +1158,11 @@ describe('Show page (another host)', () => {
     expect(pressed()).toEqual(['Upcoming']);
   });
 
-  it('lets an admin book but not edit (Edit is for the Show’s hosts)', async () => {
+  it('lets an admin who is no host book and edit the Show', async () => {
     await mount('admin', '/shows/brunchtime', 'operator', 2);
     const offered = buttons();
     expect(offered).toContain('Book another date');
-    expect(offered).not.toContain('Edit');
+    expect(offered).toContain('Edit');
     expect(root.querySelector('.back-link')?.textContent).toBe('< Dashboard');
   });
 

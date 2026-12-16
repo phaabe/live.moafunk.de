@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, useId } from 'vue';
-import { BaseButton } from '@shared/components';
+import { BaseButton, BaseModal } from '@shared/components';
 import { hostsApi, type HostAccount, type SeriesHost } from '../api';
 import { searchHosts } from '../hostSearch';
 import { useAuthStore } from '../stores/auth';
@@ -14,13 +14,14 @@ import { episodeHostsText, hostGroups } from './show-page/showPage';
 // Show: a Hosts field like Description, the hosts as chips (photo, name, ×)
 // with a search to add one. Episode: one Hosts row, a × after each episode
 // co-host, and an Add host search. Without a target (New Show, not saved
-// yet) the changes stay in the list; the page saves them.
+// yet) the changes stay in the list; the page saves them. The owner's × (when
+// the Show has a co-host) hands the Show to a co-host picked in a dialog.
 
 const props = defineProps<{
   /** A Show by slug, or one episode by id; none for a Show not saved yet. */
   target?: { slug: string } | { showId: number };
   hosts: SeriesHost[];
-  /** May add and remove: the Show's owner; for an episode, its Show's hosts. */
+  /** May add and remove: the Show's owner or an admin; for an episode, its Show's hosts. */
   manage: boolean;
 }>();
 const emit = defineEmits<{ changed: [hosts: SeriesHost[]]; left: [] }>();
@@ -32,9 +33,16 @@ const busy = ref(false);
 const error = ref<string | null>(null);
 
 const isEpisode = computed(() => !!props.target && 'showId' in props.target);
-/** Who a manager may remove: the Show's co-hosts, or the episode's own co-hosts. */
+const slug = computed(() =>
+  props.target && 'slug' in props.target ? props.target.slug : undefined
+);
+const cohosts = computed(() => props.hosts.filter((h) => h.role === 'cohost'));
+/** Who a manager may remove: the Show's co-hosts, or the episode's own co-hosts.
+ *  The saved Show's owner too, once a co-host can take it over. */
 const removable = (h: SeriesHost) =>
-  props.manage && h.role === (isEpisode.value ? 'episode' : 'cohost');
+  props.manage &&
+  (h.role === (isEpisode.value ? 'episode' : 'cohost') ||
+    (h.role === 'owner' && !!slug.value && cohosts.value.length > 0));
 const me = computed(() => props.hosts.find((h) => h.user_id === auth.user?.id));
 const canLeave = computed(
   () => !props.manage && !!me.value && me.value.role === (isEpisode.value ? 'episode' : 'cohost')
@@ -55,7 +63,8 @@ const names = computed(() =>
 onMounted(async () => {
   if (!props.manage) return;
   try {
-    accounts.value = await hostsApi.list();
+    // Admins can host too.
+    accounts.value = await hostsApi.list({ admins: true });
   } catch (e) {
     error.value = e instanceof Error ? e.message : 'Could not load the hosts';
   }
@@ -96,9 +105,31 @@ async function addHost(a: HostAccount) {
 }
 
 async function removeHost(h: SeriesHost) {
+  if (h.role === 'owner') {
+    error.value = null;
+    leaving.value = h;
+    newOwner.value = cohosts.value[0]?.user_id ?? null;
+    return;
+  }
   if (props.target && !window.confirm(`Remove ${h.username} as co-host?`)) return;
   const hosts = await run(() => remove(h.user_id));
   if (hosts) emit('changed', hosts);
+}
+
+/** The owner being removed: the dialog that picks the new owner is open. */
+const leaving = ref<SeriesHost | null>(null);
+const newOwner = ref<number | null>(null);
+const leavingIsMe = computed(() => leaving.value?.user_id === auth.user?.id);
+
+async function handOver() {
+  const old = leaving.value;
+  if (!old || !slug.value || newOwner.value === null) return;
+  const to = newOwner.value;
+  const hosts = await run(() => hostsApi.setSeriesOwner(slug.value!, to));
+  if (!hosts) return;
+  leaving.value = null;
+  if (old.user_id === auth.user?.id) emit('left');
+  else emit('changed', hosts);
 }
 
 async function leave() {
@@ -192,7 +223,39 @@ async function leave() {
     <BaseButton v-if="canLeave" variant="secondary" :disabled="busy" @click="leave">{{
       isEpisode ? 'Leave episode' : 'Leave show'
     }}</BaseButton>
-    <p v-if="error" class="field-error" role="alert">{{ error }}</p>
+    <p v-if="error && !leaving" class="field-error" role="alert">{{ error }}</p>
+
+    <BaseModal :open="!!leaving" title="Hand over the Show" size="sm" @close="leaving = null">
+      <template v-if="leaving">
+        <p class="warning">
+          <template v-if="leavingIsMe"
+            >You leave this Show and lose its ownership. You can no longer edit it, book its
+            episodes or run them.</template
+          ><template v-else
+            >{{ leaving.username }} leaves this Show and loses its ownership.</template
+          >
+        </p>
+        <fieldset class="new-owner">
+          <legend>New owner</legend>
+          <label v-for="h in cohosts" :key="h.user_id" class="owner-choice">
+            <input v-model="newOwner" type="radio" name="new-owner" :value="h.user_id" />
+            <HostAvatar :name="h.username" :srcset="h.photo_srcset" :size="28" />
+            <span>{{ h.username }}</span>
+          </label>
+        </fieldset>
+        <p class="hint">
+          The new owner also takes over the episodes
+          {{ leavingIsMe ? 'you host' : `${leaving.username} hosts` }}.
+        </p>
+        <p v-if="error" class="field-error" role="alert">{{ error }}</p>
+      </template>
+      <template #footer>
+        <BaseButton variant="secondary" :disabled="busy" @click="leaving = null">Cancel</BaseButton>
+        <BaseButton variant="danger" :loading="busy" :disabled="newOwner === null" @click="handOver"
+          >Hand over</BaseButton
+        >
+      </template>
+    </BaseModal>
   </div>
 </template>
 
@@ -269,5 +332,38 @@ async function leave() {
 .x:hover,
 .x:focus-visible {
   color: var(--color-text, #fff);
+}
+
+.warning {
+  margin: 0 0 var(--spacing-md);
+}
+
+.new-owner {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xs);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.new-owner legend {
+  margin-bottom: var(--spacing-xs);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
+.owner-choice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  cursor: pointer;
+}
+
+.hint {
+  margin: var(--spacing-md) 0 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
 }
 </style>
