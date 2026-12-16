@@ -1,6 +1,30 @@
 import { defineConfig } from '@playwright/test';
 import { STAGING_URL, TONE_WAV } from './lib/staging';
 
+/** Pages the tests open. Their help tour opens on a first visit and would cover the page. */
+const TOURS_SEEN = [
+  'dashboard',
+  'shows',
+  'show-create',
+  'show-book',
+  'show-series',
+  'show-detail',
+  'show-announce',
+  'stream-live',
+  'stream-on-air',
+];
+
+/** A browser where every help tour was seen: a key without a user id counts for all users. */
+export const toursSeen = (url: string) => ({
+  cookies: [],
+  origins: [
+    {
+      origin: new URL(url).origin,
+      localStorage: [{ name: 'tour_seen', value: JSON.stringify(TOURS_SEEN) }],
+    },
+  ],
+});
+
 // One show at a time: both tests book slots on the shared staging server.
 export default defineConfig({
   testDir: './tests',
@@ -21,6 +45,7 @@ export default defineConfig({
   ],
   use: {
     baseURL: STAGING_URL,
+    storageState: toursSeen(STAGING_URL),
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
     permissions: ['microphone'],

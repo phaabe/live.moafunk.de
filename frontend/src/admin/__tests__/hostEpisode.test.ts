@@ -4,6 +4,7 @@ import { createPinia } from 'pinia';
 import { createMemoryHistory, createRouter, RouterView, type Router } from 'vue-router';
 import { useAuthStore } from '../stores/auth';
 import { useTourStore } from '../stores/tour';
+import { TOURS } from '../tour/tours';
 import { hostPage } from '../hostPage';
 import { currentReplaceTarget } from '../replaceFile';
 import type { SeriesHost, ShowDetail, User } from '../api';
@@ -3088,6 +3089,20 @@ describe('Add to calendar', () => {
     await settle();
     expect(ask()).toBeNull();
     expect(requests.filter((r) => r.url === '/api/calendar/ask')).toEqual([]);
+  });
+
+  it('asks after the help tour when the first visit opened one', async () => {
+    const shown = vi
+      .spyOn(Element.prototype, 'getClientRects')
+      .mockReturnValue([new DOMRect(0, 0, 10, 10)] as unknown as DOMRectList);
+    await mount('host', 1, { episodeBooked: 42 });
+    const tour = useTourStore();
+    tour.start('show-detail', TOURS['show-detail']);
+    await settle();
+    expect(ask()).toBeNull();
+    tour.stop();
+    await vi.waitFor(() => expect(ask()).not.toBeNull());
+    shown.mockRestore();
   });
 
   it('closes the question on a click outside it', async () => {

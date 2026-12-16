@@ -9,7 +9,7 @@ import { place, tourFor, type Box } from './tours';
  * The page help tour on screen: the page is dimmed except for the part the
  * step explains, and a white bubble next to it says what it is. A step with
  * no target (the first, "What this page is for") is a box in the middle.
- * Started by the "?" in the nav bar.
+ * Opens by itself on a user's first visit to a page, later with the "?" in the nav bar.
  */
 const tour = useTourStore();
 const route = useRoute();
@@ -68,6 +68,7 @@ const same = (a: object | null, b: object | null) => JSON.stringify(a) === JSON.
 
 /** Follow the target while the page scrolls, resizes or loads. */
 function measure() {
+  tour.refresh();
   const sel = tour.step?.target;
   const el = sel && document.querySelector(sel);
   if (el) {
@@ -172,16 +173,20 @@ watch(
   { immediate: true }
 );
 
-// A host's first visit to the Dashboard opens the welcome box; not when the
-// admin turned the Dashboard tour off.
+// The first visit to a page opens its tour, unless the admin turned it off. On
+// the Dashboard the welcome box comes first; after "Not now" the next visit opens the tour.
 watch(
-  () => [route.name, auth.user?.id, tour.textsReady],
+  () => [route.fullPath, tour.keyFor(route.name), auth.user?.id, tour.textsReady],
   () => {
+    // A tour that still waits for the page before (or for its other variant) is off.
+    if (!tour.step) tour.stop();
     const user = auth.user;
     if (!user || !tour.textsReady) return;
-    const dashboard =
-      route.name === 'dashboard' ? tourFor(route.name, user.role, tour.texts) : null;
-    if (dashboard) tour.welcome(user.id, user.username, 'dashboard', dashboard);
+    const key = tour.keyFor(route.name);
+    const page = tourFor(key, user.role, tour.texts);
+    if (!page) return;
+    if (key === 'dashboard') tour.welcome(user.id, user.username, key, page);
+    void tour.startOnFirstVisit(key, page);
   },
   { immediate: true }
 );

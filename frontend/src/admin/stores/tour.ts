@@ -1,7 +1,8 @@
 import { defineStore } from 'pinia';
 import { computed, ref } from 'vue';
 import { settingsApi, type TourTexts, type WelcomeText } from '../api';
-import { welcomeStep, type Tour, type TourStep } from '../tour/tours';
+import { useAuthStore } from './auth';
+import { HELP_TARGET, welcomeStep, type Tour, type TourStep } from '../tour/tours';
 
 const SEEN_KEY = 'tour_seen';
 const WELCOME_KEY = 'welcome_seen';
@@ -29,14 +30,18 @@ function shown(target: string): boolean {
   return !!el && el.getClientRects().length > 0;
 }
 
-/** The running page help tour; the "?" in the nav bar starts and ends it. */
+/** The running page help tour; it opens on a first visit, and the "?" in the nav bar starts and ends it. */
 export const useTourStore = defineStore('tour', () => {
+  const auth = useAuthStore();
   const page = ref('');
   const steps = ref<TourStep[]>([]);
   const index = ref(0);
   /** Set by a page with more than one tour, e.g. "listen" on another host's finished episode. */
   const variant = ref<string | null>(null);
-  /** Tour keys (route names) whose tour was opened once; the "?" loses its dot. */
+  /**
+   * Tours that were opened once, as `<user id>:<tour key>`; a bare key counts for every user.
+   * shortcut: kept per browser (localStorage); a list on the user would make it per account.
+   */
   const seen = ref<string[]>(readList(SEEN_KEY));
   /** User ids that got the welcome box; `<id>:<version>` once an admin raised the version. */
   const welcomed = ref<string[]>(readList(WELCOME_KEY));
@@ -50,20 +55,39 @@ export const useTourStore = defineStore('tour', () => {
   let afterWelcome: { routeName: string; tour: Tour } | null = null;
   /** Raised by stop(), so a tour still waiting for its part (startWhenShown) does not start. */
   let stops = 0;
+  /** The whole running tour, with the parts that are not on the page. */
+  let running: Tour | null = null;
 
   const step = computed(() => steps.value[index.value] ?? null);
   const last = computed(() => index.value === steps.value.length - 1);
 
+  /** The tour of a page: its route name, plus the variant the page set. */
+  const keyFor = (routeName: unknown) =>
+    variant.value ? `${String(routeName)}:${variant.value}` : String(routeName);
+
+  const userKey = (key: string) => `${auth.user?.id}:${key}`;
+  const isSeen = (key: string) => seen.value.includes(key) || seen.value.includes(userKey(key));
+
+  const onPage = (tour: Tour) => tour.steps.filter((s) => !s.target || shown(s.target));
+
   function start(routeName: string, tour: Tour) {
-    const here = tour.steps.filter((s) => !s.target || shown(s.target));
+    const here = onPage(tour);
     if (here.length === 0) return;
+    running = tour;
     page.value = tour.page;
     steps.value = here;
     index.value = 0;
-    if (!seen.value.includes(routeName)) {
-      seen.value = [...seen.value, routeName];
+    if (!isSeen(routeName)) {
+      seen.value = [...seen.value, userKey(routeName)];
       saveList(SEEN_KEY, seen.value);
     }
+  }
+
+  /** On the first step, take in parts that a fetch put on the page after the start. */
+  function refresh() {
+    if (!running || index.value > 0) return;
+    const here = onPage(running);
+    if (here.length > steps.value.length) steps.value = here;
   }
 
   /**
@@ -77,6 +101,23 @@ export const useTourStore = defineStore('tour', () => {
       await new Promise((done) => requestAnimationFrame(done));
     }
     if (stops === before) start(routeName, tour);
+  }
+
+  /**
+   * Opens the page's tour by itself when this user never had it: once the page
+   * shows a part of it and no dialog is open. A page that fails to load has no tour.
+   */
+  async function startOnFirstVisit(routeName: string, tour: Tour) {
+    if (step.value || isSeen(routeName)) return;
+    const parts = tour.steps.flatMap((s) =>
+      s.target && s.target !== HELP_TARGET ? [s.target] : []
+    );
+    const before = stops;
+    const ready = () => parts.some(shown) && !shown('[aria-modal="true"]');
+    while (stops === before && !ready()) {
+      await new Promise((done) => setTimeout(done, 100));
+    }
+    if (stops === before && !step.value) start(routeName, tour);
   }
 
   /**
@@ -110,6 +151,7 @@ export const useTourStore = defineStore('tour', () => {
 
   function stop() {
     stops++;
+    running = null;
     steps.value = [];
     index.value = 0;
     afterWelcome = null;
@@ -135,13 +177,16 @@ export const useTourStore = defineStore('tour', () => {
     step,
     last,
     variant,
-    seen,
+    keyFor,
+    isSeen,
     texts,
     welcomeText,
     textsReady,
     loadTexts,
     start,
     startWhenShown,
+    startOnFirstVisit,
+    refresh,
     welcome,
     stop,
     next,

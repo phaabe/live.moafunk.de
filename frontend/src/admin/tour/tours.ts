@@ -55,9 +55,12 @@ export function welcomeStep(name: string, edit: WelcomeText = {}): TourStep {
   };
 }
 
+/** The "?" in the nav bar: there before the page has loaded. */
+export const HELP_TARGET = at('help');
+
 /** Every tour ends on the "?" itself. */
 const HELP: TourStep = {
-  target: at('help'),
+  target: HELP_TARGET,
   title: 'Help any time',
   text: 'That was this page. Press ? on any page to see its tour again.',
   side: 'bottom',
