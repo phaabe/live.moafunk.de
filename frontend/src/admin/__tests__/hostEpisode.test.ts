@@ -885,7 +885,8 @@ describe('Episode', () => {
     await flow.fetchMyShow();
     flow.selectShow(flow.shows.value.find((s) => s.id === 42)!);
     flow.setLiveTestPassed(true);
-    // 12:01 on the show day: On air is open, so the Studio (with its own checks) is not.
+    // This tab is live with another episode, so the Studio (with its own checks) is not open.
+    live.showId = 7;
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date(`${FUTURE}T11:01:00Z`));
     try {
@@ -900,6 +901,57 @@ describe('Episode', () => {
     } finally {
       vi.useRealTimers();
       flow.reset();
+    }
+  });
+
+  it('goes live after the start with the soundcheck passed for another episode', async () => {
+    const { useHostFlow } = await import('../composables');
+    const flow = useHostFlow();
+    // The Studio passed for episode 41; then the host books 42 for now.
+    await flow.fetchMyShow();
+    flow.selectShow({ ...flow.shows.value[0], id: 41, artists: [] });
+    flow.setLiveTestPassed(true);
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(`${FUTURE}T11:01:00Z`));
+    try {
+      await mount();
+      // On air opens; the Soundcheck tab was never clicked.
+      expect(tabs()[1].selected).toBe(true);
+      await vi.waitFor(() => expect(root.querySelector('.studio-stub')).not.toBeNull());
+      expect(shown('.studio-stub')).toBe(false);
+      expect(flow.showId.value).toBe(42);
+      live.ready!.value = true;
+      await settle();
+      expect(panel()).not.toContain('No soundcheck');
+      expect(button('Go Live').disabled).toBe(false);
+    } finally {
+      vi.useRealTimers();
+      flow.reset();
+    }
+  });
+
+  it('says in Show time which problem the soundcheck found, not that there was none', async () => {
+    const { useHostFlow, studioSoundcheckResult } = await import('../composables');
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(`${FUTURE}T11:01:00Z`));
+    studioSoundcheckResult.problem.value = 'The music is too quiet.';
+    try {
+      await mount();
+      expect(panel()).not.toContain('No soundcheck');
+      expect(panel()).toContain('The music is too quiet.');
+      expect(panel()).not.toContain('Confirm anyway');
+      // The server got the audio: the Studio has Confirm anyway.
+      studioSoundcheckResult.canOverride.value = true;
+      await settle();
+      expect(panel()).toContain(
+        'The music is too quiet. Or press “Confirm anyway” in the Soundcheck tab.'
+      );
+      expect(panel()).toContain('Go to Soundcheck');
+    } finally {
+      vi.useRealTimers();
+      studioSoundcheckResult.problem.value = null;
+      studioSoundcheckResult.canOverride.value = false;
+      useHostFlow().reset();
     }
   });
 

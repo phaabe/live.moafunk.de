@@ -19,7 +19,12 @@ import {
 import { useAuthStore } from '../stores/auth';
 import { useTourStore } from '../stores/tour';
 import { STEP_TOURS, tourFor } from '../tour/tours';
-import { liveStreamShowId, useHostFlow, type SoundcheckStep } from '../composables';
+import {
+  liveStreamShowId,
+  studioSoundcheckResult,
+  useHostFlow,
+  type SoundcheckStep,
+} from '../composables';
 import AnnounceComposer from '../components/AnnounceComposer.vue';
 import EpisodeRecordingCard from '../components/EpisodeRecordingCard.vue';
 import PromotionCard from '../components/PromotionCard.vue';
@@ -304,6 +309,12 @@ const studioOpenNow = computed(() => {
 /** The Studio opens at once on the Soundcheck tab, also days before the show:
  * the browser then asks for the microphone (flow rev 74). */
 const studioTab = computed(() => studioAllowed.value && tab.value === TAB.soundcheck);
+/** A soundcheck passed in this browser tab counts for every episode: the Studio then
+ * loads behind any tab, so On air has Go Live without a visit to Soundcheck first. */
+const studioWanted = computed(
+  () =>
+    studioTab.value || (studioAllowed.value && !show.value?.on_air && hostFlow.liveTestPassed.value)
+);
 /** Radio first (flow rev 69): Soundcheck leads on to On air until the show ends. */
 const showContinue = computed(
   () => isMine.value && phase.value !== 'post' && tab.value === TAB.soundcheck
@@ -339,7 +350,7 @@ const continueInStudio = computed(
   () => studioMounted.value && studioTab.value && !!studio.value && !studio.value.backOnAir
 );
 watch(
-  studioTab,
+  studioWanted,
   async (want) => {
     if (want && !studioMounted.value && (await selectForStudio())) studioMounted.value = true;
   },
@@ -374,7 +385,13 @@ const showGoLive = computed(
 const goLiveWarn = computed(() => {
   if (!showGoLive.value || !studioOpenNow.value) return '';
   if (studio.value?.canGoLive || studio.value?.goingLive) return '';
-  if (!tested.value) return 'No soundcheck in this browser yet. Do it before you go live.';
+  if (!tested.value) {
+    const { problem, canOverride } = studioSoundcheckResult;
+    if (!problem.value) return 'No soundcheck in this browser yet. Do it before you go live.';
+    return canOverride.value
+      ? `${problem.value} Or press “Confirm anyway” in the Soundcheck tab.`
+      : problem.value;
+  }
   if (phase.value === 'live') return 'Your audio input is off. Pick it in the Soundcheck tab.';
   return '';
 });
