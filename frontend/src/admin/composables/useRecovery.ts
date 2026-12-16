@@ -30,14 +30,7 @@ export function useRecovery() {
   const enroll = (email: string, password: string) =>
     run(async () => {
       await recoveryApi.enroll(email, password);
-      message.value =
-        'Check your inbox and verify the address. Your current recovery email stays active until then. If no email arrives, try again later.';
-    });
-  const remove = (password: string) =>
-    run(async () => {
-      await recoveryApi.remove(password);
-      if (status.value) status.value.email = null;
-      message.value = 'Recovery email and pending links removed.';
+      message.value = `We sent a link to ${email}. Open it to confirm the email. Until then the old email stays.`;
     });
   const request = (email: string) =>
     run(async () => {
@@ -47,7 +40,7 @@ export function useRecovery() {
   const verify = (token: string) =>
     run(async () => {
       await recoveryApi.verify(token);
-      message.value = 'Recovery email verified.';
+      message.value = 'Email confirmed.';
     });
   const complete = (token: string, password: string) =>
     run(async () => {
@@ -55,5 +48,5 @@ export function useRecovery() {
       message.value = 'Password changed. Sign in with your username and new password.';
     });
 
-  return { loading, error, message, status, load, enroll, remove, request, verify, complete };
+  return { loading, error, message, status, load, enroll, request, verify, complete };
 }

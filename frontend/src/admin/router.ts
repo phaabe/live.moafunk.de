@@ -205,10 +205,17 @@ const router = createRouter({
       meta: { requiresAuth: false, recovery: true },
     })),
     {
+      // Flow rev 104: the email moved to Edit profile.
       path: '/recovery-email',
-      name: 'recovery-email',
-      component: () => import('./pages/RecoverySettingsPage.vue'),
-      meta: { requiresAuth: true, roles: ['host', 'admin'] },
+      redirect: '/profile',
+    },
+    {
+      // Flow screens welcome-you / welcome-about / welcome-links: the one-time
+      // form after the first password. No nav bar (`bare`).
+      path: '/welcome',
+      name: 'welcome',
+      component: () => import('./pages/WelcomePage.vue'),
+      meta: { requiresAuth: true, bare: true },
     },
     {
       path: '/dashboard',
@@ -504,6 +511,20 @@ router.beforeEach(async (to, _from, next) => {
     !to.meta.recovery
   ) {
     next({ name: 'change-password' });
+    return;
+  }
+
+  // Then the one-time welcome form, until it is finished or skipped.
+  const welcome =
+    authStore.isAuthenticated &&
+    !authStore.user?.must_change_password &&
+    authStore.user?.welcome_pending === true;
+  if (welcome && to.name !== 'welcome' && !to.meta.recovery) {
+    next({ name: 'welcome' });
+    return;
+  }
+  if (!welcome && to.name === 'welcome') {
+    next(await landingRoute(authStore.user?.role));
     return;
   }
 

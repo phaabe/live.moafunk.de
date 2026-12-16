@@ -455,7 +455,6 @@ describe('page help tour', () => {
       'Studio',
       'Profile',
       'Profile',
-      'Recovery Email',
       'Password',
     ]);
   });

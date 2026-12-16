@@ -6,6 +6,9 @@ import router from '../router';
 import { useAuthStore } from '../stores/auth';
 import { useRecovery } from '../composables/useRecovery';
 
+// The welcome and profile pages crop photos; the real cropper does not run in jsdom.
+vi.mock('cropperjs', () => import('./cropFakes'));
+
 const fetchMock = vi.fn();
 
 beforeEach(() => {
@@ -33,7 +36,7 @@ describe('recovery requests', () => {
     await recovery.load();
     expect(await recovery.enroll('new@example.com', 'current-password')).toBe(true);
     expect(recovery.status.value?.email).toBe('old@example.com');
-    expect(recovery.message.value).toContain('verify');
+    expect(recovery.message.value).toContain('Until then the old email stays.');
     const [url, options] = fetchMock.mock.calls[1];
     expect(url).toBe('/api/auth/recovery-email');
     expect(JSON.parse(options.body)).toEqual({
@@ -60,17 +63,6 @@ describe('recovery requests', () => {
     expect(await recovery.complete('fresh', 'new-password')).toBe(true);
     expect(recovery.error.value).toBe('');
   });
-
-  it('clears the displayed email only after successful removal', async () => {
-    const recovery = useRecovery();
-    recovery.status.value = { enabled: true, eligible: true, email: 'old@example.com' };
-    fetchMock.mockResolvedValueOnce(new Response('{"error":"Wrong password"}', { status: 403 }));
-    await recovery.remove('wrong-password');
-    expect(recovery.status.value.email).toBe('old@example.com');
-    fetchMock.mockResolvedValueOnce(new Response('{"success":true}'));
-    await recovery.remove('current-password');
-    expect(recovery.status.value.email).toBeNull();
-  });
 });
 
 describe('public recovery pages', () => {
@@ -95,7 +87,7 @@ describe('public recovery pages', () => {
       expect(fetchMock).not.toHaveBeenCalled();
       fetchMock.mockResolvedValue(new Response('{"success":true}'));
       container.querySelector('form')?.dispatchEvent(new Event('submit', { cancelable: true }));
-      await vi.waitFor(() => expect(container.textContent).toContain('Recovery email verified.'));
+      await vi.waitFor(() => expect(container.textContent).toContain('Email confirmed.'));
       expect(fetchMock).toHaveBeenCalledTimes(1);
       expect(fetchMock.mock.calls[0][0]).toBe('/api/auth/recovery-email/verify');
       // RouterView can reuse the component across recovery pages and new links.
@@ -156,5 +148,41 @@ describe('public recovery pages', () => {
       app.unmount();
       container.remove();
     }
+  });
+});
+
+describe('welcome form route', () => {
+  it('comes after the first password and keeps the user until it ends', async () => {
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    const app = createApp({ render: () => h(RouterView) });
+    app.use(pinia);
+    app.use(router);
+    const store = app.runWithContext(() => useAuthStore());
+    store.initialized = true;
+    store.user = {
+      id: 1,
+      username: 'lena',
+      role: 'host',
+      must_change_password: true,
+      welcome_pending: true,
+    };
+    await router.push('/dashboard');
+    expect(router.currentRoute.value.name).toBe('change-password');
+
+    store.markPasswordChanged();
+    await router.push('/dashboard');
+    expect(router.currentRoute.value.name).toBe('welcome');
+    expect(router.currentRoute.value.meta.bare).toBe(true);
+    // A confirm link still opens from the mail.
+    await router.push('/verify-email?token=link');
+    expect(router.currentRoute.value.name).toBe('verify-email');
+
+    store.markWelcomeDone();
+    await router.push('/welcome');
+    expect(router.currentRoute.value.path).toBe('/dashboard');
+    // The old Recovery Email page: the email is on the Profile page now.
+    await router.push('/recovery-email');
+    expect(router.currentRoute.value.path).toBe('/profile');
   });
 });
