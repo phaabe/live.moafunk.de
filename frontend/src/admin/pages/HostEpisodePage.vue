@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { BaseButton, BaseModal } from '@shared/components';
 import {
   announcementsApi,
+  calendarApi,
   seriesApi,
   showsApi,
   streamApi,
@@ -23,6 +24,7 @@ import AnnounceComposer from '../components/AnnounceComposer.vue';
 import EpisodeRecordingCard from '../components/EpisodeRecordingCard.vue';
 import PromotionCard from '../components/PromotionCard.vue';
 import BoardIcon from '../components/BoardIcon.vue';
+import CalendarAskDialog from '../components/calendar/CalendarAskDialog.vue';
 import EpisodeHeading from '../components/episode/EpisodeHeading.vue';
 import EpisodeListen from '../components/episode/EpisodeListen.vue';
 import EpisodeTabs from '../components/episode/EpisodeTabs.vue';
@@ -147,6 +149,20 @@ function bookedNow(): boolean {
 /** The episode ended in this tab: Recording shows and the page waits for the file. */
 const ended = ref(false);
 
+/** "Save this episode to your calendar?" (flow rev 113): Book on Book Slot opened this episode. */
+const askCalendar = ref(false);
+async function askAfterBooking() {
+  const state = router.options.history.state as { episodeBooked?: number } | null;
+  if (state?.episodeBooked !== id.value || !isMine.value) return;
+  // Once: a reload of the page does not ask again.
+  window.history.replaceState({ ...state, episodeBooked: null }, '');
+  try {
+    askCalendar.value = (await calendarApi.get()).ask_after_booking;
+  } catch {
+    // Without the setting the episode just opens; Add to calendar stays in the heading.
+  }
+}
+
 async function load(reset: boolean) {
   error.value = null;
   try {
@@ -155,6 +171,7 @@ async function load(reset: boolean) {
     if (reset) {
       ended.value = endedOnAir();
       picked.value = ended.value ? TAB.recording : bookedNow() ? TAB.soundcheck : null;
+      void askAfterBooking();
     }
     if (isMine.value) await loadPromotion();
     else await loadSlots();
@@ -653,6 +670,7 @@ function replaceFile() {
         />
       </div>
     </BaseModal>
+    <CalendarAskDialog v-if="askCalendar" :show="show" @close="askCalendar = false" />
   </div>
   <p v-else-if="error" class="field-error" role="alert">{{ error }}</p>
 </template>

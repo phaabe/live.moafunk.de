@@ -5,6 +5,7 @@ import type { SeriesHost, ShowDetail } from '../../api';
 import { episodeDay } from '../../episodeRow';
 import BoardIcon from '../BoardIcon.vue';
 import EpisodeDetailsCard from '../EpisodeDetailsCard.vue';
+import AddToCalendar from '../calendar/AddToCalendar.vue';
 import { episodeHostsText, hostGroups, profilePath } from '../show-page/showPage';
 import { useAuthStore } from '../../stores/auth';
 import EpisodeIcon from './EpisodeIcon.vue';
@@ -110,6 +111,8 @@ function saved() {
               ><span class="dot" aria-hidden="true"></span>{{ pill.text }}</span
             >
             <span class="chip">{{ mode }}</span>
+            <!-- Right of the status pill, until the episode ends (flow rev 112, rev 114 for other hosts) -->
+            <AddToCalendar v-if="phase !== 'post'" :show="show" :subscribe="canEdit" />
             <span v-if="hostCount" class="hosts"
               ><BoardIcon :name="hostCount > 1 ? 'users' : 'user'" :size="16" /><template
                 v-if="canEdit"
@@ -156,14 +159,16 @@ function saved() {
 
 <style scoped>
 .ep-head {
+  position: relative;
   border: 1px solid #2a2a42;
   border-radius: var(--radius-xl);
   background: var(--color-surface);
-  overflow: hidden;
 }
 
+/* Clip only the edit form: the Add to calendar menu hangs below the card. */
 .ep-head.editing {
   border: 2px solid var(--color-primary);
+  overflow: hidden;
 }
 
 .top {

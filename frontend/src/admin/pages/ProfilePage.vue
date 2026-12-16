@@ -7,6 +7,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { BaseButton } from '@shared/components';
 import BoardIcon from '../components/BoardIcon.vue';
+import CalendarSubscribe from '../components/calendar/CalendarSubscribe.vue';
 import ImageCropDialog from '../components/ImageCropDialog.vue';
 import ProfileLinksEditor from '../components/ProfileLinksEditor.vue';
 import ShowCover from '../components/dashboard/ShowCover.vue';
@@ -368,6 +369,9 @@ const hasAbout = computed(
             </li>
           </ul>
         </section>
+
+        <!-- Own profile only (flow rev 112) -->
+        <CalendarSubscribe v-if="!viewing" class="side-block" />
       </aside>
 
       <div class="main">

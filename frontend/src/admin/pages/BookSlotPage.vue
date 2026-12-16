@@ -359,11 +359,11 @@ async function book() {
       mode: mode.value,
       ...(takeOver.value ? { take_over: true } : {}),
     });
-    await router.push(
-      pickedNow.value
-        ? { path: `/shows/${episode.id}`, state: { episodeSoundcheck: episode.id } }
-        : `/shows/${episode.id}`
-    );
+    // Start show now opens the Soundcheck; a booked date asks to save it to the calendar.
+    await router.push({
+      path: `/shows/${episode.id}`,
+      state: pickedNow.value ? { episodeSoundcheck: episode.id } : { episodeBooked: episode.id },
+    });
   } catch (e) {
     // Usually another show took the time meanwhile: say why, mark it as taken.
     const reason = e instanceof Error ? e.message : 'Could not book the episode';

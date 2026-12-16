@@ -3,19 +3,22 @@ interface Props {
   open: boolean;
   title?: string;
   size?: 'sm' | 'md' | 'lg' | 'xl';
+  /** A click on the dark backdrop closes it. Off by default: a form keeps its input. */
+  closeOnBackdrop?: boolean;
 }
 
-withDefaults(defineProps<Props>(), {
+const props = withDefaults(defineProps<Props>(), {
   size: 'md',
 });
 
-defineEmits<{
+const emit = defineEmits<{
   close: [];
 }>();
 
 function handleBackdropClick(event: MouseEvent) {
   if (event.target === event.currentTarget) {
     // Only close if clicking the backdrop, not the modal content
+    if (props.closeOnBackdrop) emit('close');
   }
 }
 </script>
