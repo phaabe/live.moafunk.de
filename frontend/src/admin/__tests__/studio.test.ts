@@ -4,6 +4,7 @@ import {
   defineComponent,
   h,
   nextTick,
+  reactive,
   ref,
   type App,
   type Component,
@@ -165,6 +166,8 @@ vi.mock('@admin/composables', async () => {
 });
 
 import { expectFlow } from '../flow/expectFlow';
+import type { ShowDetail } from '../api';
+import type { EpisodePhase } from '../components/episode/phase';
 
 let app: App | null = null;
 let root: HTMLElement;
@@ -670,6 +673,48 @@ describe('On Air', () => {
       expect(mocks.monitorGain!.value).toBe(0);
       // One stream the whole time: unmute only turns the sound on.
       expect(HTMLMediaElement.prototype.play).toHaveBeenCalledOnce();
+    });
+
+    it("plays on the episode's On air tab before and while on air, not after", async () => {
+      vi.setSystemTime(new Date('2026-11-15T12:00:00Z'));
+      const { default: OnAirView } = await import('../components/episode/OnAirView.vue');
+      const props = reactive({
+        show: {
+          title: 'Brunchtime #31',
+          date: '2026-11-18',
+          start_time: '13:00',
+          end_time: '15:00',
+          on_air: false,
+        } as ShowDetail,
+        phase: 'pre' as EpisodePhase,
+        now: Date.now(),
+        shown: false,
+      });
+      await mountPage({ render: () => h(OnAirView, props) });
+      const listens = () => card('Audio').textContent?.includes('What listeners hear');
+      // Another tab of the episode is open: no stream.
+      expect(listens()).toBe(false);
+      expect(HTMLMediaElement.prototype.play).not.toHaveBeenCalled();
+
+      props.shown = true;
+      await vi.advanceTimersByTimeAsync(0);
+      expect(listens()).toBe(true);
+      expect(HTMLMediaElement.prototype.play).toHaveBeenCalledOnce();
+      expect(sound().textContent?.trim()).toBe('Unmute');
+
+      // On air in another tab: the same stream plays on.
+      props.show = { ...props.show, on_air: true };
+      props.phase = 'live';
+      await vi.advanceTimersByTimeAsync(0);
+      expect(listens()).toBe(true);
+      expect(HTMLMediaElement.prototype.play).toHaveBeenCalledOnce();
+
+      // After the show the stream is no longer this episode.
+      props.show = { ...props.show, on_air: false };
+      props.phase = 'post';
+      await vi.advanceTimersByTimeAsync(0);
+      expect(listens()).toBe(false);
+      expect(HTMLMediaElement.prototype.pause).toHaveBeenCalled();
     });
 
     it('tries a failed stream again after 5 s', async () => {
