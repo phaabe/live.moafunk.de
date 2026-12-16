@@ -284,9 +284,9 @@ const nextIsFirst = computed(
   () => !!next.value && overviewOf(next.value.series_slug)?.finished_episodes === 0
 );
 
-/** The latest finished episodes with a SoundCloud track: their page plays the recording. */
+/** The latest finished episodes with a SoundCloud track: a row opens the track. */
 const listen = computed(() =>
-  past.value.filter((e) => slugs.value.has(e.series_slug) && e.soundcloud).slice(0, LISTEN_BACK)
+  past.value.filter((e) => slugs.value.has(e.series_slug) && e.soundcloud_url).slice(0, LISTEN_BACK)
 );
 
 const hasAbout = computed(
@@ -419,14 +419,16 @@ const hasAbout = computed(
           <h2 class="block-title">Listen back</h2>
           <ul class="listen">
             <li v-for="e in listen" :key="e.id">
-              <router-link :to="`/shows/${e.id}`" class="listen-row"
+              <a
+                :href="e.soundcloud_url ?? undefined"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="listen-row"
                 ><span class="play" aria-hidden="true"
                   ><svg viewBox="0 0 16 16" width="14" height="14">
                     <path d="M4 2l10 6-10 6z" fill="currentColor" /></svg></span
                 ><span class="listen-title">{{ e.title }}</span
-                ><span class="listen-meta"
-                  >{{ e.show_name }} · {{ episodeDay(e.date) }}</span
-                ></router-link
+                ><span class="listen-meta">{{ e.show_name }} · {{ episodeDay(e.date) }}</span></a
               >
             </li>
           </ul>
@@ -879,7 +881,7 @@ const hasAbout = computed(
   align-items: center;
   justify-content: center;
   width: 100%;
-  aspect-ratio: 16 / 9;
+  aspect-ratio: 1;
   border-radius: 0;
   background: #26263e;
   color: #8e8ea4;

@@ -1265,6 +1265,8 @@ export interface PastEpisode extends UpcomingEpisode {
   status_label: string;
   /** "public" | "private" once the recording is on SoundCloud, else null. */
   soundcloud: 'public' | 'private' | null;
+  /** The track's link (a secret link while private), else null. */
+  soundcloud_url?: string | null;
 }
 
 /** A tile of the host Dashboard's Shows grid: a Show of any host. */

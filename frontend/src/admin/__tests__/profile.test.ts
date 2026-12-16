@@ -215,6 +215,7 @@ const pastEpisode = (
   status: 'finished',
   status_label: 'Finished',
   soundcloud,
+  soundcloud_url: soundcloud && `https://soundcloud.com/radio-moafunk/${slug}-${id}`,
 });
 
 const PAST: PastEpisode[] = [
@@ -480,7 +481,7 @@ describe('Profile', () => {
     expect(next.textContent).toContain('Brunchtime #31 · Brunchtime · first episode');
   });
 
-  it('Listen back: only their Shows, only episodes with a track, at most 3', async () => {
+  it('Listen back: only their Shows, only episodes with a track, at most 3, opening SoundCloud', async () => {
     past = [
       ...PAST,
       pastEpisode(27, 'Brunchtime #27', '2026-09-27', 'brunchtime', 'Brunchtime', 'public'),
@@ -489,10 +490,11 @@ describe('Profile', () => {
     await mount('/profile');
     const rows = [...root.querySelectorAll('.listen a')] as HTMLAnchorElement[];
     expect(rows.map((a) => a.getAttribute('href'))).toEqual([
-      '/shows/30',
-      '/shows/29',
-      '/shows/27',
+      'https://soundcloud.com/radio-moafunk/brunchtime-30',
+      'https://soundcloud.com/radio-moafunk/brunchtime-29',
+      'https://soundcloud.com/radio-moafunk/brunchtime-27',
     ]);
+    expect(rows.every((a) => a.target === '_blank' && a.rel === 'noopener noreferrer')).toBe(true);
   });
 
   it('leaves out what is not set, and the lists that fail to load', async () => {
