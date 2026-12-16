@@ -135,8 +135,7 @@ function openStepHelp(i: number) {
   void tourStore.startWhenShown(STEP_TOURS[i], tour);
 }
 
-/** End Episode on On Air opens the Recording tab, also while the recording
- * is still being saved (the episode can be on air for a moment). */
+/** End Episode on On Air or in the on-air bar opened this page (flow rev 117). */
 function endedOnAir(): boolean {
   const state = router.options.history.state as { episodeEnded?: number } | null;
   return state?.episodeEnded === id.value;
@@ -148,6 +147,10 @@ function bookedNow(): boolean {
 }
 /** The episode ended in this tab: Recording shows and the page waits for the file. */
 const ended = ref(false);
+/** End Episode was sent, the server still has the episode on air: On air stays open (flow rev 117). */
+const stopping = ref(false);
+/** A new key once the stream stopped: the Recording card opens fresh, on its File row. */
+const recordingKey = ref(0);
 
 /** "Save this episode to your calendar?" (flow rev 113): Book on Book Slot opened this episode. */
 const askCalendar = ref(false);
@@ -169,9 +172,14 @@ async function load(reset: boolean) {
     show.value = await showsApi.get(id.value);
     if (show.value.on_air) await loadOnAirUser();
     if (reset) {
-      ended.value = endedOnAir();
-      picked.value = ended.value ? TAB.recording : bookedNow() ? TAB.soundcheck : null;
+      ended.value = stopping.value = endedOnAir();
+      picked.value = ended.value ? TAB.onAir : bookedNow() ? TAB.soundcheck : null;
       void askAfterBooking();
+    }
+    if (stopping.value && !show.value.on_air) {
+      stopping.value = false;
+      picked.value = TAB.recording;
+      recordingKey.value++;
     }
     if (isMine.value) await loadPromotion();
     else await loadSlots();
@@ -237,7 +245,9 @@ function schedulePoll() {
   if (poll) clearTimeout(poll);
   poll = null;
   const waiting = ended.value || phase.value === 'post';
-  if (waiting && recording.value.state === 'processing') {
+  if (stopping.value) {
+    poll = setTimeout(() => load(false), 1000);
+  } else if (waiting && recording.value.state === 'processing') {
     poll = setTimeout(() => load(false), 10000);
   } else if ((show.value?.on_air || phase.value === 'live') && !liveHere.value) {
     poll = setTimeout(() => load(false), 15000);
@@ -433,10 +443,10 @@ function wentLive() {
   void load(false);
 }
 
-/** End Episode in the live panel or the on-air bar: Recording, also while the recording is still saved. */
+/** End Episode in the live panel or the on-air bar: On air until the server stopped the stream, then Recording. */
 async function endedHere() {
-  ended.value = true;
-  picked.value = TAB.recording;
+  ended.value = stopping.value = true;
+  picked.value = TAB.onAir;
   await load(false);
 }
 watch(liveEnded, (e) => {
@@ -549,6 +559,7 @@ function replaceFile() {
       />
       <EpisodeRecordingCard
         v-show="tab === TAB.recording"
+        :key="recordingKey"
         :show="show"
         :phase="phase"
         :state="step(TAB.recording)"
@@ -602,7 +613,13 @@ function replaceFile() {
           :alert="showTimeAlert"
           :shown="tab === TAB.onAir"
         >
-          <template v-if="show.on_air && !mineOnAir" #end>
+          <!-- End Episode turns until the server stopped the stream (flow rev 117). -->
+          <template v-if="stopping" #end>
+            <div class="end">
+              <BaseButton variant="danger" class="xl" loading>End Episode</BaseButton>
+            </div>
+          </template>
+          <template v-else-if="show.on_air && !mineOnAir" #end>
             <div class="end">
               <a class="listen" :href="LISTEN" target="_blank" rel="noopener"
                 >Listen live<EpisodeIcon name="external"
