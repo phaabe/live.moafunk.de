@@ -105,7 +105,18 @@ async function run(action: () => Promise<void>) {
 async function saveProfile() {
   const links = linksEditor.value?.payload();
   if (!links) throw new Error('Please try again.');
-  profile.value = await profileApi.save({ display_name: name.value, about: about.value, links });
+  const p = profile.value;
+  profile.value = await profileApi.save({
+    display_name: name.value,
+    about: about.value,
+    // No fields for these here; Save replaces the whole profile, so send what is saved.
+    aka: p?.aka ?? '',
+    tagline: p?.tagline ?? '',
+    tags: p?.tags ?? [],
+    crew: p?.crew ?? '',
+    city: p?.city ?? '',
+    links,
+  });
 }
 
 async function saveYou() {

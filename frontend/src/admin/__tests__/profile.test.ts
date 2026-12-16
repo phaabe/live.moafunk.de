@@ -4,7 +4,14 @@ import { createPinia } from 'pinia';
 import { createMemoryHistory, createRouter, RouterView, type Router } from 'vue-router';
 import { useAuthStore } from '../stores/auth';
 import ProfilePage from '../pages/ProfilePage.vue';
-import type { Profile, ProfileInput, ProfilePlatform } from '../api';
+import type {
+  PastEpisode,
+  Profile,
+  ProfileInput,
+  ProfilePlatform,
+  SeriesOverviewItem,
+  UpcomingEpisode,
+} from '../api';
 import type { RecoveryStatus } from '../api/recovery';
 import { expectFlow } from '../flow/expectFlow';
 import {
@@ -47,13 +54,20 @@ const link = (platform: string, name: string, value: string, url: string, text: 
   text,
 });
 
-/** The flow's example (rev 40): lena's profile. */
+/** The flow's example (rev 103): lena's profile. */
 const LENA: Profile = {
   username: 'lena',
   display_name: 'Lena K.',
   name: 'Lena K.',
   role: 'host',
   about: 'Sunday brunch sounds: soul, disco and slow house. Every Sunday from 12:00.',
+  aka: 'DJ Lena',
+  tagline: 'Soul, disco and slow house.',
+  tags: ['Soul', 'Disco', 'House'],
+  crew: 'Sunday Club',
+  city: 'Berlin',
+  since: '2025-03-02 10:00:00',
+  online: true,
   photo_url: null,
   photo_srcset: null,
   shows: [{ slug: 'brunchtime', name: 'Brunchtime' }],
@@ -102,6 +116,13 @@ const JONAS: Profile = {
   name: 'jonas',
   role: 'host',
   about: 'Club records after dark, every Tuesday from 20:00.',
+  aka: null,
+  tagline: null,
+  tags: [],
+  crew: null,
+  city: null,
+  since: '2025-11-04 10:00:00',
+  online: false,
   photo_url: null,
   photo_srcset: null,
   shows: [{ slug: 'night-shift', name: 'Night Shift' }],
@@ -123,6 +144,87 @@ const JONAS: Profile = {
   ],
 };
 
+const show = (
+  slug: string,
+  name: string,
+  host: string,
+  hosts: string[],
+  finished: number
+): SeriesOverviewItem => ({
+  id: hosts.length * 100 + finished,
+  slug,
+  name,
+  cover_url: null,
+  host_username: host,
+  hosts,
+  finished_episodes: finished,
+});
+
+const OVERVIEW: SeriesOverviewItem[] = [
+  show('brunchtime', 'Brunchtime', 'lena', ['lena', 'mira'], 12),
+  show('night-shift', 'Night Shift', 'jonas', ['jonas'], 7),
+  show('other', 'Other Show', 'mira', ['mira'], 3),
+];
+
+const episode = (
+  id: number,
+  title: string,
+  date: string,
+  slug: string,
+  showName: string,
+  host: string,
+  start = '12:00',
+  end = '14:00'
+): UpcomingEpisode => ({
+  id,
+  title,
+  date,
+  start_time: start,
+  end_time: end,
+  show_name: showName,
+  series_slug: slug,
+  host_username: host,
+  hosts: [host],
+  mode: 'live',
+  mode_label: 'Live',
+});
+
+const UPCOMING: UpcomingEpisode[] = [
+  episode(31, 'Brunchtime #31', '2026-10-25', 'brunchtime', 'Brunchtime', 'lena'),
+  episode(
+    8,
+    'Night Shift #8',
+    '2026-10-27',
+    'night-shift',
+    'Night Shift',
+    'jonas',
+    '20:00',
+    '22:00'
+  ),
+];
+
+const pastEpisode = (
+  id: number,
+  title: string,
+  date: string,
+  slug: string,
+  showName: string,
+  soundcloud: PastEpisode['soundcloud']
+): PastEpisode => ({
+  ...episode(id, title, date, slug, showName, 'lena'),
+  status: 'finished',
+  status_label: 'Finished',
+  soundcloud,
+});
+
+const PAST: PastEpisode[] = [
+  pastEpisode(90, 'Other #3', '2026-10-20', 'other', 'Other Show', 'public'),
+  pastEpisode(30, 'Brunchtime #30', '2026-10-18', 'brunchtime', 'Brunchtime', 'public'),
+  pastEpisode(29, 'Brunchtime #29', '2026-10-11', 'brunchtime', 'Brunchtime', 'private'),
+  pastEpisode(28, 'Brunchtime #28', '2026-10-04', 'brunchtime', 'Brunchtime', null),
+  pastEpisode(7, 'Night Shift #7', '2026-10-20', 'night-shift', 'Night Shift', null),
+];
+
 let app: App | undefined;
 let root: HTMLDivElement;
 let requests: string[];
@@ -131,6 +233,10 @@ let sentPhoto: FormData | undefined;
 let lena: Profile;
 let recovery: RecoveryStatus;
 let enrolled: unknown;
+let overview: SeriesOverviewItem[];
+let past: PastEpisode[];
+/** The Dashboard lists answer with an error. */
+let listsFail: boolean;
 
 beforeEach(() => {
   requests = [];
@@ -139,6 +245,9 @@ beforeEach(() => {
   saved = undefined;
   sentPhoto = undefined;
   lena = JSON.parse(JSON.stringify(LENA));
+  overview = JSON.parse(JSON.stringify(OVERVIEW));
+  past = [...PAST];
+  listsFail = false;
   root = document.createElement('div');
   document.body.appendChild(root);
   // jsdom has no object URLs; the photo preview needs one.
@@ -164,6 +273,16 @@ beforeEach(() => {
           photo_srcset: method === 'POST' ? '/api/img?k=users/1/photo 160w' : null,
         };
         return Response.json(lena);
+      }
+      const lists: Record<string, unknown> = {
+        '/api/series-overview': { series: overview },
+        '/api/upcoming-episodes': { episodes: UPCOMING },
+        '/api/past-episodes': { episodes: past },
+      };
+      if (url in lists) {
+        return listsFail
+          ? Response.json({ error: 'down' }, { status: 500 })
+          : Response.json(lists[url]);
       }
       if (url === '/api/auth/recovery-email') {
         enrolled = JSON.parse(options!.body as string);
@@ -305,6 +424,11 @@ describe('Profile', () => {
     expect(saved).toEqual({
       display_name: 'Lena K.',
       about: LENA.about,
+      aka: 'DJ Lena',
+      tagline: 'Soul, disco and slow house.',
+      tags: ['Soul', 'Disco', 'House'],
+      crew: 'Sunday Club',
+      city: 'Berlin',
       links: [
         { platform: 'instagram', value: 'lena.brunch' },
         { platform: 'soundcloud', value: 'lena-brunch' },
@@ -315,7 +439,73 @@ describe('Profile', () => {
       ],
     });
     // Back to the profile.
-    expect(root.querySelector('h1')?.textContent).toBe('Profile');
+    expect(root.querySelector('h1')?.textContent).toBe('Lena K.');
+  });
+
+  it('saves the short facts; tags split at commas', async () => {
+    await mount('/profile');
+    await click('Edit profile');
+    expect((field('Sounds like') as HTMLInputElement).value).toBe('Soul, Disco, House');
+    type(field('Also known as'), 'Lena B.');
+    type(field('Tagline'), '');
+    type(field('Sounds like'), 'Soul,  Funk , ,Jazz');
+    type(field('Crew'), '');
+    type(field('City'), 'Leipzig');
+    await click('Save');
+    expect(saved).toMatchObject({
+      aka: 'Lena B.',
+      tagline: '',
+      tags: ['Soul', 'Funk', 'Jazz'],
+      crew: '',
+      city: 'Leipzig',
+    });
+  });
+
+  it('Shows: role, co-hosts, episodes and the Show page link; Hosts with opens profiles', async () => {
+    await mount('/profile');
+    const card = root.querySelector('.show-card') as HTMLAnchorElement;
+    expect(card.getAttribute('href')).toBe('/shows/brunchtime');
+    expect(card.textContent).toContain('Owner · with mira');
+    expect(card.textContent).toContain('12 episodes');
+    const host = [...root.querySelectorAll('.hosts-with a')] as HTMLAnchorElement[];
+    expect(host.map((a) => a.getAttribute('href'))).toEqual(['/profile/mira']);
+  });
+
+  it('a Show with no finished episode is Coming soon, and its next episode is the first', async () => {
+    overview[0].finished_episodes = 0;
+    await mount('/profile');
+    expect(root.querySelector('.show-count')?.textContent).toBe('Coming soon');
+    const next = root.querySelector('.next-air') as HTMLAnchorElement;
+    expect(next.getAttribute('href')).toBe('/shows/31');
+    expect(next.textContent).toContain('Brunchtime #31 · Brunchtime · first episode');
+  });
+
+  it('Listen back: only their Shows, only episodes with a track, at most 3', async () => {
+    past = [
+      ...PAST,
+      pastEpisode(27, 'Brunchtime #27', '2026-09-27', 'brunchtime', 'Brunchtime', 'public'),
+      pastEpisode(26, 'Brunchtime #26', '2026-09-20', 'brunchtime', 'Brunchtime', 'public'),
+    ];
+    await mount('/profile');
+    const rows = [...root.querySelectorAll('.listen a')] as HTMLAnchorElement[];
+    expect(rows.map((a) => a.getAttribute('href'))).toEqual([
+      '/shows/30',
+      '/shows/29',
+      '/shows/27',
+    ]);
+  });
+
+  it('leaves out what is not set, and the lists that fail to load', async () => {
+    listsFail = true;
+    await mount('/profile/jonas');
+    const text = root.textContent ?? '';
+    for (const gone of ['aka', 'Online', 'Crew', 'Hosts with', 'Next on air', 'Listen back']) {
+      expect(text).not.toContain(gone);
+    }
+    // The Show card stays, without role or episodes.
+    const card = root.querySelector('.show-card') as HTMLAnchorElement;
+    expect(card.textContent?.trim()).toBe('Night Shift');
+    expect(text).toContain('Host since');
   });
 
   it('a platform can be added twice', async () => {

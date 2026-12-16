@@ -34,6 +34,13 @@ const EMPTY: Profile = {
   name: 'lena',
   role: 'host',
   about: null,
+  aka: null,
+  tagline: null,
+  tags: [],
+  crew: null,
+  city: null,
+  since: '2026-12-16 10:00:00',
+  online: true,
   photo_url: null,
   photo_srcset: null,
   shows: [],
@@ -46,9 +53,12 @@ let requests: string[];
 let saved: ProfileInput[];
 let emails: string[];
 let recovery: RecoveryStatus;
+/** What GET /api/profile answers. */
+let own: Profile;
 
 beforeEach(() => {
   requests = [];
+  own = EMPTY;
   saved = [];
   emails = [];
   recovery = { enabled: true, eligible: true, email: null };
@@ -66,7 +76,7 @@ beforeEach(() => {
       const body = () => JSON.parse(options!.body as string);
       switch (`${method} ${url}`) {
         case 'GET /api/profile':
-          return Response.json({ profile: EMPTY, platforms: PLATFORMS });
+          return Response.json({ profile: own, platforms: PLATFORMS });
         case 'GET /api/auth/recovery':
           return Response.json(recovery);
         case 'PUT /api/profile':
@@ -189,6 +199,20 @@ describe('Welcome form', () => {
     await click('Continue');
     expect(emails).toEqual([]);
     expect(button('Skip the rest')).toBeTruthy();
+  });
+
+  it('keeps the saved profile fields the form does not show', async () => {
+    own = { ...EMPTY, aka: 'DJ Lena', tags: ['Soul'], city: 'Berlin' };
+    recovery.email = 'lena@example.org';
+    await mount();
+    await click('Continue');
+    expect(saved[0]).toMatchObject({
+      aka: 'DJ Lena',
+      tagline: '',
+      tags: ['Soul'],
+      crew: '',
+      city: 'Berlin',
+    });
   });
 
   it('without email sending there is no Email field and nothing is required', async () => {

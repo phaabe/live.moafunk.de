@@ -1969,6 +1969,17 @@ export interface Profile {
   name: string;
   role: User['role'];
   about: string | null;
+  /** "Also known as": other names, as typed. */
+  aka: string | null;
+  tagline: string | null;
+  /** "Sounds like": at most 8 short tags. */
+  tags: string[];
+  crew: string | null;
+  city: string | null;
+  /** When the account was made, "YYYY-MM-DD HH:MM:SS" (UTC). */
+  since: string;
+  /** Their app checked in within the last few minutes. */
+  online: boolean;
   photo_url: string | null;
   photo_srcset: string | null;
   shows: { slug: string; name: string }[];
@@ -1989,6 +2000,12 @@ export interface ProfilePlatform {
 export interface ProfileInput {
   display_name: string;
   about: string;
+  aka: string;
+  tagline: string;
+  /** The server splits each entry at commas. */
+  tags: string[];
+  crew: string;
+  city: string;
   links: { platform: string; value: string; label?: string }[];
 }
 
