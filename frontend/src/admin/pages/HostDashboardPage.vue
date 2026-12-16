@@ -35,7 +35,6 @@ const showsLoaded = ref(false);
 const streamActive = ref(false);
 /** Who sends the stream; unknown when the server does not say. */
 const streamUser = ref<string | undefined>(undefined);
-const listeners = ref<number | null>(null);
 const now = ref(Date.now());
 
 /** Each Show by slug: its cover for the episode cards. */
@@ -106,16 +105,6 @@ async function loadShows() {
   }
 }
 
-/** Listeners now, read only while the stream is live (null: unknown). */
-async function loadListeners() {
-  try {
-    const metrics = await streamApi.metrics();
-    listeners.value = metrics.online ? metrics.total_listeners : null;
-  } catch {
-    listeners.value = null;
-  }
-}
-
 /** A stream that starts or stops moves episodes between the lists: reload them. */
 async function loadStatus() {
   const status = await streamApi.status();
@@ -123,8 +112,6 @@ async function loadStatus() {
   streamUser.value = status.user;
   const changed = active !== streamActive.value;
   streamActive.value = active;
-  if (active) await loadListeners();
-  else listeners.value = null;
   if (changed && episodesLoaded.value) await loadEpisodes();
 }
 
@@ -166,7 +153,6 @@ onUnmounted(() => {
             :username="username"
             :stream-user="streamUser"
             :now="now"
-            :listeners="listeners"
           />
           <NextShowCard
             data-tour="next-show"

@@ -18,7 +18,7 @@ import {
 
 // Dashboard card "On air" (#1049, flow rev 97): one layout in every state.
 // The cover on the left, a tag, the Show name with its mode icon, the hosts
-// and the time; four count tiles under it. Red is for on air only: a little
+// and the time; count tiles under it. Red is for on air only: a little
 // red in the header when nothing is on air, the whole card while live.
 // States: live (an episode now), live outside any episode, the next episode
 // of any host (Up next), its start passed and nobody live (Late), nothing booked.
@@ -41,8 +41,6 @@ const props = defineProps<{
   streamUser?: string;
   /** The clock, in ms since the epoch. */
   now: number;
-  /** Listeners now, or null while the count cannot be read. */
-  listeners: number | null;
 }>();
 
 type Tile = { value: string; label: string; dim?: boolean };
@@ -101,26 +99,19 @@ function countTiles(ms: number): Tile[] {
   });
 }
 
-const listenerTile = computed<Tile[]>(() =>
-  props.listeners === null ? [] : [{ value: String(props.listeners), label: 'Listening' }]
-);
-
 const tiles = computed<Tile[]>(() => {
   const window = props.next ? airWindow(props.next) : null;
   switch (state.value) {
     case 'live': {
       const start = props.episode ? airWindow(props.episode)?.start : undefined;
-      if (start === undefined) return listenerTile.value;
+      if (start === undefined) return [];
       const p = clockParts(props.now - start);
       return [
         { value: pad(p.days * 24 + p.hours), label: 'Hours' },
         { value: pad(p.minutes), label: 'Min' },
         { value: pad(p.seconds), label: 'Sec' },
-        ...listenerTile.value,
       ];
     }
-    case 'unscheduled':
-      return listenerTile.value;
     case 'next':
       return window ? countTiles(window.start - props.now) : [];
     case 'late':
@@ -132,8 +123,8 @@ const tiles = computed<Tile[]>(() => {
 const timerLabel = computed(
   () =>
     ({
-      live: 'Time on air and listeners',
-      unscheduled: 'Listeners',
+      live: 'Time on air',
+      unscheduled: '',
       next: 'Time until the show',
       late: 'Time since the show should have started',
       none: '',
