@@ -698,10 +698,11 @@ PY
 # Make room for a test booking. The API refuses a slot that overlaps another
 # show of the same day, and staging has copies of production shows and people's
 # own test shows. Every show in the way moves to the day before. The rule is
-# the API's (time_windows_overlap in handlers/api.rs). Only for yesterday to
-# two days ahead, so a wrong call cannot move shows far away: a test books up
-# to a day ahead in Berlin time, which can be two days ahead of this box's UTC
-# date.
+# the API's (show_window and windows_overlap in handlers/api.rs): an end at or
+# before the start is on the next day, so a slot or a show can pass midnight,
+# and shows of the day before and after count too. Only for yesterday to two
+# days ahead, so a wrong call cannot move shows far away: a test books up to a
+# day ahead in Berlin time, which can be two days ahead of this box's UTC date.
 e2e_free_slot() {
   python3 - "$STAGING_DIR/data/unheard.db" "$@" <<'PY'
 import datetime, sqlite3, sys
@@ -709,15 +710,41 @@ db, day, start, end = sys.argv[1:5]
 today = datetime.datetime.now(datetime.timezone.utc).date()
 if not -1 <= (datetime.date.fromisoformat(day) - today).days <= 2:
     sys.exit(f"e2e-free-slot: {day} is not between yesterday and two days ahead")
+
+def hhmm(value):
+    try:
+        return datetime.datetime.strptime(value, "%H:%M").time() if len(value or "") == 5 else None
+    except ValueError:
+        return None
+
+def window(date, start_time, end_time):
+    """The API's show_window: None for a bad date or start, a point when the end is missing or bad."""
+    try:
+        d = datetime.date.fromisoformat(date)
+    except (TypeError, ValueError):
+        return None
+    s, e = hhmm(start_time), hhmm(end_time)
+    if s is None:
+        return None
+    if e is None:
+        return datetime.datetime.combine(d, s), datetime.datetime.combine(d, s)
+    end_day = d + datetime.timedelta(days=1) if e <= s else d
+    return datetime.datetime.combine(d, s), datetime.datetime.combine(end_day, e)
+
+slot = window(day, start, end)
 # The API may be running: wait for its write lock instead of failing.
 con = sqlite3.connect(db, timeout=30)
-in_the_way = (
-    "date = ? AND start_time IS NOT NULL AND"
-    " ((? < COALESCE(end_time, start_time) AND start_time < ?) OR start_time = ?)"
-)
-slot = (day, start, end, start)
-moved = [f"{i} {t}" for i, t in con.execute(f"SELECT id, title FROM shows WHERE {in_the_way} ORDER BY id", slot)]
-con.execute(f"UPDATE shows SET date = date(date, '-1 day') WHERE {in_the_way}", slot)
+in_the_way = [
+    (i, t)
+    for i, t, d, s, e in con.execute(
+        "SELECT id, title, date, start_time, end_time FROM shows"
+        " WHERE date BETWEEN date(?, '-1 day') AND date(?, '+1 day') AND start_time IS NOT NULL ORDER BY id",
+        (day, day),
+    )
+    if (w := window(d, s, e)) and ((slot[0] < w[1] and w[0] < slot[1]) or slot[0] == w[0])
+]
+moved = [f"{i} {t}" for i, t in in_the_way]
+con.executemany("UPDATE shows SET date = date(date, '-1 day') WHERE id = ?", [(i,) for i, _ in in_the_way])
 con.commit()
 print(f"slot {day} {start}-{end}: " + (f"moved {len(moved)} show(s) to the day before: {', '.join(moved)}" if moved else "free"))
 PY
