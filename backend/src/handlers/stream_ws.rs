@@ -602,13 +602,6 @@ async fn handle_stream_socket(
     }
 }
 
-/// Get current stream status.
-pub async fn stream_status(State(stream_state): State<SharedStreamState>) -> impl IntoResponse {
-    let stream = stream_state.lock().await;
-    let status = stream.get_status();
-    axum::Json(status)
-}
-
 /// Stop the current stream (admin endpoint).
 pub async fn stream_stop(
     State(state): State<Arc<AppState>>,

@@ -49,6 +49,8 @@ pub struct UserResponse {
     welcome_pending: bool,
     /// The profile photo for the nav bar (#1117), see `thumbs::srcset`.
     photo_srcset: Option<String>,
+    /// This server plays playlists when no show is live.
+    playlists: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -140,6 +142,7 @@ pub async fn api_login(
     let photo_srcset = super::profile::photo_srcset(&state, user.id).await?;
     let response = LoginResponse {
         user: UserResponse {
+            playlists: crate::playlists::azuracast(&state).is_some(),
             photo_srcset,
             welcome_pending: user.welcome_open(),
             id: user.id,
@@ -206,6 +209,7 @@ pub async fn api_me(
             };
 
             Ok(Json(UserResponse {
+                playlists: crate::playlists::azuracast(&state).is_some(),
                 photo_srcset: super::profile::photo_srcset(&state, u.id).await?,
                 welcome_pending: u.welcome_open(),
                 id: u.id,
@@ -3337,7 +3341,7 @@ pub async fn api_booked_times(
     for (id, date, start_time, end_time, name) in rows {
         let take_over = can_take_over(&state, id, &date, &start_time, now).await?;
         times.push(serde_json::json!({
-            "date": date, "start_time": start_time, "end_time": end_time, "name": name,
+            "id": id, "date": date, "start_time": start_time, "end_time": end_time, "name": name,
             "take_over": take_over,
         }));
     }
