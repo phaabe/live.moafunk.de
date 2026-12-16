@@ -1,16 +1,16 @@
 <script setup lang="ts">
-import { computed } from 'vue';
-import { RouterLink } from 'vue-router';
 import type { SeriesEpisode } from '../../api';
+import type { SoundcloudState } from '../../episodeRow';
 import BoardIcon from '../BoardIcon.vue';
-import DateChip from '../DateChip.vue';
+import EpisodeRow from '../EpisodeRow.vue';
 import { socialItems } from '../episode/tabs';
 import PostIcons from './PostIcons.vue';
-import { episodeTime, soundcloudLabel } from './showPage';
+import { episodeTime } from './showPage';
 
-// Upcoming or Past episodes of the show detail page, as M46 rows: date,
-// time, the episode title with its mode icon in front (Book Slot's icons)
-// and the status (past rows add SoundCloud).
+// Upcoming or Past episodes of the show detail page, as the Dashboard's
+// Episodes rows (EpisodeRow): the date block, the Show cover, the episode
+// title with its mode icon in front, the SoundCloud state and the Instagram
+// posts. No status tag: the card's title says it.
 // Every row opens its episode, also a finished one; rows of a Show the
 // viewer does not manage open it read-only.
 
@@ -21,27 +21,12 @@ const props = defineProps<{
   /** The viewer manages this Show's episodes. */
   mine: boolean;
   empty: string;
+  coverUrl?: string | null;
+  coverSrcset?: string | null;
 }>();
 
-/** Date chip per status: yellow while upcoming. */
-const CHIP = { upcoming: 'mine', finished: '' } as const;
-
-const rows = computed(() =>
-  props.episodes.map((e) => ({
-    id: e.id,
-    date: e.date,
-    time: episodeTime(e),
-    title: e.title,
-    mode: e.mode_label,
-    live: e.mode === 'live',
-    status: e.status,
-    label: e.status_label,
-    soundcloud: props.kind === 'past' ? soundcloudLabel(e.soundcloud) : null,
-    soundcloudState: e.soundcloud,
-    tone: props.mine ? CHIP[e.status] : '',
-    posts: socialItems(e.instagram ?? [], e.soundcloud === 'public'),
-  }))
-);
+const soundcloudState = (e: SeriesEpisode): SoundcloudState =>
+  props.kind === 'upcoming' ? 'upcoming' : (e.soundcloud ?? 'none');
 </script>
 
 <template>
@@ -65,54 +50,42 @@ const rows = computed(() =>
       </h2>
       <slot name="switch" />
     </div>
-    <p v-if="!rows.length" class="empty">{{ empty }}</p>
-    <!-- Row text stays "So 25.10. · 12:00–14:00 · Live · Brunchtime | Upcoming". -->
-    <ul v-else :class="['episodes', 'board-rows', `${kind}-episodes`]">
-      <li v-for="row in rows" :key="row.id">
-        <RouterLink :to="`/shows/${row.id}`" class="board-row">
-          <span class="row-main">
-            <DateChip :date="row.date" :tone="row.tone" />
-            <span class="row-body">
-              <template v-if="row.time">
-                <span class="sep"> · </span>
-                <span class="row-time">{{ row.time }}</span>
-              </template>
-              <span class="sep"> · </span>
-              <span class="row-title row-mode"
-                ><BoardIcon :name="row.live ? 'live' : 'cassette'" :size="16" /><span class="sep"
-                  >{{ row.mode }} · </span
-                >{{ row.title }}</span
-              >
-            </span>
-          </span>
-          <span class="row-tags">
-            <span :class="['tag', `tag-${row.status}`]">{{ row.label }}</span>
-            <template v-if="row.soundcloud">
-              <span class="sep"> · </span>
-              <span :class="['tag', `tag-${row.soundcloudState}`]">{{ row.soundcloud }}</span>
-            </template>
-          </span>
-          <PostIcons :items="row.posts" small class="row-posts" />
-          <BoardIcon
-            :name="mine ? 'chevron' : 'eye'"
-            :class="['row-icon', { 'read-only': !mine }]"
-          />
-        </RouterLink>
-      </li>
-    </ul>
+    <p v-if="!episodes.length" class="empty">{{ empty }}</p>
+    <!-- Not a direct child of the card: the host pages' generic row styles stay off. -->
+    <div v-else>
+      <ul :class="['episodes', 'board-rows', `${kind}-episodes`]">
+        <li v-for="e in episodes" :key="e.id">
+          <EpisodeRow
+            :to="`/shows/${e.id}`"
+            :date="e.date"
+            :time="episodeTime(e)"
+            :cover-url="coverUrl"
+            :cover-srcset="coverSrcset"
+            :mode="e.mode"
+            :mode-label="e.mode_label"
+            :title="e.title"
+            :soundcloud="soundcloudState(e)"
+            :read-only="!mine"
+          >
+            <PostIcons
+              :items="socialItems(e.instagram ?? [], e.soundcloud === 'public')"
+              small
+              class="row-posts"
+            />
+          </EpisodeRow>
+        </li>
+      </ul>
+    </div>
   </section>
 </template>
 
 <style scoped>
-.row-mode {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
+.episodes {
+  gap: 0;
 }
 
-.row-mode svg {
-  flex: none;
-  color: #a0a0b4;
+.episodes > li + li {
+  border-top: 1px solid #1e1e34;
 }
 
 .row-posts {
