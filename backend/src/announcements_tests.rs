@@ -996,12 +996,12 @@ async fn meta_tells_paused_and_needs_approval() {
         meta(&state, host, 1).await,
         (
             StatusCode::OK,
-            json!({ "paused": false, "needs_approval": true, "post_now": true, "services": { "soundcloud": true, "instagram": true } })
+            json!({ "paused": false, "needs_approval": true, "post_now": true, "services": { "soundcloud": true, "instagram": true }, "telegram": false })
         )
     );
     assert_eq!(
         meta(&state, admin, 1).await.1,
-        json!({ "paused": false, "needs_approval": false, "post_now": true, "services": { "soundcloud": true, "instagram": true } })
+        json!({ "paused": false, "needs_approval": false, "post_now": true, "services": { "soundcloud": true, "instagram": true }, "telegram": false })
     );
     assert_eq!(meta(&state, other, 1).await.0, StatusCode::FORBIDDEN);
 
@@ -1015,7 +1015,7 @@ async fn meta_tells_paused_and_needs_approval() {
     assert_eq!(
         meta(&state, host, 1).await.1,
         json!({ "paused": true, "needs_approval": false, "post_now": true,
-                "services": { "soundcloud": true, "instagram": false } })
+                "services": { "soundcloud": true, "instagram": false }, "telegram": false })
     );
 }
 

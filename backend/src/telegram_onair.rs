@@ -82,6 +82,11 @@ async fn ready(state: &AppState) -> Result<(Bot, ChatId)> {
     Ok((bot, ChatId(chat)))
 }
 
+/// The on-air message can be saved now: the host's widget turns its field off otherwise.
+pub async fn available(state: &AppState) -> bool {
+    ready(state).await.is_ok()
+}
+
 /// Checked picture fields: (image_source, image_key).
 fn picture_of(show_id: i64, input: &OnAirInput) -> Result<(&'static str, Option<String>)> {
     match input.image_source.as_deref().unwrap_or("cover") {

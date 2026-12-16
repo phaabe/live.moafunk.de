@@ -126,7 +126,13 @@ vi.mock('cropperjs', () => import('./cropFakes'));
 
 import HostEpisodePage from '../pages/HostEpisodePage.vue';
 import HostAnnouncePage from '../pages/HostAnnouncePage.vue';
-import type { Announcement, AnnouncementMeta, AnnouncementSlot, AnnouncementTime } from '../api';
+import type {
+  Announcement,
+  AnnouncementMeta,
+  AnnouncementSlot,
+  AnnouncementTime,
+  TelegramOnAir,
+} from '../api';
 
 const FUTURE = '2099-01-04';
 const PAST = '2020-01-05';
@@ -215,6 +221,24 @@ let uploaded: FormData | undefined;
 let soundcloud: Response;
 let meta: AnnouncementMeta;
 const ON = { soundcloud: true, instagram: true };
+/** GET/PUT/DELETE /api/shows/42/telegram/onair (#1056); null: none yet. */
+let telegramOnAir: TelegramOnAir | null;
+function tgMessage(over: Partial<TelegramOnAir> = {}): TelegramOnAir {
+  return {
+    id: 1,
+    show_id: 42,
+    state: 'scheduled',
+    text: 'We are live!',
+    image_source: 'cover',
+    image_key: null,
+    silent: false,
+    pin: true,
+    sent_at: null,
+    permalink: null,
+    error: null,
+    ...over,
+  };
+}
 let photoUpload: Response | undefined;
 /** Holds GET /api/series/brunchtime until it resolves. */
 let seriesGate: Promise<void> | undefined;
@@ -249,6 +273,7 @@ beforeEach(() => {
   requests = [];
   uploaded = undefined;
   meta = { paused: false, needs_approval: false, services: ON };
+  telegramOnAir = null;
   photoUpload = undefined;
   seriesGate = undefined;
   streamStatus = null;
@@ -334,6 +359,12 @@ beforeEach(() => {
             }))
         );
       if (url === '/api/shows/42/announcements/meta') return Response.json(meta);
+      if (url === '/api/shows/42/telegram/onair') {
+        if (method === 'PUT') telegramOnAir = tgMessage({ text: (body as { text: string }).text });
+        else if (method === 'DELETE' && telegramOnAir)
+          telegramOnAir = { ...telegramOnAir, state: 'cancelled' };
+        return Response.json(telegramOnAir);
+      }
       if (url === '/api/shows/42/announcements/uploads' && method === 'POST') {
         uploaded = options?.body as FormData;
         return photoUpload ?? Response.json({ image_key: 'shows/42/announcements/uploads/a.jpg' });
@@ -1726,7 +1757,7 @@ describe('Episode · Social media card', () => {
     await vi.waitFor(() => expect(dialog()?.textContent).toContain('Schedule story'));
     const popup = dialog()!;
     expect(popup.querySelector('h2')?.textContent).toBe('On-air story');
-    expect(popup.querySelector('textarea')).toBeNull();
+    expect(popup.textContent).not.toContain('Caption');
     expect(popup.textContent).not.toContain('Collaborators');
     expect(popup.textContent).toContain('Goes out when you go live.');
     expect(requests.some((r) => r.url.includes('/slots?'))).toBe(false);
@@ -1746,6 +1777,99 @@ describe('Episode · Social media card', () => {
     });
     await vi.waitFor(() => expect(status('On-air story')).toBe('Scheduled'));
     expect(actions('On-air story')).toEqual(['Edit']);
+  });
+
+  describe('Telegram message (#1056)', () => {
+    const tgStatus = () =>
+      squash(tile('On-air story')?.querySelectorAll('.tile-status')[1]?.textContent);
+    const bubble = () => tile('On-air story')!.querySelector('.bubble')!;
+    const tgField = () => dialog()!.querySelector<HTMLTextAreaElement>('.group.tg textarea')!;
+    async function typeTg(text: string) {
+      tgField().value = text;
+      tgField().dispatchEvent(new Event('input'));
+      await settle();
+    }
+
+    it('sits next to the story as a blue bubble with its own row', async () => {
+      meta = { ...meta, telegram: true };
+      await mount();
+      expect(tile('On-air story')!.querySelectorAll('.tile-lines b')[1]?.textContent).toBe(
+        'Telegram message'
+      );
+      expect(tgStatus()).toBe('Not set up');
+      expect(bubble().classList.contains('todo')).toBe(true);
+      expect(tile('On-air story')!.querySelector('.frame')?.classList.contains('todo')).toBe(true);
+      // Only the on-air tile has a bubble.
+      expect(root.querySelectorAll('.promotion .bubble')).toHaveLength(1);
+    });
+
+    it('is set up with the story and sent as text only', async () => {
+      meta = { ...meta, telegram: true };
+      await mount();
+      tileButton('On-air story', 'Set up').click();
+      await vi.waitFor(() => expect(dialog()?.textContent).toContain('Telegram message'));
+      expect(dialog()!.querySelector('.group.ig h2')?.textContent?.trim()).toBe('Instagram story');
+      await typeTg('  Live now with Juno Park  ');
+      dialogButton('Schedule story').click();
+      await vi.waitFor(() => expect(dialog()).toBeNull());
+      expect(requests.filter((r) => r.method === 'PUT').map((r) => [r.url, r.body])).toEqual([
+        ['/api/shows/42/announcements/onair', expect.objectContaining({ image_source: 'cover' })],
+        ['/api/shows/42/telegram/onair', { text: 'Live now with Juno Park' }],
+      ]);
+      await vi.waitFor(() => expect(tgStatus()).toBe('Scheduled'));
+      expect(bubble().textContent).toBe('Live now with Juno Park');
+      expect(bubble().classList.contains('set')).toBe(true);
+    });
+
+    it('cancels a set-up message when its text is cleared', async () => {
+      meta = { ...meta, telegram: true };
+      telegramOnAir = tgMessage();
+      await mount();
+      // Set up on Telegram only: the tile already reads Edit.
+      expect(actions('On-air story')).toEqual(['Edit']);
+      tileButton('On-air story', 'Edit').click();
+      await vi.waitFor(() => expect(tgField()?.value).toBe('We are live!'));
+      await typeTg('');
+      dialogButton('Schedule story').click();
+      await vi.waitFor(() => expect(dialog()).toBeNull());
+      expect(requests.filter((r) => r.method === 'DELETE').map((r) => r.url)).toEqual([
+        '/api/shows/42/telegram/onair',
+      ]);
+      await vi.waitFor(() => expect(tgStatus()).toBe('Not set up'));
+    });
+
+    it('is off while Telegram is not available: no request, story still saves', async () => {
+      await mount();
+      expect(bubble().classList.contains('todo')).toBe(false);
+      tileButton('On-air story', 'Set up').click();
+      await vi.waitFor(() => expect(dialog()?.textContent).toContain('Telegram message'));
+      expect(tgField().closest('fieldset')?.disabled).toBe(true);
+      expect(dialog()!.textContent).toContain('Telegram is temporarily not available.');
+      dialogButton('Schedule story').click();
+      await vi.waitFor(() => expect(dialog()).toBeNull());
+      expect(requests.some((r) => r.url.includes('/telegram/') && r.method !== 'GET')).toBe(false);
+    });
+
+    it('still saves the message while Instagram is off', async () => {
+      meta = { ...meta, services: { ...ON, instagram: false }, telegram: true };
+      await mount();
+      tileButton('On-air story', 'Set up').click();
+      await vi.waitFor(() => expect(dialog()?.textContent).toContain('Telegram message'));
+      expect(dialogButton('Schedule story').disabled).toBe(true);
+      await typeTg('Live now');
+      dialogButton('Schedule story').click();
+      await vi.waitFor(() => expect(dialog()).toBeNull());
+      expect(requests.filter((r) => r.method === 'PUT').map((r) => r.url)).toEqual([
+        '/api/shows/42/telegram/onair',
+      ]);
+    });
+
+    it('names a failed message on the tile', async () => {
+      telegramOnAir = tgMessage({ state: 'failed', error: 'Telegram refused it: chat not found' });
+      await mount();
+      expect(tgStatus()).toBe('Failed');
+      expect(notes('On-air story')).toEqual(['Telegram refused it: chat not found']);
+    });
   });
 
   it('shows a sent post with its link, picture and time, and no buttons', async () => {
@@ -2524,6 +2648,9 @@ describe('who sees what', () => {
     expect(text()).not.toContain('Secret caption');
     expect(requests.map((r) => r.url)).not.toContain('/api/shows/42/announcements');
     expect(requests.map((r) => r.url)).not.toContain('/api/shows/42/announcements/meta');
+    // Nor the Telegram message: its row and bubble are left out.
+    expect(requests.map((r) => r.url)).not.toContain('/api/shows/42/telegram/onair');
+    expect(root.querySelector('.promotion .bubble')).toBeNull();
     // No tested or untested claim for another host's soundcheck.
     expect(studioView()?.textContent).not.toMatch(/tested/i);
   });

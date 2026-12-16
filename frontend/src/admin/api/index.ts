@@ -1001,7 +1001,38 @@ export interface AnnouncementMeta {
   post_now?: boolean;
   /** Admin switches; a service that is off is "temporarily not available". */
   services: ServiceSettings;
+  /** The Telegram on-air message can be saved (bot, channel and admin switch). */
+  telegram?: boolean;
 }
+
+/** The episode's Telegram on-air message (#1056): sent to the channel at go-live. */
+export interface TelegramOnAir {
+  id: number;
+  show_id: number;
+  state: 'scheduled' | 'sent' | 'failed' | 'cancelled';
+  text: string;
+  image_source: 'cover' | 'upload' | 'none';
+  image_key: string | null;
+  silent: boolean;
+  pin: boolean;
+  sent_at: string | null;
+  permalink: string | null;
+  error: string | null;
+}
+
+export type TelegramOnAirInput = Pick<TelegramOnAir, 'text'> &
+  Partial<Pick<TelegramOnAir, 'image_source' | 'image_key' | 'silent' | 'pin'>>;
+
+const telegramOnAirPath = (showId: number) => `/api/shows/${showId}/telegram/onair`;
+
+export const telegramOnAirApi = {
+  /** null while the episode has none. */
+  get: (showId: number) => api.get<TelegramOnAir | null>(telegramOnAirPath(showId)),
+  /** Create or edit; refused once sent. */
+  save: (showId: number, input: TelegramOnAirInput) =>
+    api.put<TelegramOnAir>(telegramOnAirPath(showId), input),
+  cancel: (showId: number) => api.delete<TelegramOnAir>(telegramOnAirPath(showId)),
+};
 
 /** Waveform data of a recording: the loudest sample per bucket, 0..1. */
 export interface RecordingPeaks {

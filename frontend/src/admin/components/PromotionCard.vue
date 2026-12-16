@@ -8,6 +8,7 @@ import {
   type AnnouncementSlot,
   type AnnouncementStatus,
   type ShowDetail,
+  type TelegramOnAir,
 } from '../api';
 import {
   editable,
@@ -34,6 +35,8 @@ import { episodeTimes, type EpisodePhase, type StepState, type Tone } from './ep
 // only shows the time (flow rev 69): the post and its time are set up in the
 // post widget (`compose`), whose When part books it. Other hosts see
 // the same tiles without buttons, and pictures only of sent posts.
+// The On air tile also holds the Telegram message to the Moafunk channel
+// (#1056): a text bubble next to the story, Instagram pink, Telegram blue.
 // Under the tiles, the Show's Instagram handles (flow rev 56): the owner and
 // its co-hosts change them, each change saved at once; the list also follows
 // the Show's hosts (server side).
@@ -52,6 +55,10 @@ const props = defineProps<{
   instagramOff?: boolean;
   /** Another host's episode: status, links and sent pictures only. */
   readOnly?: boolean;
+  /** The on-air Telegram message; undefined when this viewer can't read it. */
+  telegram?: TelegramOnAir | null;
+  /** Bot, channel or the admin switch is off: the message can't be set up. */
+  telegramOff?: boolean;
 }>();
 const emit = defineEmits<{ compose: [slot: AnnouncementSlot] }>();
 
@@ -166,6 +173,8 @@ function notes(slot: AnnouncementSlot, a: Row | undefined): Note[] {
     out.push({ text: 'Only before the show. It can no longer go out.', tone: 'grey' });
   if (a && a.state === 'failed' && 'error' in a)
     out.push({ text: a.error || 'Instagram did not take the post.', tone: 'red' });
+  if (slot === 'onair' && props.telegram?.state === 'failed')
+    out.push({ text: props.telegram.error || 'Telegram did not take the message.', tone: 'red' });
   if (props.readOnly || !open(slot)) return out;
   const unset = unsetNote(a);
   if (unset) out.push({ text: unset, tone: 'amber' });
@@ -180,6 +189,21 @@ function notes(slot: AnnouncementSlot, a: Row | undefined): Note[] {
   const moved = a && 'requested_at' in a ? movedNote(a) : null;
   if (moved) out.push({ text: moved, tone: 'grey' });
   return out;
+}
+
+/** The Telegram message is set up (also sent or failed); cancelled counts as none. */
+const tgSetUp = computed(() => !!props.telegram && props.telegram.state !== 'cancelled');
+
+function tgStatus(): { tone: Tone; text: string } {
+  switch (props.telegram?.state) {
+    case 'sent':
+      return { tone: 'green', text: 'Sent' };
+    case 'failed':
+      return { tone: 'red', text: 'Failed' };
+    case 'scheduled':
+      return { tone: 'blue', text: 'Scheduled' };
+  }
+  return upcoming.value ? { tone: 'grey', text: 'Not set up' } : { tone: 'grey', text: 'Not sent' };
 }
 
 /** Version of the slot's picture, when this viewer may load it. */
@@ -200,10 +224,13 @@ function action(slot: AnnouncementSlot, a: Row | undefined): Action | null {
   if (props.readOnly || a?.state === 'sent') return null;
   // The story can be changed until go-live.
   const locked = slot === 'onair' && !upcoming.value;
-  if (editable(a))
-    return { label: 'Edit', primary: false, off: busy.value || !!props.instagramOff || locked };
+  // The on-air widget also sets up the Telegram message, also with Instagram off.
+  const tg = slot === 'onair' && props.telegram !== undefined;
+  const off = busy.value || (!!props.instagramOff && !(tg && !props.telegramOff));
+  if (editable(a) || (tg && tgSetUp.value))
+    return { label: 'Edit', primary: false, off: off || locked };
   if (!open(slot)) return null;
-  return { label: 'Set up', primary: true, off: busy.value || !!props.instagramOff };
+  return { label: 'Set up', primary: true, off };
 }
 
 const tiles = computed(() =>
@@ -212,6 +239,7 @@ const tiles = computed(() =>
     const v = version(a);
     const act = action(slot, a);
     const st = status(slot, a);
+    const tg = slot === 'onair' && props.telegram !== undefined ? tgStatus() : null;
     return {
       slot,
       label: LABEL[slot],
@@ -220,8 +248,15 @@ const tiles = computed(() =>
       icon: ICON[st.tone] ?? null,
       picture:
         v && !broken.has(slot) ? announcementsApi.imageUrl(props.show.id, slot, v, 'thumb') : null,
-      /** Without a picture: yellow with a plus when the host can set it up now. */
-      todo: !!act?.primary,
+      /** Without a picture: pink with a plus when the host can set it up now. */
+      todo: !!act && open(slot) && !editable(a),
+      /** On air: the Telegram message, its text in the bubble once set up. */
+      tg: tg && {
+        status: tg,
+        icon: ICON[tg.tone] ?? null,
+        text: tgSetUp.value ? props.telegram!.text : '',
+        todo: !!act && upcoming.value && !tgSetUp.value && !props.telegramOff,
+      },
       dim: st.text === 'Not sent',
       box: box(slot, a),
       notes: notes(slot, a),
@@ -255,6 +290,10 @@ const tiles = computed(() =>
           <span v-else :class="['frame', { todo: t.todo }]"
             ><BoardIcon v-if="t.todo" name="plus" :size="18"
           /></span>
+          <span v-if="t.tg" :class="['bubble', { todo: t.tg.todo, set: t.tg.text }]"
+            ><span v-if="t.tg.text" class="bubble-text">{{ t.tg.text }}</span
+            ><BoardIcon v-else-if="t.tg.todo" name="plus" :size="18"
+          /></span>
         </span>
         <!-- Name and status are one row for the flow check: "name | status". -->
         <ul class="tile-lines">
@@ -262,6 +301,14 @@ const tiles = computed(() =>
             <b :id="`${uid}-${t.slot}`">{{ t.name }}</b>
             <span :class="['tile-status', t.status.tone]"
               ><BoardIcon v-if="t.icon" :name="t.icon" :size="14" />{{ t.status.text }}</span
+            >
+          </li>
+          <li v-if="t.tg">
+            <b>Telegram message</b>
+            <span :class="['tile-status', t.tg.status.tone]"
+              ><BoardIcon v-if="t.tg.icon" :name="t.tg.icon" :size="14" />{{
+                t.tg.status.text
+              }}</span
             >
           </li>
         </ul>
@@ -427,11 +474,53 @@ const tiles = computed(() =>
 }
 
 .frame.todo {
-  border-color: var(--color-primary);
-  color: var(--color-primary);
+  border-color: #e1306c;
+  color: #e1306c;
+}
+
+/* On air: the Telegram message as a chat bubble next to the story (#1056). */
+.pic.story {
+  gap: 12px;
+}
+
+.bubble {
+  display: flex;
+  flex: 0 1 96px;
+  align-items: center;
+  justify-content: center;
+  min-width: 40px;
+  height: 64px;
+  padding: 6px 8px;
+  box-sizing: border-box;
+  border: 1.5px dashed #3a3a58;
+  border-radius: 12px 12px 12px 2px;
+}
+
+.bubble.todo {
+  border-color: #2aabee;
+  color: #2aabee;
+}
+
+.bubble.set {
+  border: 1.5px solid #2aabee;
+  background: rgb(42 171 238 / 12%);
+}
+
+.bubble-text {
+  display: -webkit-box;
+  overflow: hidden;
+  color: #d4d4de;
+  font-size: 11px;
+  line-height: 1.3;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow-wrap: anywhere;
 }
 
 .tile-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -615,6 +704,23 @@ const tiles = computed(() =>
   .pic.story img,
   .pic.story .frame {
     width: 51px;
+  }
+
+  /* The bubble goes under the story; the column is too narrow for both. */
+  .tile > .pic.story {
+    flex-direction: column;
+    gap: 6px;
+    height: auto;
+  }
+
+  .bubble {
+    flex: none;
+    width: 60px;
+    height: 28px;
+  }
+
+  .bubble-text {
+    display: none;
   }
 }
 </style>
