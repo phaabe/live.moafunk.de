@@ -1638,10 +1638,10 @@ describe('Episode · Social media card', () => {
     expect(box('On-air story')).toContain('So 25.10. · 12:00 · when you go live');
 
     tileButton('Pre-announcement', 'Edit').click();
-    await vi.waitFor(() => expect(dialog()?.textContent).toContain('Schedule post'));
+    await vi.waitFor(() => expect(dialog()?.textContent).toContain('Schedule story'));
     expect(dialog()?.querySelector('h2')?.textContent).toBe('Pre-announcement');
     expect(router.currentRoute.value.fullPath).toBe('/shows/42');
-    dialogButton('Schedule post').click();
+    dialogButton('Schedule story').click();
     await vi.waitFor(() => expect(dialog()).toBeNull());
     expect(requests.filter((r) => r.method === 'PUT').map((r) => r.url)).toEqual([
       '/api/shows/42/announcements/pre',
@@ -1714,7 +1714,7 @@ describe('Episode · Social media card', () => {
   it('closes the popup on Cancel without saving', async () => {
     await mount();
     tileButton('Pre-announcement', 'Set up').click();
-    await vi.waitFor(() => expect(dialog()?.textContent).toContain('Schedule post'));
+    await vi.waitFor(() => expect(dialog()?.textContent).toContain('Schedule story'));
     dialogButton('Cancel').click();
     await vi.waitFor(() => expect(dialog()).toBeNull());
     expect(requests.some((r) => r.method === 'PUT')).toBe(false);
@@ -1763,7 +1763,8 @@ describe('Episode · Social media card', () => {
     expect(box('Pre-announcement')).toContain('Fr 23.10. · 18:00');
     const link = tile('Pre-announcement')?.querySelector('a') as HTMLAnchorElement;
     expect(link.getAttribute('href')).toBe('https://instagram.com/p/abc');
-    expect(link.textContent).toBe('View post');
+    // The pre-announcement is a story (flow rev 109).
+    expect(link.textContent).toBe('View story');
     expect(actions('Pre-announcement')).toEqual([]);
     expect(picture('Pre-announcement')).toContain('/api/shows/42/announcements/pre/image.jpg?');
   });
@@ -1847,7 +1848,7 @@ describe('Episode · Social media card', () => {
       requests.filter((r) => r.url === '/api/series/brunchtime/instagram').map((r) => r.body);
     expect(chips()).toEqual(['@brunchtime', '@lena.brunch']);
     expect(root.querySelector('.promotion .people')?.textContent).toContain(
-      'Invited as collaborators on each post.'
+      'Invited as collaborators on the post-announcement.'
     );
 
     (field().querySelector('[aria-label="Remove @lena.brunch"]') as HTMLButtonElement).click();
@@ -1973,30 +1974,60 @@ describe('Pre-announcement composer', () => {
     ];
   });
 
-  async function open(slot = 'pre', action = 'Schedule post') {
+  async function open(slot = 'pre', action = slot === 'post' ? 'Schedule post' : 'Schedule story') {
     const router = await mount('host', 1, undefined, `/shows/42/announce/${slot}`);
     await vi.waitFor(() => expect(text()).toContain(action));
     return router;
   }
 
-  it('drafts the caption from the episode and schedules the default time', async () => {
+  it('schedules the pre story at the default time: a headline, no caption, no people', async () => {
     const router = await open();
-    expect(field('Caption').value).toBe('Guest mix with Juno Park.');
+    expect(field('Caption')).toBeUndefined();
+    expect(text()).not.toContain('Collaborators');
     expect(whenRow()).toContain('Goes out | Fr 23.10. · 18:00');
     expect(radio('Upload a photo').disabled).toBe(false);
-    expect(text()).toContain('After it is posted, the caption cannot be changed.');
+    expect(text()).toContain('After it is posted, the story cannot be changed.');
     expect(text()).toContain('Uses 1 of 3 announcements for this episode.');
     expect(text()).not.toContain('Snippets');
+    await vi.waitFor(() =>
+      expect(root.querySelector('img.preview')?.getAttribute('alt')).toBe(
+        'Preview · 9:16 story by moafunk_radio'
+      )
+    );
+    expect(root.querySelector('img.preview')?.classList.contains('story')).toBe(true);
 
     type('Headline on the image', 'Sunday brunch');
     await nextTick();
-    button('Schedule post').click();
+    button('Schedule story').click();
     await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/shows/42'));
     expect(requests.find((r) => r.method === 'PUT')).toEqual({
       url: '/api/shows/42/announcements/pre',
       method: 'PUT',
       body: {
         headline: 'Sunday brunch',
+        caption: '',
+        image_source: 'cover',
+        layout: 'band',
+        collaborator: false,
+        scheduled_at: FR_2310_1800,
+      },
+    });
+  });
+
+  it('drafts the caption of the post-announcement from the episode', async () => {
+    const router = await open('post');
+    expect(field('Caption').value).toBe('Guest mix with Juno Park.');
+    expect(text()).toContain('After it is posted, the caption cannot be changed.');
+
+    type('Headline on the image', 'Listen back');
+    await nextTick();
+    button('Schedule post').click();
+    await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/shows/42'));
+    expect(requests.find((r) => r.method === 'PUT')).toEqual({
+      url: '/api/shows/42/announcements/post',
+      method: 'PUT',
+      body: {
+        headline: 'Listen back',
         caption: 'Guest mix with Juno Park.',
         image_source: 'cover',
         layout: 'band',
@@ -2004,7 +2035,6 @@ describe('Pre-announcement composer', () => {
         collaborator: false,
         extra_collaborators: ['brunchtime'],
         user_tags: [],
-        scheduled_at: FR_2310_1800,
       },
     });
   });
@@ -2105,7 +2135,7 @@ describe('Pre-announcement composer', () => {
     expect(whenRow()).toContain('Sa 24.10. · 12:00');
     type('Headline on the image', 'Sunday brunch');
     await nextTick();
-    button('Schedule post').click();
+    button('Schedule story').click();
     await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/shows/42'));
     expect(requests.find((r) => r.method === 'PUT')?.body).toMatchObject({
       scheduled_at: '2026-10-24T10:00:00Z',
@@ -2113,7 +2143,7 @@ describe('Pre-announcement composer', () => {
   });
 
   it('starts with the Show handles, invites more and tags people, up to the limits', async () => {
-    const router = await open();
+    const router = await open('post');
     const add = async (name: string, value: string, label: string) => {
       type(name, value);
       await nextTick();
@@ -2151,13 +2181,13 @@ describe('Pre-announcement composer', () => {
 
   it('opens a set-up slot with its people; the old Show check moves into Collaborators', async () => {
     announcements = [
-      announcement('pre', {
+      announcement('post', {
         scheduled_at: FR_2310_1800,
         extra_collaborators: ['juno.park'],
         user_tags: ['label'],
       }),
     ];
-    await open();
+    await open('post');
     expect([...root.querySelectorAll('.chips li')].map((li) => li.textContent?.trim())).toEqual([
       '@brunchtime',
       '@juno.park',
@@ -2172,7 +2202,7 @@ describe('Pre-announcement composer', () => {
   it('keeps the fields locked until its data is loaded, so nothing typed is lost', async () => {
     let release!: () => void;
     seriesGate = new Promise((resolve) => (release = resolve));
-    await mount('host', 1, undefined, '/shows/42/announce/pre');
+    await mount('host', 1, undefined, '/shows/42/announce/post');
     await vi.waitFor(() => expect(text()).toContain('Schedule post'));
     // The day groups of the time picker are locked through their parent.
     const fieldsets = [...root.querySelectorAll<HTMLFieldSetElement>('fieldset.group')];
@@ -2187,7 +2217,7 @@ describe('Pre-announcement composer', () => {
   });
 
   it('refuses a headline over 18 and a caption over 600 characters', async () => {
-    await open();
+    await open('post');
     type('Headline on the image', 'A headline too long');
     await nextTick();
     expect(text()).toContain('Headline: max 18 characters.');
@@ -2209,7 +2239,7 @@ describe('Pre-announcement composer', () => {
     const router = await open();
     type('Headline on the image', 'Sunday brunch');
     await nextTick();
-    button('Schedule post').click();
+    button('Schedule story').click();
     await vi.waitFor(() =>
       expect(root.querySelector('[role="alert"]')?.textContent).toBe(
         'The station already posts that day.'
@@ -2225,7 +2255,8 @@ describe('Pre-announcement composer', () => {
     ];
     await open();
     expect(field('Headline on the image').value).toBe('Brunch!');
-    expect(field('Caption').value).toBe('Mine');
+    // A caption saved before the pre slot became a story is not shown.
+    expect(field('Caption')).toBeUndefined();
     expect(text()).toContain('Uses 2 of 3 announcements for this episode.');
   });
 
@@ -2255,7 +2286,7 @@ describe('Pre-announcement composer', () => {
     expect(text()).toContain('Post now sends it within a minute');
     type('Headline on the image', 'Sunday brunch');
     await nextTick();
-    button('Schedule post').click();
+    button('Schedule story').click();
     await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/shows/42'));
     const put = requests.find((r) => r.method === 'PUT')!;
     expect(put.url).toBe('/api/shows/42/announcements/pre');
@@ -2277,10 +2308,10 @@ describe('Pre-announcement composer', () => {
     announcements = [
       announcement('pre', { state: 'pending_approval', send_now: true, headline: 'Now!' }),
     ];
-    await open('pre', 'Schedule post');
+    await open('pre');
     expect(whenRow()).toBe('Goes out | Now');
     expect(text()).not.toContain('Send for approval');
-    button('Schedule post').click();
+    button('Schedule story').click();
     await vi.waitFor(() => expect(requests.find((r) => r.method === 'PUT')).toBeDefined());
     expect(requests.find((r) => r.method === 'PUT')!.body).toMatchObject({ send_now: true });
   });
@@ -2307,17 +2338,17 @@ describe('Pre-announcement composer', () => {
 
   it('says when posting is paused and when an admin checks the post first', async () => {
     meta = { paused: true, needs_approval: true, services: ON };
-    await open('pre', 'Schedule post');
+    await open('pre');
     expect(text()).toContain('Posting is paused by the station.');
     expect(text()).toContain('An admin checks this post first.');
-    expect(button('Schedule post')).toBeTruthy();
+    expect(button('Schedule story')).toBeTruthy();
   });
 
   it('blocks scheduling while an admin has Instagram turned off', async () => {
     meta = { paused: false, needs_approval: false, services: { ...ON, instagram: false } };
     await open();
     expect(text()).toContain('Instagram is temporarily not available.');
-    expect(button('Schedule post').disabled).toBe(true);
+    expect(button('Schedule story').disabled).toBe(true);
   });
 
   it('has no paused or approval note by default', async () => {
@@ -2341,8 +2372,8 @@ describe('Pre-announcement composer', () => {
       // jsdom has no object URLs: name them after the file.
       URL.createObjectURL = (blob: Blob) => `blob:${(blob as File).name}`;
       URL.revokeObjectURL = () => {};
-      // brunch.jpg already has the 4:5 shape of the post; wide.jpg needs a crop.
-      stubImages({ 'blob:brunch.jpg': [800, 1000], 'blob:wide.jpg': [1600, 900] });
+      // brunch.jpg already has the 9:16 shape of the story; wide.jpg needs a crop.
+      stubImages({ 'blob:brunch.jpg': [900, 1600], 'blob:wide.jpg': [1600, 900] });
     });
 
     async function choose() {
@@ -2357,7 +2388,7 @@ describe('Pre-announcement composer', () => {
       const router = await open();
       radio('Upload a photo').click();
       await nextTick();
-      expect(button('Schedule post').disabled).toBe(true);
+      expect(button('Schedule story').disabled).toBe(true);
       await pick(jpeg());
       expect((uploaded?.get('file') as File).name).toBe('brunch.jpg');
       expect(text()).toContain('Photo uploaded.');
@@ -2371,7 +2402,7 @@ describe('Pre-announcement composer', () => {
       expect(query.get('image_key')).toBe('shows/42/announcements/uploads/a.jpg');
       vi.useRealTimers();
 
-      button('Schedule post').click();
+      button('Schedule story').click();
       await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/shows/42'));
       expect(requests.find((r) => r.method === 'PUT')?.body).toMatchObject({
         image_source: 'upload',
@@ -2379,7 +2410,7 @@ describe('Pre-announcement composer', () => {
       });
     });
 
-    it('crops a photo of another shape to the 4:5 post first', async () => {
+    it('crops a photo of another shape to the 9:16 story first', async () => {
       await choose();
       await pick(jpeg(1000, 'image/jpeg', 'wide.jpg'));
       expect(cropDialog()?.querySelector('.modal-title')?.textContent).toBe('Crop photo');
@@ -2387,7 +2418,7 @@ describe('Pre-announcement composer', () => {
       expect(requests.some((r) => r.url.endsWith('/uploads'))).toBe(false);
 
       loadCropImage();
-      expect(cropper.options[0]).toMatchObject({ aspectRatio: 4 / 5 });
+      expect(cropper.options[0]).toMatchObject({ aspectRatio: 9 / 16 });
       cropButton('Use crop').click();
       await vi.waitFor(() => expect(text()).toContain('Photo uploaded.'));
       const sent = uploaded?.get('file') as File;
@@ -2425,7 +2456,7 @@ describe('Pre-announcement composer', () => {
       await choose();
       await pick(jpeg());
       expect(text()).toContain('Not an image');
-      expect(button('Schedule post').disabled).toBe(true);
+      expect(button('Schedule story').disabled).toBe(true);
     });
   });
 });

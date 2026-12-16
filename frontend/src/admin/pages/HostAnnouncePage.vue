@@ -44,7 +44,8 @@ const back = () => router.push(`/shows/${id.value}`);
     <template v-if="show">
       <h1 class="page-title">{{ SLOT_NAMES[slot] }}</h1>
       <p class="pill status-banner">
-        <span class="dot" aria-hidden="true"></span>Feed post 4:5 · {{ episodeDay(show.date) }} ·
+        <span class="dot" aria-hidden="true"></span
+        >{{ slot === 'post' ? 'Feed post 4:5' : 'Story 9:16' }} · {{ episodeDay(show.date) }} ·
         {{ showName }}
       </p>
       <AnnounceComposer :show-id="id" :slot="slot" @done="back" @cancel="back" />

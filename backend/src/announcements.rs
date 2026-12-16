@@ -1,6 +1,7 @@
 //! Instagram announcements of an episode: settings and posting limits.
 //! An episode has at most one announcement per slot (pre, onair, post).
-//! `pre` and `post` are feed posts, `onair` is a story.
+//! `pre` and `onair` are stories, `post` is a feed post. `pre` is still booked
+//! at a feed time and counts in the feed limits, like `post`.
 
 use chrono::{DateTime, Datelike, NaiveDate, SecondsFormat, Timelike, Utc};
 use chrono_tz::Europe::Berlin;
@@ -35,7 +36,8 @@ impl AnnouncementSlot {
         }
     }
 
-    /// Feed post (pre, post) or story (onair).
+    /// Booked at a feed time and counted in the feed limits (pre, post), or
+    /// sent at go-live (onair). The pre slot is a story, but booked like a post.
     pub fn is_feed(self) -> bool {
         self != Self::OnAir
     }

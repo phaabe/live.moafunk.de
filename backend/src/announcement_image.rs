@@ -1,7 +1,7 @@
 //! Instagram announcement images: one look for every show.
 //!
 //! Three templates, all black / `#ffec44` / white with Shoika and the moafunk
-//! badge: `Pre` (feed post before the show, band or split layout), `OnAir`
+//! badge: `Pre` (story before the show, band or split layout), `OnAir`
 //! (story while live) and `Post` (feed post after the show). The renderer is
 //! sync and CPU-bound: call it from `spawn_blocking`.
 
@@ -35,7 +35,7 @@ const MAX_JPEG_BYTES: usize = 8 * 1024 * 1024;
 /// The longest headline the composer accepts.
 pub const MAX_HEADLINE_CHARS: usize = 18;
 
-/// Feed posts (`Pre`, `Post`) are 1080×1350, the story (`OnAir`) 1080×1920.
+/// The feed post (`Post`) is 1080×1350, the stories (`Pre`, `OnAir`) 1080×1920.
 const W: u32 = 1080;
 const FEED_H: u32 = 1350;
 const STORY_H: u32 = 1920;
@@ -225,8 +225,10 @@ fn line_h(px: f32, line_height: f32) -> u32 {
     (px * line_height).round() as u32
 }
 
+/// The photo fills the story. A dark band holds the text, which ends at the
+/// safe area; the band runs on to the bottom edge.
 fn pre_band(input: &AnnouncementRender, f: &Fonts, logo: &RgbaImage) -> RgbaImage {
-    let mut c = station_image(&input.image, W, FEED_H);
+    let mut c = station_image(&input.image, W, STORY_H);
     let content_w = W - 2 * PAD_X;
     let (headline_px, name_px, date_px, gap) = (128.0, 60.0, 32.0, 16);
     let band_h = 64
@@ -236,9 +238,9 @@ fn pre_band(input: &AnnouncementRender, f: &Fonts, logo: &RgbaImage) -> RgbaImag
         + gap
         + line_h(date_px, 1.2)
         + 72;
-    let band_y = FEED_H - band_h;
+    let band_y = STORY_SAFE_BOTTOM - band_h;
     // rgba(0,0,0,.78) over the image.
-    for y in band_y..FEED_H {
+    for y in band_y..STORY_H {
         for x in 0..W {
             let p = c.get_pixel_mut(x, y);
             for ch in 0..3 {
@@ -264,20 +266,21 @@ fn pre_band(input: &AnnouncementRender, f: &Fonts, logo: &RgbaImage) -> RgbaImag
     y += line_h(name_px, 1.15) + gap;
     let date = format!("{} · {URL}", input.date_line.to_uppercase());
     text(&mut c, &f.line, &date, date_px, content_w, PAD_X, y, WHITE);
-    draw_logo(&mut c, logo, 48, 40, LOGO);
+    draw_logo(&mut c, logo, 48, STORY_SAFE_TOP, LOGO);
     c
 }
 
+/// The photo on the top 3/5 of the story, the text on a yellow panel below.
 fn pre_split(input: &AnnouncementRender, f: &Fonts, logo: &RgbaImage) -> RgbaImage {
-    let image_h = FEED_H * 3 / 5;
-    let mut c = RgbaImage::from_pixel(W, FEED_H, YELLOW);
+    let image_h = STORY_H * 3 / 5;
+    let mut c = RgbaImage::from_pixel(W, STORY_H, YELLOW);
     imageops::overlay(&mut c, &station_image(&input.image, W, image_h), 0, 0);
     let content_w = W - 2 * PAD_X;
     let (headline_px, name_px, date_px, gap) = (112.0, 56.0, 32.0, 16);
     let block_h =
         line_h(headline_px, 0.92) + gap + line_h(name_px, 1.15) + gap + line_h(date_px, 1.2);
-    // The text block sits centered in the yellow panel.
-    let mut y = image_h + (FEED_H - image_h - block_h) / 2;
+    // The text block sits centered in the part of the panel above the safe line.
+    let mut y = image_h + (STORY_SAFE_BOTTOM - image_h - block_h) / 2;
     let headline = input.headline.to_uppercase();
     text(
         &mut c,
@@ -295,7 +298,7 @@ fn pre_split(input: &AnnouncementRender, f: &Fonts, logo: &RgbaImage) -> RgbaIma
     y += line_h(name_px, 1.15) + gap;
     let date = format!("{} · {URL}", input.date_line.to_uppercase());
     text(&mut c, &f.line, &date, date_px, content_w, PAD_X, y, BLACK);
-    draw_logo(&mut c, logo, 48, 40, LOGO);
+    draw_logo(&mut c, logo, 48, STORY_SAFE_TOP, LOGO);
     c
 }
 
@@ -757,13 +760,13 @@ mod tests {
             AnnouncementKind::Pre,
             AnnouncementLayout::Band,
             "pre-band",
-            FEED_H,
+            STORY_H,
         ),
         (
             AnnouncementKind::Pre,
             AnnouncementLayout::Split,
             "pre-split",
-            FEED_H,
+            STORY_H,
         ),
         (
             AnnouncementKind::OnAir,
@@ -820,9 +823,28 @@ mod tests {
         pre.headline = long.into();
         pre.show_name = "A very long show name that will not fit".into();
         let c = render_canvas(&pre).unwrap();
-        for y in FEED_H * 3 / 5..FEED_H {
+        for y in STORY_H * 3 / 5..STORY_H {
             for x in (0..PAD_X / 2).chain(W - PAD_X / 2..W) {
                 assert_eq!(*c.get_pixel(x, y), YELLOW, "ink at ({x},{y})");
+            }
+        }
+    }
+
+    #[test]
+    fn the_pre_story_draws_nothing_under_instagrams_ui() {
+        for layout in [AnnouncementLayout::Band, AnnouncementLayout::Split] {
+            let mut pre = input(AnnouncementKind::Pre, layout);
+            pre.image = DynamicImage::ImageRgba8(RgbaImage::from_pixel(10, 10, WHITE));
+            let c = render_canvas(&pre).unwrap();
+            // Only the plain photo above the safe area, only plain band or panel below it.
+            let (top, bottom) = (*c.get_pixel(0, 0), *c.get_pixel(0, STORY_H - 1));
+            for x in 0..W {
+                for y in 0..STORY_SAFE_TOP {
+                    assert_eq!(*c.get_pixel(x, y), top, "{layout:?}: ink at ({x},{y})");
+                }
+                for y in STORY_SAFE_BOTTOM..STORY_H {
+                    assert_eq!(*c.get_pixel(x, y), bottom, "{layout:?}: ink at ({x},{y})");
+                }
             }
         }
     }
@@ -920,6 +942,6 @@ mod tests {
             .await
             .unwrap();
         let img = image::load_from_memory(&body).unwrap();
-        assert_eq!((img.width(), img.height()), (W, FEED_H));
+        assert_eq!((img.width(), img.height()), (W, STORY_H));
     }
 }
