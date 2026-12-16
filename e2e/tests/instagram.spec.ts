@@ -4,8 +4,8 @@
 // track is public (only the flag, set on the box: soundcloud.spec.ts tests
 // SoundCloud). For the run the box raises the station limits, turns off the
 // approval and offers one feed time a few minutes ahead (e2e-instagram); the
-// old settings come back after the run. One run sends 2 feed posts and
-// 1 story (Instagram allows 50 per day).
+// old settings come back after the run. One run sends 1 feed post and
+// 2 stories, the pre-announcement is one (Instagram allows 50 per day).
 import { test, expect, type Page } from '@playwright/test';
 import {
   RUN,
@@ -85,7 +85,10 @@ async function compose(slot: 'pre' | 'post', time: RegExp | 'now'): Promise<void
   const headline = page.getByLabel('Headline on the image');
   await expect(async () => {
     await headline.fill(`e2e ${slot}`);
-    await page.getByLabel('Caption').fill(`Test of run ${RUN}. Please ignore.`);
+    // Only the post-announcement has a caption; the pre-announcement is a story.
+    if (slot === 'post') {
+      await page.getByLabel('Caption').fill(`Test of run ${RUN}. Please ignore.`);
+    }
     await page.waitForTimeout(1_500);
     expect(await headline.inputValue()).toBe(`e2e ${slot}`);
   }).toPass({ timeout: 30_000 });
@@ -103,7 +106,8 @@ async function compose(slot: 'pre' | 'post', time: RegExp | 'now'): Promise<void
   const saved = page.waitForResponse(
     (r) => r.url().endsWith(`/announcements/${slot}`) && r.request().method() === 'PUT'
   );
-  await page.getByRole('button', { name: 'Schedule post' }).click();
+  const action = slot === 'post' ? 'Schedule post' : 'Schedule story';
+  await page.getByRole('button', { name: action }).click();
   const res = await saved;
   expect(res.ok(), `PUT ${slot}: ${res.status()} ${await res.text()}`).toBe(true);
 }

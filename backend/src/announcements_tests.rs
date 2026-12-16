@@ -674,7 +674,7 @@ async fn collaborators_and_tags_rules() {
         &state,
         host,
         1,
-        "pre",
+        "post",
         json!({ "extra_collaborators": ["@Guest.One", "guest.one", "dj_two", "three"],
                 "user_tags": [" @Label ", ""] }),
     )
@@ -691,19 +691,19 @@ async fn collaborators_and_tags_rules() {
         &state,
         host,
         1,
-        "pre",
+        "post",
         json!({ "extra_collaborators": ["a", "b", "c", "d"] }),
     )
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
     let tags: Vec<String> = (0..21).map(|i| format!("tag{i}")).collect();
-    let (status, body) = put(&state, host, 1, "pre", json!({ "user_tags": tags })).await;
+    let (status, body) = put(&state, host, 1, "post", json!({ "user_tags": tags })).await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
     let (status, body) = put(
         &state,
         host,
         1,
-        "pre",
+        "post",
         json!({ "extra_collaborators": ["not a handle!"] }),
     )
     .await;
@@ -727,7 +727,7 @@ async fn collaborators_and_tags_rules() {
         &state,
         host,
         1,
-        "pre",
+        "post",
         json!({ "extra_collaborators": ["a", "b", "c"] }),
     )
     .await;
@@ -736,7 +736,7 @@ async fn collaborators_and_tags_rules() {
         &state,
         host,
         1,
-        "pre",
+        "post",
         json!({ "extra_collaborators": ["Brunchtime", "a", "b"] }),
     )
     .await;
@@ -746,24 +746,26 @@ async fn collaborators_and_tags_rules() {
         &state,
         host,
         1,
-        "pre",
+        "post",
         json!({ "collaborator": false, "extra_collaborators": ["a", "b", "c"] }),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{row}");
 
-    // A story takes neither.
-    let (status, row) = put(
-        &state,
-        host,
-        1,
-        "onair",
-        json!({ "extra_collaborators": ["a"], "user_tags": ["b"] }),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK, "{row}");
-    assert_eq!(row["extra_collaborators"], json!([]));
-    assert_eq!(row["user_tags"], json!([]));
+    // A story (pre, on air) takes neither.
+    for slot in ["pre", "onair"] {
+        let (status, row) = put(
+            &state,
+            host,
+            1,
+            slot,
+            json!({ "extra_collaborators": ["a"], "user_tags": ["b"] }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{slot}: {row}");
+        assert_eq!(row["extra_collaborators"], json!([]), "{slot}");
+        assert_eq!(row["user_tags"], json!([]), "{slot}");
+    }
 }
 
 #[tokio::test]

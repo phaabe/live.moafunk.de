@@ -250,7 +250,7 @@ const tiles = computed(() =>
         :aria-labelledby="`${uid}-${t.slot}`"
       >
         <span class="tile-label" aria-hidden="true">{{ t.label }}</span>
-        <span :class="['pic', t.slot === 'onair' ? 'story' : 'feed']" aria-hidden="true">
+        <span :class="['pic', t.slot === 'post' ? 'feed' : 'story']" aria-hidden="true">
           <img v-if="t.picture" :src="t.picture" alt="" @error="broken.add(t.slot)" />
           <span v-else :class="['frame', { todo: t.todo }]"
             ><BoardIcon v-if="t.todo" name="plus" :size="18"
@@ -279,7 +279,7 @@ const tiles = computed(() =>
         <p v-for="n in t.notes" :key="n.text" :class="['tile-note', n.tone]">{{ n.text }}</p>
         <span class="tile-action">
           <a v-if="t.link" class="lnk" :href="t.link" target="_blank" rel="noopener"
-            >{{ t.slot === 'onair' ? 'View story' : 'View post' }}<EpisodeIcon name="external"
+            >{{ t.slot === 'post' ? 'View post' : 'View story' }}<EpisodeIcon name="external"
           /></a>
           <BaseButton
             v-else-if="t.action"
@@ -305,7 +305,7 @@ const tiles = computed(() =>
         <span class="label">Instagram</span>
         <span>{{ handles.map((h) => `@${h}`).join(', ') }}</span>
       </p>
-      <p class="hint">Invited as collaborators on each post.</p>
+      <p class="hint">Invited as collaborators on the post-announcement.</p>
       <p v-if="handlesError" class="field-error" role="alert">{{ handlesError }}</p>
     </div>
   </EpisodeCard>

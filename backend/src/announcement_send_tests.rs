@@ -97,6 +97,15 @@ async fn add(
     .last_insert_rowid()
 }
 
+/// The post-announcement goes out only with a public track.
+async fn public_track(state: &Arc<AppState>) {
+    sqlx::query("UPDATE shows SET soundcloud_public = 1 WHERE id = ?")
+        .bind(SHOW)
+        .execute(&state.db)
+        .await
+        .unwrap();
+}
+
 async fn row(state: &Arc<AppState>, id: i64) -> Announcement {
     load(state, id).await.unwrap()
 }
@@ -122,7 +131,7 @@ async fn outcome<T: IntoResponse>(result: Result<T>) -> (StatusCode, Value) {
 }
 
 #[tokio::test]
-async fn due_pre_is_sent_once_with_caption_alt_text_and_collaborator() {
+async fn due_pre_is_sent_once_as_a_story() {
     let (state, _t, tg, ig, r2) = setup().await;
     let host = add_user(&state, "host", "host").await;
     episode(&state, SHOW, host, 5).await;
@@ -146,14 +155,17 @@ async fn due_pre_is_sent_once_with_caption_alt_text_and_collaborator() {
 
     let posts = media_posts(&ig);
     assert_eq!(posts.len(), 1);
-    let post = &posts[0];
+    // A story: no caption, alt text or collaborators; it tags the show.
+    let story = &posts[0];
+    assert_eq!(story.param("media_type"), Some("STORIES"));
+    assert_eq!(story.param("caption"), None);
+    assert_eq!(story.param("alt_text"), None);
+    assert_eq!(story.param("collaborators"), None);
     assert_eq!(
-        post.param("caption"),
-        Some("Deep cuts all night.\n\n#moafunk")
+        story.json("user_tags"),
+        json!([{ "username": "nightbass" }])
     );
-    assert_eq!(post.param("alt_text"), Some("Tonight – Late Night Bass"));
-    assert_eq!(post.json("collaborators"), json!(["nightbass"]));
-    assert!(post
+    assert!(story
         .param("image_url")
         .unwrap()
         .contains("shows/1/announcements/pre.jpg"));
@@ -162,6 +174,8 @@ async fn due_pre_is_sent_once_with_caption_alt_text_and_collaborator() {
         image::guess_format(&jpeg).unwrap(),
         image::ImageFormat::Jpeg
     );
+    let picture = image::load_from_memory(&jpeg).unwrap();
+    assert_eq!((picture.width(), picture.height()), (1080, 1920));
 
     // A second tick (or a restart) does not post again.
     check_due_announcements(&state, now + Duration::minutes(1)).await;
@@ -227,11 +241,11 @@ async fn slot_picture_for_the_episode_hosts_and_once_sent_for_everyone() {
     let (status, jpeg) = picture(&state, host, "pre", None).await;
     assert_eq!(status, StatusCode::OK);
     let full = image::load_from_memory(&jpeg).unwrap();
-    assert_eq!((full.width(), full.height()), (1080, 1350));
+    assert_eq!((full.width(), full.height()), (1080, 1920));
     let (status, thumb) = picture(&state, host, "pre", Some("thumb")).await;
     assert_eq!(status, StatusCode::OK);
     let small = image::load_from_memory(&thumb).unwrap();
-    assert_eq!((small.width(), small.height()), (160, 200));
+    assert_eq!((small.width(), small.height()), (160, 284));
     assert_eq!(
         picture(&state, other, "pre", None).await.0,
         StatusCode::FORBIDDEN
@@ -258,7 +272,8 @@ async fn extra_collaborators_and_tags_go_with_the_feed_post() {
     let (state, _t, _tg, ig, _r2) = setup().await;
     let host = add_user(&state, "host", "host").await;
     episode(&state, SHOW, host, 5).await;
-    let id = add(&state, SHOW, "pre", "scheduled", Some(berlin(3, 18)), host).await;
+    public_track(&state).await;
+    let id = add(&state, SHOW, "post", "scheduled", Some(berlin(8, 18)), host).await;
     sqlx::query(
         "UPDATE announcements SET extra_collaborators = '[\"NightBass\",\"guest\"]', \
            user_tags = '[\"label\"]' WHERE id = ?",
@@ -268,7 +283,7 @@ async fn extra_collaborators_and_tags_go_with_the_feed_post() {
     .await
     .unwrap();
 
-    check_due_announcements(&state, berlin(3, 18)).await;
+    check_due_announcements(&state, berlin(8, 18)).await;
     let post = &media_posts(&ig)[0];
     // The show's own account comes first and is not repeated.
     assert_eq!(post.json("collaborators"), json!(["nightbass", "guest"]));
@@ -283,7 +298,8 @@ async fn hashtags_setting_and_no_collaborator() {
     let (state, _t, _tg, ig, _r2) = setup().await;
     let host = add_user(&state, "host", "host").await;
     episode(&state, SHOW, host, 5).await;
-    let id = add(&state, SHOW, "pre", "scheduled", Some(berlin(3, 18)), host).await;
+    public_track(&state).await;
+    let id = add(&state, SHOW, "post", "scheduled", Some(berlin(8, 18)), host).await;
     sqlx::query("UPDATE announcements SET collaborator = 0, caption = NULL WHERE id = ?")
         .bind(id)
         .execute(&state.db)
@@ -293,7 +309,7 @@ async fn hashtags_setting_and_no_collaborator() {
         .await
         .unwrap();
 
-    check_due_announcements(&state, berlin(3, 18)).await;
+    check_due_announcements(&state, berlin(8, 18)).await;
     let post = &media_posts(&ig)[0];
     assert_eq!(post.param("caption"), Some("#moafunk #radio"));
     assert_eq!(post.param("collaborators"), None);

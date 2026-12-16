@@ -956,9 +956,9 @@ export interface Announcement {
   layout: 'band' | 'split';
   /** Invite the show's own Instagram account as collaborator. */
   collaborator: boolean;
-  /** More collaborator accounts (handles without "@"). Feed posts only. */
+  /** More collaborator accounts (handles without "@"). Post-announcement only. */
   extra_collaborators: string[];
-  /** Accounts tagged on the image (handles without "@"). Feed posts only. */
+  /** Accounts tagged on the image (handles without "@"). Post-announcement only. */
   user_tags: string[];
   sent_at: string | null;
   permalink: string | null;

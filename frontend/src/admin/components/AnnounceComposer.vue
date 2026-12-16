@@ -38,7 +38,9 @@ import {
 // The post widget of one announcement slot (#1052): photo, text, people,
 // time and a live preview. The episode page shows it in a popup; the flow
 // screen `announce` (/shows/<id>/announce/<pre|post>) shows it as a page.
-// The on-air story has no text and no people: it goes out at go-live.
+// The on-air story has no text and no people: it goes out at go-live. The
+// pre-announcement is a story too (flow rev 109): a headline and a booked
+// time, but no caption and no people.
 
 const props = defineProps<{ showId: number; slot: AnnouncementSlot }>();
 const emit = defineEmits<{ done: []; cancel: [] }>();
@@ -78,16 +80,18 @@ const layout = ref<'band' | 'split'>('band');
 const NOW = 'now';
 const cropDialog = ref<InstanceType<typeof ImageCropDialog> | null>(null);
 
-/** Feed posts have text and people; the story has neither. */
-const feed = computed(() => props.slot !== 'onair');
+/** The post-announcement is a feed post with text and people; the stories have neither. */
+const feed = computed(() => props.slot === 'post');
+/** Pre and post have a headline and a booked time; the on-air story goes out at go-live. */
+const booked = computed(() => props.slot !== 'onair');
 /**
  * Shape (width / height) of the photo in the image the server draws
- * (announcement_image.rs): pre band 1080×1350, pre split 1080×810, on-air
+ * (announcement_image.rs): pre band 1080×1920, pre split 1080×1152, on-air
  * square, post 936×693. The server center-crops the rest.
  */
 const photoAspect = computed(() => {
   if (props.slot === 'onair') return 1;
-  if (props.slot === 'pre' && layout.value === 'band') return 4 / 5;
+  if (props.slot === 'pre') return layout.value === 'band' ? 9 / 16 : 15 / 16;
   return 4 / 3;
 });
 const current = computed(() => inSlot(list.value, props.slot));
@@ -113,11 +117,8 @@ const captionError = computed(() =>
 const needsTime = computed(() => props.slot === 'pre');
 const valid = computed(
   () =>
-    (!feed.value ||
-      (!headlineError.value &&
-        !captionError.value &&
-        headline.value.trim() !== '' &&
-        caption.value.trim() !== '')) &&
+    (!booked.value || (!headlineError.value && headline.value.trim() !== '')) &&
+    (!feed.value || (!captionError.value && caption.value.trim() !== '')) &&
     (image.value !== 'upload' || !!imageKey.value) &&
     !uploading.value &&
     !loading.value &&
@@ -148,7 +149,7 @@ async function load() {
     const [loaded, announcements, offered, meta] = await Promise.all([
       showsApi.get(props.showId),
       announcementsApi.list(props.showId),
-      feed.value ? announcementsApi.times(props.showId, props.slot) : [],
+      booked.value ? announcementsApi.times(props.showId, props.slot) : [],
       announcementsApi.meta(props.showId),
     ]);
     show.value = loaded;
@@ -278,17 +279,17 @@ async function schedule() {
     await announcementsApi.save(
       props.showId,
       props.slot,
-      feed.value
+      booked.value
         ? {
             headline: headline.value.trim(),
-            caption: caption.value.trim(),
+            // The pre story has no caption and no people.
+            caption: feed.value ? caption.value.trim() : '',
             image_source: image.value,
             ...photo,
             layout: layout.value,
             // The Show's handles are in extra_collaborators now (flow rev 55).
             collaborator: false,
-            extra_collaborators: extras.value,
-            user_tags: tags.value,
+            ...(feed.value ? { extra_collaborators: extras.value, user_tags: tags.value } : {}),
             ...(when.value === NOW
               ? { send_now: true }
               : when.value
@@ -376,7 +377,7 @@ function picked(value: string) {
             <p v-if="photoError" class="field-error">{{ photoError }}</p>
           </template>
           <p class="hint">The station frame, font and filter are added.</p>
-          <template v-if="feed">
+          <template v-if="booked">
             <label class="field">
               <span class="label">Headline on the image</span>
               <input v-model="headline" type="text" class="input" />
@@ -386,6 +387,8 @@ function picked(value: string) {
               >
             </label>
             <p v-if="headlineError" class="field-error">{{ headlineError }}</p>
+          </template>
+          <template v-if="feed">
             <label class="field">
               <span class="label">Caption</span>
               <textarea v-model="caption" class="input" rows="5"></textarea>
@@ -492,14 +495,14 @@ function picked(value: string) {
         <fieldset data-tour="post-when" class="group" :disabled="sent || loading">
           <h2 class="board-card-title"><BoardIcon name="calendar" />When</h2>
           <!-- Read by the flow check as "Goes out | <time> · <in n days>". -->
-          <button v-if="feed && whenAt" type="button" class="goes-out" @click="picking = true">
+          <button v-if="booked && whenAt" type="button" class="goes-out" @click="picking = true">
             <span class="go-head">Goes out</span><span class="sep"> | </span
             ><span class="go-at">{{ whenAt }}</span
             ><template v-if="whenRel"
               ><span class="sep"> · </span><span class="go-rel">{{ whenRel }}</span></template
             >
           </button>
-          <button v-else-if="feed" type="button" class="goes-out book" @click="picking = true">
+          <button v-else-if="booked" type="button" class="goes-out book" @click="picking = true">
             <BoardIcon name="calendar" />Book a time
           </button>
           <p v-if="whenLine" class="when-line" role="status">{{ whenLine }}</p>

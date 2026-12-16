@@ -141,7 +141,7 @@ export const TOURS: Record<string, Tour> = {
       {
         target: tab(TAB.instagram),
         title: 'Instagram',
-        text: 'A post before the show, a story while you are on air, a post after. Click the box to set them up.',
+        text: 'A story before the show, a story while you are on air, a post after. Click the box to set them up.',
         side: 'bottom',
       },
       HELP,

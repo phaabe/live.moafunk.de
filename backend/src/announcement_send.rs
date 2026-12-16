@@ -1,6 +1,7 @@
-//! Sends Instagram announcements: due feed posts from the scheduler tick and
-//! the on-air story when its episode goes live. A booked feed post that can't
-//! go out at its time loses the booking; the host books a new time.
+//! Sends Instagram announcements: the booked pre story and post from the
+//! scheduler tick, and the on-air story when its episode goes live. A booked
+//! announcement that can't go out at its time loses the booking; the host
+//! books a new time.
 //!
 //! Each send claims its row first (`send_claimed_at`), so a row is posted at
 //! most once, also across a restart. A claim older than [`STALE_CLAIM`] means
@@ -258,42 +259,41 @@ async fn publish(
     let url = storage::get_presigned_url(state, &key, 3600).await?;
 
     let client = InstagramClient::for_environment(&state.config, &state.db).await?;
-    if kind == AnnouncementKind::OnAir {
+    // Only the post-announcement is a feed post; pre and on-air are stories.
+    if kind != AnnouncementKind::Post {
         return client.publish_story_image(&url, handle.as_deref()).await;
     }
     let caption = feed_caption(row.caption.as_deref(), &settings.hashtags);
     let alt_text = format!("{headline} – {show_name}");
     let collaborators = announcements::collaborators_of(row, handle.as_deref());
     let tags = announcements::handles(&row.user_tags);
-    if kind == AnnouncementKind::Post {
-        // The snippets placed for the post go out as video slides.
-        let carousel = async {
-            let Some(snippets) = recording_edit::post_snippets(state, &show).await? else {
-                return Ok(None);
-            };
-            // Before the render, so a used-up quota costs no clips.
-            client.ensure_quota_available().await?;
-            let clips = recording_edit::snippet_clips(state, show.id, &snippets, &jpeg).await?;
-            client
-                .prepare_feed_carousel(
-                    &url,
-                    &clips,
-                    &caption,
-                    Some(&alt_text),
-                    &collaborators,
-                    &tags,
-                )
-                .await
-                .map(Some)
-        }
-        .await;
-        match carousel {
-            Ok(Some(container)) => return client.publish_carousel(&container).await,
-            Ok(None) => {}
-            Err(e) if is_quota_used_up(&e) => return Err(e),
-            // Nothing is published yet: the post still goes out on time, as one image.
-            Err(e) => snippet_notice(state, &show, &e).await,
-        }
+    // The snippets placed for the post go out as video slides.
+    let carousel = async {
+        let Some(snippets) = recording_edit::post_snippets(state, &show).await? else {
+            return Ok(None);
+        };
+        // Before the render, so a used-up quota costs no clips.
+        client.ensure_quota_available().await?;
+        let clips = recording_edit::snippet_clips(state, show.id, &snippets, &jpeg).await?;
+        client
+            .prepare_feed_carousel(
+                &url,
+                &clips,
+                &caption,
+                Some(&alt_text),
+                &collaborators,
+                &tags,
+            )
+            .await
+            .map(Some)
+    }
+    .await;
+    match carousel {
+        Ok(Some(container)) => return client.publish_carousel(&container).await,
+        Ok(None) => {}
+        Err(e) if is_quota_used_up(&e) => return Err(e),
+        // Nothing is published yet: the post still goes out on time, as one image.
+        Err(e) => snippet_notice(state, &show, &e).await,
     }
     client
         .publish_feed_image(&url, &caption, Some(&alt_text), &collaborators, &tags)

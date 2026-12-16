@@ -2,7 +2,7 @@
   "format": "flow-contract",
   "version": 1,
   "flow": "moafunk",
-  "rev": 108,
+  "rev": 109,
   "screens": [
     {
       "id": "dashboard",
@@ -486,7 +486,7 @@
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/shows/new",
       "hash": "e1724dd0",
-      "notesHash": "d289f052",
+      "notesHash": "60e6893b",
       "elements": [
         {
           "k": "back",
@@ -1309,8 +1309,8 @@
       "who": "host",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/shows/42",
-      "hash": "a86bdac8",
-      "notesHash": "f6f77e06",
+      "hash": "22cbd998",
+      "notesHash": "351ad8b7",
       "elements": [
         {
           "k": "back",
@@ -1496,7 +1496,7 @@
         },
         {
           "k": "text",
-          "text": "Invited as collaborators on each post."
+          "text": "Invited as collaborators on the post-announcement."
         },
         {
           "k": "button",
@@ -1883,8 +1883,8 @@
       "who": "host",
       "lane": "promo",
       "path": "admin.live.moafunk.de/#/shows/42/announce/pre",
-      "hash": "5eb2ff5d",
-      "notesHash": "baafd5a7",
+      "hash": "398c7e4d",
+      "notesHash": "0b9b9cfc",
       "elements": [
         {
           "k": "back",
@@ -1898,7 +1898,7 @@
         {
           "k": "pill",
           "tone": "",
-          "text": "Feed post 4:5 · So 25.10. · Brunchtime"
+          "text": "Story 9:16 · So 25.10. · Brunchtime"
         },
         {
           "k": "h2",
@@ -1933,49 +1933,6 @@
           "value": "Sunday brunch"
         },
         {
-          "k": "field",
-          "text": "Caption",
-          "value": "Brunchtime is back this Sunday. Two hours of brunch sounds with Juno Park."
-        },
-        {
-          "k": "h2",
-          "text": "People"
-        },
-        {
-          "k": "field",
-          "text": "Collaborators",
-          "value": "@brunchtime"
-        },
-        {
-          "k": "row",
-          "text": "@brunchtime",
-          "meta": "",
-          "to": null
-        },
-        {
-          "k": "button",
-          "text": "Remove @brunchtime",
-          "to": null,
-          "primary": false
-        },
-        {
-          "k": "button",
-          "text": "Invite",
-          "to": null,
-          "primary": false
-        },
-        {
-          "k": "field",
-          "text": "Tag people",
-          "value": "@guest"
-        },
-        {
-          "k": "button",
-          "text": "Tag",
-          "to": null,
-          "primary": false
-        },
-        {
           "k": "h2",
           "text": "When"
         },
@@ -1991,12 +1948,12 @@
         },
         {
           "k": "media",
-          "text": "Preview · 4:5 post by moafunk_radio and brunchtime",
+          "text": "Preview · 9:16 story by moafunk_radio",
           "to": null
         },
         {
           "k": "notice",
-          "text": "After it is posted, the caption cannot be changed. Until then you can edit or cancel it here."
+          "text": "After it is posted, the story cannot be changed. Until then you can edit or cancel it here."
         },
         {
           "k": "text",
@@ -2004,7 +1961,7 @@
         },
         {
           "k": "button",
-          "text": "Schedule post",
+          "text": "Schedule story",
           "to": "episode",
           "primary": true
         },
@@ -2023,7 +1980,7 @@
       "lane": "promo",
       "path": "admin.live.moafunk.de/#/shows/42",
       "hash": "c3bb4065",
-      "notesHash": "a54ef4c4",
+      "notesHash": "1ef57eab",
       "elements": [
         {
           "k": "back",
