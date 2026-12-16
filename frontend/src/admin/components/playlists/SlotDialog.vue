@@ -47,6 +47,14 @@ const clash = computed(() => {
   return `${taken.when} is taken by ${name}. Only one playlist can play at a time.`;
 });
 const ready = computed(() => complete.value && !clash.value && !props.busy);
+/** Add was clicked without a day. */
+const marked = ref(false);
+const noDay = computed(() => marked.value && !form.days.length);
+
+function save() {
+  if (ready.value) emit('save', slot.value);
+  else marked.value = true;
+}
 
 function toggle(day: number) {
   form.days = form.days.includes(day) ? form.days.filter((d) => d !== day) : [...form.days, day];
@@ -55,7 +63,7 @@ function toggle(day: number) {
 
 <template>
   <PlaylistDialog :title="draft.id ? 'Edit time' : 'Add to the week'" @close="emit('close')">
-    <form @submit.prevent="ready && emit('save', slot)">
+    <form @submit.prevent="save">
       <label class="pl-field"
         ><span class="label">Playlist</span
         ><select v-model="form.playlist_id" data-focus>
@@ -64,7 +72,7 @@ function toggle(day: number) {
       >
       <fieldset>
         <legend class="pl-label">Days</legend>
-        <div class="days">
+        <div :class="['days', { 'has-error': noDay }]">
           <button
             v-for="(name, i) in DAYS"
             :key="name"
@@ -76,6 +84,7 @@ function toggle(day: number) {
             {{ name }}
           </button>
         </div>
+        <p v-if="noDay" class="field-error" role="alert">Pick a day</p>
       </fieldset>
       <div class="pair">
         <label class="pl-field"
@@ -106,7 +115,9 @@ function toggle(day: number) {
       </fieldset>
       <div class="pl-actions">
         <BaseButton variant="secondary" @click="emit('close')">Cancel</BaseButton>
-        <BaseButton type="submit" :disabled="!ready">{{ draft.id ? 'Save' : 'Add' }}</BaseButton>
+        <BaseButton type="submit" :disabled="busy || !!clash" :aria-disabled="!ready">{{
+          draft.id ? 'Save' : 'Add'
+        }}</BaseButton>
       </div>
     </form>
   </PlaylistDialog>
@@ -140,6 +151,10 @@ legend {
   color: #c8c8d4;
   font: 700 14px var(--font-ui);
   cursor: pointer;
+}
+
+.has-error .day {
+  border-color: var(--color-error);
 }
 
 .day.on {

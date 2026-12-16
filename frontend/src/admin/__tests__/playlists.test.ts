@@ -482,6 +482,18 @@ describe('week plan', () => {
     expect(dialog()).toBeNull();
   });
 
+  it('marks the days when Add is clicked without one', async () => {
+    await open('/playlists/week');
+    await click('Standard: House, Mi 22:00–00:00');
+    await click('Plan this time');
+    await click('Mi');
+    await click('Add');
+    expect(text(dialog()!.querySelector('.field-error'))).toBe('Pick a day');
+    expect(calls).toEqual([]);
+    await click('Fr');
+    expect(dialog()!.querySelector('.field-error')).toBeNull();
+  });
+
   it('changes and removes a time', async () => {
     await open('/playlists/week');
     await click('Edit');
