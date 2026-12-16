@@ -26,7 +26,6 @@ vi.mock('@admin/api', () => ({
   showsApi: { saveStudioLog: vi.fn(() => Promise.resolve()) },
   streamApi: {
     stop: mocks.streamStop,
-    metrics: vi.fn(() => Promise.resolve({ online: true, total_listeners: 3, mounts: [] })),
     status: vi.fn(() => Promise.resolve({ active: true, user: null, recording: false })),
   },
   recordingApi: {

@@ -103,8 +103,6 @@ let root: HTMLDivElement;
 let streamActive: boolean;
 /** Who sends the stream; unset: the server does not say. */
 let streamUser: string | undefined;
-/** What /api/stream/metrics answers: listeners now, or null when Icecast is offline. */
-let listening: number | null;
 let upcoming: UpcomingEpisode[];
 let past: PastEpisode[];
 /** What /api/series-overview answers. */
@@ -117,7 +115,6 @@ let failing: string[];
 beforeEach(() => {
   streamActive = false;
   streamUser = undefined;
-  listening = 37;
   upcoming = [...UPCOMING];
   past = [...PAST];
   shows = [...SHOWS];
@@ -136,12 +133,6 @@ beforeEach(() => {
           return Response.json(people);
         case '/api/stream/status':
           return Response.json({ active: streamActive, user: streamUser, recording: false });
-        case '/api/stream/metrics':
-          return Response.json({
-            online: listening !== null,
-            total_listeners: listening ?? 0,
-            mounts: [],
-          });
         case '/api/upcoming-episodes':
           return Response.json({ episodes: upcoming });
         case '/api/past-episodes':
@@ -449,7 +440,7 @@ describe('Dashboard on air', () => {
   const dimTiles = () => [...air().querySelectorAll('.air-tile.dim')].map(text);
   const tags = () => [...air().querySelectorAll('.air-tag')].map(text);
 
-  it('shows the show on air with its clock, listeners, progress and Listen live', async () => {
+  it('shows the show on air with its clock, progress and Listen live', async () => {
     streamActive = true;
     upcoming = [DUB_ON_AIR, ...UPCOMING];
     await mount();
@@ -461,7 +452,7 @@ describe('Dashboard on air', () => {
     expect(text(air().querySelector('.air-name'))).toBe('Dub Kitchen · Pre-recorded');
     expect(air().querySelector('.air-name svg')).not.toBeNull();
     expect(text(air().querySelector('.air-hosts'))).toBe('mira');
-    await vi.waitFor(() => expect(tiles()).toEqual(['00Hours', '42Min', '10Sec', '37Listening']));
+    await vi.waitFor(() => expect(tiles()).toEqual(['00Hours', '42Min', '10Sec']));
     expect([...air().querySelectorAll('.air-progress-row > span')].map(text)).toEqual([
       '18:00',
       '20:00',
@@ -474,25 +465,12 @@ describe('Dashboard on air', () => {
     expect(air().textContent).not.toContain('Back to On Air');
   });
 
-  it('leaves the listener tile out while Icecast cannot be read', async () => {
+  it('neither reads nor shows a listener count while on air', async () => {
     streamActive = true;
-    listening = null;
     upcoming = [DUB_ON_AIR, ...UPCOMING];
     await mount();
-    await vi.waitFor(() => expect(air().textContent).toContain('Dub Kitchen'));
-    await vi.waitFor(() =>
-      expect(vi.mocked(fetch).mock.calls.some(([url]) => url === '/api/stream/metrics')).toBe(true)
-    );
-    expect(tiles()).toEqual(['00Hours', '42Min', '10Sec']);
+    await vi.waitFor(() => expect(tiles()).toEqual(['00Hours', '42Min', '10Sec']));
     expect(air().textContent).not.toContain('Listening');
-  });
-
-  it('does not read the listener count while nothing is on air', async () => {
-    await mount();
-    await vi.waitFor(() =>
-      expect(text(air().querySelector('.air-state'))).toBe('Nothing live right now')
-    );
-    expect(air().classList.contains('live')).toBe(false);
     expect(vi.mocked(fetch).mock.calls.some(([url]) => url === '/api/stream/metrics')).toBe(false);
   });
 
@@ -607,7 +585,7 @@ describe('Dashboard on air', () => {
     expect(text(air().querySelector('.air-state'))).toBe('Live now');
     expect(tags()).toEqual(['On air now']);
     expect(text(air().querySelector('.air-hosts'))).toBe('Not in the schedule');
-    await vi.waitFor(() => expect(tiles()).toEqual(['37Listening']));
+    expect(air().querySelector('.air-tiles')).toBeNull();
     expect(text(air().querySelector('a'))).toBe('Listen live');
   });
 });

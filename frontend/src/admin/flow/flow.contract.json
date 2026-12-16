@@ -2,7 +2,7 @@
   "format": "flow-contract",
   "version": 1,
   "flow": "moafunk",
-  "rev": 110,
+  "rev": 111,
   "screens": [
     {
       "id": "dashboard",
@@ -10,8 +10,8 @@
       "who": "host",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/dashboard",
-      "hash": "f1f5f1b2",
-      "notesHash": "00f62234",
+      "hash": "8736a4fe",
+      "notesHash": "d8693744",
       "elements": [
         {
           "k": "h1",
@@ -42,7 +42,7 @@
         },
         {
           "k": "text",
-          "text": "00 Hours · 42 Min · 10 Sec · 37 Listening"
+          "text": "00 Hours · 42 Min · 10 Sec"
         },
         {
           "k": "h2",
@@ -1310,7 +1310,7 @@
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/shows/42",
       "hash": "22cbd998",
-      "notesHash": "351ad8b7",
+      "notesHash": "d6d3615b",
       "elements": [
         {
           "k": "back",
@@ -1517,7 +1517,7 @@
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/shows/42",
       "hash": "c321538f",
-      "notesHash": "3e4335f8",
+      "notesHash": "bea82e7d",
       "elements": [
         {
           "k": "h2",
@@ -2560,7 +2560,7 @@
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/stream/live",
       "hash": "20d59d68",
-      "notesHash": "621689ac",
+      "notesHash": "5c45ba23",
       "elements": [
         {
           "k": "back",
@@ -3011,7 +3011,7 @@
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/stream/on-air",
       "hash": "39b4687d",
-      "notesHash": "f5efbf63",
+      "notesHash": "843a0416",
       "elements": [
         {
           "k": "h1",
