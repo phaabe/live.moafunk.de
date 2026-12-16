@@ -45,6 +45,8 @@ pub struct UserResponse {
     artist_name: Option<String>,
     has_show: bool,
     must_change_password: bool,
+    /// Show the one-time welcome form after the first password.
+    welcome_pending: bool,
     /// The profile photo for the nav bar (#1117), see `thumbs::srcset`.
     photo_srcset: Option<String>,
 }
@@ -139,6 +141,7 @@ pub async fn api_login(
     let response = LoginResponse {
         user: UserResponse {
             photo_srcset,
+            welcome_pending: user.welcome_open(),
             id: user.id,
             username: user.username,
             role: user.role,
@@ -204,6 +207,7 @@ pub async fn api_me(
 
             Ok(Json(UserResponse {
                 photo_srcset: super::profile::photo_srcset(&state, u.id).await?,
+                welcome_pending: u.welcome_open(),
                 id: u.id,
                 username: u.username,
                 role: u.role,
@@ -4241,13 +4245,14 @@ pub async fn api_create_user(
     let password_hash = auth::hash_password(&password)?;
 
     let result = sqlx::query(
-        "INSERT INTO users (username, password_hash, role, expires_at, must_change_password) \
-         VALUES (?, ?, ?, ?, 1)",
+        "INSERT INTO users (username, password_hash, role, expires_at, must_change_password, welcome_pending) \
+         VALUES (?, ?, ?, ?, 1, ?)",
     )
     .bind(&req.username)
     .bind(&password_hash)
     .bind(&req.role)
     .bind(&req.expires_at)
+    .bind(matches!(req.role.as_str(), "host" | "admin"))
     .execute(&state.db)
     .await?;
 
