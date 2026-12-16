@@ -1,6 +1,6 @@
 //! Recovery behavior through the HTTP handlers and real SQLite.
 use super::*;
-use axum::{extract::Path, http::StatusCode, routing::post, Json};
+use axum::{extract::Path, http::StatusCode, response::IntoResponse, routing::post, Json};
 use serde_json::{json, Value};
 use tokio::sync::mpsc;
 
@@ -287,6 +287,59 @@ async fn all_existing_password_handlers_invalidate_reset_links() {
         .unwrap();
     assert!(
         recovery::complete_reset(&state.db, &token, "attacker-password")
+            .await
+            .is_err()
+    );
+    server.abort();
+}
+
+#[tokio::test]
+async fn welcome_form_sends_a_confirm_link_and_closes_for_good() {
+    let (state, _temp, mut mail, server) = state().await;
+    let id = add_user(&state, "new-host", "host").await;
+    sqlx::query("UPDATE users SET welcome_pending = 1 WHERE id = ?")
+        .bind(id)
+        .execute(&state.db)
+        .await
+        .unwrap();
+    let user_headers = headers(&state, id).await;
+    let email = || Json(request(json!({"email":"new@example.org"})));
+    let _ = handlers::recovery::welcome_email(State(state.clone()), user_headers.clone(), email())
+        .await
+        .unwrap();
+    let sent = tokio::time::timeout(std::time::Duration::from_secs(5), mail.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    recovery::verify(&state.db, mail_token(&sent))
+        .await
+        .unwrap();
+    assert_eq!(
+        recovery::settings(&state.db, id)
+            .await
+            .unwrap()
+            .email
+            .as_deref(),
+        Some("new@example.org")
+    );
+    assert!(
+        handlers::recovery::welcome_done(State(state.clone()), user_headers.clone())
+            .await
+            .unwrap()
+            .0["success"]
+            .as_bool()
+            .unwrap()
+    );
+    let me = handlers::api::api_me(State(state.clone()), user_headers.clone())
+        .await
+        .unwrap()
+        .into_response();
+    let body: Value =
+        serde_json::from_slice(&axum::body::to_bytes(me.into_body(), 1 << 20).await.unwrap())
+            .unwrap();
+    assert_eq!(body["welcome_pending"], false);
+    assert!(
+        handlers::recovery::welcome_email(State(state.clone()), user_headers, email())
             .await
             .is_err()
     );

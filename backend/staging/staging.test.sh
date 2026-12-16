@@ -397,9 +397,36 @@ set_key "$BOX/.env" STAGING_E2E_HOST_PASSWORD_HASH -
 expect_refused "users refuses .env without the e2e host hash" "a host login needs a username and an argon2 hash" staging users
 write_good
 
+# An old staging recording: the copy reuses show ids, so the API would attach it to a new show.
+leftover="$BOX/data/recordings-temp/recording_84_2026-12-01T20-13-01"
+mkdir -p "$leftover.segs"
+touch "$leftover.webm" "$leftover.segs/seg_000.ts"
+
 printf 'not a database' >"$TMP/broken.db"
 expect_refused "seed-db refuses a damaged copy" "staging DB not changed" seed_from_stdin "$TMP/broken.db"
 expect_fact "a refused seed leaves the staging DB alone" "$BOX/data/unheard.db" "artists 1"
+if [[ -f "$leftover.webm" ]]; then
+  pass "a refused seed leaves old recordings in recordings-temp"
+else
+  fail "a refused seed leaves old recordings in recordings-temp"
+fi
+
+expect_ok "seed-db installs a copy over old recordings" seed_from_stdin "$TMP/raw.db"
+stale=("$BOX"/data/recordings-temp-stale-*)
+name="$(basename "$leftover")"
+if [[ ${#stale[@]} -eq 1 && -f "${stale[0]}/$name.webm" && -f "${stale[0]}/$name.segs/seg_000.ts" ]] \
+  && [[ -d "$BOX/data/recordings-temp" && -z "$(ls -A "$BOX/data/recordings-temp")" ]]; then
+  pass "seed-db moves old recordings out of recordings-temp into one dated folder"
+else
+  fail "seed-db moves old recordings out of recordings-temp into one dated folder: $(cd "$BOX/data" && find recordings-temp* | sort | tr '\n' ' ')"
+fi
+expect_ok "seed-db installs a copy over an empty recordings-temp" seed_from_stdin "$TMP/raw.db"
+stale=("$BOX"/data/recordings-temp-stale-*)
+if [[ ${#stale[@]} -eq 1 ]]; then
+  pass "seed-db with no old recordings adds no folder"
+else
+  fail "seed-db with no old recordings adds no folder: ${stale[*]}"
+fi
 
 echo "--- hold and the CI key"
 DIGEST="sha256:$(printf '%064d' 7)"
@@ -591,6 +618,45 @@ far="$(python3 -c "import datetime; print(datetime.datetime.now(datetime.timezon
 expect_refused "e2e-free-slot refuses three days ahead" "is not between yesterday and two days ahead" ci "e2e-free-slot $far 00:03 01:03"
 expect_refused "e2e-free-slot needs a date and two times" "the CI key may only run" ci "e2e-free-slot $today 25:00 26:00"
 expect_refused "e2e-free-slot cannot add commands" "the CI key may only run" ci "e2e-free-slot $today 19:30 21:59; reboot"
+
+# Past midnight: an end at or before the start is on the next day, as the API reads it.
+python3 - "$BOX/data/unheard.db" "$today" <<'PY'
+import datetime, sqlite3, sys
+con = sqlite3.connect(sys.argv[1])
+day = datetime.date.fromisoformat(sys.argv[2])
+before, after = str(day - datetime.timedelta(days=1)), str(day + datetime.timedelta(days=1))
+con.executemany(
+    "INSERT INTO shows (id, title, date, start_time, end_time) VALUES (?, ?, ?, ?, ?)",
+    [
+        (920, "Overnight before", before, "23:30", "00:30"),  # reaches into the slot after midnight
+        (921, "Late show", str(day), "23:00", "23:45"),
+        (922, "After midnight", after, "00:10", "01:00"),  # the slot's next day
+        (923, "At the slot end", after, "00:30", "01:00"),
+        (924, "Before the slot", str(day), "22:00", "23:30"),
+    ],
+)
+con.commit()
+PY
+night_days() { # the shows 920-924 as id:days from today
+  python3 -c "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); print(' '.join(f'{i}:{d}' for i, d in c.execute(\"SELECT id, CAST(julianday(date) - julianday(?) AS INTEGER) FROM shows WHERE id BETWEEN 920 AND 924 ORDER BY id\", (sys.argv[2],))))" "$BOX/data/unheard.db" "$today"
+}
+out="$(ci "e2e-free-slot $today 00:00 00:45" 2>&1)"
+if [[ "$out" == "slot $today 00:00-00:45: moved 1 show(s) to the day before: 920 Overnight before" ]]; then
+  pass "e2e-free-slot moves a show of the day before that passes midnight into the slot"
+else
+  fail "e2e-free-slot moves a show of the day before that passes midnight into the slot: $out"
+fi
+out="$(ci "e2e-free-slot $today 23:30 00:30" 2>&1)"
+if [[ "$out" == "slot $today 23:30-00:30: moved 2 show(s) to the day before: 921 Late show, 922 After midnight" ]]; then
+  pass "e2e-free-slot clears a slot that passes midnight on both days"
+else
+  fail "e2e-free-slot clears a slot that passes midnight on both days: $out"
+fi
+if [[ "$(night_days)" == "920:-2 921:-1 922:0 923:1 924:0" ]]; then
+  pass "e2e-free-slot leaves shows next to a slot that passes midnight alone"
+else
+  fail "e2e-free-slot leaves shows next to a slot that passes midnight alone: $(night_days)"
+fi
 
 announce() { # the announce_* settings, sorted
   python3 -c "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); print(' '.join(f'{k}={v}' for k, v in c.execute(\"SELECT key, value FROM app_settings WHERE key GLOB 'announce_*' ORDER BY key\")))" "$BOX/data/unheard.db"

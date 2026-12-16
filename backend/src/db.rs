@@ -378,6 +378,16 @@ pub async fn run_migrations(pool: &SqlitePool) -> Result<(), sqlx::Error> {
     )
     .await?;
 
+    // Migration: one-time welcome form after the first password (hosts and
+    // admins created from now on). Existing users keep 0 and never see it.
+    add_column_if_missing(
+        pool,
+        "users",
+        "welcome_pending",
+        "INTEGER NOT NULL DEFAULT 0",
+    )
+    .await?;
+
     // Migration: guest accounts may only log in on a single date (the show's
     // date, YYYY-MM-DD). NULL for non-guest accounts.
     add_column_if_missing(pool, "users", "login_date", "TEXT").await?;
@@ -886,6 +896,10 @@ pub async fn run_migrations(pool: &SqlitePool) -> Result<(), sqlx::Error> {
     )
     .execute(pool)
     .await?;
+    // Profile fields of the side-column layout; `tags` is a JSON list.
+    for column in ["aka", "tagline", "tags", "crew", "city"] {
+        add_column_if_missing(pool, "user_profiles", column, "TEXT").await?;
+    }
 
     // Recording editor: one edit per show and file (`source`: 'show' or 'own').
     // `edited_key` is the last good render (default bucket); it stays while a

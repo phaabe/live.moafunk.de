@@ -28,3 +28,6 @@ export function setLength(seconds: number): string {
   const pad = (n: number) => String(n).padStart(2, '0');
   return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`;
 }
+
+/** An episode row's SoundCloud state; "upcoming" before the broadcast. */
+export type SoundcloudState = 'none' | 'private' | 'public' | 'upcoming';

@@ -64,6 +64,11 @@ export const useAuthStore = defineStore('auth', () => {
     if (user.value) user.value.must_change_password = false;
   }
 
+  // The welcome form ended (finished or skipped): the guard lets the user go.
+  function markWelcomeDone(): void {
+    if (user.value) user.value.welcome_pending = false;
+  }
+
   return {
     user,
     initialized,
@@ -76,5 +81,6 @@ export const useAuthStore = defineStore('auth', () => {
     checkAuth,
     clearError,
     markPasswordChanged,
+    markWelcomeDone,
   };
 });

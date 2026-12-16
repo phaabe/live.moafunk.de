@@ -121,6 +121,8 @@ let overview: ShowOverviewItem[];
 /** POST /api/series/brunchtime/hosts bodies; the request fails while hostAddFails. */
 let hostPosts: unknown[];
 let hostAddFails: boolean;
+/** GET /api/hosts?admins=true: every host and admin account. */
+let accounts: typeof ACCOUNTS;
 
 const JONAS_PHOTO = '/api/img?k=users%2F7%2Fphoto&w=160 160w';
 /** Every host account: whom Add host offers. jonas has a photo, mira none. */
@@ -156,6 +158,7 @@ beforeEach(() => {
   overview = [airing(42, 'Brunchtime #42', 'lena')];
   hostPosts = [];
   hostAddFails = false;
+  accounts = [...ACCOUNTS];
   root = document.createElement('div');
   document.body.appendChild(root);
   vi.useFakeTimers({ toFake: ['Date'] });
@@ -180,7 +183,7 @@ beforeEach(() => {
       if (url === '/api/series/brunchtime' && options?.method === 'DELETE') {
         return new Response(null, { status: 204 });
       }
-      if (url === '/api/hosts?admins=true') return Response.json(ACCOUNTS);
+      if (url === '/api/hosts?admins=true') return Response.json(accounts);
       if (url === '/api/series/brunchtime/hosts' && options?.method === 'POST') {
         hostPosts.push(JSON.parse(String(options.body)));
         return hostAddFails
@@ -355,9 +358,10 @@ const rows = (kind: 'upcoming' | 'past') =>
     href: li.querySelector('a')?.getAttribute('href') ?? null,
   }));
 
-const chips = (kind: 'upcoming' | 'past') =>
-  [...root.querySelectorAll(`.${kind}-episodes .date-chip`)].map((c) =>
-    c.classList.contains('mine') ? 'mine' : ''
+/** Each row's cover image, or null for the placeholder. */
+const covers = (kind: 'upcoming' | 'past') =>
+  [...root.querySelectorAll(`.${kind}-episodes > li`)].map(
+    (li) => li.querySelector('.row-cover img')?.getAttribute('src') ?? null
   );
 
 describe('show routes', () => {
@@ -973,19 +977,25 @@ describe('Show page (owner)', () => {
       { slot: 'pre', state: 'sent', scheduled_at: null, sent_at: '2026-10-09T16:00:00Z' },
       { slot: 'onair', state: 'failed', scheduled_at: null, sent_at: null },
     ];
+    brunchtime.cover_url = '/covers/brunchtime.jpg';
     await mount('host', '/shows/brunchtime');
     await showList('Past');
     expect(rows('past')).toEqual([
       {
-        text: 'So 18.10. · 12:00–14:00 · Live · Brunchtime #41 | Finished',
+        text: '18.10. · 12:00–14:00 · Live · Brunchtime #41 | Not uploaded to SoundCloud',
         href: '/shows/41',
       },
       {
-        text: 'So 11.10. · 12:00–14:00 · Pre-recorded · Brunchtime #40 | Finished · Public on SoundCloud',
+        text: '11.10. · 12:00–14:00 · Pre-recorded · Brunchtime #40 | Public on SoundCloud',
         href: '/shows/40',
       },
     ]);
-    expect(chips('past')).toEqual(['', '']);
+    // As on the Dashboard: the Show cover, the SoundCloud state, the chevron of a manager.
+    expect(covers('past')).toEqual(['/covers/brunchtime.jpg', '/covers/brunchtime.jpg']);
+    expect(
+      [...root.querySelectorAll('.past-episodes .sc-state')].map((el) => el.className)
+    ).toEqual(['sc-state sc-none', 'sc-state sc-public']);
+    expect(root.querySelectorAll('.past-episodes .row-icon.read-only')).toHaveLength(0);
     const rowsEl = root.querySelectorAll('.past-episodes > li');
     expect(posts(rowsEl[1])).toEqual([
       'Pre-announcement: Sent · Fr 09.10. · 18:00 [ok]',
@@ -1120,7 +1130,7 @@ describe('Show page (another host)', () => {
     await showList('Past');
     expect(rows('past')).toEqual([
       {
-        text: 'Di 13.10. · 20:00–22:00 · Live · Night Shift | Finished · Private on SoundCloud',
+        text: '13.10. · 20:00–22:00 · Live · Night Shift | Private on SoundCloud',
         href: '/shows/39',
       },
     ]);
@@ -1153,17 +1163,33 @@ describe('Show page (another host)', () => {
     await remount('host', '/shows/night-shift', 'jonas', 7);
     expect(pressed()).toEqual(['Upcoming']);
 
-    // An admin who is no host may book.
+    // An admin who is no host may not book, but may edit: Upcoming too.
+    brunchtime.can_edit = false;
     await remount('admin', '/shows/brunchtime', 'operator', 2);
     expect(pressed()).toEqual(['Upcoming']);
   });
 
-  it('lets an admin who is no host book and edit the Show', async () => {
+  it('lets an admin who is no host edit the Show, and book once they add themselves', async () => {
+    brunchtime.can_edit = false;
+    accounts.push({ id: 2, username: 'operator' });
     await mount('admin', '/shows/brunchtime', 'operator', 2);
-    const offered = buttons();
-    expect(offered).toContain('Book another date');
-    expect(offered).toContain('Edit');
+    expect(buttons()).not.toContain('Book another date');
+    expect(buttons()).toContain('Edit');
+    expect(requests).not.toContain('/api/series/brunchtime/slots');
     expect(root.querySelector('.back-link')?.textContent).toBe('< Dashboard');
+
+    button('Edit').click();
+    await settle();
+    brunchtime.hosts = [
+      ...(brunchtime.hosts ?? []),
+      { user_id: 2, username: 'operator', role: 'cohost' },
+    ];
+    await openHosts();
+    option('operator').click();
+    await settle();
+    expect(hostPosts).toEqual([{ user_id: 2 }]);
+    expect(requests).toContain('/api/series/brunchtime/slots');
+    expect(buttons()).toContain('Book another date');
   });
 
   it('lets an admin who hosts the Show edit it, as a host does', async () => {

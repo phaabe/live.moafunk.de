@@ -235,6 +235,49 @@ pub async fn enroll(
     Ok(user.mail(address, Some(token)))
 }
 
+/// Email from the one-time welcome form: like `enroll`, but without the current
+/// password, because the user set it just before. Only while the form is open,
+/// and it never replaces a confirmed email (that needs the Profile page).
+/// Returns `None` when the address is already the confirmed one.
+pub async fn enroll_welcome(
+    pool: &SqlitePool,
+    user_id: i64,
+    address: &str,
+) -> Result<Option<MailData>> {
+    let address = normalize_email(address)?;
+    let mut tx = begin(pool).await?;
+    let user = account(&mut tx, user_id).await?;
+    require_eligible(&user)?;
+    let open: bool = sqlx::query_scalar("SELECT welcome_pending FROM users WHERE id = ?")
+        .bind(user_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(database_error)?;
+    let closed = || AppError::Forbidden("Change your email on your Profile page.".into());
+    if !open {
+        return Err(closed());
+    }
+    match email(&mut tx, user_id).await? {
+        Some(current) if current == address => return Ok(None),
+        Some(_) => return Err(closed()),
+        None => {}
+    }
+    ensure_available(&mut tx, user_id, &address).await?;
+    let token = issue_token(&mut tx, user_id, "verify", Some(&address)).await?;
+    tx.commit().await.map_err(database_error)?;
+    Ok(Some(user.mail(address, Some(token))))
+}
+
+/// Close the welcome form for good (finished or skipped).
+pub async fn finish_welcome(pool: &SqlitePool, user_id: i64) -> Result<()> {
+    sqlx::query("UPDATE users SET welcome_pending = 0 WHERE id = ?")
+        .bind(user_id)
+        .execute(pool)
+        .await
+        .map_err(database_error)?;
+    Ok(())
+}
+
 pub async fn verify(pool: &SqlitePool, value: &str) -> Result<Option<MailData>> {
     let mut tx = begin(pool).await?;
     let token = find_token(&mut tx, value, "verify").await?;
@@ -735,6 +778,56 @@ mod tests {
                     .unwrap();
             assert_eq!(stored, forced);
         }
+    }
+
+    #[tokio::test]
+    async fn welcome_email_needs_no_password_only_while_the_form_is_open() {
+        let (_dir, pool) = database().await;
+        let id = user(&pool, "new-host", "host").await;
+        assert!(matches!(
+            enroll_welcome(&pool, id, "new@example.org").await,
+            Err(AppError::Forbidden(_))
+        ));
+        sqlx::query("UPDATE users SET welcome_pending = 1")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let mail = enroll_welcome(&pool, id, " NEW@example.org ")
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(mail.email, "new@example.org");
+        verify(&pool, mail.token.as_deref().unwrap()).await.unwrap();
+        // The confirmed address again: nothing to send.
+        assert!(enroll_welcome(&pool, id, "new@example.org")
+            .await
+            .unwrap()
+            .is_none());
+        // A confirmed email is only changed with the password (Profile page).
+        assert!(matches!(
+            enroll_welcome(&pool, id, "other@example.org").await,
+            Err(AppError::Forbidden(_))
+        ));
+        let guest = user(&pool, "guest", "guest").await;
+        assert!(matches!(
+            enroll_welcome(&pool, guest, "guest@example.org").await,
+            Err(AppError::Forbidden(_))
+        ));
+        let second = user(&pool, "second-host", "host").await;
+        sqlx::query("UPDATE users SET welcome_pending = 1 WHERE id = ?")
+            .bind(second)
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert!(matches!(
+            enroll_welcome(&pool, second, "new@example.org").await,
+            Err(AppError::Conflict(_))
+        ));
+        finish_welcome(&pool, second).await.unwrap();
+        assert!(matches!(
+            enroll_welcome(&pool, second, "second@example.org").await,
+            Err(AppError::Forbidden(_))
+        ));
     }
 
     #[tokio::test]

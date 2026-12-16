@@ -1,4 +1,5 @@
-//! Profiles (#1117): photo, display name, About me and social links.
+//! Profiles (#1117): photo, display name, About me, social links, and the
+//! short facts of the side-column page (aka, tagline, tags, crew, city).
 //! Hosts and admins edit their own on /profile; every host and admin can
 //! read every profile. The server builds every link, so the page needs no
 //! URL rules of its own: it gets them from [`PLATFORMS`].
@@ -21,6 +22,11 @@ use crate::{models, storage, thumbs, AppError, AppState, Result};
 
 const MAX_NAME: usize = 60;
 const MAX_ABOUT: usize = 500;
+/// Also known as, Tagline and Crew.
+const MAX_SHORT: usize = 80;
+const MAX_CITY: usize = 60;
+const MAX_TAGS: usize = 8;
+const MAX_TAG: usize = 24;
 const MAX_LABEL: usize = 40;
 const MAX_VALUE: usize = 300;
 const MAX_LINKS: usize = 30;
@@ -304,6 +310,17 @@ pub struct Profile {
     name: String,
     role: String,
     about: Option<String>,
+    /// "Also known as": other names, as typed.
+    aka: Option<String>,
+    tagline: Option<String>,
+    /// "Sounds like": at most `MAX_TAGS` short tags.
+    tags: Vec<String>,
+    crew: Option<String>,
+    city: Option<String>,
+    /// When the account was made, "YYYY-MM-DD HH:MM:SS" (UTC): "Host since".
+    since: String,
+    /// Their app checked in within the last few minutes.
+    online: bool,
     photo_url: Option<String>,
     /// Small copies of the photo, see `thumbs::srcset`.
     photo_srcset: Option<String>,
@@ -341,14 +358,39 @@ pub async fn display_name(state: &AppState, user_id: i64, username: &str) -> Res
     Ok(name.unwrap_or_else(|| username.to_string()))
 }
 
+#[derive(Default, sqlx::FromRow)]
+struct StoredProfile {
+    display_name: Option<String>,
+    about: Option<String>,
+    photo_key: Option<String>,
+    aka: Option<String>,
+    tagline: Option<String>,
+    tags: Option<String>,
+    crew: Option<String>,
+    city: Option<String>,
+}
+
 async fn load(state: &Arc<AppState>, user: &models::User) -> Result<Profile> {
-    let row: Option<(Option<String>, Option<String>, Option<String>)> = sqlx::query_as(
-        "SELECT display_name, about, photo_key FROM user_profiles WHERE user_id = ?",
+    let row: Option<StoredProfile> = sqlx::query_as(
+        "SELECT display_name, about, photo_key, aka, tagline, tags, crew, city \
+         FROM user_profiles WHERE user_id = ?",
     )
     .bind(user.id)
     .fetch_optional(&state.db)
     .await?;
-    let (display_name, about, photo_key) = row.unwrap_or_default();
+    let StoredProfile {
+        display_name,
+        about,
+        photo_key,
+        aka,
+        tagline,
+        tags,
+        crew,
+        city,
+    } = row.unwrap_or_default();
+    let tags: Vec<String> = tags
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_default();
     let stored: Vec<(String, String, Option<String>)> = sqlx::query_as(
         "SELECT platform, value, label FROM user_links WHERE user_id = ? ORDER BY position",
     )
@@ -395,6 +437,13 @@ async fn load(state: &Arc<AppState>, user: &models::User) -> Result<Profile> {
         display_name,
         role: user.role.clone(),
         about,
+        aka,
+        tagline,
+        tags,
+        crew,
+        city,
+        since: user.created_at.clone(),
+        online: super::hosts::is_online(state, user.id),
         photo_srcset: photo_key.as_deref().map(|key| thumbs::srcset(state, key)),
         photo_url,
         shows,
@@ -448,7 +497,44 @@ pub struct ProfileIn {
     #[serde(default)]
     about: Option<String>,
     #[serde(default)]
+    aka: Option<String>,
+    #[serde(default)]
+    tagline: Option<String>,
+    /// Each entry may hold several tags split by commas.
+    #[serde(default)]
+    tags: Vec<String>,
+    #[serde(default)]
+    crew: Option<String>,
+    #[serde(default)]
+    city: Option<String>,
+    #[serde(default)]
     links: Vec<LinkIn>,
+}
+
+/// Trimmed tags split at commas, without empty ones and case-blind repeats.
+fn tags_field(tags: Vec<String>) -> Result<Vec<String>> {
+    let mut out: Vec<String> = Vec::new();
+    for tag in tags
+        .iter()
+        .flat_map(|t| t.split(','))
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+    {
+        if tag.chars().count() > MAX_TAG {
+            return Err(AppError::Validation(format!(
+                "A tag has at most {MAX_TAG} characters."
+            )));
+        }
+        if !out.iter().any(|t| t.to_lowercase() == tag.to_lowercase()) {
+            out.push(tag.to_string());
+        }
+    }
+    if out.len() > MAX_TAGS {
+        return Err(AppError::Validation(format!(
+            "Sounds like has at most {MAX_TAGS} tags."
+        )));
+    }
+    Ok(out)
 }
 
 /// Trimmed text, `None` when empty, or an error past `max` characters.
@@ -474,6 +560,12 @@ pub async fn api_save_profile(
     let user = require_show_creator(&state, &headers).await?;
     let display_name = text_field(body.display_name, "Name", MAX_NAME)?;
     let about = text_field(body.about, "About me", MAX_ABOUT)?;
+    let aka = text_field(body.aka, "Also known as", MAX_SHORT)?;
+    let tagline = text_field(body.tagline, "Tagline", MAX_SHORT)?;
+    let crew = text_field(body.crew, "Crew", MAX_SHORT)?;
+    let city = text_field(body.city, "City", MAX_CITY)?;
+    let tags = tags_field(body.tags)?;
+    let tags = (!tags.is_empty()).then(|| serde_json::json!(tags).to_string());
     let mut links = Vec::new();
     for link in body
         .links
@@ -499,13 +591,21 @@ pub async fn api_save_profile(
     }
     let mut tx = state.db.begin().await?;
     sqlx::query(
-        "INSERT INTO user_profiles (user_id, display_name, about) VALUES (?, ?, ?) \
+        "INSERT INTO user_profiles (user_id, display_name, about, aka, tagline, tags, crew, city) \
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?) \
          ON CONFLICT(user_id) DO UPDATE SET display_name = excluded.display_name, \
-         about = excluded.about, updated_at = datetime('now')",
+         about = excluded.about, aka = excluded.aka, tagline = excluded.tagline, \
+         tags = excluded.tags, crew = excluded.crew, city = excluded.city, \
+         updated_at = datetime('now')",
     )
     .bind(user.id)
     .bind(&display_name)
     .bind(&about)
+    .bind(&aka)
+    .bind(&tagline)
+    .bind(&tags)
+    .bind(&crew)
+    .bind(&city)
     .execute(&mut *tx)
     .await?;
     sqlx::query("DELETE FROM user_links WHERE user_id = ?")
@@ -756,6 +856,47 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn saves_the_short_facts_and_cleans_the_tags() {
+        let (state, _temp) = state().await;
+        let lena = add_user(&state, "lena", "host").await;
+        let profile = save(
+            &state,
+            lena,
+            json!({
+                "aka": " DJ Lena ",
+                "tagline": "Soul, disco and slow house.",
+                "tags": ["Soul, Disco", " disco ", "", "House"],
+                "crew": "Sunday Club",
+                "city": "Berlin",
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(profile["aka"], "DJ Lena");
+        assert_eq!(profile["tagline"], "Soul, disco and slow house.");
+        assert_eq!(profile["tags"], json!(["Soul", "Disco", "House"]));
+        assert_eq!(profile["crew"], "Sunday Club");
+        assert_eq!(profile["city"], "Berlin");
+        assert_eq!(own(&state, lena).await["profile"]["tags"], profile["tags"]);
+
+        let profile = save(&state, lena, json!({})).await.unwrap();
+        assert_eq!(profile["aka"], Value::Null);
+        assert_eq!(profile["tags"], json!([]));
+        assert_eq!(profile["city"], Value::Null);
+
+        let nine: Vec<String> = (1..=9).map(|n| format!("tag{n}")).collect();
+        assert!(
+            validation(save(&state, lena, json!({ "tags": nine })).await).contains("at most 8")
+        );
+        let long_tag = json!({ "tags": ["x".repeat(25)] });
+        assert!(validation(save(&state, lena, long_tag).await).contains("at most 24"));
+        let long_aka = json!({ "aka": "x".repeat(81) });
+        assert!(validation(save(&state, lena, long_aka).await).contains("at most 80"));
+        let long_city = json!({ "city": "x".repeat(61) });
+        assert!(validation(save(&state, lena, long_city).await).contains("at most 60"));
+    }
+
+    #[tokio::test]
     async fn refuses_bad_values() {
         let (state, _temp) = state().await;
         let lena = add_user(&state, "lena", "host").await;
@@ -822,6 +963,10 @@ mod tests {
 
         let profile = of(&state, lena, "jonas").await.unwrap();
         assert_eq!(profile["name"], "jonas");
+        assert_eq!(profile["online"], false);
+        assert!(profile["since"].as_str().unwrap().starts_with("20"));
+        super::super::hosts::mark_seen(&state, jonas);
+        assert_eq!(of(&state, lena, "jonas").await.unwrap()["online"], true);
         assert_eq!(
             profile["links"][0]["url"],
             "https://mixcloud.com/nightshift"

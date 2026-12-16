@@ -3,18 +3,21 @@ import { computed, ref, watch } from 'vue';
 import { recordingEditApi, type RecordingEditState, type ShowDetail } from '../../api';
 import { setLength } from '../../episodeRow';
 import { inSlot, SLOT_NAMES, type SlotReading } from '../../promotion';
+import { LISTEN_URL } from '../dashboard/dashboard';
 import RecordingPlayer from '../recording-editor/RecordingPlayer.vue';
 import EpisodeIcon from './EpisodeIcon.vue';
-import { airedSecs } from './phase';
+import { airedSecs, type EpisodePhase } from './phase';
 import type { RecordingPill } from './useEpisode';
 
-// Another host's finished episode (flow rev 91, design proposal B): a page for
+// Another host's episode (flow rev 91, design proposal B): a page for
 // listening under the heading box. The player plays the recording as it goes
 // to SoundCloud (with the host's edit), then where the episode went. No step
-// bar and no cards.
+// bar and no cards. Before and during the show (flow rev 110) the player's
+// place reads "Not on air yet", or "On air now" with Listen live.
 
 const props = defineProps<{
   show: ShowDetail;
+  phase: EpisodePhase;
   recording: RecordingPill;
   announcements: SlotReading[];
 }>();
@@ -85,7 +88,21 @@ const instagram = computed(
 </script>
 
 <template>
-  <section data-tour="listen-player" class="listen" aria-label="Recording">
+  <section v-if="show.on_air" data-tour="listen-player" class="listen" aria-label="On air">
+    <p class="ep-lead">On air now</p>
+    <a class="sc" :href="LISTEN_URL" target="_blank" rel="noopener"
+      ><span>Listen live</span><EpisodeIcon name="external"
+    /></a>
+  </section>
+  <section
+    v-else-if="phase !== 'post'"
+    data-tour="listen-player"
+    class="listen"
+    aria-label="On air"
+  >
+    <p class="ep-lead">Not on air yet · the recording plays here after the show.</p>
+  </section>
+  <section v-else data-tour="listen-player" class="listen" aria-label="Recording">
     <RecordingPlayer
       v-if="hasFile && fileKey"
       :show-id="show.id"

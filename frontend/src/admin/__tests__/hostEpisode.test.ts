@@ -126,7 +126,13 @@ vi.mock('cropperjs', () => import('./cropFakes'));
 
 import HostEpisodePage from '../pages/HostEpisodePage.vue';
 import HostAnnouncePage from '../pages/HostAnnouncePage.vue';
-import type { Announcement, AnnouncementMeta, AnnouncementSlot, AnnouncementTime } from '../api';
+import type {
+  Announcement,
+  AnnouncementMeta,
+  AnnouncementSlot,
+  AnnouncementTime,
+  TelegramOnAir,
+} from '../api';
 
 const FUTURE = '2099-01-04';
 const PAST = '2020-01-05';
@@ -215,6 +221,24 @@ let uploaded: FormData | undefined;
 let soundcloud: Response;
 let meta: AnnouncementMeta;
 const ON = { soundcloud: true, instagram: true };
+/** GET/PUT/DELETE /api/shows/42/telegram/onair (#1056); null: none yet. */
+let telegramOnAir: TelegramOnAir | null;
+function tgMessage(over: Partial<TelegramOnAir> = {}): TelegramOnAir {
+  return {
+    id: 1,
+    show_id: 42,
+    state: 'scheduled',
+    text: 'We are live!',
+    image_source: 'cover',
+    image_key: null,
+    silent: false,
+    pin: true,
+    sent_at: null,
+    permalink: null,
+    error: null,
+    ...over,
+  };
+}
 let photoUpload: Response | undefined;
 /** Holds GET /api/series/brunchtime until it resolves. */
 let seriesGate: Promise<void> | undefined;
@@ -249,6 +273,7 @@ beforeEach(() => {
   requests = [];
   uploaded = undefined;
   meta = { paused: false, needs_approval: false, services: ON };
+  telegramOnAir = null;
   photoUpload = undefined;
   seriesGate = undefined;
   streamStatus = null;
@@ -334,6 +359,12 @@ beforeEach(() => {
             }))
         );
       if (url === '/api/shows/42/announcements/meta') return Response.json(meta);
+      if (url === '/api/shows/42/telegram/onair') {
+        if (method === 'PUT') telegramOnAir = tgMessage({ text: (body as { text: string }).text });
+        else if (method === 'DELETE' && telegramOnAir)
+          telegramOnAir = { ...telegramOnAir, state: 'cancelled' };
+        return Response.json(telegramOnAir);
+      }
       if (url === '/api/shows/42/announcements/uploads' && method === 'POST') {
         uploaded = options?.body as FormData;
         return photoUpload ?? Response.json({ image_key: 'shows/42/announcements/uploads/a.jpg' });
@@ -558,6 +589,12 @@ const shown = (selector: string) => isShown(root.querySelector(selector));
 const panel = () => root.querySelector('.on-air')?.textContent ?? '';
 /** The read-only Studio card (Soundcheck when the Studio cannot open here). */
 const studioView = () => root.querySelector('[aria-label="Studio, read-only"]');
+/** The rows of another host's episode page: On air, SoundCloud, Instagram. */
+const went = () =>
+  [...root.querySelectorAll('.went > div')].map((d) => [
+    d.querySelector('dt')?.textContent,
+    d.querySelector('dd')?.textContent,
+  ]);
 
 /** Each card's frame (current, done or next) and its step, in page order. */
 const frames = () =>
@@ -689,6 +726,27 @@ describe('Episode', () => {
     await settle();
     expect(tabs()[2].selected).toBe(true);
     expect(root.querySelector('.ep-main')?.getAttribute('role')).toBe('tabpanel');
+  });
+
+  it('has a ? on each step: it opens that step, then starts the step’s own help tour', async () => {
+    // jsdom lays nothing out: a part counts as shown unless v-show hides it.
+    vi.spyOn(Element.prototype, 'getClientRects').mockImplementation(function (this: Element) {
+      return (isShown(this) ? [new DOMRect(0, 0, 10, 10)] : []) as unknown as DOMRectList;
+    });
+    await mount();
+    const help = [...root.querySelectorAll<HTMLButtonElement>('.ep-tabs .step-help')];
+    expect(help.map((b) => b.getAttribute('aria-label'))).toEqual([
+      'Help for Soundcheck',
+      'Help for On air',
+      'Help for Recording',
+    ]);
+    // Recording is not open: its ? opens it first.
+    help[2].click();
+    await settle();
+    expect(tabs().map((t) => t.selected)).toEqual([false, false, true, false]);
+    const tour = useTourStore();
+    await vi.waitFor(() => expect(tour.page).toBe('Recording'));
+    expect(tour.steps.map((s) => s.title).slice(0, 2)).toEqual(['What this step is for', 'File']);
   });
 
   it('opens the Studio in the Soundcheck tab, with this episode selected, from 30 min before the start', async () => {
@@ -1617,10 +1675,10 @@ describe('Episode · Social media card', () => {
     expect(box('On-air story')).toContain('So 25.10. · 12:00 · when you go live');
 
     tileButton('Pre-announcement', 'Edit').click();
-    await vi.waitFor(() => expect(dialog()?.textContent).toContain('Schedule post'));
+    await vi.waitFor(() => expect(dialog()?.textContent).toContain('Schedule story'));
     expect(dialog()?.querySelector('h2')?.textContent).toBe('Pre-announcement');
     expect(router.currentRoute.value.fullPath).toBe('/shows/42');
-    dialogButton('Schedule post').click();
+    dialogButton('Schedule story').click();
     await vi.waitFor(() => expect(dialog()).toBeNull());
     expect(requests.filter((r) => r.method === 'PUT').map((r) => r.url)).toEqual([
       '/api/shows/42/announcements/pre',
@@ -1693,7 +1751,7 @@ describe('Episode · Social media card', () => {
   it('closes the popup on Cancel without saving', async () => {
     await mount();
     tileButton('Pre-announcement', 'Set up').click();
-    await vi.waitFor(() => expect(dialog()?.textContent).toContain('Schedule post'));
+    await vi.waitFor(() => expect(dialog()?.textContent).toContain('Schedule story'));
     dialogButton('Cancel').click();
     await vi.waitFor(() => expect(dialog()).toBeNull());
     expect(requests.some((r) => r.method === 'PUT')).toBe(false);
@@ -1705,7 +1763,7 @@ describe('Episode · Social media card', () => {
     await vi.waitFor(() => expect(dialog()?.textContent).toContain('Schedule story'));
     const popup = dialog()!;
     expect(popup.querySelector('h2')?.textContent).toBe('On-air story');
-    expect(popup.querySelector('textarea')).toBeNull();
+    expect(popup.textContent).not.toContain('Caption');
     expect(popup.textContent).not.toContain('Collaborators');
     expect(popup.textContent).toContain('Goes out when you go live.');
     expect(requests.some((r) => r.url.includes('/slots?'))).toBe(false);
@@ -1727,6 +1785,99 @@ describe('Episode · Social media card', () => {
     expect(actions('On-air story')).toEqual(['Edit']);
   });
 
+  describe('Telegram message (#1056)', () => {
+    const tgStatus = () =>
+      squash(tile('On-air story')?.querySelectorAll('.tile-status')[1]?.textContent);
+    const bubble = () => tile('On-air story')!.querySelector('.bubble')!;
+    const tgField = () => dialog()!.querySelector<HTMLTextAreaElement>('.group.tg textarea')!;
+    async function typeTg(text: string) {
+      tgField().value = text;
+      tgField().dispatchEvent(new Event('input'));
+      await settle();
+    }
+
+    it('sits next to the story as a blue bubble with its own row', async () => {
+      meta = { ...meta, telegram: true };
+      await mount();
+      expect(tile('On-air story')!.querySelectorAll('.tile-lines b')[1]?.textContent).toBe(
+        'Telegram message'
+      );
+      expect(tgStatus()).toBe('Not set up');
+      expect(bubble().classList.contains('todo')).toBe(true);
+      expect(tile('On-air story')!.querySelector('.frame')?.classList.contains('todo')).toBe(true);
+      // Only the on-air tile has a bubble.
+      expect(root.querySelectorAll('.promotion .bubble')).toHaveLength(1);
+    });
+
+    it('is set up with the story and sent as text only', async () => {
+      meta = { ...meta, telegram: true };
+      await mount();
+      tileButton('On-air story', 'Set up').click();
+      await vi.waitFor(() => expect(dialog()?.textContent).toContain('Telegram message'));
+      expect(dialog()!.querySelector('.group.ig h2')?.textContent?.trim()).toBe('Instagram story');
+      await typeTg('  Live now with Juno Park  ');
+      dialogButton('Schedule story').click();
+      await vi.waitFor(() => expect(dialog()).toBeNull());
+      expect(requests.filter((r) => r.method === 'PUT').map((r) => [r.url, r.body])).toEqual([
+        ['/api/shows/42/announcements/onair', expect.objectContaining({ image_source: 'cover' })],
+        ['/api/shows/42/telegram/onair', { text: 'Live now with Juno Park' }],
+      ]);
+      await vi.waitFor(() => expect(tgStatus()).toBe('Scheduled'));
+      expect(bubble().textContent).toBe('Live now with Juno Park');
+      expect(bubble().classList.contains('set')).toBe(true);
+    });
+
+    it('cancels a set-up message when its text is cleared', async () => {
+      meta = { ...meta, telegram: true };
+      telegramOnAir = tgMessage();
+      await mount();
+      // Set up on Telegram only: the tile already reads Edit.
+      expect(actions('On-air story')).toEqual(['Edit']);
+      tileButton('On-air story', 'Edit').click();
+      await vi.waitFor(() => expect(tgField()?.value).toBe('We are live!'));
+      await typeTg('');
+      dialogButton('Schedule story').click();
+      await vi.waitFor(() => expect(dialog()).toBeNull());
+      expect(requests.filter((r) => r.method === 'DELETE').map((r) => r.url)).toEqual([
+        '/api/shows/42/telegram/onair',
+      ]);
+      await vi.waitFor(() => expect(tgStatus()).toBe('Not set up'));
+    });
+
+    it('is off while Telegram is not available: no request, story still saves', async () => {
+      await mount();
+      expect(bubble().classList.contains('todo')).toBe(false);
+      tileButton('On-air story', 'Set up').click();
+      await vi.waitFor(() => expect(dialog()?.textContent).toContain('Telegram message'));
+      expect(tgField().closest('fieldset')?.disabled).toBe(true);
+      expect(dialog()!.textContent).toContain('Telegram is temporarily not available.');
+      dialogButton('Schedule story').click();
+      await vi.waitFor(() => expect(dialog()).toBeNull());
+      expect(requests.some((r) => r.url.includes('/telegram/') && r.method !== 'GET')).toBe(false);
+    });
+
+    it('still saves the message while Instagram is off', async () => {
+      meta = { ...meta, services: { ...ON, instagram: false }, telegram: true };
+      await mount();
+      tileButton('On-air story', 'Set up').click();
+      await vi.waitFor(() => expect(dialog()?.textContent).toContain('Telegram message'));
+      expect(dialogButton('Schedule story').disabled).toBe(true);
+      await typeTg('Live now');
+      dialogButton('Schedule story').click();
+      await vi.waitFor(() => expect(dialog()).toBeNull());
+      expect(requests.filter((r) => r.method === 'PUT').map((r) => r.url)).toEqual([
+        '/api/shows/42/telegram/onair',
+      ]);
+    });
+
+    it('names a failed message on the tile', async () => {
+      telegramOnAir = tgMessage({ state: 'failed', error: 'Telegram refused it: chat not found' });
+      await mount();
+      expect(tgStatus()).toBe('Failed');
+      expect(notes('On-air story')).toEqual(['Telegram refused it: chat not found']);
+    });
+  });
+
   it('shows a sent post with its link, picture and time, and no buttons', async () => {
     announcements = [
       announcement('pre', {
@@ -1742,7 +1893,8 @@ describe('Episode · Social media card', () => {
     expect(box('Pre-announcement')).toContain('Fr 23.10. · 18:00');
     const link = tile('Pre-announcement')?.querySelector('a') as HTMLAnchorElement;
     expect(link.getAttribute('href')).toBe('https://instagram.com/p/abc');
-    expect(link.textContent).toBe('View post');
+    // The pre-announcement is a story (flow rev 109).
+    expect(link.textContent).toBe('View story');
     expect(actions('Pre-announcement')).toEqual([]);
     expect(picture('Pre-announcement')).toContain('/api/shows/42/announcements/pre/image.jpg?');
   });
@@ -1826,7 +1978,7 @@ describe('Episode · Social media card', () => {
       requests.filter((r) => r.url === '/api/series/brunchtime/instagram').map((r) => r.body);
     expect(chips()).toEqual(['@brunchtime', '@lena.brunch']);
     expect(root.querySelector('.promotion .people')?.textContent).toContain(
-      'Invited as collaborators on each post.'
+      'Invited as collaborators on the post-announcement.'
     );
 
     (field().querySelector('[aria-label="Remove @lena.brunch"]') as HTMLButtonElement).click();
@@ -1952,30 +2104,60 @@ describe('Pre-announcement composer', () => {
     ];
   });
 
-  async function open(slot = 'pre', action = 'Schedule post') {
+  async function open(slot = 'pre', action = slot === 'post' ? 'Schedule post' : 'Schedule story') {
     const router = await mount('host', 1, undefined, `/shows/42/announce/${slot}`);
     await vi.waitFor(() => expect(text()).toContain(action));
     return router;
   }
 
-  it('drafts the caption from the episode and schedules the default time', async () => {
+  it('schedules the pre story at the default time: a headline, no caption, no people', async () => {
     const router = await open();
-    expect(field('Caption').value).toBe('Guest mix with Juno Park.');
+    expect(field('Caption')).toBeUndefined();
+    expect(text()).not.toContain('Collaborators');
     expect(whenRow()).toContain('Goes out | Fr 23.10. · 18:00');
     expect(radio('Upload a photo').disabled).toBe(false);
-    expect(text()).toContain('After it is posted, the caption cannot be changed.');
+    expect(text()).toContain('After it is posted, the story cannot be changed.');
     expect(text()).toContain('Uses 1 of 3 announcements for this episode.');
     expect(text()).not.toContain('Snippets');
+    await vi.waitFor(() =>
+      expect(root.querySelector('img.preview')?.getAttribute('alt')).toBe(
+        'Preview · 9:16 story by moafunk_radio'
+      )
+    );
+    expect(root.querySelector('img.preview')?.classList.contains('story')).toBe(true);
 
     type('Headline on the image', 'Sunday brunch');
     await nextTick();
-    button('Schedule post').click();
+    button('Schedule story').click();
     await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/shows/42'));
     expect(requests.find((r) => r.method === 'PUT')).toEqual({
       url: '/api/shows/42/announcements/pre',
       method: 'PUT',
       body: {
         headline: 'Sunday brunch',
+        caption: '',
+        image_source: 'cover',
+        layout: 'band',
+        collaborator: false,
+        scheduled_at: FR_2310_1800,
+      },
+    });
+  });
+
+  it('drafts the caption of the post-announcement from the episode', async () => {
+    const router = await open('post');
+    expect(field('Caption').value).toBe('Guest mix with Juno Park.');
+    expect(text()).toContain('After it is posted, the caption cannot be changed.');
+
+    type('Headline on the image', 'Listen back');
+    await nextTick();
+    button('Schedule post').click();
+    await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/shows/42'));
+    expect(requests.find((r) => r.method === 'PUT')).toEqual({
+      url: '/api/shows/42/announcements/post',
+      method: 'PUT',
+      body: {
+        headline: 'Listen back',
         caption: 'Guest mix with Juno Park.',
         image_source: 'cover',
         layout: 'band',
@@ -1983,7 +2165,6 @@ describe('Pre-announcement composer', () => {
         collaborator: false,
         extra_collaborators: ['brunchtime'],
         user_tags: [],
-        scheduled_at: FR_2310_1800,
       },
     });
   });
@@ -2084,7 +2265,7 @@ describe('Pre-announcement composer', () => {
     expect(whenRow()).toContain('Sa 24.10. · 12:00');
     type('Headline on the image', 'Sunday brunch');
     await nextTick();
-    button('Schedule post').click();
+    button('Schedule story').click();
     await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/shows/42'));
     expect(requests.find((r) => r.method === 'PUT')?.body).toMatchObject({
       scheduled_at: '2026-10-24T10:00:00Z',
@@ -2092,7 +2273,7 @@ describe('Pre-announcement composer', () => {
   });
 
   it('starts with the Show handles, invites more and tags people, up to the limits', async () => {
-    const router = await open();
+    const router = await open('post');
     const add = async (name: string, value: string, label: string) => {
       type(name, value);
       await nextTick();
@@ -2130,13 +2311,13 @@ describe('Pre-announcement composer', () => {
 
   it('opens a set-up slot with its people; the old Show check moves into Collaborators', async () => {
     announcements = [
-      announcement('pre', {
+      announcement('post', {
         scheduled_at: FR_2310_1800,
         extra_collaborators: ['juno.park'],
         user_tags: ['label'],
       }),
     ];
-    await open();
+    await open('post');
     expect([...root.querySelectorAll('.chips li')].map((li) => li.textContent?.trim())).toEqual([
       '@brunchtime',
       '@juno.park',
@@ -2151,7 +2332,7 @@ describe('Pre-announcement composer', () => {
   it('keeps the fields locked until its data is loaded, so nothing typed is lost', async () => {
     let release!: () => void;
     seriesGate = new Promise((resolve) => (release = resolve));
-    await mount('host', 1, undefined, '/shows/42/announce/pre');
+    await mount('host', 1, undefined, '/shows/42/announce/post');
     await vi.waitFor(() => expect(text()).toContain('Schedule post'));
     // The day groups of the time picker are locked through their parent.
     const fieldsets = [...root.querySelectorAll<HTMLFieldSetElement>('fieldset.group')];
@@ -2166,7 +2347,7 @@ describe('Pre-announcement composer', () => {
   });
 
   it('refuses a headline over 18 and a caption over 600 characters', async () => {
-    await open();
+    await open('post');
     type('Headline on the image', 'A headline too long');
     await nextTick();
     expect(text()).toContain('Headline: max 18 characters.');
@@ -2188,7 +2369,7 @@ describe('Pre-announcement composer', () => {
     const router = await open();
     type('Headline on the image', 'Sunday brunch');
     await nextTick();
-    button('Schedule post').click();
+    button('Schedule story').click();
     await vi.waitFor(() =>
       expect(root.querySelector('[role="alert"]')?.textContent).toBe(
         'The station already posts that day.'
@@ -2204,7 +2385,8 @@ describe('Pre-announcement composer', () => {
     ];
     await open();
     expect(field('Headline on the image').value).toBe('Brunch!');
-    expect(field('Caption').value).toBe('Mine');
+    // A caption saved before the pre slot became a story is not shown.
+    expect(field('Caption')).toBeUndefined();
     expect(text()).toContain('Uses 2 of 3 announcements for this episode.');
   });
 
@@ -2234,7 +2416,7 @@ describe('Pre-announcement composer', () => {
     expect(text()).toContain('Post now sends it within a minute');
     type('Headline on the image', 'Sunday brunch');
     await nextTick();
-    button('Schedule post').click();
+    button('Schedule story').click();
     await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/shows/42'));
     const put = requests.find((r) => r.method === 'PUT')!;
     expect(put.url).toBe('/api/shows/42/announcements/pre');
@@ -2256,10 +2438,10 @@ describe('Pre-announcement composer', () => {
     announcements = [
       announcement('pre', { state: 'pending_approval', send_now: true, headline: 'Now!' }),
     ];
-    await open('pre', 'Schedule post');
+    await open('pre');
     expect(whenRow()).toBe('Goes out | Now');
     expect(text()).not.toContain('Send for approval');
-    button('Schedule post').click();
+    button('Schedule story').click();
     await vi.waitFor(() => expect(requests.find((r) => r.method === 'PUT')).toBeDefined());
     expect(requests.find((r) => r.method === 'PUT')!.body).toMatchObject({ send_now: true });
   });
@@ -2286,17 +2468,17 @@ describe('Pre-announcement composer', () => {
 
   it('says when posting is paused and when an admin checks the post first', async () => {
     meta = { paused: true, needs_approval: true, services: ON };
-    await open('pre', 'Schedule post');
+    await open('pre');
     expect(text()).toContain('Posting is paused by the station.');
     expect(text()).toContain('An admin checks this post first.');
-    expect(button('Schedule post')).toBeTruthy();
+    expect(button('Schedule story')).toBeTruthy();
   });
 
   it('blocks scheduling while an admin has Instagram turned off', async () => {
     meta = { paused: false, needs_approval: false, services: { ...ON, instagram: false } };
     await open();
     expect(text()).toContain('Instagram is temporarily not available.');
-    expect(button('Schedule post').disabled).toBe(true);
+    expect(button('Schedule story').disabled).toBe(true);
   });
 
   it('has no paused or approval note by default', async () => {
@@ -2320,8 +2502,8 @@ describe('Pre-announcement composer', () => {
       // jsdom has no object URLs: name them after the file.
       URL.createObjectURL = (blob: Blob) => `blob:${(blob as File).name}`;
       URL.revokeObjectURL = () => {};
-      // brunch.jpg already has the 4:5 shape of the post; wide.jpg needs a crop.
-      stubImages({ 'blob:brunch.jpg': [800, 1000], 'blob:wide.jpg': [1600, 900] });
+      // brunch.jpg already has the 9:16 shape of the story; wide.jpg needs a crop.
+      stubImages({ 'blob:brunch.jpg': [900, 1600], 'blob:wide.jpg': [1600, 900] });
     });
 
     async function choose() {
@@ -2336,7 +2518,7 @@ describe('Pre-announcement composer', () => {
       const router = await open();
       radio('Upload a photo').click();
       await nextTick();
-      expect(button('Schedule post').disabled).toBe(true);
+      expect(button('Schedule story').disabled).toBe(true);
       await pick(jpeg());
       expect((uploaded?.get('file') as File).name).toBe('brunch.jpg');
       expect(text()).toContain('Photo uploaded.');
@@ -2350,7 +2532,7 @@ describe('Pre-announcement composer', () => {
       expect(query.get('image_key')).toBe('shows/42/announcements/uploads/a.jpg');
       vi.useRealTimers();
 
-      button('Schedule post').click();
+      button('Schedule story').click();
       await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/shows/42'));
       expect(requests.find((r) => r.method === 'PUT')?.body).toMatchObject({
         image_source: 'upload',
@@ -2358,7 +2540,7 @@ describe('Pre-announcement composer', () => {
       });
     });
 
-    it('crops a photo of another shape to the 4:5 post first', async () => {
+    it('crops a photo of another shape to the 9:16 story first', async () => {
       await choose();
       await pick(jpeg(1000, 'image/jpeg', 'wide.jpg'));
       expect(cropDialog()?.querySelector('.modal-title')?.textContent).toBe('Crop photo');
@@ -2366,7 +2548,7 @@ describe('Pre-announcement composer', () => {
       expect(requests.some((r) => r.url.endsWith('/uploads'))).toBe(false);
 
       loadCropImage();
-      expect(cropper.options[0]).toMatchObject({ aspectRatio: 4 / 5 });
+      expect(cropper.options[0]).toMatchObject({ aspectRatio: 9 / 16 });
       cropButton('Use crop').click();
       await vi.waitFor(() => expect(text()).toContain('Photo uploaded.'));
       const sent = uploaded?.get('file') as File;
@@ -2404,7 +2586,7 @@ describe('Pre-announcement composer', () => {
       await choose();
       await pick(jpeg());
       expect(text()).toContain('Not an image');
-      expect(button('Schedule post').disabled).toBe(true);
+      expect(button('Schedule story').disabled).toBe(true);
     });
   });
 });
@@ -2415,7 +2597,7 @@ describe('who sees what', () => {
     await vi.waitFor(() => expect(text()).toContain("Today's show page"));
   });
 
-  it("shows another host's episode as the same page read-only: tabs, no buttons", async () => {
+  it("shows another host's upcoming episode as a page to look at: no step bar, no cards", async () => {
     current = episode({ episode_status_label: 'Upcoming' });
     announcements = [
       announcement('pre', {
@@ -2430,136 +2612,90 @@ describe('who sees what', () => {
     const router = await mount('host', 7);
     await vi.waitFor(() => expect(root.querySelector('h1')?.textContent).toBe('Brunchtime #31'));
     expect(root.querySelector('.when')?.textContent).toBe('So 04.01. · 12:00–14:00');
-    for (const part of ['Upcoming', 'Read only · only its hosts can edit']) {
+    for (const part of [
+      'Upcoming',
+      'Read only · only its hosts can edit',
+      'Not on air yet · the recording plays here after the show.',
+    ]) {
       expect(text()).toContain(part);
     }
     // The host's name opens their profile, read-only (#1117).
     const host = root.querySelector<HTMLAnchorElement>('.host-link');
     expect(host?.textContent).toBe('Hostlena');
     expect(host?.getAttribute('href')).toBe('/profile/lena');
-    expect(frames().map((f) => f.title)).toEqual(['Instagram', 'Recording']);
     expect(text()).not.toContain("Today's show page");
-    // The same four tab tiles as the owner's page; the tabs are the only buttons.
-    expect(tabs()).toHaveLength(4);
-    // It opens on the current step, as the owner's page does.
-    expect(tabs()[0]).toMatchObject({ state: 'now', selected: true });
-    // The Studio card read-only: no input asked for, nothing checked yet.
-    expect(isShown(studioView())).toBe(true);
-    expect(studioView()?.textContent).toContain('Audio inputNot chosen yet');
-    expect(studioView()?.textContent).toContain('MusicNot checked yet');
-    // Show time: the live panel without values.
-    expect(panel()).toContain('Not on air · --:--:--');
-    expect(
-      root.querySelectorAll('button:not([role="tab"]):not(.ep-ig), input, select, textarea')
-    ).toHaveLength(0);
+    // Flow rev 110: no step bar, no Instagram box, no Studio, no live panel, no cards.
+    expect(tabs()).toHaveLength(0);
+    expect(root.querySelector('.ep-main')).toBeNull();
+    expect(root.querySelector('.ep-ig')).toBeNull();
+    expect(studioView()).toBeNull();
+    expect(root.querySelector('.on-air')).toBeNull();
+    expect(root.querySelectorAll('button, input, select, textarea')).toHaveLength(0);
     expect(text()).not.toContain('Edit');
     expect(root.querySelector('a')?.getAttribute('href')).toBe('/shows/brunchtime');
     expect(router.currentRoute.value.fullPath).toBe('/shows/42');
-    // Social media from the status endpoint: the link of the sent post, no caption.
+    // Where it stands, from the status endpoint: only the sent post, no caption.
     await vi.waitFor(() =>
-      expect(root.querySelector('.promotion a')?.getAttribute('href')).toBe(
-        'https://instagram.com/p/abc'
-      )
+      expect(went()).toEqual([
+        ['On air', 'Live'],
+        ['SoundCloud', 'No track yet'],
+        ['Instagram', 'Pre-announcement'],
+      ])
     );
-    expect(
-      [...root.querySelectorAll('.promotion .tile-status')].map((s) => s.textContent?.trim())
-    ).toEqual(['Sent', 'Scheduled', 'Not set up']);
-    // Only the sent post's picture; the armed story stays with its hosts.
-    expect(root.querySelector('.promotion .pre img')?.getAttribute('src')).toContain(
-      '/api/shows/42/announcements/pre/image.jpg?'
-    );
-    expect(root.querySelector('.promotion .onair img')).toBeNull();
     expect(text()).not.toContain('Secret caption');
     expect(requests.map((r) => r.url)).not.toContain('/api/shows/42/announcements');
     expect(requests.map((r) => r.url)).not.toContain('/api/shows/42/announcements/meta');
-    // No tested or untested claim for another host's soundcheck.
-    expect(studioView()?.textContent).not.toMatch(/tested/i);
+    // Nor the Telegram message.
+    expect(requests.map((r) => r.url)).not.toContain('/api/shows/42/telegram/onair');
   });
 
   it('shows another host on air with the public stream link', async () => {
     current = episode({ on_air: true });
     await mount('host', 7);
-    await vi.waitFor(() => expect(shown('.on-air')).toBe(true));
-    expect(root.querySelector('.onair-badge')?.textContent).toBe('On air');
-    const listen = root.querySelector('.on-air .listen') as HTMLAnchorElement;
-    expect(listen.textContent?.trim()).toBe('Listen live');
-    expect(listen.getAttribute('href')).toBe('https://live.moafunk.de');
+    await vi.waitFor(() => expect(text()).toContain('On air now'));
+    const listen = [...root.querySelectorAll<HTMLAnchorElement>('a')].find(
+      (a) => a.textContent?.trim() === 'Listen live'
+    );
+    expect(listen?.getAttribute('href')).toBe('https://live.moafunk.de');
+    expect(listen?.target).toBe('_blank');
+    expect(tabs()).toHaveLength(0);
+    expect(root.querySelector('.on-air')).toBeNull();
     expect(text()).not.toContain('Back to On Air');
-    expect(root.querySelectorAll('button:not([role="tab"]):not(.ep-ig)')).toHaveLength(0);
+    expect(root.querySelectorAll('button')).toHaveLength(0);
   });
 
-  it("shows what another host's browser saved: the soundcheck and the live panel, read-only", async () => {
-    vi.useFakeTimers({ toFake: ['Date'] });
-    try {
-      // 12:42 in Berlin; on air since 12:01, the last save 10 s ago.
-      vi.setSystemTime(new Date(`${FUTURE}T11:42:00Z`));
-      const since = Date.parse(`${FUTURE}T11:01:00Z`);
-      current = episode({
-        on_air: true,
-        studio_log: {
-          soundcheck: {
-            at: since - 60_000,
-            input: 'Focusrite USB',
-            checks: [
-              { id: 'music', name: 'Music', state: 'ok', detail: 'Good · peak −9 dB' },
-              { id: 'mic', name: 'Mic', state: 'skipped', detail: 'Not in this show' },
-              { id: 'server', name: 'Server', state: 'ok', detail: 'Received your audio' },
-              { id: 'return', name: 'Return feed', state: 'ok', detail: 'Your audio comes back' },
-            ],
-          },
-          on_air: {
-            at: Date.now() - 10_000,
-            since,
-            ended: false,
-            input: 'Focusrite USB',
-            gain: 1.2,
-            connection: 'stable',
-            upload_kbps: 201,
-            buffer_s: 0.4,
-            rtt_ms: 38,
-            history: [190, 201],
-            target_kbps: 192,
-            quality: 'auto',
-          },
+  it('shows the soundcheck saved at Go Live on the own finished episode, read-only', async () => {
+    const at = Date.parse(`${PAST}T10:58:00Z`);
+    current = episode({
+      date: PAST,
+      episode_status: 'finished',
+      studio_log: {
+        soundcheck: {
+          at,
+          input: 'Focusrite USB',
+          checks: [
+            { id: 'music', name: 'Music', state: 'ok', detail: 'Good · peak −9 dB' },
+            { id: 'mic', name: 'Mic', state: 'skipped', detail: 'Not in this show' },
+            { id: 'server', name: 'Server', state: 'ok', detail: 'Received your audio' },
+            { id: 'return', name: 'Return feed', state: 'ok', detail: 'Your audio comes back' },
+          ],
         },
-      });
-      await mount('host', 7);
-      expect(root.querySelector('.on-air-clock')?.textContent).toBe('00:41:00');
-      expect(panel()).toContain('Input Focusrite USB');
-      expect(panel()).toContain('Input gain120 %');
-      expect(panel()).toContain('Upload201 kbps');
-      expect(panel()).toContain('Auto · 192 kbps');
-      // No listener count, no moments, and no waveform: only the sending tab has it.
-      expect(panel()).not.toContain('listening');
-      expect(panel()).not.toContain('Moments');
-      expect(root.querySelector('.wave')).toBeNull();
-      // Read-only: no fader, quality buttons, reply or Unmute.
-      expect(
-        root.querySelectorAll('button:not([role="tab"]):not(.ep-ig), input, select, textarea')
-      ).toHaveLength(0);
-      // The Soundcheck tab: what the host went live with.
-      expect(badges(0)).toEqual([
-        'Music: Good · peak −9 dB',
-        'Mic: Not in this show',
-        'Server: Received your audio',
-        'Return feed: Your audio comes back',
-      ]);
-      tab(0).click();
-      await settle();
-      expect(isShown(studioView())).toBe(true);
-      expect(studioView()?.textContent).toContain('Soundcheck · saved at Go Live');
-      expect(studioView()?.textContent).toContain('Audio inputFocusrite USB');
-      expect(studioView()?.textContent).toContain('MicNot in this show');
-
-      // No save for a minute: the bar says the values may be old.
-      vi.setSystemTime(new Date(`${FUTURE}T11:43:00Z`));
-      tab(1).click();
-      await new Promise((resolve) => setTimeout(resolve, 1100));
-      await settle();
-      expect(panel()).toContain('Last update');
-    } finally {
-      vi.useRealTimers();
-    }
+      },
+    });
+    await mount();
+    expect(badges(0)).toEqual([
+      'Music: Good · peak −9 dB',
+      'Mic: Not in this show',
+      'Server: Received your audio',
+      'Return feed: Your audio comes back',
+    ]);
+    tab(0).click();
+    await settle();
+    expect(isShown(studioView())).toBe(true);
+    expect(studioView()?.textContent).toContain('Soundcheck · saved at Go Live');
+    expect(studioView()?.textContent).toContain('Audio inputFocusrite USB');
+    expect(studioView()?.textContent).toContain('MicNot in this show');
+    expect(studioView()?.querySelectorAll('button, select')).toHaveLength(0);
   });
 
   // Another host's finished episode is the listen page (flow rev 91), so the host's own.
@@ -2598,6 +2734,8 @@ describe('who sees what', () => {
     current = episode({ episode_status_label: 'Upcoming' });
     await mount('host', 7);
     await vi.waitFor(() => expect(useTourStore().variant).toBe('view'));
+    // The steps' own tours are for the episode's hosts.
+    expect(root.querySelector('.step-help')).toBeNull();
 
     app!.unmount();
     app = undefined;
@@ -2644,11 +2782,6 @@ describe('who sees what', () => {
         },
         ...overrides,
       });
-    const went = () =>
-      [...root.querySelectorAll('.went > div')].map((d) => [
-        d.querySelector('dt')?.textContent,
-        d.querySelector('dd')?.textContent,
-      ]);
     const play = async () => {
       await vi.waitFor(() => expect(aria('Play')?.disabled).toBe(false));
       aria('Play')!.click();
@@ -2913,8 +3046,74 @@ describe('co-hosts (#1047)', () => {
     ]);
   });
 
+  it("shows a co-host who did not go live what the host's browser saved, read-only", async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      // 12:42 in Berlin; on air since 12:01, the last save 10 s ago.
+      vi.setSystemTime(new Date(`${FUTURE}T11:42:00Z`));
+      const since = Date.parse(`${FUTURE}T11:01:00Z`);
+      current = episode({
+        hosts: HOSTS,
+        can_edit: true,
+        can_manage: false,
+        on_air: true,
+        studio_log: {
+          soundcheck: {
+            at: since - 60_000,
+            input: 'Focusrite USB',
+            checks: [
+              { id: 'music', name: 'Music', state: 'ok', detail: 'Good · peak −9 dB' },
+              { id: 'mic', name: 'Mic', state: 'skipped', detail: 'Not in this show' },
+              { id: 'server', name: 'Server', state: 'ok', detail: 'Received your audio' },
+              { id: 'return', name: 'Return feed', state: 'ok', detail: 'Your audio comes back' },
+            ],
+          },
+          on_air: {
+            at: Date.now() - 10_000,
+            since,
+            ended: false,
+            input: 'Focusrite USB',
+            gain: 1.2,
+            connection: 'stable',
+            upload_kbps: 201,
+            buffer_s: 0.4,
+            rtt_ms: 38,
+            history: [190, 201],
+            target_kbps: 192,
+            quality: 'auto',
+          },
+        },
+      });
+      streamStatus = { active: true, user: 'lena' };
+      await mount('host', 2);
+      await vi.waitFor(() =>
+        expect(root.querySelector('.on-air-clock')?.textContent).toBe('00:41:00')
+      );
+      expect(panel()).toContain('Input Focusrite USB');
+      expect(panel()).toContain('Input gain120 %');
+      expect(panel()).toContain('Upload201 kbps');
+      expect(panel()).toContain('Auto · 192 kbps');
+      // No listener count, no moments, and no waveform: only the sending tab has it.
+      expect(panel()).not.toContain('listening');
+      expect(panel()).not.toContain('Moments');
+      expect(root.querySelector('.wave')).toBeNull();
+      // Read-only: no fader, quality buttons, reply or Unmute.
+      expect(
+        root.querySelector('.on-air')!.querySelectorAll('button, input, select, textarea')
+      ).toHaveLength(0);
+
+      // No save for a minute: the bar says the values may be old.
+      vi.setSystemTime(new Date(`${FUTURE}T11:43:00Z`));
+      await new Promise((resolve) => setTimeout(resolve, 1100));
+      await settle();
+      expect(panel()).toContain('Last update');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('gives a co-host who did not go live Listen live, not Back to On Air', async () => {
-    current = episode({ hosts: HOSTS, on_air: true });
+    current = episode({ hosts: HOSTS, can_edit: true, can_manage: false, on_air: true });
     streamStatus = { active: true, user: 'lena' };
     await mount('host', 2);
     await vi.waitFor(() => expect(shown('.on-air')).toBe(true));

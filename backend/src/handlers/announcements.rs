@@ -345,6 +345,8 @@ pub struct AnnouncementMeta {
     pub post_now: bool,
     /// The admin service switches; off reads "temporarily not available".
     pub services: crate::handlers::settings::ServiceSettings,
+    /// The Telegram on-air message can be saved (bot, channel and admin switch).
+    pub telegram: bool,
 }
 
 /// GET /api/shows/:id/announcements/meta
@@ -364,6 +366,7 @@ pub async fn api_announcement_meta(
         needs_approval,
         post_now,
         services: crate::handlers::settings::load_services(&state).await,
+        telegram: crate::telegram_onair::available(&state).await,
     }))
 }
 
@@ -672,8 +675,9 @@ pub async fn api_put_announcement(
     Ok(Json(row))
 }
 
-/// Checked extra collaborators and tagged accounts of a save. A story takes
-/// neither: its lists stay empty.
+/// Checked extra collaborators and tagged accounts of a save. Only the post
+/// slot is a feed post; the stories (pre, onair) take neither: their lists
+/// stay empty.
 async fn people_of(
     state: &Arc<AppState>,
     show_id: i64,
@@ -681,7 +685,7 @@ async fn people_of(
     collaborator: bool,
     input: &AnnouncementInput,
 ) -> Result<(Vec<String>, Vec<String>)> {
-    if !slot.is_feed() {
+    if slot != AnnouncementSlot::Post {
         return Ok((Vec::new(), Vec::new()));
     }
     let clean = |list: &Option<Vec<String>>| {

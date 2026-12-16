@@ -107,7 +107,7 @@ For the test, the CI key may also run, on the box:
 | `e2e-cut <1-60>` | resets the caller's own connections to ports 80 and 443 for that many seconds (`iptables`, removed by a `systemd-run` timer) |
 | `e2e-recordings <show>` | status, length and archive flag of a test episode's recordings (read-only) |
 | `e2e-cleanup` | deletes the `e2e-…` Shows of `e2e-host` (and of `staging-host`, from older runs) that have no episodes left (no API route deletes a Show) |
-| `e2e-free-slot <date> <HH:MM> <HH:MM>` | moves every show that overlaps this slot to the day before, so the test can always book it. This also moves copies of production shows and your own test shows. Only from yesterday to two days ahead |
+| `e2e-free-slot <date> <HH:MM> <HH:MM>` | moves every show that overlaps this slot to the day before, so the test can always book it. An end at or before the start is on the next day, as in the API, so the slot can pass midnight. This also moves copies of production shows and your own test shows. Only from yesterday to two days ahead |
 
 Run it from your Mac (needs the CI key in `~/.config/moafunk-staging/ci_deploy_ed25519`, ffmpeg and Node):
 
@@ -128,6 +128,8 @@ ssh root@178.104.160.103 'bash -s -- export-db' < backend/staging/staging.sh \
 ```
 
 The copy has no sessions, no stored tokens (SoundCloud), no reset links or recovery emails, no pending uploads and no usable passwords. The scrub refuses the copy if a column that looks like a credential holds data it does not know about. Staging keeps its own settings (`app_settings`): its SoundCloud login, service switches and test settings stay, so a seed does not log staging out of SoundCloud. `seed-db` adds `staging-admin`, `staging-host`, `staging-host-2` and `e2e-host`. Other users you create by hand are gone after a seed. To test as a production user, reset that user's password in the staging admin. Files in the production buckets (artist images, recordings) are not copied, so older entries show no media on staging.
+
+The copy also sets the next show id back to production's, so new shows get ids that staging used before. When the API starts, it would attach an old staging recording in `data/recordings-temp/` (`recording_<show>_<time>`) to the new show with that id. So `seed-db` moves everything in `data/recordings-temp/` to `data/recordings-temp-stale-<UTC time>/`. It never deletes them. Delete that folder by hand when you no longer need it.
 
 ## Tests
 

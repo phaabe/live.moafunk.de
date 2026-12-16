@@ -93,6 +93,8 @@ export interface User {
   artist_name?: string;
   has_show?: boolean;
   must_change_password?: boolean;
+  /** Show the one-time welcome form (after the first password). */
+  welcome_pending?: boolean;
   /** The profile photo for the nav bar (#1117): a srcset of small copies. */
   photo_srcset?: string | null;
 }
@@ -954,9 +956,9 @@ export interface Announcement {
   layout: 'band' | 'split';
   /** Invite the show's own Instagram account as collaborator. */
   collaborator: boolean;
-  /** More collaborator accounts (handles without "@"). Feed posts only. */
+  /** More collaborator accounts (handles without "@"). Post-announcement only. */
   extra_collaborators: string[];
-  /** Accounts tagged on the image (handles without "@"). Feed posts only. */
+  /** Accounts tagged on the image (handles without "@"). Post-announcement only. */
   user_tags: string[];
   sent_at: string | null;
   permalink: string | null;
@@ -999,7 +1001,38 @@ export interface AnnouncementMeta {
   post_now?: boolean;
   /** Admin switches; a service that is off is "temporarily not available". */
   services: ServiceSettings;
+  /** The Telegram on-air message can be saved (bot, channel and admin switch). */
+  telegram?: boolean;
 }
+
+/** The episode's Telegram on-air message (#1056): sent to the channel at go-live. */
+export interface TelegramOnAir {
+  id: number;
+  show_id: number;
+  state: 'scheduled' | 'sent' | 'failed' | 'cancelled';
+  text: string;
+  image_source: 'cover' | 'upload' | 'none';
+  image_key: string | null;
+  silent: boolean;
+  pin: boolean;
+  sent_at: string | null;
+  permalink: string | null;
+  error: string | null;
+}
+
+export type TelegramOnAirInput = Pick<TelegramOnAir, 'text'> &
+  Partial<Pick<TelegramOnAir, 'image_source' | 'image_key' | 'silent' | 'pin'>>;
+
+const telegramOnAirPath = (showId: number) => `/api/shows/${showId}/telegram/onair`;
+
+export const telegramOnAirApi = {
+  /** null while the episode has none. */
+  get: (showId: number) => api.get<TelegramOnAir | null>(telegramOnAirPath(showId)),
+  /** Create or edit; refused once sent. */
+  save: (showId: number, input: TelegramOnAirInput) =>
+    api.put<TelegramOnAir>(telegramOnAirPath(showId), input),
+  cancel: (showId: number) => api.delete<TelegramOnAir>(telegramOnAirPath(showId)),
+};
 
 /** Waveform data of a recording: the loudest sample per bucket, 0..1. */
 export interface RecordingPeaks {
@@ -1232,7 +1265,7 @@ export interface SeriesHost {
 }
 
 export interface SeriesDetail extends Series {
-  /** The caller may book and manage its episodes: its owner, a co-host or an admin. */
+  /** The caller may book and manage its episodes: its owner or a co-host (not other admins). */
   can_edit?: boolean;
   /** Newest first. */
   episodes: SeriesEpisode[];
@@ -1263,6 +1296,8 @@ export interface PastEpisode extends UpcomingEpisode {
   status_label: string;
   /** "public" | "private" once the recording is on SoundCloud, else null. */
   soundcloud: 'public' | 'private' | null;
+  /** The track's link (a secret link while private), else null. */
+  soundcloud_url?: string | null;
 }
 
 /** A tile of the host Dashboard's Shows grid: a Show of any host. */
@@ -1967,6 +2002,17 @@ export interface Profile {
   name: string;
   role: User['role'];
   about: string | null;
+  /** "Also known as": other names, as typed. */
+  aka: string | null;
+  tagline: string | null;
+  /** "Sounds like": at most 8 short tags. */
+  tags: string[];
+  crew: string | null;
+  city: string | null;
+  /** When the account was made, "YYYY-MM-DD HH:MM:SS" (UTC). */
+  since: string;
+  /** Their app checked in within the last few minutes. */
+  online: boolean;
   photo_url: string | null;
   photo_srcset: string | null;
   shows: { slug: string; name: string }[];
@@ -1987,6 +2033,12 @@ export interface ProfilePlatform {
 export interface ProfileInput {
   display_name: string;
   about: string;
+  aka: string;
+  tagline: string;
+  /** The server splits each entry at commas. */
+  tags: string[];
+  crew: string;
+  city: string;
   links: { platform: string; value: string; label?: string }[];
 }
 

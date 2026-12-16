@@ -24,6 +24,8 @@
 // - Profiles (#1117): /admin/#/profile (the host's own, kept in memory; a
 //   photo upload is served at /mock/photo) and /admin/#/profile/jonas.
 // - MOCK_EPISODE=soon: episode 1 is in 5 days at 19:00, for the Social media
+// - MOCK_WELCOME=1: the host has not done the one-time welcome form yet
+//   (/admin/#/welcome, flow rev 104). The email for a new password is kept in memory.
 //   tiles and Book a time (#1091). Announcements live in memory: set up, book
 //   a time (pre: 7 days before, post: 14 days after; every third day is full)
 //   and cancel work.
@@ -41,7 +43,15 @@ let mode = 'ok';
 
 const HOST_ID = 1;
 const JONAS_PHOTO = 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyIDIiPjxjaXJjbGUgY3g9IjEiIGN5PSIxIiByPSIxIiBmaWxsPSIjZjQ3MmI2Ii8+PC9zdmc+';
-const user = { id: HOST_ID, username: 'local-host', role: 'host', has_show: true };
+const user = {
+  id: HOST_ID,
+  username: 'local-host',
+  role: 'host',
+  has_show: true,
+  welcome_pending: !!process.env.MOCK_WELCOME,
+};
+/** The confirmed email; a new one is confirmed at once here (no mail). */
+let email = null;
 /** Three Dashboard rows, `sign` -1 in the past (newest first) or 1 upcoming (soonest first). */
 function dashboardEpisodes(sign) {
   const day = (n) => new Date(Date.now() + sign * n * 86_400_000).toISOString().slice(0, 10);
@@ -164,6 +174,8 @@ function show() {
 // ---- Social media (#1091): announcements in memory ----
 const SOON = process.env.MOCK_EPISODE === 'soon';
 let announcements = [];
+/** The on-air Telegram message (#1056); null: none yet. */
+let telegramOnAir = null;
 
 /** 12:00 and 18:00 Berlin (UTC+1 in winter, rough) in the slot's window; every third day full. */
 function feedTimes(slot) {
@@ -227,6 +239,11 @@ function after(date) {
 const routes = {
   'POST /api/auth/login': () => ({ user }),
   'GET /api/auth/me': () => user,
+  'GET /api/auth/recovery': () => ({ enabled: true, eligible: true, email }),
+  'POST /api/auth/welcome/done': () => {
+    user.welcome_pending = false;
+    return { success: true };
+  },
   'GET /api/settings/notifications': () => botSwitches,
   'GET /api/settings/services': () => ({ soundcloud: true, instagram: true }),
   'GET /api/settings/tours': () => tourTexts,
@@ -241,7 +258,11 @@ const routes = {
     needs_approval: false,
     post_now: true,
     services: { soundcloud: true, instagram: true },
+    telegram: true,
   }),
+  'GET /api/shows/1/telegram/onair': () => telegramOnAir,
+  'DELETE /api/shows/1/telegram/onair': () =>
+    (telegramOnAir = telegramOnAir && { ...telegramOnAir, state: 'cancelled' }),
   // Book Slot (#1118): /shows/brunchtime/book (Sundays 12:00–14:00) and
   // /shows/night/book (no fixed rhythm). Tomorrow 21:00–23:00 is taken.
   'GET /api/series/brunchtime': () => ({
@@ -499,6 +520,13 @@ const ownProfile = {
   username: user.username,
   display_name: null,
   about: null,
+  aka: null,
+  tagline: null,
+  tags: [],
+  crew: null,
+  city: null,
+  since: '2025-03-02 10:00:00',
+  online: true,
   photo_url: null,
   photo_srcset: null,
   shows: [{ slug: 'brunchtime', name: 'Brunchtime' }],
@@ -511,6 +539,13 @@ const JONAS = {
   name: 'jonas',
   role: 'host',
   about: 'Club records after dark, every Tuesday from 20:00.',
+  aka: null,
+  tagline: null,
+  tags: [],
+  crew: null,
+  city: null,
+  since: '2025-11-04 10:00:00',
+  online: false,
   photo_url: null,
   photo_srcset: null,
   shows: [{ slug: 'night-shift', name: 'Night Shift' }],
@@ -536,6 +571,13 @@ function profileRoute(req, res, path) {
     readJson(req, (body) => {
       ownProfile.display_name = body.display_name.trim() || null;
       ownProfile.about = body.about.trim() || null;
+      for (const key of ['aka', 'tagline', 'crew', 'city']) ownProfile[key] = body[key]?.trim() || null;
+      // Same as the backend: split at commas, trim, drop empties and case-blind duplicates.
+      const seen = new Set();
+      ownProfile.tags = (body.tags ?? [])
+        .flatMap((t) => t.split(','))
+        .map((t) => t.trim())
+        .filter((t) => t && !seen.has(t.toLowerCase()) && seen.add(t.toLowerCase()));
       ownProfile.links = body.links.filter((l) => l.value.trim()).map(profileLink);
       send(profileOut());
     });
@@ -562,6 +604,14 @@ function profileRoute(req, res, path) {
     return send(profileOut());
   }
   if (path === '/mock/photo' && photo) return res.writeHead(200).end(photo);
+  // Welcome form step 1 and Edit profile: no mail here, so the email counts as confirmed.
+  if (['/api/auth/welcome/email', '/api/auth/recovery-email'].includes(path) && req.method === 'POST') {
+    readJson(req, (body) => {
+      email = body.email.trim().toLowerCase();
+      send({ success: true });
+    });
+    return true;
+  }
   if (path === '/api/profiles/jonas') return send(JONAS);
   if (path.startsWith('/api/profiles/')) return send({ error: 'No profile' }, 404);
   return false;
@@ -738,6 +788,16 @@ const server = createServer((req, res) => {
       const state = slotOf[1] === 'onair' ? 'armed' : at ? 'scheduled' : 'waiting_soundcloud';
       const row = announcement(slotOf[1], { ...body, state, scheduled_at: at, requested_at: null });
       res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(row));
+    });
+    return;
+  }
+  if (path === '/api/shows/1/telegram/onair' && req.method === 'PUT') {
+    readJson(req, (body) => {
+      telegramOnAir = {
+        id: 1, show_id: 1, state: 'scheduled', text: body.text, image_source: 'cover',
+        image_key: null, silent: false, pin: true, sent_at: null, permalink: null, error: null,
+      };
+      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(telegramOnAir));
     });
     return;
   }

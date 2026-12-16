@@ -26,8 +26,10 @@ const props = defineProps<{
   panelId: string;
   /** Render the Instagram box (for the heading) instead of the step bar. */
   instagram?: boolean;
+  /** Per step: a small ? that starts the step's help tour. */
+  help?: boolean[];
 }>();
-const emit = defineEmits<{ select: [index: number] }>();
+const emit = defineEmits<{ select: [index: number]; help: [index: number] }>();
 
 const NAMES = ['Soundcheck', 'On air', 'Recording'];
 
@@ -150,6 +152,17 @@ function onKey(e: KeyboardEvent, i: number) {
           </span>
         </span>
       </button>
+      <!-- Next to the tab, not in it: a button cannot hold another button. -->
+      <button
+        v-if="help?.[i]"
+        type="button"
+        class="step-help"
+        :aria-label="`Help for ${NAMES[i]}`"
+        :title="`Help for ${NAMES[i]}`"
+        @click="emit('help', i)"
+      >
+        ?
+      </button>
     </div>
   </div>
 </template>
@@ -244,6 +257,38 @@ function onKey(e: KeyboardEvent, i: number) {
   padding-right: 18px;
   border-radius: 0 var(--radius-xl) var(--radius-xl) 0;
   clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%, 22px 50%);
+}
+
+/* The step's help: a small yellow ? at the top right, level with the name. */
+.step-help {
+  position: absolute;
+  top: 14px;
+  right: 34px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--color-primary);
+  color: #000;
+  font: 700 12px/1 var(--font-family);
+  cursor: pointer;
+}
+
+.seg:last-child .step-help {
+  right: 18px;
+}
+
+.step-help:hover {
+  box-shadow: 0 0 0 3px rgba(255, 236, 68, 0.3);
+}
+
+.step-help:focus-visible {
+  outline: 3px solid #fff;
+  outline-offset: 2px;
 }
 
 .tn {
@@ -529,6 +574,18 @@ function onKey(e: KeyboardEvent, i: number) {
     box-shadow:
       inset 4px 0 0 #fff,
       inset 0 -3px 0 var(--line);
+  }
+
+  /* The ? sits at the right end of the row; the items make room for it. */
+  .seg:has(.step-help) .ep-tab {
+    padding-right: 42px;
+  }
+
+  .step-help,
+  .seg:last-child .step-help {
+    top: 50%;
+    right: 12px;
+    margin-top: -10px;
   }
 
   .tb {

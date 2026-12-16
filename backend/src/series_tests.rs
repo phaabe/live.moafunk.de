@@ -202,7 +202,7 @@ async fn host_creates_a_series_and_sees_its_episodes_by_slug() {
 }
 
 /// Every host may view a series (read-only); only its owner lists it, and
-/// only the owner or an admin may manage it.
+/// only its hosts may book (an admin who does not host it may not).
 #[tokio::test]
 async fn every_host_views_a_series_and_only_its_owner_lists_it() {
     let (state, _temp) = state().await;
@@ -212,7 +212,7 @@ async fn every_host_views_a_series_and_only_its_owner_lists_it() {
     let guest = add_user(&state, "guest", "guest").await;
     create(&state, alice, BRUNCHTIME).await.unwrap();
 
-    for (user, can_edit) in [(alice, true), (bob, false), (admin, true)] {
+    for (user, can_edit) in [(alice, true), (bob, false), (admin, false)] {
         let detail = get(&state, user, "brunchtime").await.unwrap();
         assert_eq!(detail["name"], "Brunchtime");
         assert_eq!(detail["can_edit"], can_edit);
@@ -612,14 +612,14 @@ async fn dashboard_lists_all_hosts_past_episodes() {
                 "title": "Brunchtime", "show_name": "Night Shift", "series_slug": "night-shift",
                 "host_username": "jonas", "hosts": ["jonas"], "mode": "live", "mode_label": "Live", "id": newer,
                 "status": "finished", "status_label": "Finished",
-                "soundcloud": null
+                "soundcloud": null, "soundcloud_url": null
             },
             {
                 "date": "2020-01-05", "start_time": "12:00", "end_time": "14:00",
                 "title": "Brunchtime", "show_name": "Brunchtime", "series_slug": "brunchtime",
                 "host_username": "lena", "hosts": ["lena"], "mode": "prerecorded", "mode_label": "Pre-recorded",
                 "id": older, "status": "finished", "status_label": "Finished",
-                "soundcloud": "public"
+                "soundcloud": "public", "soundcloud_url": "https://soundcloud.com/x/1"
             },
         ])
     );

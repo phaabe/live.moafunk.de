@@ -7,14 +7,17 @@ import {
   seriesApi,
   showsApi,
   streamApi,
+  telegramOnAirApi,
   type Announcement,
   type AnnouncementSlot,
   type AnnouncementStatus,
   type ServiceSettings,
   type ShowDetail,
+  type TelegramOnAir,
 } from '../api';
 import { useAuthStore } from '../stores/auth';
 import { useTourStore } from '../stores/tour';
+import { STEP_TOURS, tourFor } from '../tour/tours';
 import { liveStreamShowId, useHostFlow, type SoundcheckStep } from '../composables';
 import AnnounceComposer from '../components/AnnounceComposer.vue';
 import EpisodeRecordingCard from '../components/EpisodeRecordingCard.vue';
@@ -48,7 +51,7 @@ import { SLOT_NAMES } from '../promotion';
 // tab. On air has no soundcheck: it starts the show with the Studio's Go Live, or
 // warns and leads to Soundcheck, then shows the live panel. After the show the
 // Recording card holds the recording. Another host's
-// episode is the same page read-only: no Edit, no Studio, no card buttons.
+// episode is a page to look at (EpisodeListen): no step bar, no Studio, no cards.
 // A live episode's Soundcheck and On air tabs always show the Studio card
 // and the live panel: working in the host's own tab, else read-only with what
 // the host's browser saved (StudioView, OnAirView).
@@ -72,6 +75,9 @@ const announcements = ref<(Announcement | AnnouncementStatus)[]>([]);
 const paused = ref(false);
 /** Admin switches; off reads "temporarily not available". */
 const services = ref<ServiceSettings>({ soundcloud: true, instagram: true });
+/** The on-air Telegram message (#1056); undefined on another host's episode. */
+const telegram = ref<TelegramOnAir | null | undefined>(undefined);
+const telegramOff = ref(true);
 /** The slot whose post widget is open in the popup. */
 const composing = ref<AnnouncementSlot | null>(null);
 let poll: ReturnType<typeof setTimeout> | null = null;
@@ -106,14 +112,26 @@ const tested = computed(
   () => !!show.value && hostFlow.showId.value === show.value.id && hostFlow.liveTestPassed.value
 );
 const { now, phase, recording, segments, step } = useEpisode(show, announcements, tested);
-/** Another host's finished episode is a page for listening (flow rev 91): no step bar, no cards. */
-const listening = computed(() => !isMine.value && phase.value === 'post');
-/** Another host's episode has its own help tour: read-only, or for listening once finished. */
+/** Another host's episode is a page to look at in every phase (flow rev 91, rev 110): no step bar, no cards. */
+const listening = computed(() => !!show.value && !isMine.value);
+/** Another host's episode has its own help tour: before and during the show, or for listening once finished. */
 watch(
-  () => (!show.value || isMine.value ? null : listening.value ? 'listen' : 'view'),
+  () => (!listening.value ? null : phase.value === 'post' ? 'listen' : 'view'),
   (variant) => (tourStore.variant = variant),
   { immediate: true }
 );
+
+/** The ? on each step of the bar, for the episode's hosts; an admin may turn a step's tour off. */
+const stepHelp = computed(() =>
+  STEP_TOURS.map((key) => (isMine.value ? tourFor(key, auth.user?.role, tourStore.texts) : null))
+);
+/** A step's ? opens that step first, then walks through the parts of its card. */
+function openStepHelp(i: number) {
+  const tour = stepHelp.value[i];
+  if (!tour) return;
+  picked.value = i;
+  void tourStore.startWhenShown(STEP_TOURS[i], tour);
+}
 
 /** End Episode on On Air opens the Recording tab, also while the recording
  * is still being saved (the episode can be on air for a moment). */
@@ -148,6 +166,7 @@ async function load(reset: boolean) {
 
 /** Another host's episode: where each slot is; no text, image or error. */
 async function loadSlots() {
+  telegram.value = undefined;
   try {
     announcements.value = await announcementsApi.status(id.value);
   } catch {
@@ -157,13 +176,16 @@ async function loadSlots() {
 }
 
 async function loadPromotion() {
-  const [list, meta] = await Promise.all([
+  const [list, meta, onair] = await Promise.all([
     announcementsApi.list(id.value),
     announcementsApi.meta(id.value),
+    telegramOnAirApi.get(id.value),
   ]);
   announcements.value = list;
   paused.value = meta.paused;
   services.value = meta.services;
+  telegram.value = onair;
+  telegramOff.value = !meta.telegram;
 }
 
 async function reloadPromotion() {
@@ -451,10 +473,17 @@ function replaceFile() {
     <EpisodeListen
       v-if="listening"
       :show="show"
+      :phase="phase"
       :recording="recording"
       :announcements="announcements"
     />
-    <EpisodeTabs v-else-if="!igOpen" v-bind="tabsProps" @select="picked = $event" />
+    <EpisodeTabs
+      v-else-if="!igOpen"
+      v-bind="tabsProps"
+      :help="stepHelp.map(Boolean)"
+      @select="picked = $event"
+      @help="openStepHelp"
+    />
     <div
       v-if="!listening"
       :id="panelId"
@@ -471,6 +500,8 @@ function replaceFile() {
         :paused="paused"
         :instagram-off="!services.instagram"
         :read-only="!isMine"
+        :telegram="telegram"
+        :telegram-off="telegramOff"
         @compose="openComposer"
       />
       <SoundcheckCard

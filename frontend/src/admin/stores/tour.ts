@@ -48,6 +48,8 @@ export const useTourStore = defineStore('tour', () => {
   const textsReady = ref(false);
   /** The tour that "Show me around" in the welcome box starts. */
   let afterWelcome: { routeName: string; tour: Tour } | null = null;
+  /** Raised by stop(), so a tour still waiting for its part (startWhenShown) does not start. */
+  let stops = 0;
 
   const step = computed(() => steps.value[index.value] ?? null);
   const last = computed(() => index.value === steps.value.length - 1);
@@ -62,6 +64,19 @@ export const useTourStore = defineStore('tour', () => {
       seen.value = [...seen.value, routeName];
       saveList(SEEN_KEY, seen.value);
     }
+  }
+
+  /**
+   * Starts once a part of the tour is laid out: a card that was just opened may
+   * mount after a fetch (the Studio). After 2 s it starts with what is there.
+   */
+  async function startWhenShown(routeName: string, tour: Tour) {
+    const parts = tour.steps.flatMap((s) => (s.target ? [s.target] : []));
+    const before = stops;
+    for (let i = 0; i < 120 && stops === before && !parts.some(shown); i++) {
+      await new Promise((done) => requestAnimationFrame(done));
+    }
+    if (stops === before) start(routeName, tour);
   }
 
   /**
@@ -94,6 +109,7 @@ export const useTourStore = defineStore('tour', () => {
   }
 
   function stop() {
+    stops++;
     steps.value = [];
     index.value = 0;
     afterWelcome = null;
@@ -125,6 +141,7 @@ export const useTourStore = defineStore('tour', () => {
     textsReady,
     loadTexts,
     start,
+    startWhenShown,
     welcome,
     stop,
     next,

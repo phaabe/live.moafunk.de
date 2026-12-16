@@ -33,6 +33,8 @@ pub fn routes() -> axum::Router<Arc<AppState>> {
         .route("/api/auth/recovery-email", post(enroll))
         .route("/api/auth/recovery-email/remove", post(remove))
         .route("/api/auth/recovery-email/verify", post(verify))
+        .route("/api/auth/welcome/email", post(welcome_email))
+        .route("/api/auth/welcome/done", post(welcome_done))
         .route("/api/auth/password-reset/request", post(request_reset))
         .route("/api/auth/password-reset/complete", post(complete_reset))
         .route("/api/users/:id/recovery-email/clear", post(admin_clear))
@@ -154,6 +156,32 @@ pub async fn enroll(
         .check(format!("enroll:{user_id}"), 5)?;
     let mail = recovery::enroll(&state.db, user_id, &req.email, &req.current_password).await?;
     recovery_mail::send(state, mail, MailKind::Verify);
+    Ok(success())
+}
+
+/// Step 1 of the welcome form. The pending email is only kept once confirmed.
+pub async fn welcome_email(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(req): Json<EmailRequest>,
+) -> Result<Json<Value>> {
+    require_mail(&state)?;
+    let user_id = current_user(&state, &headers).await?;
+    state
+        .recovery_controls
+        .check(format!("enroll:{user_id}"), 5)?;
+    if let Some(mail) = recovery::enroll_welcome(&state.db, user_id, &req.email).await? {
+        recovery_mail::send(state, mail, MailKind::Verify);
+    }
+    Ok(success())
+}
+
+pub async fn welcome_done(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+) -> Result<Json<Value>> {
+    let user_id = current_user(&state, &headers).await?;
+    recovery::finish_welcome(&state.db, user_id).await?;
     Ok(success())
 }
 

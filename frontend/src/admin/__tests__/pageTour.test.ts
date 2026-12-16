@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createApp, h, nextTick, type App, type Component } from 'vue';
+import { createApp, h, nextTick, ref, type App, type Component } from 'vue';
 import { createPinia } from 'pinia';
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router';
 import NavBar from '@shared/components/NavBar.vue';
@@ -7,7 +7,7 @@ import appRouter from '../router';
 import { useAuthStore } from '../stores/auth';
 import { useTourStore } from '../stores/tour';
 import TourOverlay from '../tour/TourOverlay.vue';
-import { place, stepKey, tourFor, TOURS } from '../tour/tours';
+import { place, STEP_TOURS, stepKey, tourFor, TOURS } from '../tour/tours';
 import type { TourTexts, User, WelcomeText } from '../api';
 
 describe('place', () => {
@@ -203,7 +203,7 @@ describe('page help tour', () => {
     return titles;
   }
 
-  it('on an episode, walks through the parts of the open step’s card only', async () => {
+  it('on an episode, walks through the step boxes, not the parts of their cards', async () => {
     const Episode = {
       render: () =>
         h('div', [
@@ -223,12 +223,57 @@ describe('page help tour', () => {
       'What this page is for',
       'This episode',
       'Soundcheck',
-      'Audio input',
-      'Checks',
       'On air',
       'Recording',
       'Help any time',
     ]);
+  });
+
+  it('a step’s own tour walks through the parts of its card that are on the page', async () => {
+    const Episode = {
+      render: () =>
+        h('div', [
+          h('div', { 'data-tour': 'studio-input' }),
+          h('ol', { 'data-tour': 'studio-checks' }),
+          h('section', { hidden: true }, [h('div', { 'data-tour': 'set-file' })]),
+        ]),
+    };
+    await mount('host', 'show-detail', Episode);
+    await useTourStore().startWhenShown(STEP_TOURS[0], tourFor(STEP_TOURS[0], 'host', {})!);
+    await nextTick();
+    expect(text(dialog())).toContain('Soundcheck · step 1 of 3');
+    const titles: string[] = [];
+    for (let i = 0; i < 10 && dialog(); i++) {
+      titles.push(text(dialog()!.querySelector('h2')));
+      await click(button('Next →') ?? button('Done'));
+    }
+    // It ends on its last part, not on the ? in the nav bar.
+    expect(titles).toEqual(['What this step is for', 'Audio input', 'Checks']);
+  });
+
+  it('a step’s tour waits for its card, and does not start once stopped', async () => {
+    const card = ref(false);
+    const Episode = {
+      render: () => h('div', card.value ? [h('div', { 'data-tour': 'rec-file' })] : []),
+    };
+    await mount('host', 'show-detail', Episode);
+    const tour = useTourStore();
+    const recording = tourFor(STEP_TOURS[2], 'host', {})!;
+    const started = tour.startWhenShown(STEP_TOURS[2], recording);
+    await new Promise((done) => requestAnimationFrame(done));
+    expect(tour.step).toBeNull();
+    card.value = true;
+    await started;
+    expect(tour.steps.map((s) => s.title)).toEqual(['What this step is for', 'File']);
+    tour.stop();
+
+    // A page change while it waits (stop) drops it.
+    card.value = false;
+    await nextTick();
+    const dropped = tour.startWhenShown(STEP_TOURS[2], recording);
+    tour.stop();
+    await dropped;
+    expect(tour.step).toBeNull();
   });
 
   it('shows another host’s finished episode its own tour, named by the page', async () => {
@@ -443,6 +488,9 @@ describe('page help tour', () => {
     expect(Object.values(TOURS).map((t) => t.page)).toEqual([
       'Dashboard',
       'Episode',
+      'Soundcheck',
+      'On air',
+      'Recording',
       'Episode',
       'Episode',
       'Shows',
@@ -455,7 +503,6 @@ describe('page help tour', () => {
       'Studio',
       'Profile',
       'Profile',
-      'Recovery Email',
       'Password',
     ]);
   });

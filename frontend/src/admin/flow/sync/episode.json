@@ -1,6 +1,6 @@
 {
   "screen": "episode",
-  "hash": "a86bdac8",
+  "hash": "22cbd998",
   "status": "drift",
   "leftOut": [
     {
@@ -29,6 +29,7 @@
   "extra": [
     "h1: Brunchtime #31",
     "pill: Upcoming",
-    "button: Instagram"
+    "button: Instagram",
+    "row: Telegram message | Not set up"
   ]
 }

@@ -52,15 +52,22 @@ pub(super) async fn load_series_by_slug(state: &Arc<AppState>, slug: &str) -> Re
     .ok_or_else(|| AppError::NotFound("Show not found".to_string()))
 }
 
-/// The owner, a co-host or an admin may book and manage the episodes of a series.
+/// Only the owner or a co-host may book and manage the episodes of a series.
+/// An admin who does not host it adds themselves as a co-host first.
 async fn may_book(state: &AppState, row: &SeriesRow, user: &crate::models::User) -> Result<bool> {
-    Ok(user.role_enum().can_access_admin()
-        || hosts::series_role(&state.db, row.id, row.owner_user_id, user.id)
+    Ok(
+        hosts::series_role(&state.db, row.id, row.owner_user_id, user.id)
             .await?
-            .is_some())
+            .is_some(),
+    )
 }
 
-/// A series by slug for its owner, a co-host or an admin (booking endpoints).
+/// The owner, a co-host or an admin may edit the series itself.
+async fn may_edit(state: &AppState, row: &SeriesRow, user: &crate::models::User) -> Result<bool> {
+    Ok(user.role_enum().can_access_admin() || may_book(state, row, user).await?)
+}
+
+/// A series by slug for its owner, a co-host or an admin (series edit).
 /// Another host gets 403; an unknown slug is 404.
 pub(super) async fn load_series_for_editor(
     state: &Arc<AppState>,
@@ -68,9 +75,25 @@ pub(super) async fn load_series_for_editor(
     slug: &str,
 ) -> Result<SeriesRow> {
     let row = load_series_by_slug(state, slug).await?;
+    if !may_edit(state, &row, user).await? {
+        return Err(AppError::Forbidden(
+            "You can only edit your own shows".to_string(),
+        ));
+    }
+    Ok(row)
+}
+
+/// A series by slug for its owner or a co-host (booking endpoints). Another
+/// host or an admin who does not host it gets 403; an unknown slug is 404.
+pub(super) async fn load_series_for_booker(
+    state: &Arc<AppState>,
+    user: &crate::models::User,
+    slug: &str,
+) -> Result<SeriesRow> {
+    let row = load_series_by_slug(state, slug).await?;
     if !may_book(state, &row, user).await? {
         return Err(AppError::Forbidden(
-            "You can only book episodes of your own shows".to_string(),
+            "You can only book episodes of shows you host".to_string(),
         ));
     }
     Ok(row)
@@ -343,7 +366,7 @@ pub async fn api_set_series_instagram(
 ) -> Result<impl IntoResponse> {
     let user = require_show_creator(&state, &headers).await?;
     let row = load_series_by_slug(&state, &slug).await?;
-    if !may_book(&state, &row, &user).await? {
+    if !may_edit(&state, &row, &user).await? {
         return Err(AppError::Forbidden(
             "Only the Show's hosts can change its Instagram handles".to_string(),
         ));
@@ -488,8 +511,9 @@ pub struct PostReading {
 pub struct SeriesDetail {
     #[serde(flatten)]
     series: SeriesItem,
-    /// The caller may book and manage its episodes (its owner, a co-host or
-    /// an admin). Editing the series itself (PUT) stays with its hosts.
+    /// The caller may book and manage its episodes: its owner or a co-host.
+    /// An admin who does not host it gets false; they may still edit the
+    /// series itself (PUT) and add themselves as a co-host.
     can_edit: bool,
     /// Newest first.
     episodes: Vec<EpisodeItem>,
@@ -597,7 +621,7 @@ struct UpcomingRow {
     series_id: i64,
     series_slug: String,
     host_username: String,
-    on_soundcloud: bool,
+    soundcloud_url: Option<String>,
     soundcloud_public: bool,
 }
 
@@ -643,7 +667,7 @@ const HOST_EPISODES_SQL: &str = "SELECT s.id, s.title, s.date, \
             COALESCE(s.end_time, t.end_time) AS end_time, s.stream_mode, \
             s.live_ended_at, t.name AS show_name, \
             t.id AS series_id, t.slug AS series_slug, u.username AS host_username, \
-            s.soundcloud_url IS NOT NULL AS on_soundcloud, \
+            s.soundcloud_url, \
             COALESCE(s.soundcloud_public, 0) != 0 AS soundcloud_public \
      FROM shows s \
      JOIN show_templates t ON t.id = s.template_id \
@@ -713,6 +737,8 @@ pub struct PastEpisode {
     status_label: &'static str,
     /// "public" | "private" once the recording is on SoundCloud, else null.
     soundcloud: Option<&'static str>,
+    /// The track's link (a secret link while private), else null.
+    soundcloud_url: Option<String>,
 }
 
 /// All hosts' episodes whose broadcast is over, newest first.
@@ -749,8 +775,9 @@ pub async fn api_past_episodes(
         .await?
         .into_iter()
         .take(PAST_EPISODES_LIMIT)
-        .map(|(e, status)| PastEpisode {
-            soundcloud: soundcloud_state(e.on_soundcloud, e.soundcloud_public),
+        .map(|(mut e, status)| PastEpisode {
+            soundcloud: soundcloud_state(e.soundcloud_url.is_some(), e.soundcloud_public),
+            soundcloud_url: e.soundcloud_url.take(),
             episode: e.into_item(&names),
             status,
             status_label: status.label(),

@@ -41,7 +41,7 @@ const clock = setInterval(() => (now.value = Date.now()), 30000);
 onUnmounted(() => clearInterval(clock));
 
 const slug = computed(() => String(route.params.slug));
-/** The owner, or an admin: books and manages the episodes. */
+/** The owner or a co-host: books and manages the episodes. Admins add themselves as a host first. */
 const canEdit = computed(() => series.value?.can_edit === true);
 /** The caller hosts the Show (owner, co-host): it is under their My Shows. */
 const hosting = computed(
@@ -119,8 +119,13 @@ async function onSaved() {
   await load();
 }
 
+/** Only hosts book (API `can_edit`): an admin who adds themselves may book at once. */
 function onHosts(hosts: SeriesHost[]) {
-  if (series.value) series.value = { ...series.value, hosts };
+  if (!series.value) return;
+  const canEditNow = hosts.some((host) => host.user_id === auth.user?.id);
+  const changed = canEditNow !== canEdit.value;
+  series.value = { ...series.value, hosts, can_edit: canEditNow };
+  if (changed) void loadSlots(series.value);
 }
 
 /** Delete show, or a co-host left: the Show is no longer the host's. */
@@ -218,6 +223,8 @@ watch(
         kind="past"
         :episodes="episodes.past"
         :mine="canEdit"
+        :cover-url="series.cover_url"
+        :cover-srcset="series.cover_srcset"
         empty="No past episodes yet."
       >
         <template #switch
