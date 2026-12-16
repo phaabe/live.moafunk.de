@@ -621,7 +621,7 @@ struct UpcomingRow {
     series_id: i64,
     series_slug: String,
     host_username: String,
-    on_soundcloud: bool,
+    soundcloud_url: Option<String>,
     soundcloud_public: bool,
 }
 
@@ -667,7 +667,7 @@ const HOST_EPISODES_SQL: &str = "SELECT s.id, s.title, s.date, \
             COALESCE(s.end_time, t.end_time) AS end_time, s.stream_mode, \
             s.live_ended_at, t.name AS show_name, \
             t.id AS series_id, t.slug AS series_slug, u.username AS host_username, \
-            s.soundcloud_url IS NOT NULL AS on_soundcloud, \
+            s.soundcloud_url, \
             COALESCE(s.soundcloud_public, 0) != 0 AS soundcloud_public \
      FROM shows s \
      JOIN show_templates t ON t.id = s.template_id \
@@ -737,6 +737,8 @@ pub struct PastEpisode {
     status_label: &'static str,
     /// "public" | "private" once the recording is on SoundCloud, else null.
     soundcloud: Option<&'static str>,
+    /// The track's link (a secret link while private), else null.
+    soundcloud_url: Option<String>,
 }
 
 /// All hosts' episodes whose broadcast is over, newest first.
@@ -773,8 +775,9 @@ pub async fn api_past_episodes(
         .await?
         .into_iter()
         .take(PAST_EPISODES_LIMIT)
-        .map(|(e, status)| PastEpisode {
-            soundcloud: soundcloud_state(e.on_soundcloud, e.soundcloud_public),
+        .map(|(mut e, status)| PastEpisode {
+            soundcloud: soundcloud_state(e.soundcloud_url.is_some(), e.soundcloud_public),
+            soundcloud_url: e.soundcloud_url.take(),
             episode: e.into_item(&names),
             status,
             status_label: status.label(),

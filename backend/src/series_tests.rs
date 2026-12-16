@@ -612,14 +612,14 @@ async fn dashboard_lists_all_hosts_past_episodes() {
                 "title": "Brunchtime", "show_name": "Night Shift", "series_slug": "night-shift",
                 "host_username": "jonas", "hosts": ["jonas"], "mode": "live", "mode_label": "Live", "id": newer,
                 "status": "finished", "status_label": "Finished",
-                "soundcloud": null
+                "soundcloud": null, "soundcloud_url": null
             },
             {
                 "date": "2020-01-05", "start_time": "12:00", "end_time": "14:00",
                 "title": "Brunchtime", "show_name": "Brunchtime", "series_slug": "brunchtime",
                 "host_username": "lena", "hosts": ["lena"], "mode": "prerecorded", "mode_label": "Pre-recorded",
                 "id": older, "status": "finished", "status_label": "Finished",
-                "soundcloud": "public"
+                "soundcloud": "public", "soundcloud_url": "https://soundcloud.com/x/1"
             },
         ])
     );
