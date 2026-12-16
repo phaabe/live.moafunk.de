@@ -477,6 +477,7 @@ async fn main() -> anyhow::Result<()> {
             post(handlers::api::api_set_initial_password),
         )
         .merge(handlers::recovery::routes())
+        .merge(handlers::calendar::routes())
         // Artist flow — my show
         .route("/api/my-show", get(handlers::api::api_my_show))
         .route(
