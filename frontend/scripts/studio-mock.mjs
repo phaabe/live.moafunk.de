@@ -236,6 +236,10 @@ function after(date) {
   };
 }
 
+const calendar = {
+  feed_url: `http://localhost:${PORT}/api/calendar/feed/local-token.ics`,
+  ask_after_booking: true,
+};
 const routes = {
   'POST /api/auth/login': () => ({ user }),
   'GET /api/auth/me': () => user,
@@ -248,6 +252,12 @@ const routes = {
   'GET /api/settings/services': () => ({ soundcloud: true, instagram: true }),
   'GET /api/settings/tours': () => tourTexts,
   'GET /api/settings/welcome': () => welcomeText,
+  // Add to calendar (flow rev 112–115): the private feed link and the after-Book question.
+  'GET /api/calendar': () => calendar,
+  'POST /api/calendar/reset': () => {
+    calendar.feed_url = `http://localhost:${PORT}/api/calendar/feed/${Date.now().toString(36)}.ics`;
+    return calendar;
+  },
   'GET /api/my-show': () =>
     user.id === HOST_ID ? { assigned: true, shows: [show()] } : { assigned: false, shows: [] },
   'GET /api/shows/1/announcements/status': () => announcements.filter((a) => a.state !== 'draft'),
@@ -819,6 +829,13 @@ const server = createServer((req, res) => {
     res.writeHead(200, headers);
     listeners.add(res);
     req.on('close', () => listeners.delete(res));
+    return;
+  }
+  if (req.method === 'PUT' && path === '/api/calendar/ask') {
+    readJson(req, (body) => {
+      calendar.ask_after_booking = body.ask;
+      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(calendar));
+    });
     return;
   }
   if (req.method === 'PUT' && path === '/api/settings/notifications') {

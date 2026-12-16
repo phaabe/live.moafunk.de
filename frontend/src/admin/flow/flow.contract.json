@@ -2,7 +2,7 @@
   "format": "flow-contract",
   "version": 1,
   "flow": "moafunk",
-  "rev": 111,
+  "rev": 115,
   "screens": [
     {
       "id": "dashboard",
@@ -942,8 +942,8 @@
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/shows/brunchtime/book",
-      "hash": "5ef8c1c5",
-      "notesHash": "abb7656e",
+      "hash": "5265a3c0",
+      "notesHash": "71e5a50e",
       "elements": [
         {
           "k": "back",
@@ -1035,7 +1035,7 @@
         {
           "k": "button",
           "text": "Book So 01.11. · 12:00",
-          "to": "episode",
+          "to": "episode-booked",
           "primary": true
         }
       ]
@@ -1046,8 +1046,8 @@
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/shows/brunchtime/book",
-      "hash": "570952ee",
-      "notesHash": "b6992bc6",
+      "hash": "107f7ed3",
+      "notesHash": "8b5c8eba",
       "elements": [
         {
           "k": "back",
@@ -1144,7 +1144,7 @@
         {
           "k": "button",
           "text": "Book So 01.11. · 12:00",
-          "to": "episode-pre-nofile",
+          "to": "episode-booked",
           "primary": true
         }
       ]
@@ -1309,8 +1309,8 @@
       "who": "host",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/shows/42",
-      "hash": "22cbd998",
-      "notesHash": "d6d3615b",
+      "hash": "307f7640",
+      "notesHash": "7ca3ebf7",
       "elements": [
         {
           "k": "back",
@@ -1325,6 +1325,12 @@
           "k": "pill",
           "tone": "",
           "text": "Upcoming · Live · 12:00–14:00"
+        },
+        {
+          "k": "button",
+          "text": "Add to calendar",
+          "to": "episode-calendar",
+          "primary": false
         },
         {
           "k": "button",
@@ -1511,13 +1517,113 @@
       ]
     },
     {
+      "id": "episode-calendar",
+      "title": "Episode · Add to calendar",
+      "who": "host",
+      "lane": "showday",
+      "path": "admin.live.moafunk.de/#/shows/42",
+      "hash": "a13d3f74",
+      "notesHash": "6c8823fc",
+      "elements": [
+        {
+          "k": "h2",
+          "text": "This episode"
+        },
+        {
+          "k": "button",
+          "text": "Google Calendar",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Outlook",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Apple Calendar · other (.ics)",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "text",
+          "text": "A copy: a later change does not reach it."
+        },
+        {
+          "k": "h2",
+          "text": "All your episodes"
+        },
+        {
+          "k": "text",
+          "text": "Moved and cancelled episodes update by themselves."
+        },
+        {
+          "k": "button",
+          "text": "Subscribe to all your episodes",
+          "to": "profile",
+          "primary": false
+        }
+      ]
+    },
+    {
+      "id": "episode-booked",
+      "title": "Episode · Booked",
+      "who": "host",
+      "lane": "plan",
+      "path": "admin.live.moafunk.de/#/shows/42",
+      "hash": "e33912d4",
+      "notesHash": "2cdac8f2",
+      "elements": [
+        {
+          "k": "h2",
+          "text": "Save this episode to your calendar?"
+        },
+        {
+          "k": "text",
+          "text": "Booked: So 01.11. · 12:00–14:00 · Brunchtime"
+        },
+        {
+          "k": "button",
+          "text": "Google Calendar",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Outlook",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Apple Calendar · other (.ics)",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Not now",
+          "to": "next",
+          "primary": false
+        },
+        {
+          "k": "check",
+          "text": "Don’t ask again",
+          "meta": "",
+          "on": false
+        }
+      ]
+    },
+    {
       "id": "episode-recording",
       "title": "Recording tab",
       "who": "host",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/shows/42",
       "hash": "c321538f",
-      "notesHash": "bea82e7d",
+      "notesHash": "3e4335f8",
       "elements": [
         {
           "k": "h2",
@@ -2055,8 +2161,8 @@
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/shows/43",
-      "hash": "71f40e7b",
-      "notesHash": "5efe2392",
+      "hash": "0f0db6c3",
+      "notesHash": "3a38b19a",
       "elements": [
         {
           "k": "back",
@@ -2071,6 +2177,12 @@
           "k": "pill",
           "tone": "ok",
           "text": "Pre-recorded & confirmed · plays at 12:00"
+        },
+        {
+          "k": "button",
+          "text": "Add to calendar",
+          "to": "episode-calendar",
+          "primary": false
         },
         {
           "k": "h2",
@@ -2141,8 +2253,8 @@
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/shows/43",
-      "hash": "4f432b4a",
-      "notesHash": "7f53b1be",
+      "hash": "d9958d3e",
+      "notesHash": "ab977650",
       "elements": [
         {
           "k": "back",
@@ -2157,6 +2269,12 @@
           "k": "pill",
           "tone": "warn",
           "text": "Pre-recorded · no file yet · plays at 12:00"
+        },
+        {
+          "k": "button",
+          "text": "Add to calendar",
+          "to": "episode-calendar",
+          "primary": false
         },
         {
           "k": "h2",
@@ -2222,8 +2340,8 @@
       "who": "host",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/shows/44",
-      "hash": "83bea461",
-      "notesHash": "2834d63a",
+      "hash": "f1c269a6",
+      "notesHash": "7bfeb583",
       "elements": [
         {
           "k": "back",
@@ -2251,6 +2369,12 @@
         {
           "k": "text",
           "text": "Live"
+        },
+        {
+          "k": "button",
+          "text": "Add to calendar",
+          "to": null,
+          "primary": false
         },
         {
           "k": "row",
@@ -2560,7 +2684,7 @@
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/stream/live",
       "hash": "20d59d68",
-      "notesHash": "5c45ba23",
+      "notesHash": "621689ac",
       "elements": [
         {
           "k": "back",
@@ -3011,7 +3135,7 @@
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/stream/on-air",
       "hash": "39b4687d",
-      "notesHash": "843a0416",
+      "notesHash": "f5efbf63",
       "elements": [
         {
           "k": "h1",
@@ -4388,8 +4512,8 @@
       "who": "host",
       "lane": "account",
       "path": "admin.live.moafunk.de/#/profile",
-      "hash": "32f642cd",
-      "notesHash": "008280c5",
+      "hash": "cb916965",
+      "notesHash": "ccb7d533",
       "elements": [
         {
           "k": "button",
@@ -4474,6 +4598,48 @@
           "text": "mira",
           "meta": "",
           "to": "profile-view"
+        },
+        {
+          "k": "h2",
+          "text": "Your calendar"
+        },
+        {
+          "k": "text",
+          "text": "Subscribe once: all your episodes show in your own calendar. New, moved and cancelled episodes change there by themselves."
+        },
+        {
+          "k": "button",
+          "text": "Google Calendar",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Apple Calendar",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Outlook",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Copy link",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "text",
+          "text": "Google Calendar can take up to a day to show a change."
+        },
+        {
+          "k": "button",
+          "text": "Reset link",
+          "to": null,
+          "primary": false
         },
         {
           "k": "row",

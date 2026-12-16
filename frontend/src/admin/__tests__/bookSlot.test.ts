@@ -282,6 +282,8 @@ describe('Book Slot · Proposals', () => {
     bookButton().click();
     await settle();
     expect(router.currentRoute.value.fullPath).toBe('/shows/77');
+    // The episode page asks to save it to the calendar (flow rev 113).
+    expect(router.options.history.state).toMatchObject({ episodeBooked: 77 });
     expect(bookBody()).toEqual({
       date: '2026-10-28',
       start_time: '19:00',
@@ -317,6 +319,8 @@ describe('Book Slot · Proposals', () => {
     await settle();
     expect(router.currentRoute.value.fullPath).toBe('/shows/77');
     expect(router.options.history.state).toMatchObject({ episodeSoundcheck: 77 });
+    // Start show now goes on air: no calendar question.
+    expect(router.options.history.state.episodeBooked).toBeUndefined();
     expect(bookBody()).toEqual({
       date: '2026-10-27',
       start_time: '22:13',

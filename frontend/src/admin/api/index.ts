@@ -2068,3 +2068,21 @@ export const profileApi = {
   },
   removePhoto: () => api.delete<Profile>('/api/profile/photo'),
 };
+
+/** The own calendar feed (flow rev 112–115). */
+export interface CalendarSettings {
+  /** Subscribe link (https); calendar apps also take it as webcal://. */
+  feed_url: string;
+  /** Show "Save this episode to your calendar?" after Book. */
+  ask_after_booking: boolean;
+}
+
+export const calendarApi = {
+  get: () => api.get<CalendarSettings>('/api/calendar'),
+  /** A new feed link; the old one stops at once. */
+  reset: () => api.post<CalendarSettings>('/api/calendar/reset'),
+  /** Don't ask again after Book (`false`). */
+  setAsk: (ask: boolean) => api.put<CalendarSettings>('/api/calendar/ask', { ask }),
+  /** One episode as an .ics file; the session cookie signs the download in. */
+  fileUrl: (showId: number) => `${API_BASE}/api/shows/${showId}/calendar.ics`,
+};

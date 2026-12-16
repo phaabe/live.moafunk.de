@@ -249,6 +249,8 @@ let recordingEdit: RecordingEdit | null;
 let recordingSource: { url: string; duration: number | null } | null;
 /** Its snippets for the post (PUT /api/shows/42/recording/snippets saves them). */
 let recordingSnippets: Snippet[];
+/** GET /api/calendar: ask to save the episode after Book (PUT /api/calendar/ask sets it). */
+let askAfterBooking: boolean;
 /** GET /api/instagram-handles: whom the Social media card's Instagram field offers. */
 const KNOWN_HANDLES = [
   { handle: 'jonas.dj', username: 'jonas' },
@@ -264,6 +266,7 @@ const ACCOUNTS = [
 
 beforeEach(() => {
   current = episode();
+  askAfterBooking = true;
   announcements = [];
   recordingEdit = null;
   recordingSource = null;
@@ -409,6 +412,13 @@ beforeEach(() => {
       if (url === '/api/shows/42/soundcloud/track') return new Response('', { status: 404 });
       if (url === '/api/stream/status' && streamStatus) return Response.json(streamStatus);
       if (url === '/api/hosts?admins=true') return Response.json(ACCOUNTS);
+      if (url === '/api/calendar' || url === '/api/calendar/ask') {
+        if (method === 'PUT') askAfterBooking = (body as { ask: boolean }).ask;
+        return Response.json({
+          feed_url: 'https://admin.example/api/calendar/feed/tok.ics',
+          ask_after_booking: askAfterBooking,
+        });
+      }
       const hostOf = url.match(/^\/api\/shows\/42\/hosts(?:\/(\d+))?$/);
       if (hostOf) {
         let hosts: SeriesHost[] = current.hosts ?? [];
@@ -464,6 +474,7 @@ async function mount(
       { path: '/stream/live', component: stub('Studio') },
       { path: '/stream/on-air', component: stub('On Air') },
       { path: '/dashboard', component: stub('Dashboard') },
+      { path: '/profile', component: stub('Profile') },
     ],
   });
   const pinia = createPinia();
@@ -2685,7 +2696,10 @@ describe('who sees what', () => {
     expect(root.querySelector('.ep-ig')).toBeNull();
     expect(studioView()).toBeNull();
     expect(root.querySelector('.on-air')).toBeNull();
-    expect(root.querySelectorAll('button, input, select, textarea')).toHaveLength(0);
+    // Flow rev 114: only Add to calendar.
+    expect(
+      [...root.querySelectorAll('button, input, select, textarea')].map((e) => e.textContent)
+    ).toEqual(['Add to calendar']);
     expect(text()).not.toContain('Edit');
     expect(root.querySelector('a')?.getAttribute('href')).toBe('/shows/brunchtime');
     expect(router.currentRoute.value.fullPath).toBe('/shows/42');
@@ -2716,7 +2730,9 @@ describe('who sees what', () => {
     expect(tabs()).toHaveLength(0);
     expect(root.querySelector('.on-air')).toBeNull();
     expect(text()).not.toContain('Back to On Air');
-    expect(root.querySelectorAll('button')).toHaveLength(0);
+    expect([...root.querySelectorAll('button')].map((b) => b.textContent)).toEqual([
+      'Add to calendar',
+    ]);
   });
 
   it('shows the soundcheck saved at Go Live on the own finished episode, read-only', async () => {
@@ -2911,6 +2927,139 @@ describe('who sees what', () => {
     });
   });
 });
+describe('Add to calendar', () => {
+  const menu = () => root.querySelector<HTMLElement>('.cal-menu');
+  const ask = () => document.body.querySelector<HTMLElement>('.cal-ask');
+  const links = (el: HTMLElement | null) =>
+    [...(el?.querySelectorAll<HTMLAnchorElement>('a') ?? [])].map((a) => [
+      a.textContent?.trim(),
+      a.getAttribute('href'),
+    ]);
+
+  it('opens a menu with this episode for Google, Outlook and as an .ics file', async () => {
+    await mount();
+    button('Add to calendar').click();
+    await settle();
+    const [google, outlook, ics, subscribe] = links(menu());
+    expect(google[0]).toBe('Google Calendar');
+    expect(google[1]).toContain('calendar.google.com/calendar/render?action=TEMPLATE');
+    expect(outlook[0]).toBe('Outlook');
+    expect(outlook[1]).toContain('outlook.live.com/calendar/0/deeplink/compose?');
+    // No download attribute: an iPhone opens the file in Calendar.
+    expect(ics).toEqual(['Apple Calendar · other (.ics)', '/api/shows/42/calendar.ics']);
+    expect(menu()!.querySelector('a[download]')).toBeNull();
+    // Its hosts may subscribe to all their episodes.
+    expect(subscribe).toEqual(['Subscribe to all your episodes', '/profile#calendar']);
+  });
+
+  it('closes on a second click, Escape, a click outside or a picked way', async () => {
+    await mount();
+    const toggle = button('Add to calendar');
+    toggle.click();
+    await settle();
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    toggle.click();
+    await settle();
+    expect(menu()).toBeNull();
+
+    toggle.click();
+    await settle();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    await settle();
+    expect(menu()).toBeNull();
+
+    toggle.click();
+    await settle();
+    document.body.click();
+    await settle();
+    expect(menu()).toBeNull();
+
+    toggle.click();
+    await settle();
+    menu()!
+      .querySelector<HTMLAnchorElement>('a[href$=".ics"]')!
+      .dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    await settle();
+    expect(menu()).toBeNull();
+  });
+
+  it("offers only this episode on another host's episode", async () => {
+    current = episode({ host_user_id: 7, created_by: 7, host_username: 'jonas' });
+    await mount();
+    button('Add to calendar').click();
+    await settle();
+    expect(links(menu()).map(([name]) => name)).toEqual([
+      'Google Calendar',
+      'Outlook',
+      'Apple Calendar · other (.ics)',
+    ]);
+    expect(menu()!.textContent).not.toContain('All your episodes');
+  });
+
+  it('asks to save the episode right after Book; Not now closes it', async () => {
+    await mount('host', 1, { episodeBooked: 42 });
+    await vi.waitFor(() => expect(ask()).not.toBeNull());
+    expect(ask()!.querySelector('h2')?.textContent).toBe('Save this episode to your calendar?');
+    expect(links(ask()).map(([name]) => name)).toEqual([
+      'Google Calendar',
+      'Outlook',
+      'Apple Calendar · other (.ics)',
+    ]);
+    // A reload does not ask again (the app's hash history is the window's).
+    expect(window.history.state?.episodeBooked).toBeNull();
+    [...ask()!.querySelectorAll('button')].find((b) => b.textContent === 'Not now')!.click();
+    await settle();
+    expect(ask()).toBeNull();
+    expect(requests.filter((r) => r.url === '/api/calendar/ask')).toEqual([]);
+  });
+
+  it('closes the question on a click outside it', async () => {
+    await mount('host', 1, { episodeBooked: 42 });
+    await vi.waitFor(() => expect(ask()).not.toBeNull());
+    // A click inside keeps it open.
+    ask()!.querySelector('h2')!.click();
+    await settle();
+    expect(ask()).not.toBeNull();
+    document.body.querySelector<HTMLElement>('.modal-backdrop')!.click();
+    await settle();
+    expect(ask()).toBeNull();
+  });
+
+  it('Don’t ask again turns the question off', async () => {
+    await mount('host', 1, { episodeBooked: 42 });
+    await vi.waitFor(() => expect(ask()).not.toBeNull());
+    ask()!.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click();
+    ask()!
+      .querySelector<HTMLAnchorElement>('a')!
+      .dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    await settle();
+    expect(ask()).toBeNull();
+    expect(requests.find((r) => r.url === '/api/calendar/ask')).toMatchObject({
+      method: 'PUT',
+      body: { ask: false },
+    });
+  });
+
+  it('does not ask without Book, when turned off, or on another host’s episode', async () => {
+    await mount();
+    expect(requests.map((r) => r.url)).not.toContain('/api/calendar');
+    app?.unmount();
+
+    askAfterBooking = false;
+    await mount('host', 1, { episodeBooked: 42 });
+    expect(requests.map((r) => r.url)).toContain('/api/calendar');
+    expect(ask()).toBeNull();
+    app?.unmount();
+
+    askAfterBooking = true;
+    requests = [];
+    current = episode({ host_user_id: 7, created_by: 7, host_username: 'jonas' });
+    await mount('host', 1, { episodeBooked: 42 });
+    expect(requests.map((r) => r.url)).not.toContain('/api/calendar');
+    expect(ask()).toBeNull();
+  });
+});
+
 describe('flow', () => {
   afterEach(() => {
     vi.useRealTimers();
@@ -2926,6 +3075,28 @@ describe('flow', () => {
     tab(3).click();
     await settle();
     await expectFlow('episode', root);
+  });
+
+  it('Episode · Add to calendar matches the flow', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-10-20T10:00:00Z'));
+    current = episode({ date: '2026-10-25' });
+    await mount();
+    button('Add to calendar').click();
+    await settle();
+    const menu = root.querySelector('.cal-menu')!;
+    await expectFlow('episode-calendar', menu);
+  });
+
+  it('Episode · Booked matches the flow', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-10-20T10:00:00Z'));
+    current = episode({ date: '2026-11-01' });
+    await mount('host', 1, { episodeBooked: 42 });
+    await vi.waitFor(() => expect(dialog()?.querySelector('.cal-ask')).toBeTruthy());
+    // The popup's own content; its frame (Close) belongs to every popup.
+    const popup = dialog()!.querySelector('.cal-ask')!;
+    await expectFlow('episode-booked', popup);
   });
 
   it('Pre-announcement matches the flow', async () => {
