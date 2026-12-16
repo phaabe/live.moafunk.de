@@ -881,7 +881,7 @@ const hasAbout = computed(
   align-items: center;
   justify-content: center;
   width: 100%;
-  aspect-ratio: 16 / 9;
+  aspect-ratio: 1;
   border-radius: 0;
   background: #26263e;
   color: #8e8ea4;
