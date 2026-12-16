@@ -514,6 +514,13 @@ const ownProfile = {
   username: user.username,
   display_name: null,
   about: null,
+  aka: null,
+  tagline: null,
+  tags: [],
+  crew: null,
+  city: null,
+  since: '2025-03-02 10:00:00',
+  online: true,
   photo_url: null,
   photo_srcset: null,
   shows: [{ slug: 'brunchtime', name: 'Brunchtime' }],
@@ -526,6 +533,13 @@ const JONAS = {
   name: 'jonas',
   role: 'host',
   about: 'Club records after dark, every Tuesday from 20:00.',
+  aka: null,
+  tagline: null,
+  tags: [],
+  crew: null,
+  city: null,
+  since: '2025-11-04 10:00:00',
+  online: false,
   photo_url: null,
   photo_srcset: null,
   shows: [{ slug: 'night-shift', name: 'Night Shift' }],
@@ -551,6 +565,13 @@ function profileRoute(req, res, path) {
     readJson(req, (body) => {
       ownProfile.display_name = body.display_name.trim() || null;
       ownProfile.about = body.about.trim() || null;
+      for (const key of ['aka', 'tagline', 'crew', 'city']) ownProfile[key] = body[key]?.trim() || null;
+      // Same as the backend: split at commas, trim, drop empties and case-blind duplicates.
+      const seen = new Set();
+      ownProfile.tags = (body.tags ?? [])
+        .flatMap((t) => t.split(','))
+        .map((t) => t.trim())
+        .filter((t) => t && !seen.has(t.toLowerCase()) && seen.add(t.toLowerCase()));
       ownProfile.links = body.links.filter((l) => l.value.trim()).map(profileLink);
       send(profileOut());
     });

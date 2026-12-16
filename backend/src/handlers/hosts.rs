@@ -53,7 +53,7 @@ pub fn mark_seen(state: &AppState, user_id: i64) {
         .insert(user_id, Instant::now());
 }
 
-fn is_online(state: &AppState, user_id: i64) -> bool {
+pub fn is_online(state: &AppState, user_id: i64) -> bool {
     state
         .last_seen
         .lock()

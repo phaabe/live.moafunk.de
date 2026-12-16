@@ -1,14 +1,8 @@
 {
   "screen": "profile-edit",
   "hash": "472d2055",
-  "status": "drift",
+  "status": "ok",
   "leftOut": [],
-  "missing": [
-    "field: Also known as",
-    "field: Tagline",
-    "field: Sounds like",
-    "field: Crew",
-    "field: City"
-  ],
+  "missing": [],
   "extra": []
 }

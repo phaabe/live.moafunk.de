@@ -586,24 +586,24 @@ export const TOURS: Record<string, Tour> = {
     page: 'Profile',
     steps: [
       intro(
-        'Your profile: your photo, your show, a few words about you and your links. Other hosts see it.'
+        'Your profile: your photo, your shows, a few words about you and your links. Other hosts see it.'
       ),
       {
         target: at('edit-profile'),
         title: 'Edit profile',
-        text: 'Change your photo, name, text and links. Empty fields stay hidden.',
+        text: 'Change your photo, name, text, sound and links. Empty fields stay hidden.',
         side: 'bottom',
       },
       {
         target: at('about-you'),
         title: 'About you',
-        text: 'Your photo, name, your shows and a short text about you.',
-        side: 'bottom',
+        text: 'Your photo and name, your links and who you host with.',
+        side: 'right',
       },
       {
-        target: at('social-media'),
-        title: 'Social media',
-        text: 'Links to your Instagram, SoundCloud and more.',
+        target: at('profile-shows'),
+        title: 'Shows',
+        text: 'Your shows. Click one to open its page.',
         side: 'top',
       },
       HELP,
@@ -612,17 +612,17 @@ export const TOURS: Record<string, Tour> = {
   'profile-view': {
     page: 'Profile',
     steps: [
-      intro('Another host’s profile: who they are, their show and their links.'),
+      intro('Another host’s profile: who they are, their shows and their links.'),
       {
         target: at('about-you'),
         title: 'About',
-        text: 'Photo, name, their shows and a short text about them.',
-        side: 'bottom',
+        text: 'Their photo and name, their links and who they host with.',
+        side: 'right',
       },
       {
-        target: at('social-media'),
-        title: 'Social media',
-        text: 'Their links: Instagram, SoundCloud and more.',
+        target: at('profile-shows'),
+        title: 'Shows',
+        text: 'Their shows. Click one to open its page.',
         side: 'top',
       },
       HELP,

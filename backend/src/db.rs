@@ -896,6 +896,10 @@ pub async fn run_migrations(pool: &SqlitePool) -> Result<(), sqlx::Error> {
     )
     .execute(pool)
     .await?;
+    // Profile fields of the side-column layout; `tags` is a JSON list.
+    for column in ["aka", "tagline", "tags", "crew", "city"] {
+        add_column_if_missing(pool, "user_profiles", column, "TEXT").await?;
+    }
 
     // Recording editor: one edit per show and file (`source`: 'show' or 'own').
     // `edited_key` is the last good render (default bucket); it stays while a

@@ -1,27 +1,8 @@
 {
   "screen": "profile",
   "hash": "e82244ff",
-  "status": "drift",
+  "status": "ok",
   "leftOut": [],
-  "missing": [
-    "h1: Lena K.",
-    "h2: Find Lena K.",
-    "row: Crew | Sunday Club",
-    "row: Host since | March 2025",
-    "h2: Hosts with",
-    "row: mira",
-    "row: Next on air | So 25.10. · 12:00–14:00 | Brunchtime #31 · Brunchtime",
-    "h2: About",
-    "h2: Shows",
-    "row: Brunchtime | Owner · with mira | 12 episodes",
-    "h2: Listen back",
-    "row: Brunchtime #30 | Brunchtime · So 18.10.",
-    "row: Brunchtime #29 | Brunchtime · So 11.10."
-  ],
-  "extra": [
-    "h1: Profile",
-    "h2: About you",
-    "h2: Social media",
-    "link: Show: | Brunchtime"
-  ]
+  "missing": [],
+  "extra": []
 }
