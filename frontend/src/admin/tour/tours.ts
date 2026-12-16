@@ -29,9 +29,9 @@ export interface Tour {
 
 const at = (mark: string) => `[data-tour="${mark}"]`;
 
-/** Every tour starts with what the page is for, with no part lit. */
-const intro = (text: string): TourStep => ({
-  title: 'What this page is for',
+/** Every tour starts with what the page (or step) is for, with no part lit. */
+const intro = (text: string, title = 'What this page is for'): TourStep => ({
+  title,
   text,
   side: 'bottom',
 });
@@ -64,6 +64,13 @@ const HELP: TourStep = {
 };
 
 const tab = (i: number) => at(`episode-tab-${i}`);
+
+/** The tour of each step of the episode bar, by tab index; the step's ? starts it. */
+export const STEP_TOURS = [
+  'show-detail:soundcheck',
+  'show-detail:on-air',
+  'show-detail:recording',
+] as const;
 
 /** By route name, or `<route name>:<variant>` for a page with more than one tour. */
 export const TOURS: Record<string, Tour> = {
@@ -104,7 +111,7 @@ export const TOURS: Record<string, Tour> = {
     page: 'Episode',
     steps: [
       intro(
-        'Everything for one episode: do the soundcheck, go live, then check the recording and the Instagram posts. The tour also shows the card of the open step.'
+        'Everything for one episode: do the soundcheck, go live, then check the recording and the Instagram posts. The small ? on each step explains that step.'
       ),
       {
         target: at('episode'),
@@ -112,14 +119,42 @@ export const TOURS: Record<string, Tour> = {
         text: 'Name, date and time of the episode. Edit the details or cancel the booking here.',
         side: 'bottom',
       },
-      // Each step of the bar, then the parts of its card. Only the open step's
-      // card is on the page, so the parts of the other cards are skipped.
+      // The arrow boxes only: the parts of each card have the step's own tour (its ?).
       {
         target: tab(TAB.soundcheck),
         title: 'Soundcheck',
         text: 'Step 1, before the show: check your sound, or upload your set for a pre-recorded show. The yellow step is the one to do now.',
         side: 'bottom',
       },
+      {
+        target: tab(TAB.onAir),
+        title: 'On air',
+        text: 'Step 2, your show. Live: Go Live at your start time, then the live panel. Pre-recorded: your set plays by itself.',
+        side: 'bottom',
+      },
+      {
+        target: tab(TAB.recording),
+        title: 'Recording',
+        text: 'Step 3, after the show: the recording, SoundCloud and the snippets for Instagram.',
+        side: 'bottom',
+      },
+      {
+        target: tab(TAB.instagram),
+        title: 'Instagram',
+        text: 'A post before the show, a story while you are on air, a post after. Click the box to set them up.',
+        side: 'bottom',
+      },
+      HELP,
+    ],
+  },
+  // The ? on each step of the bar: the parts of that step's card (STEP_TOURS).
+  'show-detail:soundcheck': {
+    page: 'Soundcheck',
+    steps: [
+      intro(
+        'Before the show: check that your sound reaches the listeners, or upload your set for a pre-recorded show.',
+        'What this step is for'
+      ),
       {
         target: at('studio-input'),
         title: 'Audio input',
@@ -144,12 +179,15 @@ export const TOURS: Record<string, Tour> = {
         text: 'Upload your set before air time. Replace file swaps it for another one.',
         side: 'top',
       },
-      {
-        target: tab(TAB.onAir),
-        title: 'On air',
-        text: 'Step 2, your show. Live: Go Live at your start time, then the live panel. Pre-recorded: your set plays by itself.',
-        side: 'bottom',
-      },
+    ],
+  },
+  'show-detail:on-air': {
+    page: 'On air',
+    steps: [
+      intro(
+        'Your show. Live: Go Live at your start time, then watch your time and sound and chat with your listeners. Pre-recorded: your set plays by itself.',
+        'What this step is for'
+      ),
       {
         target: at('broadcast'),
         title: 'Your show',
@@ -174,12 +212,15 @@ export const TOURS: Record<string, Tour> = {
         text: 'Chat with your listeners.',
         side: 'left',
       },
-      {
-        target: tab(TAB.recording),
-        title: 'Recording',
-        text: 'Step 3, after the show: the recording, SoundCloud and the snippets for Instagram.',
-        side: 'bottom',
-      },
+    ],
+  },
+  'show-detail:recording': {
+    page: 'Recording',
+    steps: [
+      intro(
+        'After the show: pick the file for SoundCloud, upload it, and place snippets for the Instagram post.',
+        'What this step is for'
+      ),
       {
         target: at('rec-file'),
         title: 'File',
@@ -198,13 +239,6 @@ export const TOURS: Record<string, Tour> = {
         text: 'Place short parts of your recording for the Instagram post after the show.',
         side: 'top',
       },
-      {
-        target: tab(TAB.instagram),
-        title: 'Instagram',
-        text: 'A post before the show, a story while you are on air, a post after. Click the box to set them up.',
-        side: 'bottom',
-      },
-      HELP,
     ],
   },
   // Another host's episode: the page names the variant (see the tour store).
