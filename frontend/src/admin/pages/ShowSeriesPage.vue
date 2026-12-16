@@ -223,6 +223,8 @@ watch(
         kind="past"
         :episodes="episodes.past"
         :mine="canEdit"
+        :cover-url="series.cover_url"
+        :cover-srcset="series.cover_srcset"
         empty="No past episodes yet."
       >
         <template #switch

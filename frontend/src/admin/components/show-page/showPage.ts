@@ -106,13 +106,6 @@ export function hostGroups(hosts: readonly SeriesHost[] | undefined): SeriesHost
   );
 }
 
-/** The SoundCloud tag of a past episode. */
-export function soundcloudLabel(state: SeriesEpisode['soundcloud']): string | null {
-  if (state === 'public') return 'Public on SoundCloud';
-  if (state === 'private') return 'Private on SoundCloud';
-  return null;
-}
-
 /** One date of the Schedule card: a booked episode or a free slot. */
 export type ScheduleItem =
   | { kind: 'episode'; key: string; date: string; episode: SeriesEpisode }
