@@ -2,7 +2,7 @@
   "format": "flow-contract",
   "version": 1,
   "flow": "moafunk",
-  "rev": 109,
+  "rev": 110,
   "screens": [
     {
       "id": "dashboard",
@@ -2222,8 +2222,8 @@
       "who": "host",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/shows/44",
-      "hash": "351c9885",
-      "notesHash": "5fb18897",
+      "hash": "83bea461",
+      "notesHash": "2834d63a",
       "elements": [
         {
           "k": "back",
@@ -2236,23 +2236,53 @@
           "to": null
         },
         {
+          "k": "text",
+          "text": "Di 27.10. · 20:00–22:00"
+        },
+        {
           "k": "h1",
-          "text": "Di 27.10. · Night Shift"
+          "text": "Night Shift"
         },
         {
           "k": "pill",
           "tone": "",
-          "text": "Upcoming · Live · 20:00–22:00"
+          "text": "Upcoming"
         },
         {
-          "k": "h2",
-          "text": "Details"
+          "k": "text",
+          "text": "Live"
         },
         {
           "k": "row",
           "text": "Host",
           "meta": "jonas",
           "to": "profile-view"
+        },
+        {
+          "k": "text",
+          "text": "Read only · only its hosts can edit"
+        },
+        {
+          "k": "text",
+          "text": "Not on air yet · the recording plays here after the show."
+        },
+        {
+          "k": "row",
+          "text": "On air",
+          "meta": "Live",
+          "to": null
+        },
+        {
+          "k": "row",
+          "text": "SoundCloud",
+          "meta": "No track yet",
+          "to": null
+        },
+        {
+          "k": "row",
+          "text": "Instagram",
+          "meta": "Nothing posted",
+          "to": null
         }
       ]
     },

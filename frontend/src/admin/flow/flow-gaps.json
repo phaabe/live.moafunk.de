@@ -416,17 +416,6 @@
       "why": "Redesign #1052 (approved in the issue): the pre-recorded episode without a file uses the same heading box, step icons and four cards. The Soundcheck card asks for the set with Upload your set; Details move into Edit; the Social media and Recording cards show here too. Update the flow in Flow Lab, then pin the new rev."
     },
     {
-      "screen": "episode-view",
-      "items": [
-        "h1: Di 27.10. · Night Shift",
-        "pill: Upcoming · Live · 20:00–22:00",
-        "h2: Details",
-        "h1: Night Shift",
-        "pill: Upcoming"
-      ],
-      "why": "Redesign #1052 (approved in the issue): another host's episode is the same page read-only: the heading box with the host and \"Read only\", the step icons and the four cards with every status and the public links, no Edit and no buttons. The title is the heading; the Details card and its Host row go. Update the flow in Flow Lab, then pin the new rev."
-    },
-    {
       "screen": "book-time",
       "items": [
         "back: Episode",
@@ -485,20 +474,6 @@
       "screen": "episode",
       "items": ["button: 1 · Soundcheck", "button: Continue to On air"],
       "why": "The flow's Episode case shows Instagram open (flow rev 74): the step bar hides and the main card shows only Instagram, with Done at the bottom. Continue to On air shows only on the Soundcheck tab. So the bar's Soundcheck step and Continue to On air are hidden there."
-    },
-    {
-      "screen": "episode-view",
-      "items": [
-        "button: 1 · Soundcheck",
-        "button: 2 · On air · in 7 days · until 20:00",
-        "button: 3 · Recording",
-        "button: Instagram",
-        "row: Music | Not checked yet",
-        "row: Mic | Not checked yet",
-        "row: Server | Not checked yet | Checks that your audio reaches the Moafunk server.",
-        "row: Return feed | Not checked yet | Checks that your audio comes back from the radio stream, as listeners hear it."
-      ],
-      "why": "One episode page (Anton, 2026-11-22): another host's episode is the owner's page read-only, with the same four tab tiles above one main card. Update the flow in Flow Lab, then pin the new rev. Flow rev 69 (reviewer notes, 2026-12-14) keeps the tabs, in the order Soundcheck, On air, Recording, Instagram, so the page opens on Soundcheck before the show; the flow's pre-recorded and read-only screens still show the old one-page layout. Another host's episode opens on Soundcheck too, with the Studio card read-only. Flow rev 73 (design proposal B): the three steps are one arrow bar, and Instagram is a box in the heading under Edit, a button that opens and closes the Instagram view (flow rev 74)."
     },
     {
       "screen": "episode",

@@ -246,7 +246,7 @@ export const TOURS: Record<string, Tour> = {
     page: 'Episode',
     steps: [
       intro(
-        'Another host’s episode: you can look at everything, but only its hosts can change it or go live.'
+        'Another host’s episode: see when it airs and where it stands. Only its hosts can change it or go live.'
       ),
       {
         target: at('episode'),
@@ -255,22 +255,16 @@ export const TOURS: Record<string, Tour> = {
         side: 'bottom',
       },
       {
-        target: tab(TAB.soundcheck),
-        title: 'Soundcheck',
-        text: 'The host’s soundcheck, read-only. It shows the results saved at Go Live; before that it reads Not checked yet.',
+        target: at('listen-player'),
+        title: 'Now',
+        text: 'Not on air yet, or On air now: Listen live opens the stream. After the show the recording plays here.',
         side: 'bottom',
       },
       {
-        target: tab(TAB.onAir),
-        title: 'On air',
-        text: 'While the host is live: time on air, recording, input and connection. Listen live opens the stream.',
-        side: 'bottom',
-      },
-      {
-        target: tab(TAB.instagram),
-        title: 'Instagram',
-        text: 'The Instagram posts of this episode, read-only.',
-        side: 'bottom',
+        target: at('listen-went'),
+        title: 'Where it stands',
+        text: 'Its mode, its SoundCloud track and the Instagram posts that went out.',
+        side: 'top',
       },
       HELP,
     ],

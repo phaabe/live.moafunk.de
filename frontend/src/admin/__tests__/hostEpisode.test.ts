@@ -589,6 +589,12 @@ const shown = (selector: string) => isShown(root.querySelector(selector));
 const panel = () => root.querySelector('.on-air')?.textContent ?? '';
 /** The read-only Studio card (Soundcheck when the Studio cannot open here). */
 const studioView = () => root.querySelector('[aria-label="Studio, read-only"]');
+/** The rows of another host's episode page: On air, SoundCloud, Instagram. */
+const went = () =>
+  [...root.querySelectorAll('.went > div')].map((d) => [
+    d.querySelector('dt')?.textContent,
+    d.querySelector('dd')?.textContent,
+  ]);
 
 /** Each card's frame (current, done or next) and its step, in page order. */
 const frames = () =>
@@ -2591,7 +2597,7 @@ describe('who sees what', () => {
     await vi.waitFor(() => expect(text()).toContain("Today's show page"));
   });
 
-  it("shows another host's episode as the same page read-only: tabs, no buttons", async () => {
+  it("shows another host's upcoming episode as a page to look at: no step bar, no cards", async () => {
     current = episode({ episode_status_label: 'Upcoming' });
     announcements = [
       announcement('pre', {
@@ -2606,139 +2612,90 @@ describe('who sees what', () => {
     const router = await mount('host', 7);
     await vi.waitFor(() => expect(root.querySelector('h1')?.textContent).toBe('Brunchtime #31'));
     expect(root.querySelector('.when')?.textContent).toBe('So 04.01. · 12:00–14:00');
-    for (const part of ['Upcoming', 'Read only · only its hosts can edit']) {
+    for (const part of [
+      'Upcoming',
+      'Read only · only its hosts can edit',
+      'Not on air yet · the recording plays here after the show.',
+    ]) {
       expect(text()).toContain(part);
     }
     // The host's name opens their profile, read-only (#1117).
     const host = root.querySelector<HTMLAnchorElement>('.host-link');
     expect(host?.textContent).toBe('Hostlena');
     expect(host?.getAttribute('href')).toBe('/profile/lena');
-    expect(frames().map((f) => f.title)).toEqual(['Instagram', 'Recording']);
     expect(text()).not.toContain("Today's show page");
-    // The same four tab tiles as the owner's page; the tabs are the only buttons.
-    expect(tabs()).toHaveLength(4);
-    // It opens on the current step, as the owner's page does.
-    expect(tabs()[0]).toMatchObject({ state: 'now', selected: true });
-    // The Studio card read-only: no input asked for, nothing checked yet.
-    expect(isShown(studioView())).toBe(true);
-    expect(studioView()?.textContent).toContain('Audio inputNot chosen yet');
-    expect(studioView()?.textContent).toContain('MusicNot checked yet');
-    // Show time: the live panel without values.
-    expect(panel()).toContain('Not on air · --:--:--');
-    expect(
-      root.querySelectorAll('button:not([role="tab"]):not(.ep-ig), input, select, textarea')
-    ).toHaveLength(0);
+    // Flow rev 110: no step bar, no Instagram box, no Studio, no live panel, no cards.
+    expect(tabs()).toHaveLength(0);
+    expect(root.querySelector('.ep-main')).toBeNull();
+    expect(root.querySelector('.ep-ig')).toBeNull();
+    expect(studioView()).toBeNull();
+    expect(root.querySelector('.on-air')).toBeNull();
+    expect(root.querySelectorAll('button, input, select, textarea')).toHaveLength(0);
     expect(text()).not.toContain('Edit');
     expect(root.querySelector('a')?.getAttribute('href')).toBe('/shows/brunchtime');
     expect(router.currentRoute.value.fullPath).toBe('/shows/42');
-    // Social media from the status endpoint: the link of the sent post, no caption.
+    // Where it stands, from the status endpoint: only the sent post, no caption.
     await vi.waitFor(() =>
-      expect(root.querySelector('.promotion a')?.getAttribute('href')).toBe(
-        'https://instagram.com/p/abc'
-      )
+      expect(went()).toEqual([
+        ['On air', 'Live'],
+        ['SoundCloud', 'No track yet'],
+        ['Instagram', 'Pre-announcement'],
+      ])
     );
-    expect(
-      [...root.querySelectorAll('.promotion .tile-status')].map((s) => s.textContent?.trim())
-    ).toEqual(['Sent', 'Scheduled', 'Not set up']);
-    // Only the sent post's picture; the armed story stays with its hosts.
-    expect(root.querySelector('.promotion .pre img')?.getAttribute('src')).toContain(
-      '/api/shows/42/announcements/pre/image.jpg?'
-    );
-    expect(root.querySelector('.promotion .onair img')).toBeNull();
     expect(text()).not.toContain('Secret caption');
     expect(requests.map((r) => r.url)).not.toContain('/api/shows/42/announcements');
     expect(requests.map((r) => r.url)).not.toContain('/api/shows/42/announcements/meta');
-    // Nor the Telegram message: its row and bubble are left out.
+    // Nor the Telegram message.
     expect(requests.map((r) => r.url)).not.toContain('/api/shows/42/telegram/onair');
-    expect(root.querySelector('.promotion .bubble')).toBeNull();
-    // No tested or untested claim for another host's soundcheck.
-    expect(studioView()?.textContent).not.toMatch(/tested/i);
   });
 
   it('shows another host on air with the public stream link', async () => {
     current = episode({ on_air: true });
     await mount('host', 7);
-    await vi.waitFor(() => expect(shown('.on-air')).toBe(true));
-    expect(root.querySelector('.onair-badge')?.textContent).toBe('On air');
-    const listen = root.querySelector('.on-air .listen') as HTMLAnchorElement;
-    expect(listen.textContent?.trim()).toBe('Listen live');
-    expect(listen.getAttribute('href')).toBe('https://live.moafunk.de');
+    await vi.waitFor(() => expect(text()).toContain('On air now'));
+    const listen = [...root.querySelectorAll<HTMLAnchorElement>('a')].find(
+      (a) => a.textContent?.trim() === 'Listen live'
+    );
+    expect(listen?.getAttribute('href')).toBe('https://live.moafunk.de');
+    expect(listen?.target).toBe('_blank');
+    expect(tabs()).toHaveLength(0);
+    expect(root.querySelector('.on-air')).toBeNull();
     expect(text()).not.toContain('Back to On Air');
-    expect(root.querySelectorAll('button:not([role="tab"]):not(.ep-ig)')).toHaveLength(0);
+    expect(root.querySelectorAll('button')).toHaveLength(0);
   });
 
-  it("shows what another host's browser saved: the soundcheck and the live panel, read-only", async () => {
-    vi.useFakeTimers({ toFake: ['Date'] });
-    try {
-      // 12:42 in Berlin; on air since 12:01, the last save 10 s ago.
-      vi.setSystemTime(new Date(`${FUTURE}T11:42:00Z`));
-      const since = Date.parse(`${FUTURE}T11:01:00Z`);
-      current = episode({
-        on_air: true,
-        studio_log: {
-          soundcheck: {
-            at: since - 60_000,
-            input: 'Focusrite USB',
-            checks: [
-              { id: 'music', name: 'Music', state: 'ok', detail: 'Good · peak −9 dB' },
-              { id: 'mic', name: 'Mic', state: 'skipped', detail: 'Not in this show' },
-              { id: 'server', name: 'Server', state: 'ok', detail: 'Received your audio' },
-              { id: 'return', name: 'Return feed', state: 'ok', detail: 'Your audio comes back' },
-            ],
-          },
-          on_air: {
-            at: Date.now() - 10_000,
-            since,
-            ended: false,
-            input: 'Focusrite USB',
-            gain: 1.2,
-            connection: 'stable',
-            upload_kbps: 201,
-            buffer_s: 0.4,
-            rtt_ms: 38,
-            history: [190, 201],
-            target_kbps: 192,
-            quality: 'auto',
-          },
+  it('shows the soundcheck saved at Go Live on the own finished episode, read-only', async () => {
+    const at = Date.parse(`${PAST}T10:58:00Z`);
+    current = episode({
+      date: PAST,
+      episode_status: 'finished',
+      studio_log: {
+        soundcheck: {
+          at,
+          input: 'Focusrite USB',
+          checks: [
+            { id: 'music', name: 'Music', state: 'ok', detail: 'Good · peak −9 dB' },
+            { id: 'mic', name: 'Mic', state: 'skipped', detail: 'Not in this show' },
+            { id: 'server', name: 'Server', state: 'ok', detail: 'Received your audio' },
+            { id: 'return', name: 'Return feed', state: 'ok', detail: 'Your audio comes back' },
+          ],
         },
-      });
-      await mount('host', 7);
-      expect(root.querySelector('.on-air-clock')?.textContent).toBe('00:41:00');
-      expect(panel()).toContain('Input Focusrite USB');
-      expect(panel()).toContain('Input gain120 %');
-      expect(panel()).toContain('Upload201 kbps');
-      expect(panel()).toContain('Auto · 192 kbps');
-      // No listener count, no moments, and no waveform: only the sending tab has it.
-      expect(panel()).not.toContain('listening');
-      expect(panel()).not.toContain('Moments');
-      expect(root.querySelector('.wave')).toBeNull();
-      // Read-only: no fader, quality buttons, reply or Unmute.
-      expect(
-        root.querySelectorAll('button:not([role="tab"]):not(.ep-ig), input, select, textarea')
-      ).toHaveLength(0);
-      // The Soundcheck tab: what the host went live with.
-      expect(badges(0)).toEqual([
-        'Music: Good · peak −9 dB',
-        'Mic: Not in this show',
-        'Server: Received your audio',
-        'Return feed: Your audio comes back',
-      ]);
-      tab(0).click();
-      await settle();
-      expect(isShown(studioView())).toBe(true);
-      expect(studioView()?.textContent).toContain('Soundcheck · saved at Go Live');
-      expect(studioView()?.textContent).toContain('Audio inputFocusrite USB');
-      expect(studioView()?.textContent).toContain('MicNot in this show');
-
-      // No save for a minute: the bar says the values may be old.
-      vi.setSystemTime(new Date(`${FUTURE}T11:43:00Z`));
-      tab(1).click();
-      await new Promise((resolve) => setTimeout(resolve, 1100));
-      await settle();
-      expect(panel()).toContain('Last update');
-    } finally {
-      vi.useRealTimers();
-    }
+      },
+    });
+    await mount();
+    expect(badges(0)).toEqual([
+      'Music: Good · peak −9 dB',
+      'Mic: Not in this show',
+      'Server: Received your audio',
+      'Return feed: Your audio comes back',
+    ]);
+    tab(0).click();
+    await settle();
+    expect(isShown(studioView())).toBe(true);
+    expect(studioView()?.textContent).toContain('Soundcheck · saved at Go Live');
+    expect(studioView()?.textContent).toContain('Audio inputFocusrite USB');
+    expect(studioView()?.textContent).toContain('MicNot in this show');
+    expect(studioView()?.querySelectorAll('button, select')).toHaveLength(0);
   });
 
   // Another host's finished episode is the listen page (flow rev 91), so the host's own.
@@ -2825,11 +2782,6 @@ describe('who sees what', () => {
         },
         ...overrides,
       });
-    const went = () =>
-      [...root.querySelectorAll('.went > div')].map((d) => [
-        d.querySelector('dt')?.textContent,
-        d.querySelector('dd')?.textContent,
-      ]);
     const play = async () => {
       await vi.waitFor(() => expect(aria('Play')?.disabled).toBe(false));
       aria('Play')!.click();
@@ -3094,8 +3046,74 @@ describe('co-hosts (#1047)', () => {
     ]);
   });
 
+  it("shows a co-host who did not go live what the host's browser saved, read-only", async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      // 12:42 in Berlin; on air since 12:01, the last save 10 s ago.
+      vi.setSystemTime(new Date(`${FUTURE}T11:42:00Z`));
+      const since = Date.parse(`${FUTURE}T11:01:00Z`);
+      current = episode({
+        hosts: HOSTS,
+        can_edit: true,
+        can_manage: false,
+        on_air: true,
+        studio_log: {
+          soundcheck: {
+            at: since - 60_000,
+            input: 'Focusrite USB',
+            checks: [
+              { id: 'music', name: 'Music', state: 'ok', detail: 'Good · peak −9 dB' },
+              { id: 'mic', name: 'Mic', state: 'skipped', detail: 'Not in this show' },
+              { id: 'server', name: 'Server', state: 'ok', detail: 'Received your audio' },
+              { id: 'return', name: 'Return feed', state: 'ok', detail: 'Your audio comes back' },
+            ],
+          },
+          on_air: {
+            at: Date.now() - 10_000,
+            since,
+            ended: false,
+            input: 'Focusrite USB',
+            gain: 1.2,
+            connection: 'stable',
+            upload_kbps: 201,
+            buffer_s: 0.4,
+            rtt_ms: 38,
+            history: [190, 201],
+            target_kbps: 192,
+            quality: 'auto',
+          },
+        },
+      });
+      streamStatus = { active: true, user: 'lena' };
+      await mount('host', 2);
+      await vi.waitFor(() =>
+        expect(root.querySelector('.on-air-clock')?.textContent).toBe('00:41:00')
+      );
+      expect(panel()).toContain('Input Focusrite USB');
+      expect(panel()).toContain('Input gain120 %');
+      expect(panel()).toContain('Upload201 kbps');
+      expect(panel()).toContain('Auto · 192 kbps');
+      // No listener count, no moments, and no waveform: only the sending tab has it.
+      expect(panel()).not.toContain('listening');
+      expect(panel()).not.toContain('Moments');
+      expect(root.querySelector('.wave')).toBeNull();
+      // Read-only: no fader, quality buttons, reply or Unmute.
+      expect(
+        root.querySelector('.on-air')!.querySelectorAll('button, input, select, textarea')
+      ).toHaveLength(0);
+
+      // No save for a minute: the bar says the values may be old.
+      vi.setSystemTime(new Date(`${FUTURE}T11:43:00Z`));
+      await new Promise((resolve) => setTimeout(resolve, 1100));
+      await settle();
+      expect(panel()).toContain('Last update');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('gives a co-host who did not go live Listen live, not Back to On Air', async () => {
-    current = episode({ hosts: HOSTS, on_air: true });
+    current = episode({ hosts: HOSTS, can_edit: true, can_manage: false, on_air: true });
     streamStatus = { active: true, user: 'lena' };
     await mount('host', 2);
     await vi.waitFor(() => expect(shown('.on-air')).toBe(true));

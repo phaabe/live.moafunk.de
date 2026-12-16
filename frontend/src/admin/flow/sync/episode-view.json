@@ -1,23 +1,8 @@
 {
   "screen": "episode-view",
-  "hash": "351c9885",
-  "status": "drift",
+  "hash": "83bea461",
+  "status": "ok",
   "leftOut": [],
-  "missing": [
-    "h1: Di 27.10. · Night Shift",
-    "pill: Upcoming · Live · 20:00–22:00",
-    "h2: Details"
-  ],
-  "extra": [
-    "h1: Night Shift",
-    "pill: Upcoming",
-    "button: Instagram",
-    "button: 1 · Soundcheck",
-    "button: 2 · On air · in 7 days · until 20:00",
-    "button: 3 · Recording",
-    "row: Music | Not checked yet",
-    "row: Mic | Not checked yet",
-    "row: Server | Not checked yet | Checks that your audio reaches the Moafunk server.",
-    "row: Return feed | Not checked yet | Checks that your audio comes back from the radio stream, as listeners hear it."
-  ]
+  "missing": [],
+  "extra": []
 }
