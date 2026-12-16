@@ -322,6 +322,13 @@ async fn without_azuracast_there_are_no_playlists() {
 }
 
 #[tokio::test]
+async fn the_public_status_says_starting_until_azuracast_answers() {
+    let (state, _fake, _temp) = setup().await;
+    let (now, _) = playlists::public(&state, false);
+    assert_eq!(json!(now), json!({"state": "starting"}));
+}
+
+#[tokio::test]
 async fn only_hosts_and_admins_may_use_playlists() {
     let (state, _fake, _temp) = setup().await;
     let guest = add_user(&state, "guest", "guest").await;
@@ -801,7 +808,7 @@ async fn the_poller_repairs_azuracast_and_drops_old_entries() {
 }
 
 #[tokio::test]
-async fn an_entry_on_time_skips_the_old_track_once() {
+async fn an_entry_on_time_skips_the_old_track_and_one_loaded_ahead() {
     let (state, fake, _temp) = setup().await;
     let (h, ids) = with_playlists(&state, &["House", "Dub"]).await;
     upload(&state, &h, &ids[1].to_string(), "a.mp3").await;
@@ -813,10 +820,18 @@ async fn an_entry_on_time_skips_the_old_track_once() {
     let slot = json!({"playlist_id": ids[1], "days": [1, 2, 3, 4, 5, 6, 7], "start": minute, "end": minute, "week": null, "cut": true});
     assert_eq!(plan(&state, &h, slot).await.0, StatusCode::OK);
     let mut done = None;
-    playlists::poll(&state, 1, &mut done).await;
-    playlists::poll(&state, 2, &mut done).await;
-    assert_eq!(
-        calls(&fake, "POST /station/moafunk_playlist/backend/skip").len(),
-        1
-    );
+    for (round, playing, skips) in [
+        (1, None, 1),
+        (2, None, 1),
+        (3, Some("House"), 2),
+        (4, Some("Dub"), 2),
+    ] {
+        if let Some(playlist) = playing {
+            let track = play("Next", playlist, now + round, 300);
+            fake.lock().unwrap().now["now_playing"] = track;
+        }
+        playlists::poll(&state, round as u64, &mut done).await;
+        let calls = calls(&fake, "POST /station/moafunk_playlist/backend/skip");
+        assert_eq!(calls.len(), skips, "round {round}");
+    }
 }

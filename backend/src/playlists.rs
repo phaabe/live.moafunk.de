@@ -765,6 +765,13 @@ impl Playlists {
         seen.skipped = play.map(|p| (p.played_at, now.timestamp()));
     }
 
+    /// AzuraCast still reports the track that was skipped.
+    fn is_skipping(&self) -> bool {
+        let seen = self.seen.read().unwrap();
+        let play = seen.now.as_ref().and_then(|n| n.now_playing.as_ref());
+        play.is_some() && seen.skipped.map(|s| s.0) == play.map(|p| p.played_at)
+    }
+
     /// Changes of playlists in AzuraCast run one after another.
     pub async fn lock(&self) -> tokio::sync::MutexGuard<'_, HashMap<i64, Value>> {
         self.pushed.lock().await
@@ -787,7 +794,9 @@ pub fn public(state: &AppState, live: bool) -> (Option<PublicPlaylist>, Option<N
     let health = state.playlists.health();
     let now = state.playlists.on_stream(Utc::now());
     let next = state.playlists.next_show();
-    if now.is_none() && health != Health::Down {
+    // Starting is told apart from silence: nobody should stop listening because
+    // the API restarts.
+    if now.is_none() && health == Health::Ok {
         return (None, next);
     }
     (Some(PublicPlaylist { state: health, now }), next)
@@ -945,21 +954,25 @@ async fn is_live(state: &AppState) -> bool {
     state.stream_state.lock().await.get_status().active
 }
 
+/// The entry that started "On time" last, and how often it skipped a track.
+pub(crate) type Cut = Option<(i64, NaiveDateTime, u8)>;
+
 /// Starts an entry marked "On time" by skipping the track that still plays.
-async fn cut_on_time(
-    state: &AppState,
-    now: DateTime<Utc>,
-    done: &mut Option<(i64, NaiveDateTime)>,
-) -> Result<()> {
+/// AzuraCast loads one track ahead. When the entry was added after that, this
+/// track is an old one too, so it is skipped as soon as AzuraCast reports it.
+async fn cut_on_time(state: &AppState, now: DateTime<Utc>, done: &mut Cut) -> Result<()> {
     let local = berlin(now);
     let slots = slots(state).await?;
     let Some((slot, since)) = running(&slots, local).filter(|(s, _)| s.cut) else {
         return Ok(());
     };
-    if *done == Some((slot.id, since)) || local - since > Duration::minutes(1) {
+    let skips = match *done {
+        Some((id, at, skips)) if (id, at) == (slot.id, since) => skips,
+        _ => 0,
+    };
+    if skips == 2 || local - since > Duration::minutes(1) || state.playlists.is_skipping() {
         return Ok(());
     }
-    *done = Some((slot.id, since));
     let name = all(state)
         .await?
         .into_iter()
@@ -969,17 +982,14 @@ async fn cut_on_time(
     if playing == name || state.playlists.size(slot.playlist_id).0 == 0 || is_live(state).await {
         return Ok(());
     }
+    *done = Some((slot.id, since, skips + 1));
     station(state)?.skip().await?;
     state.playlists.mark_skipped(now);
     Ok(())
 }
 
 /// One round of the poller. `round` counts up from 0.
-pub(crate) async fn poll(
-    state: &AppState,
-    round: u64,
-    cut_done: &mut Option<(i64, NaiveDateTime)>,
-) {
+pub(crate) async fn poll(state: &AppState, round: u64, cut_done: &mut Cut) {
     let now = Utc::now();
     if let Err(e) = poll_next_show(state, now).await {
         tracing::warn!("Playlists: next show: {e}");
