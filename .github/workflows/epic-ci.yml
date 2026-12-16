@@ -187,10 +187,14 @@ jobs:
         if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
         run: npm run typecheck
 
+      # Same stream URLs as the staging image build (backend.yml), which runs
+      # vitest again: a test that fails only with them fails here, on the PR.
       - name: Run frontend tests
         if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
         env:
           REPORT: ${{ github.event_name == 'push' && github.ref == 'refs/heads/staging' }}
+          VITE_STREAM_ICECAST_LIVE_URL: /live.mp3
+          VITE_STREAM_ICECAST_TEST_URL: /test.mp3
         run: |
           set -euo pipefail
           if [[ "$REPORT" == true ]]; then
