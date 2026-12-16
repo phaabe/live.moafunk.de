@@ -68,10 +68,6 @@ export interface PanelBar {
   title: string;
   /** "12:00–14:00" */
   slot: string;
-  /** "ends in 4:12", or '' */
-  left: string;
-  soon: boolean;
-  progress: number | null;
   alert: { chip: string; text: string } | null;
 }
 
