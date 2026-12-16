@@ -88,7 +88,9 @@ const BADGE = { live: 'On air', off: 'Not on air', aired: 'Aired' } as const;
 
     <div class="cols">
       <div class="main">
+        <!-- The monitor starts when the card mounts: a new stream mounts it again. -->
         <LiveAudioCard
+          :key="audio.monitorSrc"
           data-tour="live-audio"
           v-bind="audio"
           :read-only="readOnly"

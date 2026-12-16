@@ -571,7 +571,13 @@ function replaceFile() {
         :class="['ep-embed', step(TAB.onAir)]"
         aria-label="Live Panel"
       >
-        <OnAirView :show="show" :phase="phase" :now="now" :alert="showTimeAlert">
+        <OnAirView
+          :show="show"
+          :phase="phase"
+          :now="now"
+          :alert="showTimeAlert"
+          :shown="tab === TAB.onAir"
+        >
           <template v-if="show.on_air && !mineOnAir" #end>
             <div class="end">
               <a class="listen" :href="LISTEN" target="_blank" rel="noopener"

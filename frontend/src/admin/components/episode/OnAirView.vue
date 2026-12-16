@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
+import { config } from '@/config';
 import type { ShowDetail } from '../../api';
 import { STREAM_AUDIO_BITS_PER_SECOND } from '../../composables/useAudioCapture';
 import LivePanel from '../live-panel/LivePanel.vue';
@@ -15,7 +16,8 @@ import { airedSecs, berlinTime, elapsed, episodeTimes, type EpisodePhase } from 
 // The live panel on the On air tab when this browser tab does not send the
 // episode: read-only. Its values are what the host's browser saved (every
 // 15 s while on air, and at End Episode). Before the show it has no values. The host's own episode puts Go Live
-// or Back to On Air into the bar (slot `end`).
+// or Back to On Air into the bar (slot `end`). Before the show and while on
+// air the Audio card plays What listeners hear, as On Air does.
 
 /** The host's browser saves every 15 s; older than this, the bar says so. */
 const STALE_MS = 45_000;
@@ -27,6 +29,8 @@ const props = defineProps<{
   now: number;
   /** The page's own line for the bar (the soundcheck warning, a Go Live error). */
   alert?: { chip: string; text: string } | null;
+  /** The On air tab is open: only then the public stream plays. */
+  shown?: boolean;
 }>();
 
 const log = computed(() => props.show.studio_log?.on_air ?? null);
@@ -92,8 +96,8 @@ const audio = computed<PanelAudio>(() => ({
   inputGone: false,
   picker: false,
   gain: log.value?.gain ?? 1,
-  // Read-only has no player: the page links the public stream.
-  monitorSrc: '',
+  // After the show the stream is no longer this episode.
+  monitorSrc: props.shown && badge.value !== 'aired' ? config.stream.icecast : '',
 }));
 
 const link = computed<PanelLink>(() => {
