@@ -59,9 +59,10 @@ test('an uploaded set starts by itself and is finished after its slot', async ()
 
   await test.step('after its end: Finished', async () => {
     await page.waitForTimeout(Math.max(0, end.getTime() - Date.now()) + 5_000);
-    // The Show page lists the ended episode under Past.
+    // The Show page lists the ended episode under Past. Past rows carry no
+    // status tag, so look for the episode's own row.
     await page.goto(`/#/shows/${show!.slug}`);
     await page.getByRole('button', { name: 'Past', exact: true }).click();
-    await expect(page.getByText('Finished', { exact: true })).toBeVisible();
+    await expect(page.locator(`.past-episodes a[href="#/shows/${episode}"]`)).toBeVisible();
   });
 });

@@ -137,9 +137,10 @@ test('a live show recovers by itself and ends in one recording', async () => {
     onAirMs = Date.now() - live - offAirMs;
     await page.waitForURL(new RegExp(`#/shows/${episode}$`));
     // An episode is Finished once it ends; the Show page lists it under Past.
+    // Past rows carry no status tag, so look for the episode's own row.
     await page.goto(`/#/shows/${show!.slug}`);
     await page.getByRole('button', { name: 'Past', exact: true }).click();
-    await expect(page.getByText('Finished', { exact: true })).toBeVisible();
+    await expect(page.locator(`.past-episodes a[href="#/shows/${episode}"]`)).toBeVisible();
   });
 
   await test.step('exactly one recording, as long as the time on air, in the archive', async () => {
