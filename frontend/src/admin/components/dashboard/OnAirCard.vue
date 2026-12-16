@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import type { UpcomingEpisode } from '../../api';
+import type { PlaylistStatus, UpcomingEpisode } from '../../api';
+import { setLength } from '../../episodeRow';
 import BoardIcon from '../BoardIcon.vue';
 import CardAction from './CardAction.vue';
 import ShowCover from './ShowCover.vue';
+import PatternCover from '../playlists/PatternCover.vue';
+import { trackName } from '../playlists/weekPlan';
 import {
   LISTEN_URL,
   airWindow,
@@ -22,6 +25,8 @@ import {
 // red in the header when nothing is on air, the whole card while live.
 // States: live (an episode now), live outside any episode, the next episode
 // of any host (Up next), its start passed and nobody live (Late), nothing booked.
+// With nobody live the header says which playlist track plays; with nothing
+// booked either, the playlist fills the card. Violet is for playlists.
 const props = defineProps<{
   /** The stream is live. */
   active: boolean;
@@ -39,6 +44,10 @@ const props = defineProps<{
   username: string | undefined;
   /** Who sends the stream; unknown when the server does not say. */
   streamUser?: string;
+  /** What the playlists do with nobody live; unset without playlists. */
+  playlist?: PlaylistStatus | null;
+  /** When the playlist's track started, in ms since the epoch. */
+  trackStart?: number;
   /** The clock, in ms since the epoch. */
   now: number;
 }>();
@@ -130,6 +139,25 @@ const timerLabel = computed(
       none: '',
     })[state.value]
 );
+/** The playlist track on the stream; none while a show is live or the playlists are down. */
+const track = computed(() => {
+  const p = props.playlist;
+  if (props.active || !p || p.state === 'down' || !p.title) return null;
+  const duration = p.duration ?? 0;
+  const elapsed = Math.floor((props.now - (props.trackStart ?? props.now)) / 1000);
+  return {
+    title: p.title,
+    from: [p.artist, `from ${p.playlist}`].filter(Boolean).join(' · '),
+    playlist: p.playlist ?? '',
+    next: p.next ? ` Next track: ${trackName(p.next)}` : '',
+    duration,
+    elapsed: Math.min(duration, Math.max(0, elapsed)),
+  };
+});
+const playlistsDown = computed(() => !props.active && props.playlist?.state === 'down');
+const percent = computed(() =>
+  track.value?.duration ? Math.round((track.value.elapsed / track.value.duration) * 100) : 0
+);
 const lastLine = computed(() =>
   props.last ? [dayAndTime(props.last), ...hostsOf(props.last)].join(' · ') : ''
 );
@@ -141,7 +169,23 @@ const lastLine = computed(() =>
       <h2 class="board-card-title">
         <span :class="['pulse', { off: !active }]" aria-hidden="true"></span>On air
       </h2>
-      <span class="air-state">{{ active ? 'Live now' : 'Nothing live right now' }}</span>
+      <span v-if="playlistsDown" class="air-state down"
+        ><span class="pl-tag down">Playlists down</span>Backup track plays</span
+      >
+      <a
+        v-else-if="track && shown"
+        :href="LISTEN_URL"
+        target="_blank"
+        rel="noopener"
+        class="air-state playlist"
+        :aria-label="`Listen to the playlist: ${track.title}`"
+        ><span class="pl-tag playing"><BoardIcon name="music" :size="12" />Playlist</span
+        ><span class="air-track">{{ track.title }}</span
+        ><BoardIcon name="headphones" :size="16"
+      /></a>
+      <span v-else class="air-state">{{
+        active ? 'Live now' : track ? 'No live show' : 'Nothing live right now'
+      }}</span>
     </div>
     <div class="board-card-body">
       <div class="air-top">
@@ -189,6 +233,17 @@ const lastLine = computed(() =>
             <CardAction :href="LISTEN_URL" icon="headphones">Listen live</CardAction>
           </div>
         </template>
+        <template v-else-if="track">
+          <PatternCover :name="track.playlist" class="cover air-cover" />
+          <div class="air-text">
+            <p class="air-tags">
+              <span class="pl-tag playing"><BoardIcon name="music" :size="12" />Playlist</span>
+            </p>
+            <p class="air-name">{{ track.title }}</p>
+            <p class="air-hosts">{{ track.from }}</p>
+            <CardAction :href="LISTEN_URL" icon="headphones">Listen live</CardAction>
+          </div>
+        </template>
         <template v-else>
           <span class="cover air-cover air-empty" aria-hidden="true"
             ><BoardIcon name="calendar" :size="48"
@@ -229,7 +284,23 @@ const lastLine = computed(() =>
           </div>
           <span>{{ episode.end_time }}</span>
         </div>
-        <template v-if="state === 'none' && last">
+        <template v-if="track && !shown">
+          <div class="pl-progress">
+            <span>{{ setLength(track.elapsed) }}</span>
+            <div
+              role="progressbar"
+              aria-label="Track progress"
+              aria-valuemin="0"
+              aria-valuemax="100"
+              :aria-valuenow="percent"
+            >
+              <i :style="{ width: `${percent}%` }"></i>
+            </div>
+            <span>{{ setLength(track.duration) }}</span>
+          </div>
+          <p class="air-note">No show booked yet.{{ track.next }}</p>
+        </template>
+        <template v-else-if="state === 'none' && last">
           <p class="air-last-label">Last on air</p>
           <div class="air-last">
             <ShowCover
@@ -266,7 +337,13 @@ const lastLine = computed(() =>
 }
 
 .host-page .on-air-card .board-card-title {
+  flex: none;
   color: #ffb3ab;
+}
+
+/* On a phone the long "Playlists down" goes under the title. */
+.on-air-card .board-card-head:has(.down) {
+  flex-wrap: wrap;
 }
 
 .host-page .on-air-card.live {
@@ -281,6 +358,49 @@ const lastLine = computed(() =>
 
 .live .air-state {
   color: #ffb3ab;
+}
+
+.air-state.down,
+.air-state.playlist {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.air-state.down {
+  color: #fbbf24;
+}
+
+.air-state.playlist {
+  min-height: 24px;
+  color: var(--color-playlist-text);
+  text-decoration: none;
+}
+
+.air-state.playlist:hover .air-track {
+  text-decoration: underline;
+}
+
+.air-state.playlist:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.air-state.playlist :deep(svg) {
+  flex: none;
+}
+
+.air-track {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.air-note {
+  margin: 0;
+  font-size: 13px;
+  color: #a8a8bc;
 }
 
 .pulse {
