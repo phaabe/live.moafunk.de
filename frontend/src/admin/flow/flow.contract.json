@@ -2,7 +2,7 @@
   "format": "flow-contract",
   "version": 1,
   "flow": "moafunk",
-  "rev": 101,
+  "rev": 104,
   "screens": [
     {
       "id": "dashboard",
@@ -10,8 +10,8 @@
       "who": "host",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/dashboard",
-      "hash": "2f4f2f01",
-      "notesHash": "0e679ce5",
+      "hash": "f1f5f1b2",
+      "notesHash": "00f62234",
       "elements": [
         {
           "k": "h1",
@@ -189,11 +189,6 @@
         },
         {
           "k": "nav",
-          "text": "Recovery Email",
-          "to": "recovery-email"
-        },
-        {
-          "k": "nav",
           "text": "Logout",
           "to": "login"
         }
@@ -205,7 +200,7 @@
       "who": "host",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/shows/brunchtime",
-      "hash": "7f4291e8",
+      "hash": "1246e193",
       "notesHash": "2d2a30ff",
       "elements": [
         {
@@ -372,11 +367,6 @@
         },
         {
           "k": "nav",
-          "text": "Recovery Email",
-          "to": "recovery-email"
-        },
-        {
-          "k": "nav",
           "text": "Logout",
           "to": "login"
         }
@@ -388,7 +378,7 @@
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/shows",
-      "hash": "5dc93800",
+      "hash": "ca5855bb",
       "notesHash": "32025663",
       "elements": [
         {
@@ -481,11 +471,6 @@
           "k": "nav",
           "text": "Change Password",
           "to": "set-password"
-        },
-        {
-          "k": "nav",
-          "text": "Recovery Email",
-          "to": "recovery-email"
         },
         {
           "k": "nav",
@@ -1325,7 +1310,7 @@
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/shows/42",
       "hash": "a86bdac8",
-      "notesHash": "46a478be",
+      "notesHash": "f6f77e06",
       "elements": [
         {
           "k": "back",
@@ -3434,7 +3419,7 @@
       "who": "host",
       "lane": "unheard",
       "path": "admin.live.moafunk.de/#/artists",
-      "hash": "1272a8ed",
+      "hash": "3a9e267e",
       "notesHash": "70e29443",
       "elements": [
         {
@@ -3536,11 +3521,6 @@
           "k": "nav",
           "text": "Change Password",
           "to": "set-password"
-        },
-        {
-          "k": "nav",
-          "text": "Recovery Email",
-          "to": "recovery-email"
         },
         {
           "k": "nav",
@@ -3824,8 +3804,8 @@
       "who": "host",
       "lane": "first",
       "path": "admin.live.moafunk.de/#/change-password",
-      "hash": "f42e0f0c",
-      "notesHash": "d134de0a",
+      "hash": "6b5f4524",
+      "notesHash": "221d66c0",
       "elements": [
         {
           "k": "h1",
@@ -3848,52 +3828,224 @@
         {
           "k": "button",
           "text": "Set Password",
-          "to": "recovery-email",
+          "to": "welcome-you",
           "primary": true
         }
       ]
     },
     {
-      "id": "recovery-email",
-      "title": "Recovery Email",
+      "id": "welcome-you",
+      "title": "Welcome · You",
       "who": "host",
       "lane": "first",
-      "path": "admin.live.moafunk.de/#/recovery-email",
-      "hash": "bacbb3ef",
-      "notesHash": "0285c08d",
+      "path": "admin.live.moafunk.de/#/welcome",
+      "hash": "3ebfdbb4",
+      "notesHash": "6b9b45b5",
       "elements": [
         {
+          "k": "media",
+          "text": "Moafunk logo",
+          "to": null
+        },
+        {
           "k": "h1",
-          "text": "Recovery Email"
+          "text": "Welcome, lena"
         },
         {
           "k": "text",
-          "text": "Add an email and verify it to reset a forgotten password."
+          "text": "Three quick steps for your profile. Only your email is required."
         },
         {
-          "k": "pill",
-          "tone": "warn",
-          "text": "Verified email: none"
+          "k": "text",
+          "text": "1 You · 2 About · 3 Links"
         },
         {
-          "k": "field",
-          "text": "Recovery Email",
-          "value": "lena@example.org"
+          "k": "h2",
+          "text": "Photo, name and email"
         },
         {
-          "k": "field",
-          "text": "Current Password",
-          "value": "••••••••"
+          "k": "media",
+          "text": "Profile photo · round",
+          "to": null
         },
         {
           "k": "button",
-          "text": "Send Verification Email",
-          "to": "verify-email",
+          "text": "Upload photo",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "text",
+          "text": "JPG or PNG. You crop it to a circle."
+        },
+        {
+          "k": "field",
+          "text": "Name",
+          "value": "lena"
+        },
+        {
+          "k": "text",
+          "text": "Empty = your username."
+        },
+        {
+          "k": "field",
+          "text": "Email",
+          "value": "lena@example.org"
+        },
+        {
+          "k": "text",
+          "text": "We only use it to send you a new password if you forget yours. We send a link to confirm it; you can go on right away."
+        },
+        {
+          "k": "notice",
+          "text": "You can change all of this later on your Profile page."
+        },
+        {
+          "k": "button",
+          "text": "Continue",
+          "to": "welcome-about",
+          "primary": true
+        }
+      ]
+    },
+    {
+      "id": "welcome-about",
+      "title": "Welcome · About",
+      "who": "host",
+      "lane": "first",
+      "path": "admin.live.moafunk.de/#/welcome",
+      "hash": "b297dbfb",
+      "notesHash": "673e01b7",
+      "elements": [
+        {
+          "k": "media",
+          "text": "Moafunk logo",
+          "to": null
+        },
+        {
+          "k": "h1",
+          "text": "Welcome, lena"
+        },
+        {
+          "k": "text",
+          "text": "Three quick steps for your profile. Only your email is required."
+        },
+        {
+          "k": "text",
+          "text": "1 You · 2 About · 3 Links"
+        },
+        {
+          "k": "h2",
+          "text": "About you"
+        },
+        {
+          "k": "field",
+          "text": "About me",
+          "value": "Sunday brunch sounds: soul, disco and slow house. Every Sunday from 12:00."
+        },
+        {
+          "k": "notice",
+          "text": "You can change all of this later on your Profile page."
+        },
+        {
+          "k": "button",
+          "text": "Continue",
+          "to": "welcome-links",
           "primary": true
         },
         {
           "k": "button",
-          "text": "Skip for now",
+          "text": "Back",
+          "to": "welcome-you",
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Skip the rest",
+          "to": "dashboard",
+          "primary": false
+        }
+      ]
+    },
+    {
+      "id": "welcome-links",
+      "title": "Welcome · Links",
+      "who": "host",
+      "lane": "first",
+      "path": "admin.live.moafunk.de/#/welcome",
+      "hash": "a6f0db1c",
+      "notesHash": "4af8b038",
+      "elements": [
+        {
+          "k": "media",
+          "text": "Moafunk logo",
+          "to": null
+        },
+        {
+          "k": "h1",
+          "text": "Welcome, lena"
+        },
+        {
+          "k": "text",
+          "text": "Three quick steps for your profile. Only your email is required."
+        },
+        {
+          "k": "text",
+          "text": "1 You · 2 About · 3 Links"
+        },
+        {
+          "k": "h2",
+          "text": "Social media"
+        },
+        {
+          "k": "text",
+          "text": "Type only your handle."
+        },
+        {
+          "k": "field",
+          "text": "Instagram",
+          "value": "lena.brunch"
+        },
+        {
+          "k": "field",
+          "text": "SoundCloud",
+          "value": "lena-brunch"
+        },
+        {
+          "k": "field",
+          "text": "Mixcloud",
+          "value": ""
+        },
+        {
+          "k": "field",
+          "text": "Bandcamp",
+          "value": "lenabrunch"
+        },
+        {
+          "k": "button",
+          "text": "+ Add link",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "notice",
+          "text": "You can change all of this later on your Profile page."
+        },
+        {
+          "k": "button",
+          "text": "Save and finish",
+          "to": "dashboard",
+          "primary": true
+        },
+        {
+          "k": "button",
+          "text": "Back",
+          "to": "welcome-about",
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Skip the rest",
           "to": "dashboard",
           "primary": false
         }
@@ -3901,30 +4053,30 @@
     },
     {
       "id": "verify-email",
-      "title": "Verify Recovery Email",
+      "title": "Confirm Your Email",
       "who": "host",
       "lane": "first",
       "path": "admin.live.moafunk.de/#/verify-email?token=…",
-      "hash": "21b819dd",
+      "hash": "c4be728c",
       "notesHash": "0c9b45ca",
       "elements": [
         {
           "k": "h1",
-          "text": "Verify Recovery Email"
+          "text": "Confirm Your Email"
         },
         {
           "k": "text",
-          "text": "Confirm that you want to use this email to recover your account."
+          "text": "Confirm that you want to use this email to reset a forgotten password."
         },
         {
           "k": "button",
-          "text": "Verify Email",
+          "text": "Confirm Email",
           "to": "dashboard",
           "primary": true
         },
         {
           "k": "text",
-          "text": "If the link expired, sign in and request another from Recovery Email settings."
+          "text": "If the link expired, sign in and send a new one from your Profile page."
         },
         {
           "k": "button",
@@ -4216,13 +4368,9 @@
       "who": "host",
       "lane": "account",
       "path": "admin.live.moafunk.de/#/profile",
-      "hash": "e945aab3",
-      "notesHash": "2de1b6b7",
+      "hash": "e82244ff",
+      "notesHash": "57db670c",
       "elements": [
-        {
-          "k": "h1",
-          "text": "Profile"
-        },
         {
           "k": "button",
           "text": "Edit profile",
@@ -4230,17 +4378,17 @@
           "primary": false
         },
         {
-          "k": "h2",
-          "text": "About you"
-        },
-        {
           "k": "media",
-          "text": "Profile photo · round",
+          "text": "Profile photo · square",
           "to": null
         },
         {
+          "k": "h1",
+          "text": "Lena K."
+        },
+        {
           "k": "text",
-          "text": "**Lena K.**"
+          "text": "aka DJ Lena"
         },
         {
           "k": "pill",
@@ -4248,22 +4396,12 @@
           "text": "Host"
         },
         {
-          "k": "row",
-          "text": "Show:",
-          "meta": "Brunchtime",
-          "to": "show"
-        },
-        {
           "k": "text",
-          "text": "**About me**"
-        },
-        {
-          "k": "text",
-          "text": "Sunday brunch sounds: soul, disco and slow house. Every Sunday from 12:00."
+          "text": "● Online · Berlin"
         },
         {
           "k": "h2",
-          "text": "Social media"
+          "text": "Find Lena K."
         },
         {
           "k": "row",
@@ -4294,6 +4432,76 @@
           "text": "Mixtapes",
           "meta": "lena.example.org/mixes",
           "to": null
+        },
+        {
+          "k": "row",
+          "text": "Crew",
+          "meta": "Sunday Club",
+          "to": null
+        },
+        {
+          "k": "row",
+          "text": "Host since",
+          "meta": "March 2025",
+          "to": null
+        },
+        {
+          "k": "h2",
+          "text": "Hosts with"
+        },
+        {
+          "k": "row",
+          "text": "mira",
+          "meta": "",
+          "to": "profile-view"
+        },
+        {
+          "k": "row",
+          "text": "Next on air",
+          "meta": "So 25.10. · 12:00–14:00 | Brunchtime #31 · Brunchtime",
+          "to": "episode"
+        },
+        {
+          "k": "h2",
+          "text": "About"
+        },
+        {
+          "k": "text",
+          "text": "**Soul, disco and slow house.**"
+        },
+        {
+          "k": "text",
+          "text": "Sunday brunch sounds: soul, disco and slow house. Every Sunday from 12:00."
+        },
+        {
+          "k": "text",
+          "text": "Soul · Disco · House"
+        },
+        {
+          "k": "h2",
+          "text": "Shows"
+        },
+        {
+          "k": "row",
+          "text": "Brunchtime",
+          "meta": "Owner · with mira | 12 episodes",
+          "to": "show"
+        },
+        {
+          "k": "h2",
+          "text": "Listen back"
+        },
+        {
+          "k": "row",
+          "text": "Brunchtime #30",
+          "meta": "Brunchtime · So 18.10.",
+          "to": "episode"
+        },
+        {
+          "k": "row",
+          "text": "Brunchtime #29",
+          "meta": "Brunchtime · So 11.10.",
+          "to": "episode"
         }
       ]
     },
@@ -4303,8 +4511,8 @@
       "who": "host",
       "lane": "account",
       "path": "admin.live.moafunk.de/#/profile",
-      "hash": "9339f4f6",
-      "notesHash": "0b94eb5e",
+      "hash": "472d2055",
+      "notesHash": "4022d5d7",
       "elements": [
         {
           "k": "h1",
@@ -4320,7 +4528,7 @@
         },
         {
           "k": "media",
-          "text": "Profile photo · round",
+          "text": "Profile photo · square",
           "to": null
         },
         {
@@ -4346,8 +4554,37 @@
         },
         {
           "k": "field",
+          "text": "Also known as",
+          "value": "DJ Lena"
+        },
+        {
+          "k": "field",
+          "text": "Tagline",
+          "value": "Soul, disco and slow house."
+        },
+        {
+          "k": "field",
           "text": "About me",
           "value": "Sunday brunch sounds: soul, disco and slow house. Every Sunday from 12:00."
+        },
+        {
+          "k": "field",
+          "text": "Sounds like",
+          "value": "Soul, Disco, House"
+        },
+        {
+          "k": "text",
+          "text": "Separate with commas."
+        },
+        {
+          "k": "field",
+          "text": "Crew",
+          "value": "Sunday Club"
+        },
+        {
+          "k": "field",
+          "text": "City",
+          "value": "Berlin"
         },
         {
           "k": "h2",
@@ -4409,6 +4646,24 @@
           "primary": false
         },
         {
+          "k": "h2",
+          "text": "Email"
+        },
+        {
+          "k": "text",
+          "text": "Only you see it. We use it to send you a new password if you forget yours."
+        },
+        {
+          "k": "pill",
+          "tone": "ok",
+          "text": "Confirmed"
+        },
+        {
+          "k": "field",
+          "text": "Email",
+          "value": "lena@example.org"
+        },
+        {
           "k": "button",
           "text": "Save",
           "to": "profile",
@@ -4428,8 +4683,8 @@
       "who": "host",
       "lane": "account",
       "path": "admin.live.moafunk.de/#/profile/jonas",
-      "hash": "1f1e9a11",
-      "notesHash": "83b48367",
+      "hash": "a77e467b",
+      "notesHash": "67f810ee",
       "elements": [
         {
           "k": "back",
@@ -4437,21 +4692,13 @@
           "to": "back"
         },
         {
-          "k": "h1",
-          "text": "Profile"
-        },
-        {
-          "k": "h2",
-          "text": "About you"
-        },
-        {
           "k": "media",
-          "text": "Profile photo · round",
+          "text": "Profile photo · square",
           "to": null
         },
         {
-          "k": "text",
-          "text": "**jonas**"
+          "k": "h1",
+          "text": "jonas"
         },
         {
           "k": "pill",
@@ -4459,22 +4706,8 @@
           "text": "Host"
         },
         {
-          "k": "row",
-          "text": "Show:",
-          "meta": "Night Shift",
-          "to": "show"
-        },
-        {
-          "k": "text",
-          "text": "**About me**"
-        },
-        {
-          "k": "text",
-          "text": "Club records after dark, every Tuesday from 20:00."
-        },
-        {
           "k": "h2",
-          "text": "Social media"
+          "text": "Find jonas"
         },
         {
           "k": "row",
@@ -4487,6 +4720,36 @@
           "text": "Mixcloud",
           "meta": "mixcloud.com/nightshift",
           "to": null
+        },
+        {
+          "k": "row",
+          "text": "Host since",
+          "meta": "November 2025",
+          "to": null
+        },
+        {
+          "k": "row",
+          "text": "Next on air",
+          "meta": "Di 27.10. · 20:00–22:00 | Night Shift #8 · Night Shift",
+          "to": "episode-view"
+        },
+        {
+          "k": "h2",
+          "text": "About"
+        },
+        {
+          "k": "text",
+          "text": "Club records after dark, every Tuesday from 20:00."
+        },
+        {
+          "k": "h2",
+          "text": "Shows"
+        },
+        {
+          "k": "row",
+          "text": "Night Shift",
+          "meta": "Owner | 7 episodes",
+          "to": "show"
         }
       ]
     }

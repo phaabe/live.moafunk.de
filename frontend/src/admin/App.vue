@@ -12,7 +12,9 @@ import TourOverlay from './tour/TourOverlay.vue';
 const route = useRoute();
 const authStore = useAuthStore();
 
-const showNav = computed(() => authStore.isAuthenticated && route.name !== 'login');
+const showNav = computed(
+  () => authStore.isAuthenticated && route.name !== 'login' && !route.meta.bare
+);
 
 // Once a minute, so the Dashboard's Hosts card shows this user online. A
 // missed check-in only greys the dot, so its errors are ignored.

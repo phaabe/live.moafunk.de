@@ -93,6 +93,8 @@ export interface User {
   artist_name?: string;
   has_show?: boolean;
   must_change_password?: boolean;
+  /** Show the one-time welcome form (after the first password). */
+  welcome_pending?: boolean;
   /** The profile photo for the nav bar (#1117): a srcset of small copies. */
   photo_srcset?: string | null;
 }

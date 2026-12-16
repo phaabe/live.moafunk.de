@@ -594,19 +594,6 @@ export const TOURS: Record<string, Tour> = {
       HELP,
     ],
   },
-  'recovery-email': {
-    page: 'Recovery Email',
-    steps: [
-      intro('Add an email, so you can reset your password when you forget it.'),
-      {
-        target: at('recovery-form'),
-        title: 'Recovery email',
-        text: 'Enter the email and your password. Then open the link in the mail to verify it.',
-        side: 'bottom',
-      },
-      HELP,
-    ],
-  },
   'change-password': {
     page: 'Password',
     steps: [

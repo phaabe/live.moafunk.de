@@ -33,10 +33,6 @@
       "release": "R1"
     },
     {
-      "screen": "recovery-email",
-      "release": "R1"
-    },
-    {
       "screen": "verify-email",
       "release": "R1"
     },
@@ -165,6 +161,57 @@
   ],
   "drift": [
     {
+      "screen": "profile",
+      "items": [
+        "h1: Lena K.",
+        "h2: Find Lena K.",
+        "row: Crew | Sunday Club",
+        "row: Host since | March 2025",
+        "h2: Hosts with",
+        "row: mira",
+        "row: Next on air | So 25.10. · 12:00–14:00 | Brunchtime #31 · Brunchtime",
+        "h2: About",
+        "h2: Shows",
+        "row: Brunchtime | Owner · with mira | 12 episodes",
+        "h2: Listen back",
+        "row: Brunchtime #30 | Brunchtime · So 18.10.",
+        "row: Brunchtime #29 | Brunchtime · So 11.10.",
+        "h1: Profile",
+        "h2: About you",
+        "h2: Social media",
+        "link: Show: | Brunchtime"
+      ],
+      "why": "Profile proposal B (flow rev 103) is built on its own branch (feat/profile-page-b). This branch pins rev 104 for the welcome form only. Drop this entry when profile B is merged."
+    },
+    {
+      "screen": "profile-edit",
+      "items": [
+        "field: Also known as",
+        "field: Tagline",
+        "field: Sounds like",
+        "field: Crew",
+        "field: City"
+      ],
+      "why": "Profile proposal B (flow rev 103) is built on its own branch (feat/profile-page-b). This branch pins rev 104 for the welcome form only. Drop this entry when profile B is merged."
+    },
+    {
+      "screen": "profile-view",
+      "items": [
+        "h1: jonas",
+        "h2: Find jonas",
+        "row: Host since | November 2025",
+        "row: Next on air | Di 27.10. · 20:00–22:00 | Night Shift #8 · Night Shift",
+        "h2: About",
+        "h2: Shows",
+        "row: Night Shift | Owner | 7 episodes",
+        "h1: Profile",
+        "h2: About you",
+        "h2: Social media",
+        "link: Show: | Night Shift"
+      ],
+      "why": "Profile proposal B (flow rev 103) is built on its own branch (feat/profile-page-b). This branch pins rev 104 for the welcome form only. Drop this entry when profile B is merged."
+    },
+    {
       "screen": "studio-ready",
       "items": ["button: Continue to On air"],
       "why": "Continue to On air is only in the Studio card on the episode page, right of Run test again; the flow note says so (flow rev 84). The Studio on its own has no Continue."
@@ -178,7 +225,6 @@
         "nav: Shows",
         "nav: Profile",
         "nav: Change Password",
-        "nav: Recovery Email",
         "nav: Logout"
       ],
       "why": "Redesign #1051 (approved in the issue): Schedule is no page of its own any more, so its check runs on the Show page, which has no nav (the nav is checked on Dashboard and Shows). Update the flow in Flow Lab, then pin the new rev."

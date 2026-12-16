@@ -1,6 +1,6 @@
 {
   "screen": "schedule",
-  "hash": "7f4291e8",
+  "hash": "1246e193",
   "status": "drift",
   "leftOut": [
     {
@@ -15,7 +15,6 @@
     "nav: Shows",
     "nav: Profile",
     "nav: Change Password",
-    "nav: Recovery Email",
     "nav: Logout"
   ],
   "extra": []

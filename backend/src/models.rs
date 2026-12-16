@@ -224,6 +224,8 @@ pub struct User {
     /// For guest accounts: the single date (YYYY-MM-DD) on which login is
     /// permitted (the show's date). `None` for non-guest roles.
     pub login_date: Option<String>,
+    /// True until the user finishes or skips the one-time welcome form.
+    pub welcome_pending: bool,
     pub created_at: String,
     pub updated_at: Option<String>,
 }
@@ -231,6 +233,11 @@ pub struct User {
 impl User {
     pub fn role_enum(&self) -> UserRole {
         UserRole::from_str(&self.role).unwrap_or(UserRole::Host)
+    }
+
+    /// The welcome form is for hosts and admins only (they can set an email).
+    pub fn welcome_open(&self) -> bool {
+        self.welcome_pending && matches!(self.role_enum(), UserRole::Host | UserRole::Admin)
     }
 
     pub fn is_expired(&self) -> bool {

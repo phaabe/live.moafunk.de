@@ -20,6 +20,12 @@
       "port": 8000
     },
     {
+      "name": "studio-mock-welcome",
+      "runtimeExecutable": "env",
+      "runtimeArgs": ["MOCK_WELCOME=1", "node", "frontend/scripts/studio-mock.mjs"],
+      "port": 8000
+    },
+    {
       "name": "frontend-studio",
       "runtimeExecutable": "env",
       "runtimeArgs": [

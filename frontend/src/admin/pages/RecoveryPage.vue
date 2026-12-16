@@ -15,7 +15,7 @@ const done = ref(false);
 const mode = computed(() => route.name);
 const token = computed(() => (typeof route.query.token === 'string' ? route.query.token : ''));
 const title = computed(() =>
-  mode.value === 'verify-email' ? 'Verify Recovery Email' : 'Reset Password'
+  mode.value === 'verify-email' ? 'Confirm Your Email' : 'Reset Password'
 );
 
 watch([mode, token], () => {
@@ -70,7 +70,7 @@ async function submit() {
           />
         </template>
         <p v-else-if="mode === 'verify-email'">
-          Confirm that you want to use this email to recover your account.
+          Confirm that you want to use this email to reset a forgotten password.
         </p>
         <template v-else>
           <FormInput
@@ -95,7 +95,7 @@ async function submit() {
             mode === 'forgot-password'
               ? 'Send Reset Link'
               : mode === 'verify-email'
-                ? 'Verify Email'
+                ? 'Confirm Email'
                 : 'Set Password'
           }}
         </BaseButton>
@@ -108,7 +108,7 @@ async function submit() {
       <router-link to="/forgot-password">Request a new reset link</router-link>
     </p>
     <p v-if="mode === 'verify-email' && !done">
-      If the link expired, sign in and request another from Recovery Email settings.
+      If the link expired, sign in and send a new one from your Profile page.
     </p>
     <router-link to="/login">Back to login</router-link>
   </div>

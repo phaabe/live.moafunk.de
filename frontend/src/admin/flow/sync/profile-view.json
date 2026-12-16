@@ -1,8 +1,21 @@
 {
   "screen": "profile-view",
-  "hash": "1f1e9a11",
-  "status": "ok",
+  "hash": "a77e467b",
+  "status": "drift",
   "leftOut": [],
-  "missing": [],
-  "extra": []
+  "missing": [
+    "h1: jonas",
+    "h2: Find jonas",
+    "row: Host since | November 2025",
+    "row: Next on air | Di 27.10. · 20:00–22:00 | Night Shift #8 · Night Shift",
+    "h2: About",
+    "h2: Shows",
+    "row: Night Shift | Owner | 7 episodes"
+  ],
+  "extra": [
+    "h1: Profile",
+    "h2: About you",
+    "h2: Social media",
+    "link: Show: | Night Shift"
+  ]
 }

@@ -5,6 +5,7 @@ import { createMemoryHistory, createRouter, RouterView, type Router } from 'vue-
 import { useAuthStore } from '../stores/auth';
 import ProfilePage from '../pages/ProfilePage.vue';
 import type { Profile, ProfileInput, ProfilePlatform } from '../api';
+import type { RecoveryStatus } from '../api/recovery';
 import { expectFlow } from '../flow/expectFlow';
 import {
   cropButton,
@@ -128,9 +129,13 @@ let requests: string[];
 let saved: ProfileInput | undefined;
 let sentPhoto: FormData | undefined;
 let lena: Profile;
+let recovery: RecoveryStatus;
+let enrolled: unknown;
 
 beforeEach(() => {
   requests = [];
+  recovery = { enabled: true, eligible: true, email: 'lena@example.org' };
+  enrolled = undefined;
   saved = undefined;
   sentPhoto = undefined;
   lena = JSON.parse(JSON.stringify(LENA));
@@ -160,7 +165,13 @@ beforeEach(() => {
         };
         return Response.json(lena);
       }
+      if (url === '/api/auth/recovery-email') {
+        enrolled = JSON.parse(options!.body as string);
+        return Response.json({ success: true });
+      }
       switch (url) {
+        case '/api/auth/recovery':
+          return Response.json(recovery);
         case '/api/profile':
           return Response.json({ profile: lena, platforms: PLATFORMS });
         case '/api/profiles/jonas':
@@ -374,6 +385,50 @@ describe('Profile', () => {
     const photo = sentPhoto?.get('photo') as File;
     expect(photo.name).toBe('me.png');
     expect(photo.size).toBe('cropped'.length);
+  });
+
+  it('Email: a new address asks for the password and sends the link before Save', async () => {
+    await mount('/profile');
+    await click('Edit profile');
+    expect(root.querySelector('.pill')?.textContent).toBe('Confirmed');
+    expect((field('Email') as HTMLInputElement).value).toBe('lena@example.org');
+    expect(field('Current password')).toBeNull();
+
+    type(field('Email'), 'new@example.org');
+    await settle();
+    type(field('Current password'), 'my-password');
+    await click('Save');
+    expect(enrolled).toEqual({ email: 'new@example.org', current_password: 'my-password' });
+    expect(requests.slice(-2)).toEqual(['POST /api/auth/recovery-email', 'PUT /api/profile']);
+  });
+
+  it('Email: a wrong password saves nothing', async () => {
+    await mount('/profile');
+    await click('Edit profile');
+    vi.mocked(fetch).mockResolvedValueOnce(
+      Response.json({ error: 'Current password is incorrect.' }, { status: 400 })
+    );
+    type(field('Email'), 'new@example.org');
+    await settle();
+    await click('Save');
+    expect(root.querySelector('[role="alert"]')?.textContent).toBe(
+      'Current password is incorrect.'
+    );
+    expect(saved).toBeUndefined();
+    expect(root.querySelector('h1')?.textContent).toBe('Edit profile');
+  });
+
+  it('Email: “No email yet” without a confirmed one; hidden without mail sending', async () => {
+    recovery.email = null;
+    await mount('/profile');
+    await click('Edit profile');
+    expect(root.querySelector('.pill.warn')?.textContent).toBe('No email yet');
+    await click('Cancel');
+
+    recovery.enabled = false;
+    await mount('/profile');
+    await click('Edit profile');
+    expect(field('Email')).toBeNull();
   });
 
   it('the own name in the address opens the own profile', async () => {

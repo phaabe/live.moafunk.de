@@ -1073,15 +1073,24 @@ async fn admins_create_users_below_superadmin() {
     let (code, body) = reply(login.await).await;
     assert_eq!(code, OK);
     assert_eq!(body["user"]["must_change_password"], true);
+    assert_eq!(body["user"]["welcome_pending"], true);
     assert_eq!(body["redirect_url"], "/#/stream");
 
-    let (code, _) = create_user(
+    let (code, created) = create_user(
         &state,
         p.superadmin,
         json!({"username": "s1", "role": "superadmin"}),
     )
     .await;
     assert_eq!(code, StatusCode::CREATED);
+    // Superadmins cannot set an email, so they get no welcome form.
+    let login = api::api_login(
+        State(state.clone()),
+        req(json!({"username": "s1", "password": created["password"]})),
+    );
+    let (code, body) = reply(login.await).await;
+    assert_eq!(code, OK);
+    assert_eq!(body["user"]["welcome_pending"], false);
 }
 
 #[tokio::test]
