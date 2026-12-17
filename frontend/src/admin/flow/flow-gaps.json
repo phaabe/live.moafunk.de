@@ -96,6 +96,11 @@
       "screen": "admin-playlist-settings",
       "release": "UNHEARD",
       "items": ["nav: Pool"]
+    },
+    {
+      "screen": "admin-track-library",
+      "release": "UNHEARD",
+      "items": ["nav: Pool"]
     }
   ],
   "allowed": [
@@ -229,9 +234,11 @@
         "button: Standard: House, Mi 00:00–18:00",
         "button: Planned: Dub, Mi 18:00–22:00",
         "button: Standard: House, Mi 22:00–00:00",
-        "button: Standard: House, Do 00:00–00:00",
+        "button: Standard: House, Do 00:00–12:00",
+        "button: Planned: Dub · random: Late night, Do 12:00–16:00",
+        "button: Standard: House, Do 16:00–00:00",
         "button: Standard: House, Fr 00:00–20:00",
-        "button: Planned: Dub, Fr 20:00–00:00",
+        "button: Planned: Dub · Late night + Peak time, Fr 20:00–00:00",
         "button: Standard: House, Sa 00:00–00:00",
         "button: Standard: House, So 00:00–10:00",
         "button: Show: WLB, So 10:00–12:00",
@@ -279,8 +286,12 @@
     },
     {
       "screen": "playlist",
-      "items": ["button: Listen to Night Bus", "button: Listen to Slow Tide"],
-      "why": "The flow note (rev 120) says each row has a listen button."
+      "items": [
+        "button: Listen to Night Bus",
+        "button: Listen to Slow Tide",
+        "button: Listen to Warm Air"
+      ],
+      "why": "The flow note (rev 120) says each row has a listen button; linked rows too."
     },
     {
       "screen": "playlist-jingles",
@@ -318,6 +329,61 @@
       "screen": "admin-playlist-settings",
       "items": ["button: Toggle menu", "button: Close menu", "button: Configuration ›"],
       "why": "The nav folds into a menu on phones; Configuration opens the admin menu."
+    },
+    {
+      "screen": "playlist",
+      "items": ["button: Track", "button: Added by", "button: Played", "button: Length"],
+      "why": "The flow note says a click on a column head sorts by it."
+    },
+    {
+      "screen": "playlist",
+      "items": ["button: Pick tracks", "button: Rename"],
+      "why": "The flow note says a variant tab has Pick tracks, Rename and Delete."
+    },
+    {
+      "screen": "playlist-add",
+      "items": ["button: Close"],
+      "why": "Every popup of the app has a × in its corner."
+    },
+    {
+      "screen": "playlist-add",
+      "items": [
+        "row: Dub · Late night | Already part of Dub.",
+        "row: Dub · Warm-up | Already part of Dub."
+      ],
+      "why": "The flow note says Dub's own variants are gray with the reason; the flow shows one of them."
+    },
+    {
+      "screen": "playlist-variant-delete",
+      "items": ["button: Close"],
+      "why": "Every popup of the app has a × in its corner."
+    },
+    {
+      "screen": "admin-track-library",
+      "items": ["button: Toggle menu", "button: Close menu", "button: Configuration ›"],
+      "why": "The nav folds into a menu on phones; Configuration opens the admin menu."
+    },
+    {
+      "screen": "admin-track-library",
+      "items": [
+        "button: Title",
+        "button: Artist",
+        "button: Used in",
+        "button: Added",
+        "button: Plays",
+        "button: Length"
+      ],
+      "why": "The flow note says a click on a column head sorts by it."
+    },
+    {
+      "screen": "admin-track-library",
+      "items": [
+        "button: Delete Slow Tide",
+        "button: Delete Old Demo",
+        "button: Delete Test Tone",
+        "button: Delete Click"
+      ],
+      "why": "The flow shows Delete on one row; every track the admin may delete has it."
     }
   ],
   "drift": [
@@ -656,6 +722,11 @@
     },
     {
       "screen": "admin-playlist-settings",
+      "items": ["nav: Schedule"],
+      "why": "Redesign #1050 (approved in the issue): Schedule is gone from the host nav. Update the flow in Flow Lab, then pin the new rev."
+    },
+    {
+      "screen": "admin-track-library",
       "items": ["nav: Schedule"],
       "why": "Redesign #1050 (approved in the issue): Schedule is gone from the host nav. Update the flow in Flow Lab, then pin the new rev."
     }

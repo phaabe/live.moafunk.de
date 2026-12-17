@@ -11,6 +11,38 @@ interface ApiError {
 
 const LOGIN_ENDPOINT = '/api/auth/login';
 
+/** A failed API call. `body` keeps extra fields of the answer, like `used_by` of a 409. */
+export class ApiCallError extends Error {
+  status: number;
+  body: Record<string, unknown>;
+
+  constructor(message: string, status: number, body: Record<string, unknown>) {
+    super(message);
+    this.status = status;
+    this.body = body;
+  }
+}
+
+/** The names a 409 gives under `key`, or null for any other error. */
+export function conflictNames(e: unknown, key: 'used_by' | 'playlists'): string[] | null {
+  if (!(e instanceof ApiCallError) || e.status !== 409) return null;
+  const names = e.body[key];
+  return Array.isArray(names) ? names.map(String) : null;
+}
+
+/** One use of a variant or playlist that blocks its delete. */
+export interface Use {
+  kind: 'link' | 'time' | 'random' | 'standard';
+  /** The linking playlist, "Week plan Fr 20:00–00:00", or "Standard". */
+  name: string;
+}
+
+/** The `uses` of a 409 for a variant or playlist in use; null for any other error. */
+export function conflictUses(e: unknown): Use[] | null {
+  if (!(e instanceof ApiCallError) || e.status !== 409 || !Array.isArray(e.body.uses)) return null;
+  return e.body.uses as Use[];
+}
+
 let onUnauthorized: (() => void) | null = null;
 
 /** Run `handler` when an API call answers 401: the session has expired. */
@@ -48,7 +80,11 @@ class ApiClient {
       const error: ApiError = await response.json().catch(() => ({
         error: `HTTP ${response.status}: ${response.statusText}`,
       }));
-      throw new Error(error.error || error.details || 'Unknown error');
+      throw new ApiCallError(
+        error.error || error.details || 'Unknown error',
+        response.status,
+        error as unknown as Record<string, unknown>
+      );
     }
 
     // Handle 204 No Content
@@ -1370,7 +1406,7 @@ const SET_CHUNK_SIZE = 50 * 1024 * 1024;
 
 async function errorOf(resp: Response): Promise<Error> {
   const body = await resp.json().catch(() => null);
-  return new Error(body?.error || `HTTP ${resp.status}`);
+  return new ApiCallError(body?.error || `HTTP ${resp.status}`, resp.status, body ?? {});
 }
 
 const seriesPath = (slug: string) => `/api/series/${encodeURIComponent(slug)}`;
@@ -1654,6 +1690,10 @@ export interface PlaylistTrack {
   song_id: string;
   /** The playlist's name. */
   playlist: string;
+  /** The variants that play, ", "-joined; null = the whole playlist. Admins only. */
+  variant?: string | null;
+  /** The variant was picked at random for this week plan entry. */
+  random?: boolean;
   elapsed: number;
   duration: number;
   jingle: string | null;
@@ -1707,6 +1747,31 @@ export interface Playlist {
   /** Plays when nothing is planned. At most one is; none = off air then. */
   standard: boolean;
   can_delete: boolean;
+  variants: PlaylistVariant[];
+  /** Other playlists or variants it includes, after its own tracks. */
+  links: PlaylistLink[];
+}
+
+/** A named part of a playlist's All tracks. */
+export interface PlaylistVariant {
+  id: number;
+  name: string;
+  tracks: number;
+  seconds: number;
+  created_by: string | null;
+  /** Rename and delete. */
+  can_edit: boolean;
+}
+
+/** A read-only include of another playlist or one of its variants. */
+export interface PlaylistLink {
+  id: number;
+  source_playlist_id: number;
+  source_variant_id: number | null;
+  /** "House" or "House · Warm-up". */
+  name: string;
+  tracks: number;
+  can_remove: boolean;
 }
 
 /** How the jingles play in one playlist. */
@@ -1716,6 +1781,8 @@ export type JingleSet = Pick<Playlist, 'jingle_minutes' | 'jingle_picks'>;
 export interface PlaylistSettings {
   /** The playlist for the empty hours; null = nothing plays then, off air. */
   standard: number | null;
+  /** Variants of the standard that play together; [] = the whole playlist. */
+  standard_variants: number[];
   /** How a new playlist starts. */
   shuffle: boolean;
   jingles: boolean;
@@ -1740,6 +1807,12 @@ export interface PlaylistSlot {
   week: string | null;
   /** Starts on time and cuts the current track. */
   cut: boolean;
+  /** The whole playlist, its variants together, or one random variant each time. */
+  target: 'all' | 'variants' | 'random';
+  /** Variants of the playlist: none for all, 1+ for variants, 2+ for random. */
+  variant_ids: number[];
+  /** Random: the variant picked for the time that starts on this Berlin date, 7 days ahead. */
+  picks?: Record<string, number>;
 }
 
 export interface PlaylistsInfo {
@@ -1751,6 +1824,8 @@ export interface PlaylistsInfo {
   playlists: Playlist[];
   slots: PlaylistSlot[];
   jingles: { tracks: number; seconds: number };
+  /** The variants the standard plays in the empty hours; none = all of it. */
+  standard_variants: number[];
 }
 
 export interface TrackItem {
@@ -1761,8 +1836,54 @@ export interface TrackItem {
   length: number;
   added_by: string | null;
   can_remove: boolean;
-  /** How often it played in this playlist. */
+  /** How often it played. */
   plays: number;
+  /** Playlist tracks only: own, or through a link (read only). */
+  source?: { own: true; added_by: string | null; can_remove: boolean } | TrackLinkSource;
+  /** Playlist tracks only: the ids of its variants that have it. */
+  variants?: number[];
+}
+
+export interface TrackLinkSource {
+  link_id: number;
+  /** "House · Warm-up" */
+  from: string;
+}
+
+/** A file of the track library. */
+export interface LibraryTrack {
+  id: number;
+  song_id: string;
+  title: string | null;
+  artist: string | null;
+  length: number;
+  file: string;
+  added_by: string | null;
+  /** The playlists that have it, links included. */
+  playlists: string[];
+  /** Per playlist that has it, the names of its variants with it. */
+  used_in: { playlist_id: number; playlist: string; variants: string[] }[];
+  /** UTC, "YYYY-MM-DD HH:MM:SS". */
+  added_at: string;
+  /** In no playlist since then (UTC); deleted after 30 days. */
+  unused_since: string | null;
+  plays: number;
+  can_delete: boolean;
+}
+
+export interface LibraryPage {
+  tracks: LibraryTrack[];
+  page: number;
+  pages: number;
+  total: number;
+}
+
+/** The last part of an upload: the track is in the playlist. */
+export interface TrackAdded {
+  added: boolean;
+  /** The same file was in the library already: nothing new is stored. */
+  reused?: boolean;
+  track_id?: number;
 }
 
 /** Whose tracks: a playlist's id, or the jingles. */
@@ -1787,16 +1908,22 @@ export const playlistsApi = {
 
   tracks: (owner: TrackOwner) =>
     api.get<{ tracks: TrackItem[] }>(`/api/playlists/${owner}/tracks`).then((r) => r.tracks),
-  removeTrack: (owner: TrackOwner, track: number) =>
-    api.delete<void>(`/api/playlists/${owner}/tracks/${track}`),
+  /** Without `force` a 409 names the playlists that lose it through links. */
+  removeTrack: (owner: TrackOwner, track: number, force = false) =>
+    api.delete<void>(`/api/playlists/${owner}/tracks/${track}${force ? '?force=true' : ''}`),
   /** All track ids from top to bottom. */
   setOrder: (owner: TrackOwner, tracks: number[]) =>
     api.put<void>(`/api/playlists/${owner}/order`, { tracks }),
 
   /** Add one file, sent in parts. Resolves when the track is in the playlist. */
-  addTrack: async (owner: TrackOwner, file: File, onProgress?: (percent: number) => void) => {
+  addTrack: async (
+    owner: TrackOwner,
+    file: File,
+    onProgress?: (percent: number) => void
+  ): Promise<TrackAdded> => {
     const parts = Math.max(1, Math.ceil(file.size / TRACK_PART_SIZE));
     const upload = crypto.randomUUID();
+    let answer: TrackAdded = { added: false };
     for (let part = 1; part <= parts; part++) {
       const query = new URLSearchParams({
         upload,
@@ -1811,12 +1938,50 @@ export const playlistsApi = {
         body: file.slice((part - 1) * TRACK_PART_SIZE, part * TRACK_PART_SIZE),
       });
       if (!resp.ok) throw await errorOf(resp);
+      answer = await resp.json().catch(() => answer);
       onProgress?.(Math.round((part / parts) * 100));
     }
+    return answer;
   },
 
+  /** The track library, newest first, 50 a page. */
+  library: (q = '', unused = false, page = 1) =>
+    api.get<LibraryPage>(
+      `/api/library/tracks?${new URLSearchParams({ q, in_no_playlist: String(unused), page: String(page) })}`
+    ),
+  /** The library track with these bytes (SHA-256, hex), or null. */
+  libraryBySha: (sha: string) =>
+    api
+      .get<{ track: LibraryTrack | null }>(`/api/library/tracks/by-sha256/${sha}`)
+      .then((r) => r.track),
+  /** Without `force` a 409 names the playlists that still have it. */
+  deleteLibraryTrack: (id: number, force = false) =>
+    api.delete<void>(`/api/library/tracks/${id}${force ? '?force=true' : ''}`),
+  addFromLibrary: (playlist: number, track_ids: number[]) =>
+    api.post<{ added: number[]; skipped: number[] }>(`/api/playlists/${playlist}/library-tracks`, {
+      track_ids,
+    }),
+
+  addLink: (playlist: number, source_playlist_id: number, source_variant_id: number | null) =>
+    api.post<{ id: number }>(`/api/playlists/${playlist}/links`, {
+      source_playlist_id,
+      source_variant_id,
+    }),
+  removeLink: (playlist: number, link: number) =>
+    api.delete<void>(`/api/playlists/${playlist}/links/${link}`),
+
+  addVariant: (playlist: number, name: string) =>
+    api.post<{ id: number }>(`/api/playlists/${playlist}/variants`, { name }),
+  renameVariant: (id: number, name: string) =>
+    api.put<void>(`/api/playlist-variants/${id}`, { name }),
+  /** A 409 names who uses it (`used_by`). */
+  removeVariant: (id: number) => api.delete<void>(`/api/playlist-variants/${id}`),
+  /** Replaces its tracks. */
+  setVariantTracks: (id: number, track_ids: number[]) =>
+    api.put<void>(`/api/playlist-variants/${id}/tracks`, { track_ids }),
+
   /** Add an entry to the week plan, or change the one with this id. */
-  saveSlot: ({ id, ...slot }: Omit<PlaylistSlot, 'id'> & { id?: number }) =>
+  saveSlot: ({ id, ...slot }: Omit<PlaylistSlot, 'id' | 'picks'> & { id?: number }) =>
     id
       ? api.put<{ id: number }>(`/api/playlist-slots/${id}`, slot)
       : api.post<{ id: number }>('/api/playlist-slots', slot),

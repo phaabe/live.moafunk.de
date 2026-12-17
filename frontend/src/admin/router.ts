@@ -448,6 +448,13 @@ const router = createRouter({
       meta: { requiresAuth: true, roles: ['admin', 'superadmin'] },
     },
     {
+      // Configuration › Track library: every playlist audio file, stored once.
+      path: '/track-library',
+      name: 'admin-track-library',
+      component: () => import('./pages/TrackLibraryPage.vue'),
+      meta: { requiresAuth: true, roles: ['admin', 'superadmin'] },
+    },
+    {
       path: '/admin/instagram',
       name: 'admin-instagram',
       component: () => import('./pages/AdminInstagramPage.vue'),

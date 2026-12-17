@@ -2,16 +2,18 @@
 import { computed, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { BaseButton } from '@shared/components';
-import { playlistsApi, type PlaylistSlot } from '../api';
+import { conflictUses, playlistsApi, type PlaylistSlot, type Use } from '../api';
 import { usePlaylists } from '../composables/usePlaylists';
 import BoardIcon from '../components/BoardIcon.vue';
 import ConfirmDialog from '../components/playlists/ConfirmDialog.vue';
 import JingleDialog from '../components/playlists/JingleDialog.vue';
 import NameDialog from '../components/playlists/NameDialog.vue';
 import PatternCover from '../components/playlists/PatternCover.vue';
+import PlaylistDialog from '../components/playlists/PlaylistDialog.vue';
 import PlaySetting from '../components/playlists/PlaySetting.vue';
 import SlotDialog, { type SlotDraft } from '../components/playlists/SlotDialog.vue';
-import TrackList from '../components/playlists/TrackList.vue';
+import PlaylistTracks from '../components/playlists/PlaylistTracks.vue';
+import { linksInto, listText, targetText } from '../components/playlists/variants';
 import {
   countText,
   jingleText,
@@ -21,8 +23,9 @@ import {
   slotRepeats,
 } from '../components/playlists/weekPlan';
 
-// Flow screen `playlist` (rev 120): one playlist. The info card on top has
-// Shuffle and Jingles; the tracks on the left, when it plays on the right.
+// Flow screen `playlist` (rev 122): one playlist. The info card on top has
+// Shuffle and Jingles; the tracks with their variants and links on the left,
+// when it plays and who links it on the right.
 
 const route = useRoute();
 const router = useRouter();
@@ -64,22 +67,59 @@ function toggle(key: 'shuffle' | 'jingles') {
   );
 }
 
-async function remove() {
-  if (await run(() => playlistsApi.remove(id))) void router.push({ name: 'playlists' });
+/** Other playlists that link this one or one of its variants. */
+const linkedInto = computed(() =>
+  playlist.value && info.value ? linksInto(playlist.value, info.value.playlists) : []
+);
+/** "Dub can't be deleted. Groove links Dub · Late night. Remove that link first." */
+const deleteBlocked = ref<string | null>(null);
+/** From the links this page knows; on a 409 from the server's uses (link, standard). */
+function blockedText(uses: Use[]) {
+  const name = playlist.value!.name;
+  if (uses.some((u) => u.kind === 'standard'))
+    return `${name} can't be deleted. It is the standard playlist. An admin must make another playlist the standard first.`;
+  const names = uses.filter((u) => u.kind === 'link').map((u) => u.name);
+  const links = linkedInto.value.map(({ by, link }) => `${by.name} links ${link.name}`);
+  const why = links.length
+    ? listText(links)
+    : `${listText(names)} ${names.length === 1 ? 'links' : 'link'} it`;
+  const one = (links.length || names.length) === 1;
+  return `${name} can't be deleted. ${why}. Remove ${one ? 'that link' : 'those links'} first.`;
+}
+function askDelete() {
+  deleteBlocked.value = linkedInto.value.length ? blockedText([]) : null;
+  open.value = 'delete';
 }
 
-/** "Its 25 tracks and its 2 times in the week plan are deleted. …" */
+async function remove() {
+  let uses: Use[] | null = null;
+  const ok = await run(async () => {
+    try {
+      await playlistsApi.remove(id);
+    } catch (e) {
+      uses = conflictUses(e);
+      if (!uses) throw e;
+    }
+  });
+  if (uses) {
+    open.value = 'delete';
+    deleteBlocked.value = blockedText(uses);
+  } else if (ok) void router.push({ name: 'playlists' });
+}
+
+/** "Its 3 variants and its 3 times in the week plan are deleted. …" */
 const deleteText = computed(() => {
-  const tracks = playlist.value?.tracks ?? 0;
+  const variants = playlist.value?.variants.length ?? 0;
   const times = slots.value.length;
   const what = [
-    tracks && `its ${countText(tracks, 'track')}`,
+    variants && `its ${countText(variants, 'variant')}`,
     times && `its ${countText(times, 'time')} in the week plan`,
   ].filter(Boolean);
   const text = what.join(' and ');
   return [
     text &&
-      `${text[0].toUpperCase()}${text.slice(1)} ${tracks + times === 1 ? 'is' : 'are'} deleted.`,
+      `${text[0].toUpperCase()}${text.slice(1)} ${variants + times === 1 ? 'is' : 'are'} deleted.`,
+    'Its tracks stay in the track library.',
     'This cannot be undone.',
     times &&
       standard.value?.id !== id &&
@@ -153,13 +193,12 @@ const shuffleText = computed(() => {
       </section>
 
       <div class="cols">
-        <TrackList
+        <PlaylistTracks
           class="main"
-          :owner="id"
-          title="Tracks"
-          noun="track"
-          drop-text="Drop tracks here. Title and artist come from the file."
-          :size="playlist"
+          :playlist="playlist"
+          :playlists="info.playlists"
+          :slots="info.slots"
+          :standard-variants="info.standard_variants ?? []"
           :can-change="canChange"
           :sortable="!playlist.shuffle"
           :playing="playing && !info.now?.jingle ? info.now?.song_id : null"
@@ -170,7 +209,7 @@ const shuffleText = computed(() => {
               {{ standard.name }} plays in its place.</template
             ></template
           >
-        </TrackList>
+        </PlaylistTracks>
 
         <div class="side">
           <section class="board-card" data-tour="pl-when">
@@ -182,10 +221,12 @@ const shuffleText = computed(() => {
             </div>
             <div class="pl-col">
               <ul v-if="slots.length" class="slots">
-                <li v-for="s in slots" :key="s.id">
+                <li v-for="s in slots" :key="s.id" :class="s.target">
                   <div>
                     <span class="slot-time">{{ slotDays(s) }} · {{ times(s) }}</span
-                    ><span class="slot-repeat">{{ slotRepeats(s) }}</span>
+                    ><span class="slot-repeat"
+                      >{{ targetText(s, playlist) }}{{ s.week ? ` · ${slotRepeats(s)}` : '' }}</span
+                    >
                   </div>
                   <button
                     type="button"
@@ -206,6 +247,15 @@ const shuffleText = computed(() => {
               >
             </div>
           </section>
+          <section v-if="linkedInto.length" class="board-card">
+            <div class="board-card-head">
+              <h2 class="board-card-title"><BoardIcon name="link" :size="16" />Linked into</h2>
+            </div>
+            <p class="pl-col pl-text">
+              {{ linkedInto.map(({ by, link }) => `${by.name} links ${link.name}.`).join(' ') }}
+              Changes here show up there.
+            </p>
+          </section>
         </div>
       </div>
 
@@ -216,7 +266,7 @@ const shuffleText = computed(() => {
         :busy="busy"
         @close="open = null"
         @save="(name) => run(() => playlistsApi.update(id, { name }))"
-        @remove="open = 'delete'"
+        @remove="askDelete"
       />
       <JingleDialog
         v-else-if="open === 'jingles'"
@@ -225,6 +275,16 @@ const shuffleText = computed(() => {
         @close="open = null"
         @save="(jingle_set) => run(() => playlistsApi.update(id, { jingle_set }))"
       />
+      <PlaylistDialog
+        v-else-if="open === 'delete' && deleteBlocked"
+        :title="`Delete ${playlist.name}?`"
+        @close="open = null"
+      >
+        <p>{{ deleteBlocked }}</p>
+        <div class="pl-actions">
+          <BaseButton data-focus @click="open = null">OK</BaseButton>
+        </div>
+      </PlaylistDialog>
       <ConfirmDialog
         v-else-if="open === 'delete'"
         :title="`Delete ${playlist.name}?`"
@@ -363,6 +423,14 @@ const shuffleText = computed(() => {
   border-radius: 3px;
   background: #5b3fc4;
   content: '';
+}
+
+.slots li.variants::before {
+  background: #7ea2ff;
+}
+
+.slots li.random::before {
+  background: repeating-linear-gradient(180deg, #7ea2ff 0 6px, #ffb35c 6px 12px);
 }
 
 .slots li > div {

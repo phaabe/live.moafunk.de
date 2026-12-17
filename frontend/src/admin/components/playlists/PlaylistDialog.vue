@@ -4,7 +4,7 @@ import { BaseModal } from '@shared/components';
 
 // A popup of the Playlists pages. Close and Escape close it. The popup sits
 // outside .host-page, so its content brings the look of the host pages.
-defineProps<{ title: string }>();
+withDefaults(defineProps<{ title: string; size?: 'sm' | 'md' }>(), { size: 'sm' });
 const emit = defineEmits<{ close: [] }>();
 
 const body = ref<HTMLElement | null>(null);
@@ -20,7 +20,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', escape));
 </script>
 
 <template>
-  <BaseModal open :title="title" size="sm" @close="emit('close')">
+  <BaseModal open :title="title" :size="size" @close="emit('close')">
     <div ref="body" class="host-page pl-dialog"><slot /></div>
   </BaseModal>
 </template>

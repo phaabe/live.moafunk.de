@@ -93,6 +93,7 @@ AzuraCast plays the playlists when no show is live. Hosts manage them in the adm
 - A chaos test run stops AzuraCast with its hold (`e2e-hold`) and starts it again with `e2e-unhold`: the test hears its tone come back by loudness, so `/live.mp3` must be silent between show parts.
 - Its web UI is not public. Open it through ssh: `ssh -L 8180:127.0.0.1:8180 root@<staging-ip>`, then http://localhost:8180, login `admin@staging.live.moafunk.de` with `Moafunk STAGING_AZURACAST_ADMIN_PASSWORD`. Change things in the admin of our app, not here: the API overwrites what it manages.
 - Bitwarden: `Moafunk STAGING_AZURACAST_API_KEY` (`<16 hex>:<32 hex>`), `STAGING_AZURACAST_DB_PASSWORD`, `STAGING_AZURACAST_ADMIN_PASSWORD`. `push-secrets.sh` creates them.
+- Tracks are stored once, in AzuraCast's folder `moafunk/library/<sha256>/`. Our database knows which playlist has which track; the API puts each file into the AzuraCast playlists that need it. A track that is in no playlist is deleted after 30 days. Playlists from before the track library are deleted on the first start of the new API (only staging had any).
 - Its data is in the Docker volumes `unheard-staging_azuracast_stations` and `unheard-staging_azuracast_db`. `down` keeps them.
 
 ## Chaos test show

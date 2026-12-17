@@ -2,7 +2,7 @@
   "format": "flow-contract",
   "version": 1,
   "flow": "moafunk",
-  "rev": 121,
+  "rev": 122,
   "screens": [
     {
       "id": "dashboard",
@@ -500,8 +500,8 @@
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/playlists",
-      "hash": "d20ffed5",
-      "notesHash": "e5a43886",
+      "hash": "ebdc7749",
+      "notesHash": "e643c2a9",
       "elements": [
         {
           "k": "h1",
@@ -533,7 +533,7 @@
         },
         {
           "k": "text",
-          "text": "from Dub"
+          "text": "from Dub · random: Late night"
         },
         {
           "k": "text",
@@ -736,8 +736,8 @@
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/playlists/1",
-      "hash": "3accb7af",
-      "notesHash": "8e6f7a57",
+      "hash": "cb8fb5a5",
+      "notesHash": "eced9c92",
       "elements": [
         {
           "k": "back",
@@ -795,15 +795,41 @@
         },
         {
           "k": "text",
-          "text": "25 tracks · 2 h 05 min"
-        },
-        {
-          "k": "text",
-          "text": "Drop tracks here. Title and artist come from the file."
+          "text": "29 tracks · 2 h 25 min · 3 variants · 1 link"
         },
         {
           "k": "button",
-          "text": "Pick files",
+          "text": "Add tracks",
+          "to": "playlist-add",
+          "primary": true
+        },
+        {
+          "k": "button",
+          "text": "All tracks · 29",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Late night · 9",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Warm-up · 7",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Peak time · 6",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "New variant",
           "to": null,
           "primary": false
         },
@@ -820,6 +846,26 @@
           "primary": false
         },
         {
+          "k": "text",
+          "text": "**Linked from House · Warm-up**"
+        },
+        {
+          "k": "text",
+          "text": "4 tracks. Read only. Follows the source: new tracks there show up here."
+        },
+        {
+          "k": "button",
+          "text": "Remove link",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Delete Late night",
+          "to": "playlist-variant-delete",
+          "primary": false
+        },
+        {
           "k": "h2",
           "text": "When it plays"
         },
@@ -832,7 +878,7 @@
         {
           "k": "row",
           "text": "Mi · 18:00–22:00",
-          "meta": "Every week",
+          "meta": "Whole playlist",
           "to": null
         },
         {
@@ -844,7 +890,7 @@
         {
           "k": "row",
           "text": "Fr · 20:00–00:00",
-          "meta": "Every week",
+          "meta": "Late night + Peak time",
           "to": null
         },
         {
@@ -854,10 +900,30 @@
           "primary": false
         },
         {
+          "k": "row",
+          "text": "Do · 12:00–16:00",
+          "meta": "Random: Late night or Warm-up",
+          "to": null
+        },
+        {
+          "k": "button",
+          "text": "Edit Do 12:00–16:00",
+          "to": "playlist-slot",
+          "primary": false
+        },
+        {
           "k": "button",
           "text": "Add time",
           "to": "playlist-slot",
           "primary": false
+        },
+        {
+          "k": "h2",
+          "text": "Linked into"
+        },
+        {
+          "k": "text",
+          "text": "Groove links Dub · Late night. Changes here show up there."
         },
         {
           "k": "nav",
@@ -922,8 +988,8 @@
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/playlists/1",
-      "hash": "c7de7eef",
-      "notesHash": "dd1024fc",
+      "hash": "0f6973a2",
+      "notesHash": "0b8ea54c",
       "elements": [
         {
           "k": "h2",
@@ -931,7 +997,11 @@
         },
         {
           "k": "text",
-          "text": "**Night Bus** leaves this playlist and the file is deleted."
+          "text": "**Night Bus** leaves Dub and its variants Late night and Warm-up. The file stays in the track library."
+        },
+        {
+          "k": "text",
+          "text": "Groove links Dub. Night Bus leaves Groove too."
         },
         {
           "k": "button",
@@ -991,8 +1061,8 @@
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/playlists/1",
-      "hash": "cba24297",
-      "notesHash": "4e27bca3",
+      "hash": "11f57a31",
+      "notesHash": "b1197a82",
       "elements": [
         {
           "k": "h2",
@@ -1000,7 +1070,7 @@
         },
         {
           "k": "text",
-          "text": "Its 25 tracks and its 2 times in the week plan are deleted. This cannot be undone. House plays at those times."
+          "text": "Its 3 variants and its 3 times in the week plan are deleted. Its tracks stay in the track library. This cannot be undone. House plays at those times."
         },
         {
           "k": "button",
@@ -1017,13 +1087,244 @@
       ]
     },
     {
+      "id": "playlist-variant-delete",
+      "title": "Delete variant?",
+      "who": "host",
+      "lane": "plan",
+      "path": "admin.live.moafunk.de/#/playlists/1",
+      "hash": "6d282491",
+      "notesHash": "36f926a6",
+      "elements": [
+        {
+          "k": "h2",
+          "text": "Delete Late night?"
+        },
+        {
+          "k": "text",
+          "text": "The tracks stay in Dub."
+        },
+        {
+          "k": "button",
+          "text": "Keep it",
+          "to": "playlist",
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Delete",
+          "to": "playlist",
+          "primary": false
+        }
+      ]
+    },
+    {
+      "id": "playlist-add",
+      "title": "Add tracks",
+      "who": "host",
+      "lane": "plan",
+      "path": "admin.live.moafunk.de/#/playlists/1",
+      "hash": "785f5105",
+      "notesHash": "5ec29555",
+      "elements": [
+        {
+          "k": "h2",
+          "text": "Add tracks to Dub"
+        },
+        {
+          "k": "button",
+          "text": "Upload",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "From library",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Link",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "text",
+          "text": "**Upload**"
+        },
+        {
+          "k": "text",
+          "text": "Put them into"
+        },
+        {
+          "k": "button",
+          "text": "All tracks",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Late night",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Warm-up",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Peak time",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "text",
+          "text": "They always go into All tracks. Tick variants to add them there too."
+        },
+        {
+          "k": "text",
+          "text": "Drop tracks or whole folders here. Title and artist come from each file."
+        },
+        {
+          "k": "button",
+          "text": "Pick files",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Pick folder",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "text",
+          "text": "**From library**"
+        },
+        {
+          "k": "field",
+          "text": "Search the track library",
+          "value": ""
+        },
+        {
+          "k": "text",
+          "text": "Add into"
+        },
+        {
+          "k": "button",
+          "text": "All tracks",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Late night",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Warm-up",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Peak time",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "text",
+          "text": "5 tracks found in 214"
+        },
+        {
+          "k": "row",
+          "text": "Night Bus · Artist A · 5:36",
+          "meta": "In Late night",
+          "to": null
+        },
+        {
+          "k": "row",
+          "text": "Night Shift · Artist N · 6:20",
+          "meta": "In Techno",
+          "to": null
+        },
+        {
+          "k": "button",
+          "text": "Add Night Shift",
+          "to": "playlist",
+          "primary": false
+        },
+        {
+          "k": "row",
+          "text": "Nightjar · Artist O · 4:41",
+          "meta": "Not used yet",
+          "to": null
+        },
+        {
+          "k": "button",
+          "text": "Add Nightjar",
+          "to": "playlist",
+          "primary": false
+        },
+        {
+          "k": "text",
+          "text": "**Link**"
+        },
+        {
+          "k": "text",
+          "text": "A link adds all tracks of the other playlist or variant. They stay read only and follow it: new tracks there show up here."
+        },
+        {
+          "k": "row",
+          "text": "House",
+          "meta": "Whole playlist · 8 tracks",
+          "to": null
+        },
+        {
+          "k": "button",
+          "text": "Link House",
+          "to": "playlist",
+          "primary": false
+        },
+        {
+          "k": "row",
+          "text": "House · Warm-up",
+          "meta": "Variant · 4 tracks · Linked",
+          "to": null
+        },
+        {
+          "k": "row",
+          "text": "Groove",
+          "meta": "Groove links Dub. That would loop.",
+          "to": null
+        },
+        {
+          "k": "row",
+          "text": "Dub · Peak time",
+          "meta": "Already part of Dub.",
+          "to": null
+        },
+        {
+          "k": "button",
+          "text": "Done",
+          "to": "playlist",
+          "primary": false
+        }
+      ]
+    },
+    {
       "id": "playlist-week",
       "title": "Week plan",
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/playlists/week",
-      "hash": "522beb79",
-      "notesHash": "fc701c7a",
+      "hash": "10eade30",
+      "notesHash": "9b12fc16",
       "elements": [
         {
           "k": "h1",
@@ -1072,7 +1373,15 @@
         },
         {
           "k": "text",
-          "text": "Planned playlist"
+          "text": "Whole playlist"
+        },
+        {
+          "k": "text",
+          "text": "Variants"
+        },
+        {
+          "k": "text",
+          "text": "Random variant"
         },
         {
           "k": "text",
@@ -1094,12 +1403,24 @@
         },
         {
           "k": "text",
-          "text": "**Dub**"
+          "text": "**Dub · random**"
         },
         {
           "k": "row",
           "text": "Plays",
-          "meta": "Mi · 18:00–22:00",
+          "meta": "Do · 12:00–16:00",
+          "to": null
+        },
+        {
+          "k": "row",
+          "text": "Picks from",
+          "meta": "Late night or Warm-up",
+          "to": null
+        },
+        {
+          "k": "row",
+          "text": "Now",
+          "meta": "Late night · picked 7 days ahead",
           "to": null
         },
         {
@@ -1189,8 +1510,8 @@
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/playlists/week",
-      "hash": "edddc806",
-      "notesHash": "31eb5246",
+      "hash": "606a406a",
+      "notesHash": "0e1a7eb2",
       "elements": [
         {
           "k": "h2",
@@ -1199,7 +1520,51 @@
         {
           "k": "field",
           "text": "Playlist",
-          "value": "Jazz"
+          "value": "Dub"
+        },
+        {
+          "k": "text",
+          "text": "What plays"
+        },
+        {
+          "k": "choice",
+          "text": "Whole playlist",
+          "to": null,
+          "on": true
+        },
+        {
+          "k": "choice",
+          "text": "Variants",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "choice",
+          "text": "One random variant",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "button",
+          "text": "Late night · 9",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Warm-up · 7",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Peak time · 6",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "text",
+          "text": "Shows as: Dub · Late night + Peak time · 12 tracks"
         },
         {
           "k": "button",
@@ -1575,8 +1940,8 @@
       "who": "admin",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/playlist-settings",
-      "hash": "d0fc4253",
-      "notesHash": "32095796",
+      "hash": "9d512aec",
+      "notesHash": "830775f2",
       "elements": [
         {
           "k": "h1",
@@ -1769,6 +2134,157 @@
         {
           "k": "nav",
           "text": "Playlist settings",
+          "to": null
+        },
+        {
+          "k": "nav",
+          "text": "Track library",
+          "to": "admin-track-library"
+        },
+        {
+          "k": "nav",
+          "text": "Help for this page",
+          "to": null
+        },
+        {
+          "k": "nav",
+          "text": "anton",
+          "to": null
+        },
+        {
+          "k": "nav",
+          "text": "Profile",
+          "to": "profile"
+        },
+        {
+          "k": "nav",
+          "text": "Change Password",
+          "to": "set-password"
+        },
+        {
+          "k": "nav",
+          "text": "Logout",
+          "to": "login"
+        }
+      ]
+    },
+    {
+      "id": "admin-track-library",
+      "title": "Track library",
+      "who": "admin",
+      "lane": "plan",
+      "path": "admin.live.moafunk.de/#/track-library",
+      "hash": "f64be1eb",
+      "notesHash": "b764fb32",
+      "elements": [
+        {
+          "k": "h1",
+          "text": "Track library"
+        },
+        {
+          "k": "text",
+          "text": "Every audio file is stored once. Playlists and variants only point to it."
+        },
+        {
+          "k": "text",
+          "text": "214 tracks · 3 not used"
+        },
+        {
+          "k": "field",
+          "text": "Search title or artist",
+          "value": ""
+        },
+        {
+          "k": "button",
+          "text": "All",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Not used",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Delete all 3",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Delete Night Bus",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "text",
+          "text": "Admins and the uploader can delete a track. If playlists still have it, a warning names them first. Removing a track from a playlist never deletes it."
+        },
+        {
+          "k": "nav",
+          "text": "Admin",
+          "to": "dashboard"
+        },
+        {
+          "k": "nav",
+          "text": "Dashboard",
+          "to": "dashboard"
+        },
+        {
+          "k": "nav",
+          "text": "Schedule",
+          "to": "schedule"
+        },
+        {
+          "k": "nav",
+          "text": "Shows",
+          "to": "my-shows"
+        },
+        {
+          "k": "nav",
+          "text": "Playlists",
+          "to": "playlists"
+        },
+        {
+          "k": "nav",
+          "text": "Pool",
+          "to": "unheard-pool"
+        },
+        {
+          "k": "nav",
+          "text": "Configuration",
+          "to": null
+        },
+        {
+          "k": "nav",
+          "text": "Users",
+          "to": null
+        },
+        {
+          "k": "nav",
+          "text": "Config",
+          "to": null
+        },
+        {
+          "k": "nav",
+          "text": "Help tours",
+          "to": null
+        },
+        {
+          "k": "nav",
+          "text": "Instagram",
+          "to": null
+        },
+        {
+          "k": "nav",
+          "text": "Playlist settings",
+          "to": "admin-playlist-settings"
+        },
+        {
+          "k": "nav",
+          "text": "Track library",
           "to": null
         },
         {

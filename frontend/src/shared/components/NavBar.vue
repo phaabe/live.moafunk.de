@@ -60,6 +60,12 @@ const navItems: NavItem[] = [
     roles: ['admin', 'superadmin'],
     category: 'Configuration',
   },
+  {
+    label: 'Track library',
+    path: '/track-library',
+    roles: ['admin', 'superadmin'],
+    category: 'Configuration',
+  },
 ];
 
 // Preserve category order
@@ -78,7 +84,8 @@ const visibleNavItems = computed(() =>
   navItems.filter(
     (item) =>
       (!item.roles || (authStore.user && item.roles.includes(authStore.user.role))) &&
-      (!['/playlists', '/playlist-settings'].includes(item.path) || authStore.user?.playlists)
+      (!['/playlists', '/playlist-settings', '/track-library'].includes(item.path) ||
+        authStore.user?.playlists)
   )
 );
 

@@ -31,6 +31,16 @@ const state = computed(() => {
 const track = computed(() => props.info.now);
 const hasTracks = computed(() => props.info.playlists.some((p) => p.tracks > 0));
 
+/** "Dub", "Dub · Late night + Peak time", "Dub · random: Late night". Listeners see only "Dub". */
+const from = computed(() => {
+  const t = track.value;
+  if (!t) return '';
+  if (!t.variant) return t.playlist;
+  return t.random
+    ? `${t.playlist} · random: ${t.variant}`
+    : `${t.playlist} · ${t.variant.split(', ').join(' + ')}`;
+});
+
 /** After Dub: the next playlist of the plan. Its time may have come already while the last track still runs. */
 const after = computed(() => {
   const { playlist, next } = props.plan;
@@ -70,7 +80,7 @@ watch(
         <div class="main">
           <p class="tags">
             <span class="pl-tag playing"><BoardIcon name="music" :size="12" />Playing now</span
-            ><span>from {{ track.playlist }}</span>
+            ><span>from {{ from }}</span>
           </p>
           <p class="name">{{ trackName(track) }}</p>
           <div class="pl-progress">

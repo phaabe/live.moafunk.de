@@ -1038,6 +1038,43 @@ async fn main() -> anyhow::Result<()> {
             "/api/playlists/:id/tracks/:track",
             axum::routing::delete(handlers::playlists::delete_track),
         )
+        .route("/api/library/tracks", get(handlers::playlists::library))
+        .route(
+            "/api/library/tracks/by-sha256/:sha",
+            get(handlers::playlists::library_by_sha256),
+        )
+        .route(
+            "/api/library/tracks/:id",
+            axum::routing::delete(handlers::playlists::delete_library_track),
+        )
+        .route(
+            "/api/playlists/:id/library-tracks",
+            post(handlers::playlists::add_from_library),
+        )
+        .route(
+            "/api/playlists/:id/links",
+            post(handlers::playlists::add_link),
+        )
+        .route(
+            "/api/playlists/:id/links/order",
+            put(handlers::playlists::order_links),
+        )
+        .route(
+            "/api/playlists/:id/links/:link",
+            axum::routing::delete(handlers::playlists::delete_link),
+        )
+        .route(
+            "/api/playlists/:id/variants",
+            post(handlers::playlists::add_variant),
+        )
+        .route(
+            "/api/playlist-variants/:id",
+            put(handlers::playlists::rename_variant).delete(handlers::playlists::delete_variant),
+        )
+        .route(
+            "/api/playlist-variants/:id/tracks",
+            put(handlers::playlists::variant_tracks),
+        )
         .route(
             "/api/playlist-tracks/:track/audio",
             get(handlers::playlists::audio),

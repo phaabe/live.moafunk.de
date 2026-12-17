@@ -3,6 +3,7 @@ import { computed } from 'vue';
 import type { PlaylistsInfo } from '../../api';
 import { episodeDay } from '../../episodeRow';
 import BoardIcon from '../BoardIcon.vue';
+import { blockStart, slotLabel } from './variants';
 import { blockTime, clock, mondayOf, weekBlocks, type Block } from './weekPlan';
 
 // Today from 00 to 24: which playlist plays when, with a line at now. Booked
@@ -17,9 +18,11 @@ const blocks = computed(
       Math.floor(props.berlin.minute / DAY)
     ]
 );
-const nameOf = (b: Block) =>
-  props.info.playlists.find((p) => (b.slot ? p.id === b.slot.playlist_id : p.standard))?.name ??
-  (b.slot ? '' : 'Off air');
+const nameOf = (b: Block) => {
+  const p = props.info.playlists.find((x) => (b.slot ? x.id === b.slot.playlist_id : x.standard));
+  if (b.slot) return slotLabel(b.slot, p, blockStart(b, mondayOf(props.berlin.date)));
+  return p?.name ?? 'Off air';
+};
 const isNow = (b: Block) => b.from <= minute.value && minute.value < b.to;
 const share = (m: number) => `${(m / DAY) * 100}%`;
 
