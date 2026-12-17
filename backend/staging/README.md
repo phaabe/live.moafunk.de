@@ -87,7 +87,7 @@ Staging keeps running (also after a reboot) until `down`.
 
 ## Playlists (AzuraCast)
 
-AzuraCast plays the playlists when no show is live. Hosts manage them in the admin (Playlists); the API drives AzuraCast through its API key. Our Liquidsoap plays the live show first, else AzuraCast's stream (`PLAYLIST_URL`). Staging has no backup file (`PLAYLIST_BACKUP` is refused).
+AzuraCast plays the playlists when no show is live. Hosts manage them in the admin (Playlists); the API drives AzuraCast through its API key. The key needs all rights (the admin's key): when the plan changes, the API drops the tracks AzuraCast's player has loaded ahead with a player command (`next_song.flush_and_skip`), and AzuraCast allows that only to admins. Our Liquidsoap plays the live show first, else AzuraCast's stream (`PLAYLIST_URL`). Staging has no backup file (`PLAYLIST_BACKUP` is refused).
 
 - `up` waits for AzuraCast and creates its station `moafunk_playlist` once: the admin and API key from `azuracast.env`, one FLAC mount `/radio`, and a silent fallback file. AzuraCast plays it when its queue is empty, so with "Nothing: off air" the empty hours are silent. The first start takes a few minutes.
 - A chaos test run stops AzuraCast with its hold (`e2e-hold`) and starts it again with `e2e-unhold`: the test hears its tone come back by loudness, so `/live.mp3` must be silent between show parts.
