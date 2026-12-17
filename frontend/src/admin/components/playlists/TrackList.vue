@@ -632,4 +632,20 @@ thead .last {
     padding-left: 12px;
   }
 }
+
+/* The column names need more room than a 320 px phone has; screen readers keep them. */
+@media (max-width: 360px) {
+  thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+
+  .played {
+    white-space: normal;
+  }
+}
 </style>
