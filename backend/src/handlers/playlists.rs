@@ -8,7 +8,7 @@ use axum::{
     body::{Body, Bytes},
     extract::{Path, Query, State},
     http::{header, HeaderMap, HeaderValue, StatusCode},
-    response::IntoResponse,
+    response::{IntoResponse, Response},
     Json,
 };
 use chrono::{Datelike, NaiveDate, Utc};
@@ -63,6 +63,60 @@ fn may_delete(user: &User, playlist: &Playlist) -> bool {
     is_admin(user) || playlist.created_by == Some(user.id)
 }
 
+/// Who made or added a thing, the host of its playlist and admins may change
+/// or remove it.
+fn may_edit(user: &User, playlist: &Playlist, by: Option<i64>) -> bool {
+    may_delete(user, playlist) || by == Some(user.id)
+}
+
+async fn usernames(state: &AppState) -> Result<HashMap<i64, String>> {
+    let rows: Vec<(i64, String)> = sqlx::query_as("SELECT id, username FROM users")
+        .fetch_all(&state.db)
+        .await?;
+    Ok(rows.into_iter().collect())
+}
+
+/// The tracks a link brings, before the playlist's own tracks win.
+fn link_tracks(lib: &Library, link: &playlists::Link) -> Vec<i64> {
+    match link.source_variant_id {
+        Some(v) => lib.variant_tracks(v),
+        None => lib.all_tracks(link.source_playlist_id),
+    }
+}
+
+/// 409 with a list of names for the app to show.
+fn conflict(error: String, key: &str, names: Vec<String>) -> Response {
+    (
+        StatusCode::CONFLICT,
+        Json(json!({ "error": error, key: names })),
+    )
+        .into_response()
+}
+
+/// A variant as the list shows it.
+#[derive(Serialize)]
+struct VariantItem {
+    id: i64,
+    name: String,
+    tracks: i64,
+    seconds: f64,
+    created_by: Option<String>,
+    /// Rename and delete.
+    can_edit: bool,
+}
+
+/// A link block as the list shows it.
+#[derive(Serialize)]
+struct LinkItem {
+    id: i64,
+    source_playlist_id: i64,
+    source_variant_id: Option<i64>,
+    /// "Dub" or "Dub · Night".
+    name: String,
+    tracks: i64,
+    can_remove: bool,
+}
+
 #[derive(Serialize)]
 struct PlaylistItem {
     id: i64,
@@ -76,6 +130,9 @@ struct PlaylistItem {
     jingle_set: JingleSet,
     standard: bool,
     can_delete: bool,
+    variants: Vec<VariantItem>,
+    /// In their order, after the own tracks.
+    links: Vec<LinkItem>,
 }
 
 /// How the jingles play in one playlist.
@@ -103,15 +160,43 @@ pub async fn list(
 ) -> Result<impl IntoResponse> {
     let user = host(&state, &headers).await?;
     let lib = Library::load(&state).await?;
+    let names = usernames(&state).await?;
     let items: Vec<PlaylistItem> = lib
         .playlists
         .iter()
         .cloned()
         .map(|p| {
             let (tracks, seconds) = lib.size(&lib.all_tracks(p.id));
+            let variants = lib.variants.iter().filter(|v| v.playlist_id == p.id);
+            let variants = variants
+                .map(|v| {
+                    let (tracks, seconds) = lib.size(&lib.variant_tracks(v.id));
+                    VariantItem {
+                        id: v.id,
+                        name: v.name.clone(),
+                        tracks,
+                        seconds,
+                        created_by: v.created_by.and_then(|id| names.get(&id).cloned()),
+                        can_edit: may_edit(&user, &p, v.created_by),
+                    }
+                })
+                .collect();
+            let links = lib.links.iter().filter(|l| l.playlist_id == p.id);
+            let links = links
+                .map(|l| LinkItem {
+                    id: l.id,
+                    source_playlist_id: l.source_playlist_id,
+                    source_variant_id: l.source_variant_id,
+                    name: lib.label(l),
+                    tracks: link_tracks(&lib, l).len() as i64,
+                    can_remove: may_edit(&user, &p, l.added_by),
+                })
+                .collect();
             PlaylistItem {
                 tracks,
                 seconds,
+                variants,
+                links,
                 can_delete: may_delete(&user, &p),
                 jingle_set: JingleSet {
                     jingle_minutes: p.jingle_minutes,
@@ -253,7 +338,7 @@ pub async fn delete(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
     Path(id): Path<i64>,
-) -> Result<impl IntoResponse> {
+) -> Result<Response> {
     let user = editor(&state, &headers).await?;
     let mut pushed = state.playlists.lock().await;
     let playlist = find(&state, id).await?;
@@ -267,13 +352,26 @@ pub async fn delete(
             "An admin must make another playlist the standard first".to_string(),
         ));
     }
+    let lib = Library::load(&state).await?;
+    let linked = lib.links.iter().filter(|l| l.source_playlist_id == id);
+    let mut by: Vec<String> = linked
+        .filter_map(|l| Some(lib.playlist(l.playlist_id)?.name.clone()))
+        .collect();
+    by.dedup();
+    if !by.is_empty() {
+        let error = format!(
+            "{} include this playlist. Remove the links first.",
+            by.join(", ")
+        );
+        return Ok(conflict(error, "used_by", by));
+    }
     // Its tracks stay in the library. The sync deletes its AzuraCast playlist.
     sqlx::query("DELETE FROM playlists WHERE id = ?")
         .bind(id)
         .execute(&state.db)
         .await?;
     playlists::sync_now(&state, &mut pushed).await;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(StatusCode::NO_CONTENT.into_response())
 }
 
 // ── Tracks ──────────────────────────────────────────────────────────────────
@@ -326,11 +424,7 @@ pub async fn tracks(
 ) -> Result<impl IntoResponse> {
     let user = host(&state, &headers).await?;
     let owner = Owner::find(&state, &id).await?;
-    let names: HashMap<i64, String> = sqlx::query_as("SELECT id, username FROM users")
-        .fetch_all(&state.db)
-        .await?
-        .into_iter()
-        .collect();
+    let names = usernames(&state).await?;
     let name = |id: Option<i64>| id.and_then(|id| names.get(&id));
     let plays = playlists::plays(&state).await?;
     let plays = |song: &str| *plays.get(song).unwrap_or(&0);
@@ -348,16 +442,31 @@ pub async fn tracks(
             .collect(),
         Owner::Playlist(playlist) => {
             let lib = Library::load(&state).await?;
-            lib.own(playlist.id)
-                .iter()
-                .filter_map(|(id, by)| Some((lib.tracks.get(id)?, *by)))
-                .map(|(t, by)| {
-                    let can_remove = may_remove(&user, &playlist, by);
+            let own = lib.own(playlist.id);
+            lib.sourced(playlist.id)
+                .into_iter()
+                .filter_map(|(id, link)| Some((lib.tracks.get(&id)?, link)))
+                .map(|(t, link)| {
+                    let (by, can_remove, source) = match link {
+                        None => {
+                            let by = own.iter().find(|(o, _)| *o == t.id).and_then(|o| o.1);
+                            let can_remove = may_remove(&user, &playlist, by);
+                            let source =
+                                json!({"own": true, "added_by": name(by), "can_remove": can_remove});
+                            (by, can_remove, source)
+                        }
+                        Some(link) => {
+                            let link = lib.links.iter().find(|l| l.id == link);
+                            let from = link.map(|l| lib.label(l));
+                            let source = json!({"link_id": link.map(|l| l.id), "from": from});
+                            (None, false, source)
+                        }
+                    };
                     json!({
                         "id": t.id, "song_id": t.song_id, "title": t.title, "artist": t.artist,
                         "length": t.length, "added_by": name(by), "plays": plays(&t.song_id),
-                        "can_remove": can_remove,
-                        "source": {"own": true, "added_by": name(by), "can_remove": can_remove},
+                        "can_remove": can_remove, "source": source,
+                        "variants": lib.variants_with(playlist.id, t.id),
                     })
                 })
                 .collect()
@@ -483,13 +592,16 @@ async fn forget_jingle(state: &AppState, jingle: i64) -> Result<()> {
     send_jingles(state).await
 }
 
-/// DELETE /api/playlists/:id/tracks/:track: takes an own track out of the
-/// playlist. The file stays in the library. A jingle is deleted.
+/// DELETE /api/playlists/:id/tracks/:track?force=: takes an own track out
+/// of the playlist. The file stays in the library. Playlists that link this
+/// one lose it too: without `force` the answer is 409 with their names. A
+/// jingle is deleted.
 pub async fn delete_track(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
     Path((id, track)): Path<(String, i64)>,
-) -> Result<impl IntoResponse> {
+    Query(q): Query<Force>,
+) -> Result<Response> {
     let user = editor(&state, &headers).await?;
     let not_there = || AppError::NotFound("This track is not in the playlist".to_string());
     let playlist = match Owner::find(&state, &id).await? {
@@ -510,27 +622,50 @@ pub async fn delete_track(
                 state.playlists.set_size(id, &tracks);
             }
             forget_jingle(&state, jingle.id).await?;
-            return Ok(StatusCode::NO_CONTENT);
+            return Ok(StatusCode::NO_CONTENT.into_response());
         }
         Owner::Playlist(playlist) => playlist,
     };
     let mut pushed = state.playlists.lock().await;
     let lib = Library::load(&state).await?;
     let own = lib.own(playlist.id).iter().find(|(t, _)| *t == track);
-    let (_, added_by) = own.ok_or_else(not_there)?;
+    let Some((_, added_by)) = own else {
+        let sourced = lib.sourced(playlist.id);
+        let link = sourced
+            .iter()
+            .find(|(t, _)| *t == track)
+            .ok_or_else(not_there)?
+            .1;
+        let link = lib.links.iter().find(|l| Some(l.id) == link);
+        let from = link.map(|l| lib.label(l)).unwrap_or_default();
+        return Err(AppError::Conflict(format!(
+            "Comes from {from}. Remove the link."
+        )));
+    };
     if !may_remove(&user, &playlist, *added_by) {
         return Err(AppError::Forbidden(
             "Only the host who added this track, the host of the playlist and admins can remove it"
                 .to_string(),
         ));
     }
+    let keeps = lib.without_own(playlist.id, track).users(track);
+    let losers: Vec<String> = lib
+        .users(track)
+        .into_iter()
+        .filter(|name| *name != playlist.name && !keeps.contains(name))
+        .collect();
+    if !losers.is_empty() && !q.force {
+        let error = format!("{} lose this track too.", losers.join(", "));
+        return Ok(conflict(error, "playlists", losers));
+    }
     sqlx::query("DELETE FROM playlist_tracks WHERE playlist_id = ? AND track_id = ?")
         .bind(playlist.id)
         .bind(track)
         .execute(&state.db)
         .await?;
+    playlists::prune_variants(&state).await?;
     playlists::sync_now(&state, &mut pushed).await;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(StatusCode::NO_CONTENT.into_response())
 }
 
 #[derive(Deserialize)]
@@ -547,7 +682,7 @@ pub async fn delete_library_track(
     headers: HeaderMap,
     Path(id): Path<i64>,
     Query(q): Query<Force>,
-) -> Result<axum::response::Response> {
+) -> Result<Response> {
     let user = editor(&state, &headers).await?;
     let mut pushed = state.playlists.lock().await;
     let lib = Library::load(&state).await?;
@@ -563,8 +698,7 @@ pub async fn delete_library_track(
     let users = lib.users(id);
     if !users.is_empty() && !q.force {
         let error = format!("This track is in {}. It leaves them too.", users.join(", "));
-        let body = Json(json!({ "error": error, "playlists": users }));
-        return Ok((StatusCode::CONFLICT, body).into_response());
+        return Ok(conflict(error, "playlists", users));
     }
     playlists::delete_from_library(&state, track).await?;
     playlists::sync_now(&state, &mut pushed).await;
@@ -666,6 +800,445 @@ pub async fn skip(
     playlists::station(&state)?.skip().await?;
     state.playlists.mark_skipped(Utc::now());
     Ok(StatusCode::NO_CONTENT)
+}
+
+// ── Library, links, variants ────────────────────────────────────────────────
+
+const PAGE: usize = 50;
+
+#[derive(Deserialize)]
+pub struct LibrarySearch {
+    /// Words in title, artist or file name.
+    q: Option<String>,
+    /// Only tracks that are in no playlist.
+    #[serde(default)]
+    in_no_playlist: bool,
+    /// From 1.
+    page: Option<usize>,
+}
+
+/// GET /api/library/tracks?q=&in_no_playlist=&page=: the track library, the
+/// newest first, 50 per page.
+pub async fn library(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Query(q): Query<LibrarySearch>,
+) -> Result<impl IntoResponse> {
+    let user = host(&state, &headers).await?;
+    let lib = Library::load(&state).await?;
+    let names = usernames(&state).await?;
+    let plays = playlists::plays(&state).await?;
+    let words: Vec<String> =
+        q.q.unwrap_or_default()
+            .split_whitespace()
+            .map(str::to_lowercase)
+            .collect();
+    let mut found: Vec<(&playlists::LibraryTrack, Vec<String>)> = lib
+        .tracks
+        .values()
+        .filter(|t| {
+            let file = t.path.rsplit('/').next().unwrap_or_default();
+            let text = [t.title.as_deref(), t.artist.as_deref(), Some(file)];
+            let text = text.into_iter().flatten().collect::<Vec<_>>().join(" ");
+            let text = text.to_lowercase();
+            words.iter().all(|w| text.contains(w))
+        })
+        .map(|t| (t, lib.users(t.id)))
+        .filter(|(_, users)| !q.in_no_playlist || users.is_empty())
+        .collect();
+    found.sort_by_key(|(t, _)| std::cmp::Reverse(t.id));
+    let pages = found.len().div_ceil(PAGE).max(1);
+    let page = q.page.unwrap_or(1).clamp(1, pages);
+    let tracks: Vec<Value> = found
+        .iter()
+        .skip((page - 1) * PAGE)
+        .take(PAGE)
+        .map(|(t, users)| {
+            json!({
+                "id": t.id, "song_id": t.song_id, "title": t.title, "artist": t.artist,
+                "length": t.length, "file": t.path.rsplit('/').next(),
+                "added_by": t.added_by.and_then(|id| names.get(&id)),
+                "playlists": users, "plays": plays.get(&t.song_id).unwrap_or(&0),
+                "can_delete": is_admin(&user) || t.added_by == Some(user.id),
+            })
+        })
+        .collect();
+    Ok(Json(json!({
+        "tracks": tracks, "page": page, "pages": pages, "total": found.len(),
+    })))
+}
+
+#[derive(Deserialize)]
+pub struct TrackIds {
+    track_ids: Vec<i64>,
+}
+
+/// POST /api/playlists/:id/library-tracks: adds library tracks as own
+/// tracks. Tracks it has already, also through a link, are skipped.
+pub async fn add_from_library(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+    Json(add): Json<TrackIds>,
+) -> Result<impl IntoResponse> {
+    let user = editor(&state, &headers).await?;
+    let mut pushed = state.playlists.lock().await;
+    let playlist = find(&state, id).await?;
+    let lib = Library::load(&state).await?;
+    let unknown: Vec<String> = add
+        .track_ids
+        .iter()
+        .filter(|t| !lib.tracks.contains_key(t))
+        .map(i64::to_string)
+        .collect();
+    if !unknown.is_empty() {
+        return Err(AppError::NotFound(format!(
+            "Not in the library: {}",
+            unknown.join(", ")
+        )));
+    }
+    let has = lib.all_tracks(playlist.id);
+    let (mut added, mut skipped) = (Vec::new(), Vec::new());
+    for track in add.track_ids {
+        if has.contains(&track) || added.contains(&track) {
+            skipped.push(track);
+            continue;
+        }
+        playlists::add_own(&state, playlist.id, track, user.id).await?;
+        added.push(track);
+    }
+    playlists::sync_now(&state, &mut pushed).await;
+    Ok(Json(json!({ "added": added, "skipped": skipped })))
+}
+
+#[derive(Deserialize)]
+pub struct NewLink {
+    source_playlist_id: i64,
+    source_variant_id: Option<i64>,
+}
+
+/// POST /api/playlists/:id/links: includes another playlist, or one of its
+/// variants, after the own tracks and the other links.
+pub async fn add_link(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+    Json(new): Json<NewLink>,
+) -> Result<impl IntoResponse> {
+    let user = editor(&state, &headers).await?;
+    let mut pushed = state.playlists.lock().await;
+    let playlist = find(&state, id).await?;
+    let source = find(&state, new.source_playlist_id).await?;
+    let lib = Library::load(&state).await?;
+    if let Some(variant) = new.source_variant_id {
+        let of_source = lib.variant(variant).filter(|v| v.playlist_id == source.id);
+        of_source.ok_or_else(|| AppError::NotFound("This variant does not exist".to_string()))?;
+    }
+    if source.id == playlist.id {
+        return Err(AppError::Conflict(
+            "A playlist cannot include itself".to_string(),
+        ));
+    }
+    if lib.includes(source.id, playlist.id) {
+        return Err(AppError::Conflict(format!(
+            "{} already includes this playlist",
+            source.name
+        )));
+    }
+    let same = |l: &&playlists::Link| {
+        l.playlist_id == playlist.id
+            && l.source_playlist_id == source.id
+            && l.source_variant_id == new.source_variant_id
+    };
+    if lib.links.iter().any(|l| same(&l)) {
+        return Err(AppError::Conflict(
+            "This playlist includes it already".to_string(),
+        ));
+    }
+    let made: i64 = sqlx::query_scalar(
+        "INSERT INTO playlist_links (playlist_id, source_playlist_id, source_variant_id, position, added_by) \
+         SELECT ?, ?, ?, COALESCE(MAX(position), 0) + 1, ? FROM playlist_links WHERE playlist_id = ? \
+         RETURNING id",
+    )
+    .bind(playlist.id)
+    .bind(source.id)
+    .bind(new.source_variant_id)
+    .bind(user.id)
+    .bind(playlist.id)
+    .fetch_one(&state.db)
+    .await?;
+    playlists::sync_now(&state, &mut pushed).await;
+    Ok((StatusCode::CREATED, Json(json!({ "id": made }))))
+}
+
+#[derive(Deserialize)]
+pub struct LinkOrder {
+    links: Vec<i64>,
+}
+
+/// PUT /api/playlists/:id/links/order: the link ids from top to bottom.
+pub async fn order_links(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+    Json(order): Json<LinkOrder>,
+) -> Result<impl IntoResponse> {
+    editor(&state, &headers).await?;
+    let mut pushed = state.playlists.lock().await;
+    let playlist = find(&state, id).await?;
+    let lib = Library::load(&state).await?;
+    let mut links: Vec<i64> = lib
+        .links
+        .iter()
+        .filter(|l| l.playlist_id == playlist.id)
+        .map(|l| l.id)
+        .collect();
+    let old = links.clone();
+    let place = |l: &i64| {
+        order
+            .links
+            .iter()
+            .position(|o| o == l)
+            .unwrap_or(usize::MAX)
+    };
+    links.sort_by_key(|l| (place(l), old.iter().position(|o| o == l)));
+    let mut tx = state.db.begin().await?;
+    for (at, link) in links.iter().enumerate() {
+        sqlx::query("UPDATE playlist_links SET position = ? WHERE id = ?")
+            .bind(at as i64 + 1)
+            .bind(link)
+            .execute(&mut *tx)
+            .await?;
+    }
+    tx.commit().await?;
+    playlists::sync_now(&state, &mut pushed).await;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// DELETE /api/playlists/:id/links/:link: for who added it, the host of the
+/// playlist and admins. Its tracks leave the playlist and its variants.
+pub async fn delete_link(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path((id, link)): Path<(i64, i64)>,
+) -> Result<impl IntoResponse> {
+    let user = editor(&state, &headers).await?;
+    let mut pushed = state.playlists.lock().await;
+    let playlist = find(&state, id).await?;
+    let lib = Library::load(&state).await?;
+    let link = lib
+        .links
+        .iter()
+        .find(|l| l.id == link && l.playlist_id == playlist.id)
+        .ok_or_else(|| AppError::NotFound("This link does not exist".to_string()))?;
+    if !may_edit(&user, &playlist, link.added_by) {
+        return Err(AppError::Forbidden(
+            "Only the host who added this link, the host of the playlist and admins can remove it"
+                .to_string(),
+        ));
+    }
+    sqlx::query("DELETE FROM playlist_links WHERE id = ?")
+        .bind(link.id)
+        .execute(&state.db)
+        .await?;
+    playlists::prune_variants(&state).await?;
+    playlists::sync_now(&state, &mut pushed).await;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+fn variant_name(name: &str) -> Result<String> {
+    let name = name.trim();
+    if name.is_empty() || name.chars().count() > NAME_MAX {
+        return Err(AppError::BadRequest(format!(
+            "The name must have 1 to {NAME_MAX} characters"
+        )));
+    }
+    Ok(name.to_string())
+}
+
+fn name_taken(lib: &Library, playlist: i64, name: &str, own: Option<i64>) -> Result<()> {
+    let same = |v: &&playlists::Variant| {
+        v.playlist_id == playlist
+            && Some(v.id) != own
+            && v.name.to_lowercase() == name.to_lowercase()
+    };
+    if lib.variants.iter().any(|v| same(&v)) {
+        return Err(AppError::Conflict(format!(
+            "There is already a variant “{name}”"
+        )));
+    }
+    Ok(())
+}
+
+/// Every track must be in the playlist's All tracks, also through a link.
+fn check_tracks(lib: &Library, playlist: i64, tracks: &[i64]) -> Result<()> {
+    let all = lib.all_tracks(playlist);
+    let bad: Vec<String> = tracks
+        .iter()
+        .filter(|t| !all.contains(t))
+        .map(i64::to_string)
+        .collect();
+    if bad.is_empty() {
+        return Ok(());
+    }
+    Err(AppError::BadRequest(format!(
+        "Not in this playlist: {}",
+        bad.join(", ")
+    )))
+}
+
+async fn set_variant_tracks(state: &AppState, variant: i64, tracks: &[i64]) -> Result<()> {
+    let mut tx = state.db.begin().await?;
+    sqlx::query("DELETE FROM variant_tracks WHERE variant_id = ?")
+        .bind(variant)
+        .execute(&mut *tx)
+        .await?;
+    for track in tracks {
+        sqlx::query("INSERT OR IGNORE INTO variant_tracks (variant_id, track_id) VALUES (?, ?)")
+            .bind(variant)
+            .bind(track)
+            .execute(&mut *tx)
+            .await?;
+    }
+    Ok(tx.commit().await?)
+}
+
+#[derive(Deserialize)]
+pub struct NewVariant {
+    name: String,
+    #[serde(default)]
+    track_ids: Vec<i64>,
+}
+
+/// POST /api/playlists/:id/variants: a named subset of its All tracks.
+pub async fn add_variant(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+    Json(new): Json<NewVariant>,
+) -> Result<impl IntoResponse> {
+    let user = editor(&state, &headers).await?;
+    let mut pushed = state.playlists.lock().await;
+    let playlist = find(&state, id).await?;
+    let lib = Library::load(&state).await?;
+    let name = variant_name(&new.name)?;
+    name_taken(&lib, playlist.id, &name, None)?;
+    check_tracks(&lib, playlist.id, &new.track_ids)?;
+    let made: i64 = sqlx::query_scalar(
+        "INSERT INTO playlist_variants (playlist_id, name, created_by) VALUES (?, ?, ?) RETURNING id",
+    )
+    .bind(playlist.id)
+    .bind(&name)
+    .bind(user.id)
+    .fetch_one(&state.db)
+    .await?;
+    set_variant_tracks(&state, made, &new.track_ids).await?;
+    playlists::sync_now(&state, &mut pushed).await;
+    Ok((StatusCode::CREATED, Json(json!({ "id": made }))))
+}
+
+/// The variant and its playlist.
+async fn find_variant(
+    state: &AppState,
+    id: i64,
+) -> Result<(Library, playlists::Variant, Playlist)> {
+    let lib = Library::load(state).await?;
+    let gone = || AppError::NotFound("This variant does not exist".to_string());
+    let variant = lib.variant(id).cloned().ok_or_else(gone)?;
+    let playlist = lib
+        .playlist(variant.playlist_id)
+        .cloned()
+        .ok_or_else(gone)?;
+    Ok((lib, variant, playlist))
+}
+
+fn may_edit_variant(user: &User, playlist: &Playlist, variant: &playlists::Variant) -> Result<()> {
+    if may_edit(user, playlist, variant.created_by) {
+        return Ok(());
+    }
+    Err(AppError::Forbidden(
+        "Only the host who made this variant, the host of the playlist and admins can change it"
+            .to_string(),
+    ))
+}
+
+#[derive(Deserialize)]
+pub struct VariantName {
+    name: String,
+}
+
+/// PUT /api/playlist-variants/:id: renames it.
+pub async fn rename_variant(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+    Json(change): Json<VariantName>,
+) -> Result<impl IntoResponse> {
+    let user = editor(&state, &headers).await?;
+    let mut pushed = state.playlists.lock().await;
+    let (lib, variant, playlist) = find_variant(&state, id).await?;
+    may_edit_variant(&user, &playlist, &variant)?;
+    let name = variant_name(&change.name)?;
+    name_taken(&lib, playlist.id, &name, Some(id))?;
+    sqlx::query("UPDATE playlist_variants SET name = ? WHERE id = ?")
+        .bind(&name)
+        .bind(id)
+        .execute(&state.db)
+        .await?;
+    playlists::sync_now(&state, &mut pushed).await;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// PUT /api/playlist-variants/:id/tracks: replaces its tracks.
+pub async fn variant_tracks(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+    Json(set): Json<TrackIds>,
+) -> Result<impl IntoResponse> {
+    editor(&state, &headers).await?;
+    let mut pushed = state.playlists.lock().await;
+    let (lib, variant, _) = find_variant(&state, id).await?;
+    check_tracks(&lib, variant.playlist_id, &set.track_ids)?;
+    set_variant_tracks(&state, id, &set.track_ids).await?;
+    // Playlists that link this variant lose tracks, and so their variants.
+    playlists::prune_variants(&state).await?;
+    playlists::sync_now(&state, &mut pushed).await;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Who uses a variant: the playlists that link it.
+fn variant_users(lib: &Library, variant: i64) -> Vec<String> {
+    let links = lib
+        .links
+        .iter()
+        .filter(|l| l.source_variant_id == Some(variant));
+    let names = links.filter_map(|l| lib.playlist(l.playlist_id).map(|p| p.name.clone()));
+    names.collect()
+}
+
+/// DELETE /api/playlist-variants/:id: refused while something uses it; the
+/// answer is 409 with their names.
+pub async fn delete_variant(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+) -> Result<Response> {
+    let user = editor(&state, &headers).await?;
+    let mut pushed = state.playlists.lock().await;
+    let (lib, variant, playlist) = find_variant(&state, id).await?;
+    may_edit_variant(&user, &playlist, &variant)?;
+    let users = variant_users(&lib, id);
+    if !users.is_empty() {
+        let error = format!("{} use this variant. It stays.", users.join(", "));
+        return Ok(conflict(error, "used_by", users));
+    }
+    sqlx::query("DELETE FROM playlist_variants WHERE id = ?")
+        .bind(id)
+        .execute(&state.db)
+        .await?;
+    playlists::sync_now(&state, &mut pushed).await;
+    Ok(StatusCode::NO_CONTENT.into_response())
 }
 
 // ── Settings ────────────────────────────────────────────────────────────────

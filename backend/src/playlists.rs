@@ -18,7 +18,7 @@ use chrono_tz::Europe::Berlin;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use crate::{AppError, AppState, Result};
@@ -319,6 +319,37 @@ pub async fn migrate(pool: &sqlx::SqlitePool) -> std::result::Result<(), sqlx::E
             added_at TEXT NOT NULL DEFAULT (datetime('now')),
             PRIMARY KEY (playlist_id, track_id)
         )",
+        "CREATE TABLE IF NOT EXISTS playlist_variants (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            playlist_id INTEGER NOT NULL REFERENCES playlists(id) ON DELETE CASCADE,
+            name TEXT NOT NULL COLLATE NOCASE,
+            created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+            created_at TEXT NOT NULL DEFAULT (datetime('now')),
+            UNIQUE (playlist_id, name),
+            UNIQUE (id, playlist_id)
+        )",
+        "CREATE TABLE IF NOT EXISTS variant_tracks (
+            variant_id INTEGER NOT NULL REFERENCES playlist_variants(id) ON DELETE CASCADE,
+            track_id INTEGER NOT NULL REFERENCES library_tracks(id),
+            PRIMARY KEY (variant_id, track_id)
+        )",
+        // `playlist_id` includes the source playlist, or one of its variants.
+        // Without ON DELETE: a source that is linked cannot be deleted.
+        "CREATE TABLE IF NOT EXISTS playlist_links (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            playlist_id INTEGER NOT NULL REFERENCES playlists(id) ON DELETE CASCADE,
+            source_playlist_id INTEGER NOT NULL REFERENCES playlists(id),
+            source_variant_id INTEGER,
+            position INTEGER NOT NULL,
+            added_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+            added_at TEXT NOT NULL DEFAULT (datetime('now')),
+            CHECK (playlist_id <> source_playlist_id),
+            FOREIGN KEY (source_variant_id, source_playlist_id)
+                REFERENCES playlist_variants(id, playlist_id)
+        )",
+        // NULLs are distinct in UNIQUE, so the whole-playlist link needs an expression.
+        "CREATE UNIQUE INDEX IF NOT EXISTS playlist_links_once \
+         ON playlist_links (playlist_id, source_playlist_id, IFNULL(source_variant_id, 0))",
         "CREATE TABLE IF NOT EXISTS az_targets (
             az_id INTEGER PRIMARY KEY,
             key TEXT NOT NULL UNIQUE,
@@ -467,12 +498,37 @@ impl Target {
     }
 }
 
+/// A named subset of one playlist's All tracks.
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct Variant {
+    pub id: i64,
+    pub playlist_id: i64,
+    pub name: String,
+    pub created_by: Option<i64>,
+}
+
+/// A playlist includes another playlist, or one of its variants, read-only.
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct Link {
+    pub id: i64,
+    pub playlist_id: i64,
+    pub source_playlist_id: i64,
+    /// `None` = the whole playlist.
+    pub source_variant_id: Option<i64>,
+    pub added_by: Option<i64>,
+}
+
 /// Playlists and their tracks, as the database has them now.
+#[derive(Clone)]
 pub struct Library {
     pub playlists: Vec<Playlist>,
     pub tracks: HashMap<i64, LibraryTrack>,
     /// Own tracks per playlist in the host's order: (track, who added it).
     own: HashMap<i64, Vec<(i64, Option<i64>)>>,
+    pub variants: Vec<Variant>,
+    variant_tracks: HashMap<i64, HashSet<i64>>,
+    /// In the order of their blocks.
+    pub links: Vec<Link>,
 }
 
 impl Library {
@@ -494,11 +550,132 @@ impl Library {
         for (playlist, track, by) in rows {
             own.entry(playlist).or_default().push((track, by));
         }
+        let variants = sqlx::query_as(
+            "SELECT id, playlist_id, name, created_by FROM playlist_variants ORDER BY name, id",
+        )
+        .fetch_all(&state.db)
+        .await?;
+        let rows: Vec<(i64, i64)> =
+            sqlx::query_as("SELECT variant_id, track_id FROM variant_tracks")
+                .fetch_all(&state.db)
+                .await?;
+        let mut variant_tracks: HashMap<i64, HashSet<i64>> = HashMap::new();
+        for (variant, track) in rows {
+            variant_tracks.entry(variant).or_default().insert(track);
+        }
+        let links = sqlx::query_as(
+            "SELECT id, playlist_id, source_playlist_id, source_variant_id, added_by \
+             FROM playlist_links ORDER BY playlist_id, position, id",
+        )
+        .fetch_all(&state.db)
+        .await?;
         Ok(Library {
             playlists,
             tracks: tracks.into_iter().map(|t| (t.id, t)).collect(),
             own,
+            variants,
+            variant_tracks,
+            links,
         })
+    }
+
+    pub fn variant(&self, id: i64) -> Option<&Variant> {
+        self.variants.iter().find(|v| v.id == id)
+    }
+
+    /// "Dub" or "Dub · Night": what a link includes.
+    pub fn label(&self, link: &Link) -> String {
+        let name = |id: i64| self.playlist(id).map_or("", |p| p.name.as_str());
+        match link.source_variant_id.and_then(|v| self.variant(v)) {
+            Some(v) => format!("{} · {}", name(v.playlist_id), v.name),
+            None => name(link.source_playlist_id).to_string(),
+        }
+    }
+
+    /// All tracks with the link each came through, `None` = own. Own tracks
+    /// first, then each link block in its order. The first place wins.
+    pub fn sourced(&self, playlist: i64) -> Vec<(i64, Option<i64>)> {
+        self.resolve(playlist, &mut Vec::new())
+    }
+
+    /// `path`: the playlists on the way here; links never loop, this only guards.
+    fn resolve(&self, playlist: i64, path: &mut Vec<i64>) -> Vec<(i64, Option<i64>)> {
+        let mut seen = HashSet::new();
+        let mut out: Vec<(i64, Option<i64>)> = Vec::new();
+        for (track, _) in self.own(playlist) {
+            if seen.insert(*track) {
+                out.push((*track, None));
+            }
+        }
+        path.push(playlist);
+        for link in self.links.iter().filter(|l| l.playlist_id == playlist) {
+            if path.contains(&link.source_playlist_id) {
+                continue;
+            }
+            let tracks = match link.source_variant_id {
+                Some(variant) => self.variant_tracks_in(variant, path),
+                None => self.resolve(link.source_playlist_id, path),
+            };
+            for (track, _) in tracks {
+                if seen.insert(track) {
+                    out.push((track, Some(link.id)));
+                }
+            }
+        }
+        path.pop();
+        out
+    }
+
+    fn variant_tracks_in(&self, variant: i64, path: &mut Vec<i64>) -> Vec<(i64, Option<i64>)> {
+        let (Some(v), Some(set)) = (self.variant(variant), self.variant_tracks.get(&variant))
+        else {
+            return Vec::new();
+        };
+        let mut tracks = self.resolve(v.playlist_id, path);
+        tracks.retain(|(t, _)| set.contains(t));
+        tracks
+    }
+
+    /// A variant's tracks in the order of its playlist's All tracks.
+    pub fn variant_tracks(&self, variant: i64) -> Vec<i64> {
+        let tracks = self.variant_tracks_in(variant, &mut Vec::new());
+        tracks.into_iter().map(|(t, _)| t).collect()
+    }
+
+    /// The variants of a playlist that have this track.
+    pub fn variants_with(&self, playlist: i64, track: i64) -> Vec<i64> {
+        let has = |v: &&Variant| {
+            self.variant_tracks
+                .get(&v.id)
+                .is_some_and(|s| s.contains(&track))
+        };
+        let of = self.variants.iter().filter(|v| v.playlist_id == playlist);
+        of.filter(has).map(|v| v.id).collect()
+    }
+
+    /// True = `from` is `playlist` or includes it through links.
+    pub fn includes(&self, from: i64, playlist: i64) -> bool {
+        let mut todo = vec![from];
+        let mut seen = HashSet::new();
+        while let Some(at) = todo.pop() {
+            if at == playlist {
+                return true;
+            }
+            if seen.insert(at) {
+                let next = self.links.iter().filter(|l| l.playlist_id == at);
+                todo.extend(next.map(|l| l.source_playlist_id));
+            }
+        }
+        false
+    }
+
+    /// Takes an own track out of a playlist, as the database will have it.
+    pub fn without_own(&self, playlist: i64, track: i64) -> Library {
+        let mut lib = self.clone();
+        if let Some(own) = lib.own.get_mut(&playlist) {
+            own.retain(|(t, _)| *t != track);
+        }
+        lib
     }
 
     pub fn playlist(&self, id: i64) -> Option<&Playlist> {
@@ -510,9 +687,10 @@ impl Library {
         self.own.get(&playlist).map_or(&[], Vec::as_slice)
     }
 
-    /// All tracks of a playlist, each once, in the host's order.
+    /// All tracks of a playlist, each once: own and linked.
     pub fn all_tracks(&self, playlist: i64) -> Vec<i64> {
-        self.own(playlist).iter().map(|(t, _)| *t).collect()
+        let tracks = self.sourced(playlist);
+        tracks.into_iter().map(|(t, _)| t).collect()
     }
 
     /// The tracks AzuraCast plays for a target, each once.
@@ -724,12 +902,40 @@ pub async fn delete_from_library(state: &AppState, track: &LibraryTrack) -> Resu
     }
     let mut tx = state.db.begin().await?;
     for step in [
+        "DELETE FROM variant_tracks WHERE track_id = ?",
         "DELETE FROM playlist_tracks WHERE track_id = ?",
         "DELETE FROM library_tracks WHERE id = ?",
     ] {
         sqlx::query(step).bind(track.id).execute(&mut *tx).await?;
     }
     Ok(tx.commit().await?)
+}
+
+/// Deletes variant tracks that left their playlist's All tracks, also through
+/// a link. A variant that loses a track can change what links it, so it runs
+/// until nothing changes.
+pub async fn prune_variants(state: &AppState) -> Result<()> {
+    loop {
+        let lib = Library::load(state).await?;
+        let mut gone = Vec::new();
+        for v in &lib.variants {
+            let all: HashSet<i64> = lib.all_tracks(v.playlist_id).into_iter().collect();
+            let set = lib.variant_tracks.get(&v.id).into_iter().flatten();
+            gone.extend(set.filter(|t| !all.contains(t)).map(|t| (v.id, *t)));
+        }
+        if gone.is_empty() {
+            return Ok(());
+        }
+        let mut tx = state.db.begin().await?;
+        for (variant, track) in gone {
+            sqlx::query("DELETE FROM variant_tracks WHERE variant_id = ? AND track_id = ?")
+                .bind(variant)
+                .bind(track)
+                .execute(&mut *tx)
+                .await?;
+        }
+        tx.commit().await?;
+    }
 }
 
 /// Deletes tracks that have been in no playlist for [`UNUSED_DAYS`].

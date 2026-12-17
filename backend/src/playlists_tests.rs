@@ -350,6 +350,10 @@ fn playlists_of(fake: &Fake, file: &str) -> Vec<i64> {
     ids
 }
 
+fn force(on: bool) -> Query<api::Force> {
+    Query(serde_json::from_value(json!({ "force": on })).unwrap())
+}
+
 fn remote(fake: &Fake, id: i64) -> Value {
     let f = fake.lock().unwrap();
     let found = f.playlists.iter().find(|p| p["id"] == id);
@@ -722,7 +726,12 @@ async fn tracks_say_who_added_them_and_who_may_remove_them() {
     let tracks = track_list(&state, &jens, &house).await;
     let first = tracks[0]["id"].as_i64().unwrap();
     let remove = |h: &HeaderMap, id: i64| {
-        api::delete_track(State(state.clone()), h.clone(), Path((house.clone(), id)))
+        api::delete_track(
+            State(state.clone()),
+            h.clone(),
+            Path((house.clone(), id)),
+            force(false),
+        )
     };
     assert_eq!(
         reply(remove(&mira, first).await).await.0,
@@ -912,6 +921,7 @@ async fn removing_a_track_keeps_the_file_until_the_library_deletes_it() {
         State(state.clone()),
         jens.clone(),
         Path((house.clone(), track)),
+        force(false),
     );
     assert_eq!(reply(remove.await).await.0, StatusCode::NO_CONTENT);
     assert_eq!(track_list(&state, &jens, &house).await, json!([]));
@@ -921,9 +931,8 @@ async fn removing_a_track_keeps_the_file_until_the_library_deletes_it() {
         "House was the only target"
     );
 
-    let delete = |h: &HeaderMap, force: bool| {
-        let q = Query(serde_json::from_value(json!({ "force": force })).unwrap());
-        api::delete_library_track(State(state.clone()), h.clone(), Path(track), q)
+    let delete = |h: &HeaderMap, on: bool| {
+        api::delete_library_track(State(state.clone()), h.clone(), Path(track), force(on))
     };
     let mira_id = add_user(&state, "mira", "host").await;
     let mira = headers(&state, mira_id).await;
@@ -961,7 +970,7 @@ async fn a_track_in_no_playlist_is_deleted_after_30_days() {
     let (_, b) = upload(&state, &h, &house, "b.mp3").await;
     for track in [&a, &b] {
         let path = Path((house.clone(), track["track_id"].as_i64().unwrap()));
-        api::delete_track(State(state.clone()), h.clone(), path)
+        api::delete_track(State(state.clone()), h.clone(), path, force(false))
             .await
             .unwrap();
     }
@@ -1006,7 +1015,7 @@ async fn the_target_on_air_that_loses_a_track_drops_the_planned_tracks() {
     next["links"] = json!({"self": "http://x/queue/3"});
     fake.lock().unwrap().queue = vec![next];
     let gone = Path((house.clone(), b["track_id"].as_i64().unwrap()));
-    api::delete_track(State(state.clone()), h.clone(), gone)
+    api::delete_track(State(state.clone()), h.clone(), gone, force(false))
         .await
         .unwrap();
     assert_eq!(queued(), 1);
@@ -1044,6 +1053,391 @@ async fn playlists_from_before_the_library_start_again_empty() {
     );
     poll(&state, 6).await;
     assert_eq!(files_batches(&fake, "delete").len(), 1, "once");
+}
+
+// ── Links and variants ──────────────────────────────────────────────────────
+
+async fn link(state: &Arc<AppState>, h: &HeaderMap, to: i64, source: Value) -> (StatusCode, Value) {
+    reply(api::add_link(State(state.clone()), h.clone(), Path(to), body(source)).await).await
+}
+
+async fn variant(
+    state: &Arc<AppState>,
+    h: &HeaderMap,
+    of: i64,
+    name: &str,
+    tracks: &[i64],
+) -> (StatusCode, Value) {
+    let new = body(json!({ "name": name, "track_ids": tracks }));
+    reply(api::add_variant(State(state.clone()), h.clone(), Path(of), new).await).await
+}
+
+/// Uploads files into a playlist; their track ids.
+async fn uploads(state: &Arc<AppState>, h: &HeaderMap, playlist: i64, files: &[&str]) -> Vec<i64> {
+    let mut ids = Vec::new();
+    for file in files {
+        let (_, added) = upload(state, h, &playlist.to_string(), file).await;
+        ids.push(added["track_id"].as_i64().unwrap());
+    }
+    ids
+}
+
+/// (title, where from) of each track.
+async fn sources(state: &Arc<AppState>, h: &HeaderMap, playlist: i64) -> Vec<(String, String)> {
+    let list = track_list(state, h, &playlist.to_string()).await;
+    let rows = list.as_array().unwrap().iter();
+    rows.map(|t| {
+        let from = t["source"]["from"].as_str().unwrap_or("own").to_string();
+        (
+            t["title"]
+                .as_str()
+                .unwrap()
+                .trim_end_matches(".mp3")
+                .to_string(),
+            from,
+        )
+    })
+    .collect()
+}
+
+fn pairs(list: &[(&str, &str)]) -> Vec<(String, String)> {
+    list.iter()
+        .map(|(a, b)| (a.to_string(), b.to_string()))
+        .collect()
+}
+
+#[tokio::test]
+async fn all_tracks_are_own_then_linked_and_links_follow_their_source() {
+    let (state, fake, _temp) = setup().await;
+    let (h, ids) = with_playlists(&state, &["House", "Dub", "Mix", "Jazz"]).await;
+    let (house, dub, mix) = (ids[0], ids[1], ids[2]);
+    let ha = uploads(&state, &h, house, &["a.mp3", "b.mp3"]).await;
+    uploads(&state, &h, dub, &["c.mp3"]).await;
+    uploads(&state, &h, mix, &["m.mp3"]).await;
+    assert_eq!(
+        link(&state, &h, mix, json!({"source_playlist_id": dub}))
+            .await
+            .0,
+        StatusCode::CREATED
+    );
+    let (_, house_link) = link(&state, &h, mix, json!({"source_playlist_id": house})).await;
+    assert_eq!(
+        sources(&state, &h, mix).await,
+        pairs(&[("m", "own"), ("c", "Dub"), ("a", "House"), ("b", "House")])
+    );
+
+    // Live: a new track of Dub shows up. A track in All tracks already is
+    // skipped; an own copy of a linked one shows once, as own.
+    uploads(&state, &h, dub, &["e.mp3"]).await;
+    let jazz = uploads(&state, &h, ids[3], &["j.mp3"]).await;
+    let add = |tracks: Value| {
+        let add = body(json!({ "track_ids": tracks }));
+        api::add_from_library(State(state.clone()), h.clone(), Path(mix), add)
+    };
+    assert_eq!(
+        reply(add(json!([jazz[0], 999])).await).await.0,
+        StatusCode::NOT_FOUND
+    );
+    let (_, added) = reply(add(json!([ha[1], jazz[0], jazz[0]])).await).await;
+    assert_eq!(
+        added,
+        json!({"added": [jazz[0]], "skipped": [ha[1], jazz[0]]})
+    );
+    assert_eq!(
+        upload(&state, &h, &mix.to_string(), "a.mp3").await.1["reused"],
+        true
+    );
+    assert_eq!(
+        sources(&state, &h, mix).await,
+        pairs(&[
+            ("m", "own"),
+            ("j", "own"),
+            ("a", "own"),
+            ("c", "Dub"),
+            ("e", "Dub"),
+            ("b", "House")
+        ])
+    );
+
+    // The link blocks move; a linked track is removed only with its link.
+    let order = body(json!({"links": [house_link["id"]]}));
+    api::order_links(State(state.clone()), h.clone(), Path(mix), order)
+        .await
+        .unwrap();
+    assert_eq!(
+        sources(&state, &h, mix).await[3],
+        ("b".into(), "House".into())
+    );
+    let gone = Path((mix.to_string(), ha[1]));
+    let (status, error) =
+        reply(api::delete_track(State(state.clone()), h.clone(), gone, force(true)).await).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(error["error"], "Comes from House. Remove the link.");
+
+    // Planned, Mix plays all of them, in one AzuraCast playlist.
+    let slot =
+        json!({"playlist_id": mix, "days": [3], "start": "18:00", "end": "22:00", "week": null});
+    plan(&state, &h, slot).await;
+    let mix_az = az_id(&fake, "Mix");
+    let mut has: Vec<i64> = {
+        let f = fake.lock().unwrap();
+        let of = f.media.iter().filter(|(p, _)| *p == mix_az);
+        of.map(|(_, m)| m["id"].as_i64().unwrap()).collect()
+    };
+    has.sort_unstable();
+    assert_eq!(has.len(), 6);
+    assert_eq!(listed(&state, &h).await["playlists"][2]["tracks"], 6);
+}
+
+#[tokio::test]
+async fn links_never_loop_or_repeat() {
+    let (state, _fake, _temp) = setup().await;
+    let (h, ids) = with_playlists(&state, &["House", "Dub", "Mix"]).await;
+    let (house, dub, mix) = (ids[0], ids[1], ids[2]);
+    let (_, night) = variant(&state, &h, dub, "Night", &[]).await;
+    let night = night["id"].as_i64().unwrap();
+    assert_eq!(
+        link(&state, &h, mix, json!({"source_playlist_id": dub}))
+            .await
+            .0,
+        StatusCode::CREATED
+    );
+    assert_eq!(
+        link(&state, &h, dub, json!({"source_playlist_id": house}))
+            .await
+            .0,
+        StatusCode::CREATED
+    );
+    for (to, source, want, error) in [
+        (
+            house,
+            json!({"source_playlist_id": mix}),
+            StatusCode::CONFLICT,
+            "Mix already includes this playlist",
+        ),
+        (
+            dub,
+            json!({"source_playlist_id": dub}),
+            StatusCode::CONFLICT,
+            "A playlist cannot include itself",
+        ),
+        (
+            dub,
+            json!({"source_playlist_id": dub, "source_variant_id": night}),
+            StatusCode::CONFLICT,
+            "A playlist cannot include itself",
+        ),
+        (
+            mix,
+            json!({"source_playlist_id": dub}),
+            StatusCode::CONFLICT,
+            "This playlist includes it already",
+        ),
+        (
+            mix,
+            json!({"source_playlist_id": house, "source_variant_id": night}),
+            StatusCode::NOT_FOUND,
+            "This variant does not exist",
+        ),
+    ] {
+        let (status, reply) = link(&state, &h, to, source).await;
+        assert_eq!((status, reply["error"].as_str().unwrap()), (want, error));
+    }
+    // The whole playlist and one of its variants are two links.
+    let night_link = json!({"source_playlist_id": dub, "source_variant_id": night});
+    assert_eq!(
+        link(&state, &h, mix, night_link).await.0,
+        StatusCode::CREATED
+    );
+}
+
+#[tokio::test]
+async fn variants_hold_only_all_tracks_and_lose_what_leaves_them() {
+    let (state, _fake, _temp) = setup().await;
+    let (h, ids) = with_playlists(&state, &["Dub", "Mix"]).await;
+    let (dub, mix) = (ids[0], ids[1]);
+    let d = uploads(&state, &h, dub, &["a.mp3", "b.mp3"]).await;
+    let m = uploads(&state, &h, mix, &["m.mp3"]).await;
+    let outside = uploads(&state, &h, dub, &["x.mp3"]).await[0];
+    link(&state, &h, mix, json!({"source_playlist_id": dub})).await;
+    let (status, error) = variant(&state, &h, mix, "Night", &[m[0], 12345]).await;
+    assert_eq!(
+        (status, &error["error"]),
+        (
+            StatusCode::BAD_REQUEST,
+            &json!("Not in this playlist: 12345")
+        )
+    );
+    let (status, night) = variant(&state, &h, mix, "Night", &[d[1], m[0], d[0]]).await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(
+        variant(&state, &h, mix, " night ", &[]).await.0,
+        StatusCode::CONFLICT
+    );
+    let night = night["id"].as_i64().unwrap();
+    let variants_of = |list: Value| -> Vec<(String, Value)> {
+        let rows = list.as_array().unwrap().iter();
+        rows.map(|t| {
+            (
+                t["title"].as_str().unwrap().to_string(),
+                t["variants"].clone(),
+            )
+        })
+        .collect()
+    };
+    let list = variants_of(track_list(&state, &h, &mix.to_string()).await);
+    assert_eq!(list[0], ("m.mp3".to_string(), json!([night])));
+    assert_eq!(list[3], ("x.mp3".to_string(), json!([])));
+    let mix_item = listed(&state, &h).await["playlists"][1].clone();
+    assert_eq!(mix_item["variants"][0]["name"], "Night");
+    assert_eq!(mix_item["variants"][0]["tracks"], 3);
+    assert_eq!(mix_item["links"][0]["name"], "Dub");
+
+    // Dub removes a: Mix loses it, after a warning, and so does Night.
+    let remove = |force_it: bool| {
+        let gone = Path((dub.to_string(), d[0]));
+        api::delete_track(State(state.clone()), h.clone(), gone, force(force_it))
+    };
+    let (status, warning) = reply(remove(false).await).await;
+    assert_eq!(
+        (status, &warning["playlists"]),
+        (StatusCode::CONFLICT, &json!(["Mix"]))
+    );
+    assert_eq!(reply(remove(true).await).await.0, StatusCode::NO_CONTENT);
+    let set = body(json!({"track_ids": [outside]}));
+    api::variant_tracks(State(state.clone()), h.clone(), Path(night), set)
+        .await
+        .unwrap();
+    assert_eq!(
+        listed(&state, &h).await["playlists"][1]["variants"][0]["tracks"],
+        1
+    );
+
+    // The link goes: x leaves Night.
+    let other = add_user(&state, "mira", "host").await;
+    let mira = headers(&state, other).await;
+    let link_id = listed(&state, &h).await["playlists"][1]["links"][0]["id"]
+        .as_i64()
+        .unwrap();
+    let unlink =
+        |h: &HeaderMap| api::delete_link(State(state.clone()), h.clone(), Path((mix, link_id)));
+    assert_eq!(reply(unlink(&mira).await).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(reply(unlink(&h).await).await.0, StatusCode::NO_CONTENT);
+    assert_eq!(
+        listed(&state, &h).await["playlists"][1]["variants"][0]["tracks"],
+        0
+    );
+}
+
+#[tokio::test]
+async fn a_linked_variant_follows_live_and_what_is_used_stays() {
+    let (state, _fake, _temp) = setup().await;
+    let (h, ids) = with_playlists(&state, &["House", "Dub", "Mix"]).await;
+    let (dub, mix) = (ids[1], ids[2]);
+    let d = uploads(&state, &h, dub, &["a.mp3", "b.mp3"]).await;
+    let (_, night) = variant(&state, &h, dub, "Night", &[d[0]]).await;
+    let night = night["id"].as_i64().unwrap();
+    link(
+        &state,
+        &h,
+        mix,
+        json!({"source_playlist_id": dub, "source_variant_id": night}),
+    )
+    .await;
+    assert_eq!(
+        sources(&state, &h, mix).await,
+        pairs(&[("a", "Dub · Night")])
+    );
+    let set = body(json!({"track_ids": [d[1], d[0]]}));
+    api::variant_tracks(State(state.clone()), h.clone(), Path(night), set)
+        .await
+        .unwrap();
+    assert_eq!(
+        sources(&state, &h, mix).await,
+        pairs(&[("a", "Dub · Night"), ("b", "Dub · Night")]),
+        "in the order of Dub"
+    );
+
+    let other = add_user(&state, "mira", "host").await;
+    let mira = headers(&state, other).await;
+    let rename = |h: &HeaderMap, name: &str| {
+        let new = body(json!({ "name": name }));
+        api::rename_variant(State(state.clone()), h.clone(), Path(night), new)
+    };
+    assert_eq!(
+        reply(rename(&mira, "Late").await).await.0,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        reply(rename(&h, "Late").await).await.0,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(sources(&state, &h, mix).await[0].1, "Dub · Late");
+
+    let delete_variant = || api::delete_variant(State(state.clone()), h.clone(), Path(night));
+    let (status, used) = reply(delete_variant().await).await;
+    assert_eq!(
+        (status, &used["used_by"]),
+        (StatusCode::CONFLICT, &json!(["Mix"]))
+    );
+    let (status, used) = reply(api::delete(State(state.clone()), h.clone(), Path(dub)).await).await;
+    assert_eq!(
+        (status, &used["used_by"]),
+        (StatusCode::CONFLICT, &json!(["Mix"]))
+    );
+    let link_id = listed(&state, &h).await["playlists"][2]["links"][0]["id"]
+        .as_i64()
+        .unwrap();
+    api::delete_link(State(state.clone()), h.clone(), Path((mix, link_id)))
+        .await
+        .unwrap();
+    assert_eq!(
+        reply(delete_variant().await).await.0,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        reply(api::delete(State(state.clone()), h.clone(), Path(dub)).await)
+            .await
+            .0,
+        StatusCode::NO_CONTENT
+    );
+}
+
+#[tokio::test]
+async fn the_library_search_finds_words_and_tracks_in_no_playlist() {
+    let (state, _fake, _temp) = setup().await;
+    let (h, ids) = with_playlists(&state, &["House"]).await;
+    let t = uploads(
+        &state,
+        &h,
+        ids[0],
+        &["Night Bus.mp3", "Slow Tide.mp3", "Night Owl.mp3"],
+    )
+    .await;
+    let gone = Path((ids[0].to_string(), t[1]));
+    api::delete_track(State(state.clone()), h.clone(), gone, force(false))
+        .await
+        .unwrap();
+    let search = |q: Value| {
+        let (state, h) = (state.clone(), h.clone());
+        async move {
+            let q = Query(serde_json::from_value(q).unwrap());
+            reply(api::library(State(state), h, q).await).await.1
+        }
+    };
+    let found = search(json!({"q": "night  BUS"})).await;
+    assert_eq!(found["total"], 1);
+    assert_eq!(found["tracks"][0]["playlists"], json!(["House"]));
+    assert_eq!(found["tracks"][0]["can_delete"], true);
+    let unused = search(json!({"in_no_playlist": true})).await;
+    assert_eq!(unused["tracks"][0]["title"], "Slow Tide.mp3");
+    assert_eq!(unused["total"], 1);
+    let all = search(json!({"page": 9})).await;
+    assert_eq!(
+        (&all["total"], &all["page"], &all["pages"]),
+        (&json!(3), &json!(1), &json!(1))
+    );
+    assert_eq!(all["tracks"][0]["id"], t[2], "newest first");
 }
 
 // ── Jingles ─────────────────────────────────────────────────────────────────
@@ -1117,7 +1511,7 @@ async fn each_playlist_has_its_own_jingles_and_minutes() {
 
     // Its only jingle is deleted: no jingles, not all the others.
     let gone = Path(("jingles".to_string(), id2));
-    api::delete_track(State(state.clone()), h.clone(), gone)
+    api::delete_track(State(state.clone()), h.clone(), gone, force(false))
         .await
         .unwrap();
     let dub = listed(&state, &h).await["playlists"][1].clone();
