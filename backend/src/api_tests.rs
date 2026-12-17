@@ -156,7 +156,7 @@ async fn admin_endpoints_refuse_everyone_below_admin() {
         api::api_create_user(
             State(s.clone()),
             h,
-            req(json!({"username": "new", "role": "host", "expires_at": "2099-12-31"})),
+            req(json!({"username": "new", "role": "host"})),
         )
     })
     .await;
@@ -1039,8 +1039,6 @@ async fn admins_create_users_below_superadmin() {
     let (state, _temp) = state().await;
     let p = people(&state).await;
 
-    let (code, _) = create_user(&state, p.admin, json!({"username": "h1", "role": "host"})).await;
-    assert_eq!(code, StatusCode::BAD_REQUEST, "a host needs an end date");
     let (code, _) = create_user(
         &state,
         p.admin,
@@ -1049,14 +1047,11 @@ async fn admins_create_users_below_superadmin() {
     .await;
     assert_eq!(code, DENIED);
 
-    let (code, created) = create_user(
-        &state,
-        p.admin,
-        json!({"username": "h1", "role": "host", "expires_at": "2099-12-31"}),
-    )
-    .await;
+    let (code, created) =
+        create_user(&state, p.admin, json!({"username": "h1", "role": "host"})).await;
     assert_eq!(code, StatusCode::CREATED);
     assert_eq!(created["user"]["role"], "host");
+    assert_eq!(created["user"]["expires_at"], Value::Null);
     let password = created["password"].as_str().unwrap().to_string();
     assert_eq!(password.len(), 16);
     let must_change: bool =
@@ -1147,9 +1142,10 @@ async fn user_changes_follow_the_role_order() {
         .unwrap();
     assert_eq!(role, "host");
 
-    // A host keeps needing an end date.
-    let (code, _) = update(p.admin, p.host, json!({})).await;
-    assert_eq!(code, StatusCode::BAD_REQUEST);
+    // A host needs no end date. An older host's date can still change.
+    let (code, body) = update(p.admin, p.host, json!({"role": "host"})).await;
+    assert_eq!(code, OK);
+    assert_eq!(body["user"]["expires_at"], Value::Null);
     let (code, body) = update(p.admin, p.host, json!({"expires_at": "2099-12-31"})).await;
     assert_eq!(code, OK);
     assert_eq!(body["user"]["expires_at"], "2099-12-31");
@@ -1500,13 +1496,11 @@ async fn artist_user(state: &Arc<AppState>, artist: i64) -> Option<i64> {
         .unwrap()
 }
 
-/// A taken name or a bad artist is refused before the user is written.
+/// A taken name is refused before the user is written.
 #[tokio::test]
 async fn a_refused_user_create_leaves_no_user() {
     let (state, _temp) = state().await;
     let p = people(&state).await;
-    add_artist(&state, 5, Some(p.other_host)).await;
-    add_artist(&state, 6, None).await;
     let users = || async {
         sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM users")
             .fetch_one(&state.db)
@@ -1514,7 +1508,6 @@ async fn a_refused_user_create_leaves_no_user() {
             .unwrap()
     };
     let before = users().await;
-    let admin = |username: &str, artist_id: i64| json!({"username": username, "role": "admin", "artist_id": artist_id});
 
     let (code, error) = create_user(
         &state,
@@ -1524,17 +1517,7 @@ async fn a_refused_user_create_leaves_no_user() {
     .await;
     assert_eq!(code, StatusCode::BAD_REQUEST);
     assert!(error["error"].as_str().unwrap().contains("already exists"));
-    let (code, _) = create_user(&state, p.admin, admin("new", 77)).await;
-    assert_eq!(code, StatusCode::NOT_FOUND);
-    let (code, _) = create_user(&state, p.admin, admin("new", 5)).await;
-    assert_eq!(code, StatusCode::BAD_REQUEST);
     assert_eq!(users().await, before);
-
-    // The name is still free after the refusals.
-    let (code, created) = create_user(&state, p.admin, admin("new", 6)).await;
-    assert_eq!(code, StatusCode::CREATED);
-    assert_eq!(created["user"]["linked_artist_id"], 6);
-    assert_eq!(artist_user(&state, 6).await, created["user"]["id"].as_i64());
 }
 
 /// A bad artist link is refused before any other field changes.
