@@ -2437,3 +2437,43 @@ async fn library_rows_say_where_and_since_when_and_the_bytes_are_found_before_up
         StatusCode::BAD_REQUEST
     );
 }
+
+#[tokio::test]
+async fn a_queue_row_without_a_time_stops_neither_the_poll_nor_the_sync() {
+    let (state, fake, _temp) = setup().await;
+    let (h, ids) = with_playlists(&state, &["House", "Dub"]).await;
+    upload(&state, &h, &ids[1].to_string(), "a.mp3").await;
+    let start = Utc::now().timestamp() - 90;
+    // AzuraCast 0.24.1 sends a row it is cueing with no times.
+    let cueing = json!({
+        "played_at": null, "duration": null, "playlist": "House",
+        "song": {"id": "id x", "title": "x", "artist": "Artist"},
+        "links": {"self": "http://x/queue/8"},
+    });
+    let mut jingle = play("ID 1", playlists::JINGLES_ON_AIR, start + 103, 10);
+    jingle["links"] = json!({"self": "http://x/queue/7"});
+    {
+        let mut f = fake.lock().unwrap();
+        f.now = json!({
+            "is_online": true, "now_playing": play("Night Bus", "House", start, 100),
+            "playing_next": null,
+        });
+        f.queue = vec![cueing, jingle];
+    }
+    poll(&state, 1).await;
+    assert_eq!(state.playlists.health(), playlists::Health::Ok);
+    let at = chrono::DateTime::from_timestamp(start + 105, 0).unwrap();
+    let jingle = state.playlists.on_stream(at).unwrap().jingle;
+    assert_eq!(
+        jingle.as_deref(),
+        Some("ID 1"),
+        "the timed row still counts"
+    );
+
+    // A plan change clears the whole queue, the row without a time too.
+    let slot =
+        json!({"playlist_id": ids[1], "days": [1], "start": "18:00", "end": "20:00", "week": null});
+    assert_eq!(plan(&state, &h, slot).await.0, StatusCode::OK);
+    let deleted = calls(&fake, "DELETE /station/moafunk_playlist/queue/");
+    assert_eq!(deleted.len(), 2);
+}

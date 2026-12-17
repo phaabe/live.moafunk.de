@@ -1589,8 +1589,7 @@ impl Station<'_> {
     }
 
     async fn queue(&self) -> Result<Vec<QueueRow>> {
-        let rows = self.call(Method::GET, "/queue", None).await?;
-        serde_json::from_value(rows).map_err(|e| AppError::External(format!("Queue: {e}")))
+        parse_queue(self.call(Method::GET, "/queue", None).await?)
     }
 }
 
@@ -1640,11 +1639,28 @@ struct NowPlaying {
     song_history: Vec<Value>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone)]
 struct QueueRow {
-    #[serde(flatten)]
-    play: Play,
+    /// `None` = AzuraCast sent the row without a time, as for one it is cueing.
+    play: Option<Play>,
     links: QueueLinks,
+}
+
+/// AzuraCast's queue. One odd row must not fail the whole read: a row without
+/// a time has no `play`, a row without a link is left out.
+fn parse_queue(rows: Value) -> Result<Vec<QueueRow>> {
+    let rows: Vec<Value> =
+        serde_json::from_value(rows).map_err(|e| AppError::External(format!("Queue: {e}")))?;
+    let rows = rows.into_iter().filter_map(|row| {
+        let links: Option<QueueLinks> = serde_json::from_value(row["links"].clone()).ok();
+        let Some(links) = links else {
+            tracing::warn!("Playlists: queue row without a link: {row}");
+            return None;
+        };
+        let play = serde_json::from_value(row).ok();
+        Some(QueueRow { play, links })
+    });
+    Ok(rows.collect())
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -2347,9 +2363,11 @@ async fn poll_now_playing(state: &AppState) -> Result<()> {
     let time = Utc::now().timestamp();
     seen.jingles
         .retain(|_, j| (time - 600..=time + POLL_SECS as i64).contains(&j.played_at));
+    // A row without a time cannot bridge a gap yet; the next poll sees its time.
     for row in queue {
-        if row.play.playlist.as_deref() == Some(JINGLES_ON_AIR) {
-            seen.jingles.insert(row.links.self_, row.play);
+        let Some(play) = row.play else { continue };
+        if play.playlist.as_deref() == Some(JINGLES_ON_AIR) {
+            seen.jingles.insert(row.links.self_, play);
         }
     }
     seen.now = Some(now);
