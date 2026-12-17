@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::broadcast_tests::{add_user, headers, state_with};
-use crate::playlists::{self, Slot};
+use crate::playlists::{self, Mode, Slot, Target};
 use axum::{
     body::to_bytes,
     extract::{Multipart, Path, Query, Request},
@@ -12,7 +12,7 @@ use axum::{
 use chrono::{NaiveDate, NaiveDateTime, Utc};
 use handlers::playlists as api;
 use serde_json::{json, Value};
-use std::sync::Mutex;
+use std::{collections::BTreeMap, sync::Mutex};
 
 // ── Fake AzuraCast ──────────────────────────────────────────────────────────
 
@@ -375,6 +375,9 @@ fn slot(days: &[u32], start: &str, end: &str, week: Option<&str>) -> Slot {
         end: end.into(),
         week: week.map(|w| w.parse().unwrap()),
         cut: false,
+        target: Mode::All,
+        variant_ids: vec![],
+        picks: Default::default(),
     }
 }
 
@@ -1948,4 +1951,406 @@ async fn a_failed_flush_is_reported() {
     assert!(error.contains("ERROR: unknown command"), "{error}");
     fake.lock().unwrap().telnet = vec!["Done".into()];
     station.flush().await.unwrap();
+}
+
+// ── Week plan targets (ticket 1242) ─────────────────────────────────────────
+
+#[test]
+fn the_same_variants_in_any_order_are_one_target() {
+    let target = Target::variants(vec![3, 1, 3]);
+    assert_eq!(target, Target::Variants(vec![1, 3]));
+    assert_eq!(target.key(), "variants:1,3");
+    assert_eq!(Target::Playlist(4).key(), "playlist:4");
+}
+
+#[test]
+fn a_pick_is_never_empty_and_not_twice_in_a_row() {
+    let mut rng = rand::thread_rng();
+    assert_eq!(playlists::pick(&[], Some(1), &mut rng), None);
+    assert_eq!(
+        playlists::pick(&[5], Some(5), &mut rng),
+        Some(5),
+        "one is always picked"
+    );
+    for _ in 0..50 {
+        assert_eq!(playlists::pick(&[1, 2], Some(1), &mut rng), Some(2));
+        let picked = playlists::pick(&[1, 2, 3], Some(2), &mut rng).unwrap();
+        assert!([1, 3].contains(&picked));
+    }
+}
+
+#[test]
+fn a_random_entry_is_dated_once_per_occurrence() {
+    // 2026-12-14 is a Monday.
+    let night = slot(&[1, 2, 3], "22:00", "02:00", None);
+    let from = at("2026-12-14 23:00");
+    let dates: Vec<String> = night
+        .occurrences(from, from + chrono::Duration::days(7))
+        .iter()
+        .map(|d| d.to_string())
+        .collect();
+    assert_eq!(
+        dates,
+        ["2026-12-14", "2026-12-15", "2026-12-16", "2026-12-21"]
+    );
+    let day: NaiveDate = "2026-12-15".parse().unwrap();
+    assert_eq!(
+        night.dated_items(day),
+        [
+            json!({"start_time": 2200, "end_time": 200, "days": [2], "loop_once": false,
+                "start_date": "2026-12-15", "end_date": "2026-12-15"})
+        ],
+        "an overnight window is one item"
+    );
+    // 24 hours from 18:00: the second half starts on the next day.
+    let whole = slot(&[4], "18:00", "18:00", None);
+    let thursday: NaiveDate = "2026-12-17".parse().unwrap();
+    let items = whole.dated_items(thursday);
+    let dated: Vec<(Value, Value, Value)> = items
+        .iter()
+        .map(|i| {
+            (
+                i["start_time"].clone(),
+                i["days"].clone(),
+                i["start_date"].clone(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        dated,
+        [
+            (json!(1800), json!([4]), json!("2026-12-17")),
+            (json!(600), json!([5]), json!("2026-12-18")),
+        ]
+    );
+}
+
+/// AzuraCast's playlist ids of each file, by file name.
+fn files_in(fake: &Fake, files: &[&str]) -> Vec<Vec<i64>> {
+    files.iter().map(|f| playlists_of(fake, f)).collect()
+}
+
+#[tokio::test]
+async fn entries_with_the_same_variants_share_one_target_with_their_union() {
+    let (state, fake, _temp) = setup().await;
+    let (h, ids) = with_playlists(&state, &["House", "Dub"]).await;
+    let dub = ids[1];
+    let t = uploads(&state, &h, dub, &["a.mp3", "b.mp3", "c.mp3", "d.mp3"]).await;
+    let night = variant(&state, &h, dub, "Night", &[t[0], t[1]]).await.1["id"]
+        .as_i64()
+        .unwrap();
+    let day = variant(&state, &h, dub, "Day", &[t[1], t[2]]).await.1["id"]
+        .as_i64()
+        .unwrap();
+    for (days, set) in [([1], [day, night]), ([2], [night, day])] {
+        let entry = json!({"playlist_id": dub, "days": days, "start": "18:00", "end": "20:00",
+                           "week": null, "target": "variants", "variant_ids": set});
+        assert_eq!(plan(&state, &h, entry).await.0, StatusCode::OK);
+    }
+    let name = format!("Dub · v{},{}", night.min(day), night.max(day));
+    let target = named(&fake, &name).expect("one target for both entries");
+    assert_eq!(target["schedule_items"].as_array().unwrap().len(), 2);
+    let az = target["id"].as_i64().unwrap();
+    let union: Vec<bool> = files_in(&fake, &["a.mp3", "b.mp3", "c.mp3", "d.mp3"])
+        .iter()
+        .map(|p| p.contains(&az))
+        .collect();
+    assert_eq!(union, [true, true, true, false], "the union, b once");
+    let shown = listed(&state, &h).await["slots"][0].clone();
+    assert_eq!(
+        (&shown["target"], &shown["variant_ids"]),
+        (&json!("variants"), &json!([night.min(day), night.max(day)]))
+    );
+
+    // What an entry may hold.
+    let other = variant(&state, &h, ids[0], "Late", &[]).await.1["id"]
+        .as_i64()
+        .unwrap();
+    for (target, set) in [
+        ("all", vec![night]),
+        ("variants", vec![]),
+        ("random", vec![night, night]),
+        ("variants", vec![other]),
+    ] {
+        let entry = json!({"playlist_id": dub, "days": [3], "start": "18:00", "end": "20:00",
+                           "week": null, "target": target, "variant_ids": set});
+        assert_eq!(
+            plan(&state, &h, entry).await.0,
+            StatusCode::BAD_REQUEST,
+            "{target}"
+        );
+    }
+
+    // A used variant stays; the playlist goes with its entries.
+    let (status, used) =
+        reply(api::delete_variant(State(state.clone()), h.clone(), Path(night)).await).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(
+        used["used_by"],
+        json!(["Week plan Mo 18:00–20:00", "Week plan Di 18:00–20:00"])
+    );
+    let gone = api::delete(State(state.clone()), h.clone(), Path(dub)).await;
+    assert_eq!(reply(gone).await.0, StatusCode::NO_CONTENT);
+    assert!(named(&fake, &name).is_none());
+    assert_eq!(listed(&state, &h).await["slots"], json!([]));
+}
+
+/// The picks of the first entry, by date.
+async fn picks(state: &Arc<AppState>, h: &HeaderMap) -> BTreeMap<String, i64> {
+    let slot = listed(state, h).await["slots"][0]["picks"].clone();
+    serde_json::from_value(slot).unwrap()
+}
+
+/// AzuraCast does not play this playlist: there is none, or it is off.
+fn off(fake: &Fake, name: &str) -> bool {
+    named(fake, name).is_none_or(|p| p["is_enabled"] == false)
+}
+
+/// Dates of the dated items in AzuraCast's playlist of one variant.
+fn dated(fake: &Fake, name: &str) -> Vec<String> {
+    let Some(target) = named(fake, name) else {
+        return Vec::new();
+    };
+    let items = target["schedule_items"].as_array().unwrap().iter();
+    items
+        .map(|i| {
+            assert_eq!(i["start_date"], i["end_date"]);
+            i["start_date"].as_str().unwrap().to_string()
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn a_random_entry_plays_one_picked_variant_per_occurrence() {
+    let (state, fake, _temp) = setup().await;
+    let (h, ids) = with_playlists(&state, &["House", "Dub"]).await;
+    let dub = ids[1];
+    let t = uploads(&state, &h, dub, &["a.mp3", "b.mp3", "c.mp3"]).await;
+    let mut v = Vec::new();
+    for (name, tracks) in [
+        ("A", vec![t[0]]),
+        ("B", vec![t[1]]),
+        ("Empty", vec![]),
+        ("C", vec![t[2]]),
+    ] {
+        v.push(
+            variant(&state, &h, dub, name, &tracks).await.1["id"]
+                .as_i64()
+                .unwrap(),
+        );
+    }
+    let (a, b, empty, c) = (v[0], v[1], v[2], v[3]);
+    let entry = |set: Vec<i64>| {
+        json!({"playlist_id": dub, "days": ALL_WEEK, "start": "22:00", "end": "02:00",
+               "week": null, "target": "random", "variant_ids": set})
+    };
+    let (status, saved) = plan(&state, &h, entry(vec![a, b, empty])).await;
+    assert_eq!(status, StatusCode::OK);
+    let first = picks(&state, &h).await;
+    assert!((7..=8).contains(&first.len()), "the next 7 days: {first:?}");
+    let chosen: Vec<i64> = first.values().copied().collect();
+    assert!(
+        chosen.iter().all(|p| [a, b].contains(p)),
+        "never the empty one"
+    );
+    assert!(
+        chosen.windows(2).all(|w| w[0] != w[1]),
+        "never twice in a row"
+    );
+    let mut for_a: Vec<String> = first
+        .iter()
+        .filter(|(_, p)| **p == a)
+        .map(|(d, _)| d.clone())
+        .collect();
+    for_a.sort();
+    let mut seen_a = dated(&fake, &format!("Dub · v{a}"));
+    seen_a.sort();
+    assert_eq!(seen_a, for_a, "one dated item per occurrence of A");
+    assert!(named(&fake, &format!("Dub · v{empty}")).is_none());
+    assert!(off(&fake, "Dub"), "All tracks is not planned");
+
+    // A restart keeps the picks: AzuraCast gets the same plan again.
+    let plan_now = || fake.lock().unwrap().playlists.clone();
+    let before = plan_now();
+    state.playlists.lock().await.clear();
+    playlists::sync_now(&state, &mut *state.playlists.lock().await).await;
+    assert_eq!(picks(&state, &h).await, first);
+    assert_eq!(plan_now(), before);
+
+    // The window rolls on: a new pick, no flush and no skip.
+    let last = first.keys().next_back().unwrap().clone();
+    sqlx::query("DELETE FROM playlist_slot_picks WHERE starts_on = ?")
+        .bind(&last)
+        .execute(&state.db)
+        .await
+        .unwrap();
+    playlists::sync_now(&state, &mut *state.playlists.lock().await).await;
+    assert!(picks(&state, &h).await.contains_key(&last));
+    assert!(flushes(&fake).is_empty());
+
+    // A goes out of the entry: its occurrences are picked again.
+    let id = saved["id"].as_i64().unwrap();
+    let edit = api::update_slot(
+        State(state.clone()),
+        h.clone(),
+        Path(id),
+        body(entry(vec![b, c])),
+    );
+    assert_eq!(reply(edit.await).await.0, StatusCode::OK);
+    let second = picks(&state, &h).await;
+    let chosen: Vec<i64> = second.values().copied().collect();
+    assert!(chosen.iter().all(|p| [b, c].contains(p)));
+    assert!(chosen.windows(2).all(|w| w[0] != w[1]));
+    assert!(dated(&fake, &format!("Dub · v{a}")).is_empty());
+    assert!(off(&fake, &format!("Dub · v{a}")));
+
+    // A random pick does not block a delete; the entry does.
+    let delete = |id: i64| api::delete_variant(State(state.clone()), h.clone(), Path(id));
+    assert_eq!(reply(delete(a).await).await.0, StatusCode::NO_CONTENT);
+    let (status, used) = reply(delete(b).await).await;
+    assert_eq!(
+        (status, &used["used_by"]),
+        (
+            StatusCode::CONFLICT,
+            &json!(["Week plan Mo, Di, Mi, Do, Fr, Sa, So 22:00–02:00"])
+        )
+    );
+}
+
+#[tokio::test]
+async fn the_standard_can_be_a_set_of_its_variants() {
+    let (state, fake, _temp) = setup().await;
+    let (h, ids) = with_playlists(&state, &["House", "Dub"]).await;
+    let house = ids[0];
+    let t = uploads(&state, &h, house, &["a.mp3", "b.mp3", "c.mp3"]).await;
+    let soft = variant(&state, &h, house, "Soft", &[t[0], t[1]]).await.1["id"]
+        .as_i64()
+        .unwrap();
+    let late = variant(&state, &h, house, "Late", &[t[1]]).await.1["id"]
+        .as_i64()
+        .unwrap();
+    let dub_only = variant(&state, &h, ids[1], "Dubby", &[]).await.1["id"]
+        .as_i64()
+        .unwrap();
+    assert!(named(&fake, "House").is_some());
+
+    save_settings(
+        &state,
+        json!({"standard": house, "standard_variants": [soft, late]}),
+    )
+    .await;
+    let name = format!("House · v{},{}", soft.min(late), soft.max(late));
+    let target = named(&fake, &name).expect("the standard's target");
+    assert_eq!(
+        (&target["is_enabled"], &target["schedule_items"]),
+        (&json!(true), &json!([])),
+        "on, with no times"
+    );
+    assert!(off(&fake, "House"), "All tracks is not planned");
+    let az = target["id"].as_i64().unwrap();
+    let union: Vec<bool> = files_in(&fake, &["a.mp3", "b.mp3", "c.mp3"])
+        .iter()
+        .map(|p| p.contains(&az))
+        .collect();
+    assert_eq!(union, [true, true, false]);
+
+    let admin = add_user(&state, "root", "admin").await;
+    let ah = headers(&state, admin).await;
+    let (_, shown) = reply(api::settings(State(state.clone()), ah.clone()).await).await;
+    assert_eq!(
+        shown["standard_variants"],
+        json!([soft.min(late), soft.max(late)])
+    );
+    let mut bad = shown.clone();
+    bad["standard_variants"] = json!([dub_only]);
+    let saved = api::update_settings(State(state.clone()), ah.clone(), body(bad));
+    assert_eq!(reply(saved.await).await.0, StatusCode::BAD_REQUEST);
+
+    let (status, used) =
+        reply(api::delete_variant(State(state.clone()), h.clone(), Path(soft)).await).await;
+    assert_eq!(
+        (status, &used["used_by"]),
+        (StatusCode::CONFLICT, &json!(["Standard"]))
+    );
+
+    // Deleting the playlist takes the standard along: off air. The standard
+    // goes only as the last playlist.
+    for id in [ids[1], house] {
+        let gone = api::delete(State(state.clone()), h.clone(), Path(id)).await;
+        assert_eq!(reply(gone).await.0, StatusCode::NO_CONTENT);
+    }
+    let (_, shown) = reply(api::settings(State(state.clone()), ah).await).await;
+    assert_eq!(
+        (&shown["standard"], &shown["standard_variants"]),
+        (&Value::Null, &json!([]))
+    );
+    assert!(named(&fake, &name).is_none());
+}
+
+#[tokio::test]
+async fn admins_see_the_variant_on_air_and_listeners_only_the_playlist() {
+    let (state, fake, _temp) = setup().await;
+    let (h, ids) = with_playlists(&state, &["House", "Dub"]).await;
+    let dub = ids[1];
+    let t = uploads(&state, &h, dub, &["a.mp3"]).await;
+    let night = variant(&state, &h, dub, "Night", &t).await.1["id"]
+        .as_i64()
+        .unwrap();
+    let entry = json!({"playlist_id": dub, "days": ALL_WEEK, "start": "00:00", "end": "00:00",
+                       "week": null, "target": "variants", "variant_ids": [night]});
+    assert_eq!(plan(&state, &h, entry).await.0, StatusCode::OK);
+    let now = Utc::now().timestamp();
+    let source = format!("Dub · v{night}");
+    fake.lock().unwrap().now = json!({
+        "is_online": true, "now_playing": play("a", &source, now, 300), "playing_next": null,
+    });
+    poll(&state, 1).await;
+    let on = state.playlists.on_stream(Utc::now()).unwrap();
+    assert_eq!(
+        (on.playlist.as_str(), on.variant.as_deref()),
+        ("Dub", Some("Night"))
+    );
+    assert_eq!(listed(&state, &h).await["now"]["variant"], "Night");
+    let (_, status) = reply(Ok(stream_status_handler(State(state.clone())).await)).await;
+    assert_eq!(status["playlist"]["playlist"], "Dub");
+    assert_eq!(status["playlist"]["variant"], Value::Null);
+    assert!(flushes(&fake).is_empty(), "the planned target plays");
+}
+
+#[tokio::test]
+async fn a_random_entry_on_time_skips_until_its_pick_plays() {
+    let (state, fake, _temp) = setup().await;
+    let (h, ids) = with_playlists(&state, &["House", "Dub"]).await;
+    let dub = ids[1];
+    let t = uploads(&state, &h, dub, &["a.mp3", "b.mp3"]).await;
+    let a = variant(&state, &h, dub, "A", &[t[0]]).await.1["id"]
+        .as_i64()
+        .unwrap();
+    let b = variant(&state, &h, dub, "B", &[t[1]]).await.1["id"]
+        .as_i64()
+        .unwrap();
+    let now = Utc::now().timestamp();
+    fake.lock().unwrap().now = json!({
+        "is_online": true, "now_playing": play("Old", "House", now, 300), "playing_next": null,
+    });
+    let minute = playlists::berlin(Utc::now()).format("%H:%M").to_string();
+    let entry = json!({"playlist_id": dub, "days": ALL_WEEK, "start": minute, "end": minute,
+                       "week": null, "cut": true, "target": "random", "variant_ids": [a, b]});
+    assert_eq!(plan(&state, &h, entry).await.0, StatusCode::OK);
+    let today = playlists::berlin(Utc::now()).date().to_string();
+    let picked = picks(&state, &h).await[&today];
+    let other = if picked == a { b } else { a };
+    let mut done = None;
+    for (round, playing, skips) in [
+        (1, None, 1),
+        (2, None, 1),
+        (3, Some(format!("Dub · v{other}")), 2),
+        (4, Some(format!("Dub · v{picked}")), 2),
+    ] {
+        if let Some(playlist) = playing {
+            fake.lock().unwrap().now["now_playing"] = play("Next", &playlist, now + round, 300);
+        }
+        playlists::poll(&state, round as u64, &mut done).await;
+        assert_eq!(flushes(&fake).len(), skips, "round {round}");
+    }
 }

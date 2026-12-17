@@ -18,7 +18,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use super::api::{require_admin, require_show_creator};
-use crate::playlists::{self, Health, Jingles, Library, Playlist, Settings, Slot, Track};
+use crate::playlists::{self, Health, Jingles, Library, Mode, Playlist, Settings, Slot, Track};
 use crate::{models::User, AppError, AppState, Result};
 
 const NAME_MAX: usize = 60;
@@ -252,6 +252,10 @@ async fn free_name(state: &AppState, name: &str, own: Option<i64>) -> Result<Str
             "The name must have 1 to {NAME_MAX} characters"
         )));
     }
+    // AzuraCast names variant sets "<playlist> · v<ids>".
+    if name.contains('·') {
+        return Err(AppError::BadRequest("The name cannot have “·”".to_string()));
+    }
     let same = |other: &str| other.to_lowercase() == name.to_lowercase();
     let all = playlists::all(state).await?;
     let ours = [playlists::JINGLES_NAME, playlists::JINGLES_ON_AIR];
@@ -366,10 +370,14 @@ pub async fn delete(
         return Ok(conflict(error, "used_by", by));
     }
     // Its tracks stay in the library. The sync deletes its AzuraCast playlist.
-    sqlx::query("DELETE FROM playlists WHERE id = ?")
-        .bind(id)
-        .execute(&state.db)
-        .await?;
+    let mut tx = state.db.begin().await?;
+    for step in [
+        "DELETE FROM standard_variants WHERE playlist_id = ?",
+        "DELETE FROM playlists WHERE id = ?",
+    ] {
+        sqlx::query(step).bind(id).execute(&mut *tx).await?;
+    }
+    tx.commit().await?;
     playlists::sync_now(&state, &mut pushed).await;
     Ok(StatusCode::NO_CONTENT.into_response())
 }
@@ -1207,14 +1215,29 @@ pub async fn variant_tracks(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Who uses a variant: the playlists that link it.
-fn variant_users(lib: &Library, variant: i64) -> Vec<String> {
+/// Who uses a variant: the playlists that link it, week plan entries and the standard.
+fn variant_users(lib: &Library, slots: &[Slot], variant: i64) -> Vec<String> {
     let links = lib
         .links
         .iter()
         .filter(|l| l.source_variant_id == Some(variant));
-    let names = links.filter_map(|l| lib.playlist(l.playlist_id).map(|p| p.name.clone()));
-    names.collect()
+    let mut names: Vec<String> = links
+        .filter_map(|l| lib.playlist(l.playlist_id).map(|p| p.name.clone()))
+        .collect();
+    // A random pick does not count: it is picked again.
+    for slot in slots.iter().filter(|s| s.variant_ids.contains(&variant)) {
+        let days: Vec<&str> = slot.days.iter().map(|d| DAYS[*d as usize - 1]).collect();
+        names.push(format!(
+            "Week plan {} {}–{}",
+            days.join(", "),
+            slot.start,
+            slot.end
+        ));
+    }
+    if lib.standard_variants.contains(&variant) {
+        names.push("Standard".to_string());
+    }
+    names
 }
 
 /// DELETE /api/playlist-variants/:id: refused while something uses it; the
@@ -1228,7 +1251,7 @@ pub async fn delete_variant(
     let mut pushed = state.playlists.lock().await;
     let (lib, variant, playlist) = find_variant(&state, id).await?;
     may_edit_variant(&user, &playlist, &variant)?;
-    let users = variant_users(&lib, id);
+    let users = variant_users(&lib, &playlists::slots(&state).await?, id);
     if !users.is_empty() {
         let error = format!("{} use this variant. It stays.", users.join(", "));
         return Ok(conflict(error, "used_by", users));
@@ -1247,6 +1270,9 @@ pub async fn delete_variant(
 pub struct StationSettings {
     /// Plays when nothing is planned; `None` = nothing plays then, off air.
     standard: Option<i64>,
+    /// Variants of the standard that play together; none = the whole playlist.
+    #[serde(default)]
+    standard_variants: Vec<i64>,
     #[serde(flatten)]
     rest: Settings,
 }
@@ -1258,9 +1284,10 @@ pub async fn settings(
 ) -> Result<impl IntoResponse> {
     require_admin(&state, &headers).await?;
     playlists::station(&state)?;
-    let all = playlists::all(&state).await?;
+    let lib = Library::load(&state).await?;
     Ok(Json(StationSettings {
-        standard: all.iter().find(|p| p.is_standard).map(|p| p.id),
+        standard: lib.playlists.iter().find(|p| p.is_standard).map(|p| p.id),
+        standard_variants: lib.standard_variants,
         rest: playlists::settings(&state).await?,
     }))
 }
@@ -1284,10 +1311,35 @@ pub async fn update_settings(
     if let Some(standard) = new.standard {
         find(&state, standard).await?;
     }
+    let lib = Library::load(&state).await?;
+    let mut variants = new.standard_variants;
+    variants.sort_unstable();
+    variants.dedup();
+    let foreign = |v: &i64| {
+        lib.variant(*v)
+            .is_none_or(|v| Some(v.playlist_id) != new.standard)
+    };
+    if variants.iter().any(foreign) {
+        return Err(AppError::BadRequest(
+            "The variants must be of the standard playlist".to_string(),
+        ));
+    }
+    let mut tx = state.db.begin().await?;
     sqlx::query("UPDATE playlists SET is_standard = (id IS ?)")
         .bind(new.standard)
-        .execute(&state.db)
+        .execute(&mut *tx)
         .await?;
+    sqlx::query("DELETE FROM standard_variants")
+        .execute(&mut *tx)
+        .await?;
+    for variant in &variants {
+        sqlx::query("INSERT INTO standard_variants (playlist_id, variant_id) VALUES (?, ?)")
+            .bind(new.standard)
+            .bind(variant)
+            .execute(&mut *tx)
+            .await?;
+    }
+    tx.commit().await?;
     playlists::save_settings(&state, &new.rest).await?;
     playlists::sync_now(&state, &mut pushed).await;
     Ok(StatusCode::NO_CONTENT)
@@ -1305,6 +1357,12 @@ pub struct SlotInput {
     week: Option<NaiveDate>,
     #[serde(default)]
     cut: bool,
+    /// `all` (default), `variants` or `random`.
+    #[serde(default)]
+    target: Mode,
+    /// Variants of `playlist_id`: none for `all`, 1+ for `variants`, 2+ for `random`.
+    #[serde(default)]
+    variant_ids: Vec<i64>,
 }
 
 const DAYS: [&str; 7] = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
@@ -1324,6 +1382,23 @@ async fn checked(state: &AppState, id: i64, input: SlotInput) -> Result<Slot> {
             return bad("From and To must be a time like 18:00");
         }
     }
+    let mut variant_ids = input.variant_ids;
+    variant_ids.sort_unstable();
+    variant_ids.dedup();
+    match (input.target, variant_ids.len()) {
+        (Mode::All, n) if n > 0 => return bad("The whole playlist needs no variants"),
+        (Mode::Variants, 0) => return bad("Pick at least one variant"),
+        (Mode::Random, 0 | 1) => return bad("Pick at least two variants for a random one"),
+        _ => {}
+    }
+    let lib = Library::load(state).await?;
+    let foreign = |v: &i64| {
+        lib.variant(*v)
+            .is_none_or(|v| v.playlist_id != input.playlist_id)
+    };
+    if variant_ids.iter().any(foreign) {
+        return bad("The variants must be of this playlist");
+    }
     let slot = Slot {
         id,
         playlist_id: input.playlist_id,
@@ -1332,6 +1407,9 @@ async fn checked(state: &AppState, id: i64, input: SlotInput) -> Result<Slot> {
         end: input.end,
         week: input.week.map(|d| d.week(chrono::Weekday::Mon).first_day()),
         cut: input.cut,
+        target: input.target,
+        variant_ids,
+        picks: Default::default(),
     };
     // Days next to each other can overlap too, when one passes midnight.
     for day in &slot.days {
@@ -1380,12 +1458,13 @@ async fn save_slot(
     let mut pushed = state.playlists.lock().await;
     let slot = checked(&state, id.unwrap_or(0), input).await?;
     let days: Vec<String> = slot.days.iter().map(u32::to_string).collect();
+    let mut tx = state.db.begin().await?;
     let saved: Option<i64> = sqlx::query_scalar(if id.is_some() {
         "UPDATE playlist_slots SET playlist_id = ?, days = ?, start_time = ?, end_time = ?, \
-         week = ?, cut = ? WHERE id = ? RETURNING id"
+         week = ?, cut = ?, target = ? WHERE id = ? RETURNING id"
     } else {
-        "INSERT INTO playlist_slots (playlist_id, days, start_time, end_time, week, cut) \
-         VALUES (?, ?, ?, ?, ?, ?) RETURNING id"
+        "INSERT INTO playlist_slots (playlist_id, days, start_time, end_time, week, cut, target) \
+         VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id"
     })
     .bind(slot.playlist_id)
     .bind(days.join(","))
@@ -1393,10 +1472,27 @@ async fn save_slot(
     .bind(&slot.end)
     .bind(slot.week.map(|w| w.to_string()))
     .bind(slot.cut)
+    .bind(slot.target.as_str())
     .bind(id)
-    .fetch_optional(&state.db)
+    .fetch_optional(&mut *tx)
     .await?;
     let saved = saved.ok_or_else(|| AppError::NotFound("This time is gone".to_string()))?;
+    sqlx::query("DELETE FROM playlist_slot_variants WHERE slot_id = ?")
+        .bind(saved)
+        .execute(&mut *tx)
+        .await?;
+    for variant in &slot.variant_ids {
+        sqlx::query(
+            "INSERT INTO playlist_slot_variants (slot_id, playlist_id, variant_id) VALUES (?, ?, ?)",
+        )
+        .bind(saved)
+        .bind(slot.playlist_id)
+        .bind(variant)
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await?;
+    // The sync makes the picks for the next 7 days.
     playlists::sync_now(&state, &mut pushed).await;
     Ok(Json(json!({ "id": saved })))
 }

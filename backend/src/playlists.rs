@@ -50,6 +50,29 @@ const REPORT_SECS: i64 = 30;
 
 // ── Plan ────────────────────────────────────────────────────────────────────
 
+/// What a week plan entry plays.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Mode {
+    /// The whole playlist.
+    #[default]
+    All,
+    /// One or more of its variants, all their tracks together.
+    Variants,
+    /// One of its variants, picked for each occurrence.
+    Random,
+}
+
+impl Mode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Mode::All => "all",
+            Mode::Variants => "variants",
+            Mode::Random => "random",
+        }
+    }
+}
+
 /// One entry of the week plan: one or more days with the same time.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Slot {
@@ -64,6 +87,12 @@ pub struct Slot {
     pub week: Option<NaiveDate>,
     /// Starts on time and cuts the current track.
     pub cut: bool,
+    pub target: Mode,
+    /// Variants of the playlist: none for `All`, 1+ for `Variants`, 2+ for `Random`.
+    pub variant_ids: Vec<i64>,
+    /// `Random`: the variant picked for the occurrence that starts on this
+    /// Berlin date, made 7 days ahead.
+    pub picks: BTreeMap<NaiveDate, i64>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -75,6 +104,7 @@ struct SlotRow {
     end_time: String,
     week: Option<String>,
     cut: bool,
+    target: String,
 }
 
 impl From<SlotRow> for Slot {
@@ -87,6 +117,13 @@ impl From<SlotRow> for Slot {
             end: r.end_time,
             week: r.week.and_then(|w| w.parse().ok()),
             cut: r.cut,
+            target: match r.target.as_str() {
+                "variants" => Mode::Variants,
+                "random" => Mode::Random,
+                _ => Mode::All,
+            },
+            variant_ids: Vec::new(),
+            picks: BTreeMap::new(),
         }
     }
 }
@@ -350,6 +387,27 @@ pub async fn migrate(pool: &sqlx::SqlitePool) -> std::result::Result<(), sqlx::E
         // NULLs are distinct in UNIQUE, so the whole-playlist link needs an expression.
         "CREATE UNIQUE INDEX IF NOT EXISTS playlist_links_once \
          ON playlist_links (playlist_id, source_playlist_id, IFNULL(source_variant_id, 0))",
+        "CREATE TABLE IF NOT EXISTS playlist_slot_variants (
+            slot_id INTEGER NOT NULL REFERENCES playlist_slots(id) ON DELETE CASCADE,
+            playlist_id INTEGER NOT NULL,
+            variant_id INTEGER NOT NULL,
+            PRIMARY KEY (slot_id, variant_id),
+            FOREIGN KEY (variant_id, playlist_id) REFERENCES playlist_variants(id, playlist_id)
+        )",
+        // Random entries: the variant picked per occurrence, 7 days ahead.
+        // `starts_on` is the Berlin date its window starts.
+        "CREATE TABLE IF NOT EXISTS playlist_slot_picks (
+            slot_id INTEGER NOT NULL REFERENCES playlist_slots(id) ON DELETE CASCADE,
+            starts_on TEXT NOT NULL,
+            variant_id INTEGER NOT NULL REFERENCES playlist_variants(id) ON DELETE CASCADE,
+            PRIMARY KEY (slot_id, starts_on)
+        )",
+        // The standard as a variant set. No rows = the whole playlist.
+        "CREATE TABLE IF NOT EXISTS standard_variants (
+            playlist_id INTEGER NOT NULL,
+            variant_id INTEGER NOT NULL PRIMARY KEY,
+            FOREIGN KEY (variant_id, playlist_id) REFERENCES playlist_variants(id, playlist_id)
+        )",
         "CREATE TABLE IF NOT EXISTS az_targets (
             az_id INTEGER PRIMARY KEY,
             key TEXT NOT NULL UNIQUE,
@@ -357,6 +415,19 @@ pub async fn migrate(pool: &sqlx::SqlitePool) -> std::result::Result<(), sqlx::E
         )",
     ] {
         sqlx::query(table).execute(pool).await?;
+    }
+    let has_target: bool = sqlx::query_scalar(
+        "SELECT COUNT(*) > 0 FROM pragma_table_info('playlist_slots') WHERE name = 'target'",
+    )
+    .fetch_one(pool)
+    .await?;
+    if !has_target {
+        sqlx::query(
+            "ALTER TABLE playlist_slots ADD COLUMN target TEXT NOT NULL DEFAULT 'all' \
+             CHECK (target IN ('all', 'variants', 'random'))",
+        )
+        .execute(pool)
+        .await?;
     }
     reset_old(pool).await
 }
@@ -408,7 +479,25 @@ pub async fn slots(state: &AppState) -> Result<Vec<Slot>> {
         sqlx::query_as("SELECT * FROM playlist_slots ORDER BY days, start_time, id")
             .fetch_all(&state.db)
             .await?;
-    Ok(rows.into_iter().map(Slot::from).collect())
+    let mut slots: Vec<Slot> = rows.into_iter().map(Slot::from).collect();
+    let variants: Vec<(i64, i64)> = sqlx::query_as(
+        "SELECT slot_id, variant_id FROM playlist_slot_variants ORDER BY slot_id, variant_id",
+    )
+    .fetch_all(&state.db)
+    .await?;
+    let picks: Vec<(i64, String, i64)> =
+        sqlx::query_as("SELECT slot_id, starts_on, variant_id FROM playlist_slot_picks")
+            .fetch_all(&state.db)
+            .await?;
+    for slot in &mut slots {
+        let mine = variants.iter().filter(|(s, _)| *s == slot.id);
+        slot.variant_ids = mine.map(|(_, v)| *v).collect();
+        let mine = picks.iter().filter(|(s, _, _)| *s == slot.id);
+        slot.picks = mine
+            .filter_map(|(_, on, v)| Some((on.parse().ok()?, *v)))
+            .collect();
+    }
+    Ok(slots)
 }
 
 async fn load<T: serde::de::DeserializeOwned>(state: &AppState, key: &str) -> Result<Option<T>> {
@@ -468,34 +557,124 @@ impl LibraryTrack {
     }
 }
 
-/// What AzuraCast plays from one playlist of ours.
+/// What AzuraCast plays from one playlist of ours. Entries with the same
+/// target share one AzuraCast playlist.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Target {
     /// All tracks of the playlist.
     Playlist(i64),
+    /// The tracks of these variants of one playlist together, sorted ids.
+    Variants(Vec<i64>),
 }
 
 impl Target {
+    /// The same variants in any order are the same target.
+    pub fn variants(mut ids: Vec<i64>) -> Self {
+        ids.sort_unstable();
+        ids.dedup();
+        Target::Variants(ids)
+    }
+
     pub fn key(&self) -> String {
         match self {
             Target::Playlist(id) => format!("playlist:{id}"),
+            Target::Variants(ids) => format!("variants:{}", join(ids)),
         }
     }
 
     fn parse(key: &str) -> Option<Self> {
-        let (kind, id) = key.split_once(':')?;
+        let (kind, ids) = key.split_once(':')?;
         match kind {
-            "playlist" => Some(Target::Playlist(id.parse().ok()?)),
+            "playlist" => Some(Target::Playlist(ids.parse().ok()?)),
+            "variants" => {
+                let ids: Option<Vec<i64>> = ids.split(',').map(|i| i.parse().ok()).collect();
+                Some(Target::Variants(ids?))
+            }
             _ => None,
         }
     }
+}
 
-    /// The playlist it belongs to: its shuffle and jingles count.
-    pub fn playlist(&self) -> i64 {
-        match self {
-            Target::Playlist(id) => *id,
+fn join(ids: &[i64]) -> String {
+    let ids: Vec<String> = ids.iter().map(i64::to_string).collect();
+    ids.join(",")
+}
+
+impl Slot {
+    /// What the occurrence that starts on `starts_on` plays. `None` = a random
+    /// entry without a pick: AzuraCast plays the standard then.
+    pub fn target(&self, starts_on: NaiveDate) -> Option<Target> {
+        match self.target {
+            Mode::All => Some(Target::Playlist(self.playlist_id)),
+            Mode::Variants => Some(Target::variants(self.variant_ids.clone())),
+            Mode::Random => self
+                .picks
+                .get(&starts_on)
+                .map(|v| Target::Variants(vec![*v])),
         }
     }
+
+    /// The Berlin dates of the windows that run at `from` or start before `to`.
+    pub fn occurrences(&self, from: NaiveDateTime, to: NaiveDateTime) -> Vec<NaiveDate> {
+        let mut dates = Vec::new();
+        let mut day = from.date() - Duration::days(1);
+        while day <= to.date() {
+            let in_week = self
+                .week
+                .is_none_or(|w| (w..w + Duration::days(7)).contains(&day));
+            let weekday = day.weekday().number_from_monday();
+            if in_week && self.days.contains(&weekday) {
+                let start =
+                    day.and_time(chrono::NaiveTime::MIN) + Duration::minutes(minutes(&self.start));
+                let end = start + Duration::minutes(self.length());
+                if end > from && start < to {
+                    dates.push(day);
+                }
+            }
+            day += Duration::days(1);
+        }
+        dates
+    }
+
+    /// AzuraCast's items for the one occurrence that starts on `date`. AzuraCast
+    /// checks the date on the day a window starts.
+    pub fn dated_items(&self, date: NaiveDate) -> Vec<Value> {
+        let day = date.weekday().number_from_monday();
+        let one = Slot {
+            days: vec![day],
+            week: None,
+            ..self.clone()
+        };
+        let items = one.schedule_items().into_iter().map(|mut item| {
+            // The second half of 24 hours starts on the next day.
+            let on = if item["days"][0] == day {
+                date
+            } else {
+                date + Duration::days(1)
+            };
+            item["start_date"] = json!(on.to_string());
+            item["end_date"] = json!(on.to_string());
+            item
+        });
+        items.collect()
+    }
+}
+
+/// A random variant for one occurrence: never one without tracks (not in
+/// `choices`), and not `previous` again while there are two or more.
+pub fn pick(choices: &[i64], previous: Option<i64>, rng: &mut impl rand::Rng) -> Option<i64> {
+    use rand::seq::SliceRandom;
+    let others: Vec<i64> = choices
+        .iter()
+        .copied()
+        .filter(|c| Some(*c) != previous)
+        .collect();
+    let pool = if choices.len() >= 2 && !others.is_empty() {
+        others
+    } else {
+        choices.to_vec()
+    };
+    pool.choose(rng).copied()
 }
 
 /// A named subset of one playlist's All tracks.
@@ -529,6 +708,8 @@ pub struct Library {
     variant_tracks: HashMap<i64, HashSet<i64>>,
     /// In the order of their blocks.
     pub links: Vec<Link>,
+    /// The standard plays these variants together; none = the whole playlist.
+    pub standard_variants: Vec<i64>,
 }
 
 impl Library {
@@ -569,6 +750,10 @@ impl Library {
         )
         .fetch_all(&state.db)
         .await?;
+        let standard_variants =
+            sqlx::query_scalar("SELECT variant_id FROM standard_variants ORDER BY variant_id")
+                .fetch_all(&state.db)
+                .await?;
         Ok(Library {
             playlists,
             tracks: tracks.into_iter().map(|t| (t.id, t)).collect(),
@@ -576,6 +761,7 @@ impl Library {
             variants,
             variant_tracks,
             links,
+            standard_variants,
         })
     }
 
@@ -693,20 +879,74 @@ impl Library {
         tracks.into_iter().map(|(t, _)| t).collect()
     }
 
-    /// The tracks AzuraCast plays for a target, each once.
+    /// The tracks AzuraCast plays for a target, each once, in the order of
+    /// the playlist's All tracks.
     pub fn tracks(&self, target: &Target) -> Vec<i64> {
         match target {
             Target::Playlist(id) => self.all_tracks(*id),
+            Target::Variants(ids) => {
+                let Some(playlist) = self.owner(target) else {
+                    return Vec::new();
+                };
+                let set = ids.iter().filter_map(|v| self.variant_tracks.get(v));
+                let set: HashSet<i64> = set.flatten().copied().collect();
+                let mut tracks = self.all_tracks(playlist.id);
+                tracks.retain(|t| set.contains(t));
+                tracks
+            }
         }
     }
 
-    /// AzuraCast's name of a target, `None` = its playlist is gone. Now
-    /// playing reports it, so it must be unique.
+    /// The playlist a target belongs to: its shuffle and jingles count.
+    /// `None` = it is gone.
+    pub fn owner(&self, target: &Target) -> Option<&Playlist> {
+        match target {
+            Target::Playlist(id) => self.playlist(*id),
+            Target::Variants(ids) => {
+                let of: Option<Vec<i64>> = ids
+                    .iter()
+                    .map(|v| Some(self.variant(*v)?.playlist_id))
+                    .collect();
+                let of = of?;
+                let first = *of.first()?;
+                of.iter()
+                    .all(|p| *p == first)
+                    .then(|| self.playlist(first))?
+            }
+        }
+    }
+
+    /// AzuraCast's name of a target, `None` = it is gone. Now playing reports
+    /// it, so it must be unique: playlist names cannot have " · ".
     pub fn name(&self, target: &Target) -> Option<String> {
-        let playlist = self.playlist(target.playlist())?;
+        let playlist = self.owner(target)?;
         match target {
             Target::Playlist(_) => Some(playlist.name.clone()),
+            Target::Variants(ids) => Some(format!("{} · v{}", playlist.name, join(ids))),
         }
+    }
+
+    /// What listeners and admins see for a target: the playlist's name, and
+    /// the variants' names for admins.
+    pub fn shown(&self, target: &Target) -> Option<(String, Option<String>)> {
+        let playlist = self.owner(target)?.name.clone();
+        let Target::Variants(ids) = target else {
+            return Some((playlist, None));
+        };
+        let names: Vec<&str> = ids
+            .iter()
+            .filter_map(|v| Some(self.variant(*v)?.name.as_str()))
+            .collect();
+        Some((playlist, Some(names.join(", "))))
+    }
+
+    /// The target of the standard: its variants, else the whole playlist.
+    pub fn standard(&self) -> Option<Target> {
+        let standard = self.playlists.iter().find(|p| p.is_standard)?;
+        if self.standard_variants.is_empty() {
+            return Some(Target::Playlist(standard.id));
+        }
+        Some(Target::variants(self.standard_variants.clone()))
     }
 
     /// Track count and seconds.
@@ -1430,7 +1670,13 @@ pub struct OnStream {
     #[serde(flatten)]
     pub track: Title,
     pub song_id: String,
+    /// The name of our playlist.
     pub playlist: String,
+    /// The variants that play, for admins; listeners see only the playlist.
+    pub variant: Option<String>,
+    /// AzuraCast's name of the playlist that gave the track.
+    #[serde(skip)]
+    pub source: String,
     pub elapsed: i64,
     pub duration: i64,
     /// A jingle plays; the track above is then the last one.
@@ -1457,6 +1703,8 @@ struct Seen {
     /// `played_at` of a skipped track and when it was skipped.
     skipped: Option<(i64, i64)>,
     next_show: Option<NextShow>,
+    /// AzuraCast's names of our targets: playlist and variants as shown.
+    shown: HashMap<String, (String, Option<String>)>,
 }
 
 #[derive(Default)]
@@ -1481,14 +1729,24 @@ pub enum Health {
 fn on_stream(seen: &Seen, now: i64) -> Option<OnStream> {
     let np = seen.now.as_ref()?;
     let play = np.now_playing.as_ref()?;
-    let show = |play: &Play, from: i64, jingle: Option<String>, next: Option<&Play>| OnStream {
-        track: Title::from(&play.song),
-        song_id: play.song.id.clone(),
-        playlist: play.playlist.clone().unwrap_or_default(),
-        elapsed: (now - from).clamp(0, play.duration as i64),
-        duration: play.duration as i64,
-        jingle,
-        next: next.map(|n| Title::from(&n.song)),
+    let show = |play: &Play, from: i64, jingle: Option<String>, next: Option<&Play>| {
+        let source = play.playlist.clone().unwrap_or_default();
+        let (playlist, variant) = seen
+            .shown
+            .get(&source)
+            .cloned()
+            .unwrap_or((source.clone(), None));
+        OnStream {
+            track: Title::from(&play.song),
+            song_id: play.song.id.clone(),
+            playlist,
+            variant,
+            source,
+            elapsed: (now - from).clamp(0, play.duration as i64),
+            duration: play.duration as i64,
+            jingle,
+            next: next.map(|n| Title::from(&n.song)),
+        }
     };
     // AzuraCast can keep reporting a next track that started already: it is
     // only the next one if it was planned after this one started.
@@ -1543,7 +1801,7 @@ impl Playlists {
             return None;
         }
         // A track of no playlist is AzuraCast's own filler.
-        on_stream(&self.seen.read().unwrap(), now.timestamp()).filter(|s| !s.playlist.is_empty())
+        on_stream(&self.seen.read().unwrap(), now.timestamp()).filter(|s| !s.source.is_empty())
     }
 
     pub fn next_show(&self) -> Option<NextShow> {
@@ -1594,7 +1852,11 @@ pub fn public(state: &AppState, live: bool) -> (Option<PublicPlaylist>, Option<N
         return (None, None);
     }
     let health = state.playlists.health();
-    let now = state.playlists.on_stream(Utc::now());
+    // Listeners see the playlist, not its variants.
+    let now = state.playlists.on_stream(Utc::now()).map(|now| OnStream {
+        variant: None,
+        ..now
+    });
     let next = state.playlists.next_show();
     // Starting is told apart from silence: nobody should stop listening because
     // the API restarts.
@@ -1613,17 +1875,83 @@ pub fn running(slots: &[Slot], now: NaiveDateTime) -> Option<(&Slot, NaiveDateTi
         .find_map(|s| s.running_since(now).map(|since| (s, since)))
 }
 
-/// What plays at `now` (Berlin time): the planned target, else the standard.
-/// `None` = off air.
+/// What plays at `now` (Berlin time): the target of the running occurrence,
+/// else the standard. `None` = off air.
 fn on_now(lib: &Library, slots: &[Slot], now: NaiveDateTime) -> Option<Target> {
-    match running(slots, now) {
-        Some((slot, _)) => Some(Target::Playlist(slot.playlist_id)),
-        None => lib
-            .playlists
-            .iter()
-            .find(|p| p.is_standard)
-            .map(|p| Target::Playlist(p.id)),
+    let planned = running(slots, now).and_then(|(slot, since)| slot.target(since.date()));
+    planned.or_else(|| lib.standard())
+}
+
+/// How far ahead random entries are picked, and so how long the plan runs on
+/// without this server.
+const PICK_DAYS: i64 = 7;
+
+/// Picks a variant for each occurrence of a random entry that runs now or
+/// starts in the next [`PICK_DAYS`]. A pick stays unless its variant left the
+/// entry or has no tracks left. Picks of other entries go.
+async fn fill_picks(
+    state: &AppState,
+    lib: &Library,
+    slots: &mut [Slot],
+    now: NaiveDateTime,
+) -> Result<()> {
+    let mut changes: Vec<(i64, NaiveDate, Option<i64>)> = Vec::new();
+    {
+        let mut rng = rand::thread_rng();
+        for slot in slots.iter_mut() {
+            if slot.target != Mode::Random {
+                changes.extend(slot.picks.keys().map(|on| (slot.id, *on, None)));
+                slot.picks.clear();
+                continue;
+            }
+            let choices: Vec<i64> = slot
+                .variant_ids
+                .iter()
+                .copied()
+                .filter(|v| !lib.tracks(&Target::Variants(vec![*v])).is_empty())
+                .collect();
+            for on in slot.occurrences(now, now + Duration::days(PICK_DAYS)) {
+                let previous = slot.picks.range(..on).next_back().map(|(_, v)| *v);
+                // A pick before this one can have changed: twice in a row picks again.
+                let repeats = |v: &i64| choices.len() >= 2 && Some(*v) == previous;
+                if slot
+                    .picks
+                    .get(&on)
+                    .is_some_and(|v| choices.contains(v) && !repeats(v))
+                {
+                    continue;
+                }
+                let picked = pick(&choices, previous, &mut rng);
+                match picked {
+                    Some(v) => slot.picks.insert(on, v),
+                    None => slot.picks.remove(&on),
+                };
+                changes.push((slot.id, on, picked));
+            }
+        }
     }
+    if changes.is_empty() {
+        return Ok(());
+    }
+    let mut tx = state.db.begin().await?;
+    for (slot, on, picked) in changes {
+        sqlx::query("DELETE FROM playlist_slot_picks WHERE slot_id = ? AND starts_on = ?")
+            .bind(slot)
+            .bind(on.to_string())
+            .execute(&mut *tx)
+            .await?;
+        if let Some(variant) = picked {
+            sqlx::query(
+                "INSERT INTO playlist_slot_picks (slot_id, starts_on, variant_id) VALUES (?, ?, ?)",
+            )
+            .bind(slot)
+            .bind(on.to_string())
+            .bind(variant)
+            .execute(&mut *tx)
+            .await?;
+        }
+    }
+    Ok(tx.commit().await?)
 }
 
 fn order(shuffle: bool) -> &'static str {
@@ -1637,24 +1965,36 @@ fn order(shuffle: bool) -> &'static str {
 /// What AzuraCast should have for the targets the plan uses. The others are
 /// off. The jingles: [`sync_jingles`].
 fn wanted(lib: &Library, slots: &[Slot]) -> BTreeMap<Target, Value> {
-    let standard = lib.playlists.iter().find(|p| p.is_standard);
-    let standard = standard.map(|p| Target::Playlist(p.id));
+    let standard = lib.standard();
     let mut items: BTreeMap<Target, Vec<Value>> = BTreeMap::new();
     items.extend(standard.clone().map(|t| (t, Vec::new())));
-    for slot in slots {
-        let target = Target::Playlist(slot.playlist_id);
+    let mut add = |target: Target, new: Vec<Value>| {
         let list = items.entry(target.clone()).or_default();
         // The standard fills every gap, so its own times need no schedule
         // items: it must stay without any to play when nothing is due.
         if Some(&target) != standard.as_ref() {
-            list.extend(slot.schedule_items());
+            list.extend(new);
+        }
+    };
+    for slot in slots {
+        match slot.target {
+            Mode::All => add(Target::Playlist(slot.playlist_id), slot.schedule_items()),
+            Mode::Variants => add(
+                Target::variants(slot.variant_ids.clone()),
+                slot.schedule_items(),
+            ),
+            Mode::Random => {
+                for (on, variant) in &slot.picks {
+                    add(Target::Variants(vec![*variant]), slot.dated_items(*on));
+                }
+            }
         }
     }
     items
         .into_iter()
         .filter_map(|(target, items)| {
             let name = lib.name(&target)?;
-            let shuffle = lib.playlist(target.playlist())?.shuffle;
+            let shuffle = lib.owner(&target)?.shuffle;
             let want = json!({
                 "name": name, "type": "default", "order": order(shuffle),
                 "is_enabled": true, "schedule_items": items,
@@ -1786,13 +2126,18 @@ async fn sync_members(
 /// failed is sent again and jingles follow the plan.
 pub async fn sync(state: &AppState, pushed: &mut HashMap<i64, Value>) -> Result<()> {
     let station = station(state)?;
-    let (lib, slots) = (Library::load(state).await?, slots(state).await?);
+    let (lib, mut slots) = (Library::load(state).await?, slots(state).await?);
+    fill_picks(state, &lib, &mut slots, berlin(Utc::now())).await?;
     let want = wanted(&lib, &slots);
     let targets = keep_targets(state, &station, &lib, &want, pushed).await?;
+    let shown = targets
+        .iter()
+        .filter_map(|(t, target)| Some((t.name.clone(), lib.shown(target)?)));
+    state.playlists.seen.write().unwrap().shown = shown.collect();
     let mut plan_changed = Vec::new();
     for (t, target) in &targets {
         let playlist = want.get(target).cloned().unwrap_or_else(|| {
-            let shuffle = lib.playlist(target.playlist()).is_none_or(|p| p.shuffle);
+            let shuffle = lib.owner(target).is_none_or(|p| p.shuffle);
             json!({"name": t.name, "type": "default", "order": order(shuffle),
                    "is_enabled": false, "schedule_items": []})
         });
@@ -1826,7 +2171,7 @@ pub async fn sync(state: &AppState, pushed: &mut HashMap<i64, Value>) -> Result<
         // AzuraCast keeps a planned track whose file only left the playlist.
         let had: Vec<i64> = serde_json::from_value(had.clone()).unwrap_or_default();
         lost |= on.as_ref() == Some(target) && had.iter().any(|h| !tracks.contains(h));
-        let shuffle = lib.playlist(target.playlist()).is_none_or(|p| p.shuffle);
+        let shuffle = lib.owner(target).is_none_or(|p| p.shuffle);
         if !shuffle && !tracks.is_empty() {
             station.set_order(t.az_id, tracks).await?;
         }
@@ -1834,7 +2179,7 @@ pub async fn sync(state: &AppState, pushed: &mut HashMap<i64, Value>) -> Result<
             sent["tracks"] = json!(tracks);
         }
     }
-    let on = on.and_then(|t| lib.playlist(t.playlist()));
+    let on = on.and_then(|t| lib.owner(&t));
     let jingles_changed = sync_jingles(state, &station, pushed, on).await?;
     if !plan_changed.is_empty() || lost || jingles_changed {
         station.clear_queue().await?;
@@ -2124,9 +2469,12 @@ async fn cut_on_time(state: &AppState, now: DateTime<Utc>, done: &mut Cut) -> Re
     if skips == 2 || local - since > Duration::minutes(1) || state.playlists.is_skipping() {
         return Ok(());
     }
+    // A random entry without a pick: the standard plays, nothing to cut.
+    let Some(target) = slot.target(since.date()) else {
+        return Ok(());
+    };
     let lib = Library::load(state).await?;
-    let target = Target::Playlist(slot.playlist_id);
-    let playing = state.playlists.on_stream(now).map(|s| s.playlist);
+    let playing = state.playlists.on_stream(now).map(|s| s.source);
     if playing == lib.name(&target) || lib.tracks(&target).is_empty() || is_live(state).await {
         return Ok(());
     }
@@ -2203,6 +2551,11 @@ pub(crate) async fn poll(state: &AppState, round: u64, cut_done: &mut Cut) {
             finish_reset(state).await?;
             drop_unused(state).await?;
         }
+        // A window is at most 24 hours: one that started before yesterday is over.
+        sqlx::query("DELETE FROM playlist_slot_picks WHERE starts_on < ?")
+            .bind((local.date() - Duration::days(1)).to_string())
+            .execute(&state.db)
+            .await?;
         for slot in slots(state).await?.iter().filter(|s| s.is_over(local)) {
             sqlx::query("DELETE FROM playlist_slots WHERE id = ?")
                 .bind(slot.id)
