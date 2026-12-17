@@ -63,8 +63,14 @@ CREATE TABLE library_tracks (
     song_id TEXT NOT NULL,                -- AzuraCast's, for plays
     added_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
     added_at TEXT NOT NULL DEFAULT (datetime('now')),
-    unused_since TEXT,                    -- set when no playlist has it any more
     az_playlists TEXT NOT NULL DEFAULT '[]'  -- AzuraCast playlist ids last sent, sorted
+);
+
+-- Plays per track, for all playlists and variants together. Replaces
+-- playlist_plays. AzuraCast's history names only the song_id, not the file.
+CREATE TABLE track_plays (
+    song_id TEXT PRIMARY KEY,
+    plays INTEGER NOT NULL
 );
 
 -- A playlist's own tracks, in the host's order. Replaces playlists.track_order.
@@ -153,7 +159,7 @@ Who may do what (hosts = show creators, as today):
 | Remove an own track from a playlist | who added it, the playlist's creator, admins |
 | Remove a link | who added it, the playlist's creator, admins |
 | Rename / delete a variant | its creator, the playlist's creator, admins |
-| Delete a library file | admins; the uploader too while it is unused |
+| Delete a library track | admins; the uploader too while it is in no playlist |
 | Delete a playlist | as today; refused while another playlist links it |
 | Delete a variant | refused while a link or a week plan entry uses it |
 
@@ -185,16 +191,17 @@ per file, so the new media is easy to find and AzuraCast still takes the title
 from the file name when there are no tags. Jingles stay where they are and stay
 out of the library (own AzuraCast playlist, own sync, `sync_jingles` unchanged).
 
-**Not caught:** the same music with other tags or another encoding. AzuraCast's
-`special:duplicates` (same `song_id`) can show these as "maybe the same" to admins.
-An audio fingerprint (Chromaprint) can come later.
+**Not caught:** the same music with other tags or another encoding. Same tags
+but other bytes (e.g. another encoding) share one `song_id`. We keep `song_id`
+in `library_tracks`, so "maybe the same" is one query, no AzuraCast call
+(open question 10). An audio fingerprint (Chromaprint) can come later.
 
-**Deleting files:** removing a track from a playlist never deletes the file.
-When a track is in no playlist any more, `unused_since` is set. The poller
-deletes the file (`do: delete` on its dir) and the row 30 days later. Until
-then any host finds it in the library search. Admins, and the uploader, can
-delete an unused file at once. Admins can delete a used one with `?force=true`:
-it leaves every playlist first.
+**Deleting tracks:** removing a track from a playlist never deletes it. A
+track that is in no playlist stays in the library **forever**; any host finds
+it in the library search. Only admins, and the uploader while the track is in
+no playlist, delete it (`do: delete` on its dir). Admins can delete a used one
+with `?force=true`: it leaves every playlist first. "In no playlist" means not
+one own `playlist_tracks` row. It says nothing about how often a track played.
 
 ## 3. Mapping to AzuraCast
 
@@ -230,25 +237,29 @@ membership sync below does not change.
 be touched by the jingles sync and jingle files never by this one. Keeping
 jingles out of the library gives that.
 
-**Names and plays.** History and now playing give only the playlist name.
-So every AzuraCast playlist name must be unique and map back to us:
+**Names.** Now playing gives only the playlist name. So every AzuraCast
+playlist name must be unique and map back to us:
 
 - Playlist: its name (as today).
 - Entry: `<playlist name> · <slot id>`, pushed in `wanted()` with the schedule items.
   `free_name` then refuses `·` in playlist names, so the two kinds never clash.
 
-`count_plays` builds the name map from playlists and entries; plays still count
-per `(playlist_id, song_id)`. A linked track counts for the playlist it played in.
 `on_stream` maps the name back to show "Playlist · Variant". `cut_on_time`
 compares with the name of the entry's AzuraCast playlist and checks its size,
 not the playlist's.
+
+**Plays.** One count per track, wherever it played. `count_plays` adds 1 to
+`track_plays` per history row with any playlist (a row without a playlist is
+AzuraCast's own filler). It needs no name map any more. Jingles are counted
+the same way; their `song_id`s are their own. Two library tracks with the
+same tags share one count (same `song_id`).
 
 ## 4. Adding tracks: API
 
 | Method, path | Body | Who | What |
 |--------------|------|-----|------|
-| `GET /api/library/tracks?q=&unused=&page=` | — | host | Search title, artist, file name in `library_tracks`. Each row: track, `playlists` (names), `unused_since` |
-| `GET /api/library/tracks?sha256=<hex>` | — | host | Optional pre-check before an upload (open question 3) |
+| `GET /api/library/tracks?q=&in_no_playlist=&page=` | — | host | Search title, artist, file name in `library_tracks`. Each row: track, `playlists` (names), `plays` |
+| `GET /api/library/tracks?sha256=<hex>` | — | host | Only with the browser pre-check (open question 3) |
 | `POST /api/playlists/:id/tracks?upload=&filename=&part=&parts=&size=` | bytes | host | Upload, as today. Last part answers `{added, reused, track_id}` |
 | `POST /api/playlists/:id/library-tracks` | `{track_ids: [..]}` | host | Add from the library. Already in All tracks: skipped, listed in the answer |
 | `DELETE /api/playlists/:id/tracks/:track` | — | see rights | Removes the own track. Linked track: 409 "Comes from <link>. Remove the link." |
@@ -260,12 +271,15 @@ not the playlist's.
 | `PUT /api/playlist-variants/:id` | `{name}` | see rights | |
 | `PUT /api/playlist-variants/:id/tracks` | `{track_ids: [..]}` | host | Replaces the set; every id must be in All tracks |
 | `DELETE /api/playlist-variants/:id` | — | see rights | 409 lists the links and entries that use it |
-| `DELETE /api/library/tracks/:id?force=` | — | admin; uploader if unused | Deletes the file |
+| `DELETE /api/library/tracks/:id?force=` | — | admin; uploader if in no playlist | Deletes the track and its file |
 | `POST/PUT /api/playlist-slots` | today's body + `target`, `variant_ids` | host | Checks the count per target |
 
 `GET /api/playlists/:id/tracks` reads our DB (no AzuraCast call) and gives All
 tracks. Each row has `source`: `{own: true, added_by, can_remove}` or
 `{link_id, from: "<playlist> · <variant>"}`, plus `variants: [ids]` and `plays`.
+
+A track added from the library is an own track, just like an uploaded one.
+Links point only at a whole playlist or a variant, never at single tracks.
 
 **Read-only rules for linked tracks:** no remove, no reorder one by one, no
 edit of title. They can go into variants of the linking playlist. They leave
@@ -274,9 +288,8 @@ when the link goes or when the source drops them; variants lose them then too.
 ## 5. Migration from today's data
 
 Production has no playlists, so this runs on staging and local machines only.
-Recommended: **reset** (open question 1). If Anton wants to keep staging's
-playlists, a one-time task in the poller (flag `library_migrated` in
-`app_settings`, under the lock, safe to run again):
+Decided: staging keeps its playlists. A one-time task in the poller (flag
+`library_migrated` in `app_settings`, under the lock, safe to run again):
 
 1. Create the tables.
 2. For each playlist except the jingles: list its media (`tracks()`), stream
@@ -290,21 +303,29 @@ playlists, a one-time task in the poller (flag `library_migrated` in
 5. Run the membership sync: keepers join every playlist that had a copy.
    Only then delete the other copies and the empty `moafunk/<playlist_id>/` dirs.
    `clear_queue()`. So there is no gap on air.
-6. Stop reading `playlists.track_order`; drop it in a later release.
+6. Plays: `INSERT INTO track_plays SELECT song_id, SUM(plays) FROM playlist_plays GROUP BY song_id`,
+   then drop `playlist_plays`.
+7. Stop reading `playlists.track_order`; drop it in a later release.
 
 "Ein Bier…" on staging becomes one library track in both playlists.
 
-## 6. Open questions for Anton
+## 6. Decisions (Anton, 2026-12-17)
+
+| # | Question | Decision |
+|---|----------|----------|
+| 1 | Keep staging's playlists? | Yes: the migration task in section 5. |
+| 2 | How long does a track in no playlist stay in the library? | Forever. Only admins (and the uploader) delete it. |
+| 6 | Source drops a track: linking playlists and their variants lose it? | Yes. |
+| 7 | What can be linked? | Only whole playlists and variants. Library tracks added by search are own tracks, same as uploads. |
+| 8 | Plays per playlist or per track? | Per track, for all playlists and variants together (`track_plays`). |
+| 9 | Jingles in the library? | No. They keep their own folder and sync. |
+
+## 7. Open questions for Anton
 
 | # | Question | Recommended default |
 |---|----------|---------------------|
-| 1 | Keep staging's playlists (migration task) or reset them? | Reset: production has none, and it saves the migration code. |
-| 2 | How long does an unused file stay in the library? | 30 days, then the poller deletes it. |
-| 3 | Pre-check in the browser (sha256 before upload, skip the upload if known)? | Not in the first version. The server catches duplicates; only the upload time is lost. |
-| 4 | Delete a playlist that other playlists link? | Refuse and name them. |
-| 5 | Delete a variant that a link or a week plan entry uses? | Refuse and name them. |
-| 6 | Source host removes a track: linking playlists and their variants lose it silently? | Yes. That is what a link means. |
-| 7 | Can link blocks sit between own tracks, or always after them? | After them. Most playlists shuffle anyway. |
-| 8 | Plays of a linked track: count in the playlist where it played, or in the source? | Where it played. |
-| 9 | Jingles in the library too? | No. They keep their own folder and sync. |
-| 10 | Same music, other tags: show as "maybe the same" to admins? | Later, with `special:duplicates`; fingerprint after that. |
+| 3 | Browser pre-check: hash the file in the browser and skip the upload when the library has it? Effort: small, about half a day (one lookup endpoint, about 20 lines in `addTrack`, a test each side). Catch: `crypto.subtle` hashes only a whole file in memory; uploads may be up to 500 MB, too much for a phone. | Later, and then only for files up to 100 MB. The server already stops the second copy; only upload time is lost. |
+| 4 | Playlist B links playlist A. Someone deletes A. Refuse ("B links it, remove that link first"), or delete A and B loses A's tracks without a word? | Refuse and name B. |
+| 5 | Variant "Chill" of A is linked by B, or a week plan entry plays it. Someone deletes "Chill". Refuse, or delete it and remove the link / the entry with it? | Refuse and name the link and the entry. |
+| 7b | Order inside a playlist: link blocks always after the own tracks, or can they sit between them? | After them. Most playlists shuffle anyway. |
+| 10 | Show "maybe the same track" (same tags, other bytes) to admins? Effort: small, about half a day for a read-only list: `SELECT … FROM library_tracks GROUP BY song_id HAVING COUNT(*) > 1`, one admin endpoint, one list in the UI. We have `song_id` ourselves, so no AzuraCast call is needed. A "merge" button (keep one, move the playlists of the other to it, delete it) is about one more day. | The read-only list, no merge, after the first release. |
