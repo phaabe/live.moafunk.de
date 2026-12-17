@@ -10,7 +10,8 @@ AzuraCast (playlists) ──────┤ otherwise
 backup file ────────────────┘ if AzuraCast is gone
 ```
 
-`moafunk.liq` is a copy of `../prod/moafunk.liq`. Only the public chain differs.
+Liquidsoap runs `../prod/moafunk.liq`, the file production uses. `PLAYLIST_URL`
+and `PLAYLIST_BACKUP` turn on its playlist chain.
 
 ## Run
 

@@ -8,6 +8,7 @@ Staging runs images from the `staging` branch at https://staging.live.moafunk.de
   - own SQLite DB (empty, or a scrubbed copy of production, see `seed-db`)
   - own R2 buckets (`unheard-artists-staging`, `moafunk-staging`) with a token that can only reach them. `check-r2` proves it: the token must list the staging buckets and get 403 from `unheard-artists-prod`, `unheard-artists-dev` and `moafunk-prod`.
   - own Liquidsoap and Icecast on this box (harbor 8005, Icecast 8010, as in production) with own passwords
+  - own AzuraCast on this box for the playlists (`AZURACAST_URL=http://azuracast`, `PLAYLIST_URL=http://127.0.0.1:8100/radio`), never another host. nginx does not serve it.
   - own SoundCloud test account (`SOUNDCLOUD_ACCOUNT`, never the station account `radio-moafunk`) on the station's SoundCloud app. The app has one redirect URI, production's (`SOUNDCLOUD_REDIRECT_URI`). Production sends staging logins (state `staging.…`) on to staging (`SOUNDCLOUD_FORWARD_URL=https://staging.live.moafunk.de/api/soundcloud/callback` in production's `.env`). The backend refuses a login of another account. Recordings upload by themselves (`SOUNDCLOUD_AUTO_UPLOAD=true`). Before each upload old tracks are deleted: with the new one only the newest 10 stay (`SOUNDCLOUD_KEEP_TRACKS=10`), and more go while the account has no upload time left (a Free account has 2 hours, and SoundCloud refuses every upload when they are used up).
   - Telegram only through the test bot @moafunktestbot (`TELEGRAM_BOT_TOKEN` must start with its id `8880403786:`) and the staging test group (`TELEGRAM_LIVE_CHAT_ID` and `TELEGRAM_ANNOUNCE_CHAT_ID` both `-1005857809589`: the live chat and the on-air message). No `TELEGRAM_ADMIN_CHAT_ID`: staging sends no technical alerts.
   - Instagram announcements post only to the test account: `INSTAGRAM_ACCOUNT=dev` with `INSTAGRAM_ACCESS_TOKEN_DEV` and `INSTAGRAM_BUSINESS_ACCOUNT_ID_DEV` from Secrets Manager. No `*_PROD` value.
@@ -22,8 +23,8 @@ Staging runs images from the `staging` branch at https://staging.live.moafunk.de
 |------|------------|---------|
 | `staging.sh` | staging box (`export-db`: production box) | setup, checks, deploy, DB copy |
 | `push-secrets.sh` | your Mac | Bitwarden → `staging.sh install-env` over ssh |
-| `docker-compose.staging.yml` | staging box | API, Liquidsoap, Icecast |
-| `staging.env.example`, `stream.env.example` | staging box | templates `install-env` fills |
+| `docker-compose.staging.yml` | staging box | API, Liquidsoap, Icecast, AzuraCast |
+| `staging.env.example`, `stream.env.example`, `azuracast.env.example` | staging box | templates `install-env` fills |
 | `icecast.staging.xml`, `nginx-staging.conf` | staging box | Icecast config, nginx vhost |
 | `staging.test.sh` | anywhere (CI) | proves every unsafe setting is refused and the DB copy is scrubbed |
 
@@ -41,13 +42,13 @@ Add `-i <key>` to the `ssh`/`scp` commands below if your ssh config does not pic
 
    ```bash
    ssh root@<staging-ip> 'mkdir -p /opt/unheard-staging/icecast-web'
-   scp backend/staging/{staging.sh,docker-compose.staging.yml,icecast.staging.xml,nginx-staging.conf,staging.env.example,stream.env.example,ci-deploy.pub} \
+   scp backend/staging/{staging.sh,docker-compose.staging.yml,icecast.staging.xml,nginx-staging.conf,staging.env.example,stream.env.example,azuracast.env.example,ci-deploy.pub} \
      docs/stream-rework/prod/{moafunk.liq,icecast-kh.Dockerfile} root@<staging-ip>:/opt/unheard-staging/
    scp docs/stream-rework/prod/icecast-web/{status-json.xsl,xml2json.xslt} root@<staging-ip>:/opt/unheard-staging/icecast-web/
    ```
 
 5. **Packages and Icecast image:** `ssh root@<staging-ip> /opt/unheard-staging/staging.sh setup`. The first run installs Docker, Compose, nginx, certbot, argon2 and sqlite3, builds the Icecast-KH image, then stops because the env files are missing.
-6. **Secrets**, on your Mac. This creates the missing generated items in Bitwarden, then writes `.env` and `stream.env` on the box (mode 600; the superadmin password is stored only as an argon2 hash):
+6. **Secrets**, on your Mac. This creates the missing generated items in Bitwarden, then writes `.env`, `stream.env` and `azuracast.env` on the box (mode 600; the superadmin password is stored only as an argon2 hash):
 
    ```bash
    export BW_SESSION="$(bw unlock --raw)"
@@ -84,6 +85,16 @@ Staging keeps running (also after a reboot) until `down`.
 
 `up` and `seed-db` create or reset four logins to the Bitwarden passwords: `staging-admin` (superadmin), `staging-host` and `staging-host-2` (hosts) for people, and `e2e-host` (host) only for the chaos test show. People never use `e2e-host`: one login has only one stream, so a soundcheck as the same user ends the test's live stream. Its password is only in Bitwarden Secrets Manager (`STAGING_E2E_HOST_PASSWORD`), where CI reads it. `staging.sh users` does only that. To change a password, change it in Bitwarden, run `push-secrets.sh`, then `staging.sh users`.
 
+## Playlists (AzuraCast)
+
+AzuraCast plays the playlists when no show is live. Hosts manage them in the admin (Playlists); the API drives AzuraCast through its API key. Our Liquidsoap plays the live show first, else AzuraCast's stream (`PLAYLIST_URL`). Staging has no backup file (`PLAYLIST_BACKUP` is refused).
+
+- `up` waits for AzuraCast and creates its station `moafunk_playlist` once: the admin and API key from `azuracast.env`, one FLAC mount `/radio`, and a silent fallback file. AzuraCast plays it when its queue is empty, so with "Nothing: off air" the empty hours are silent. The first start takes a few minutes.
+- A chaos test run stops AzuraCast with its hold (`e2e-hold`) and starts it again with `e2e-unhold`: the test hears its tone come back by loudness, so `/live.mp3` must be silent between show parts.
+- Its web UI is not public. Open it through ssh: `ssh -L 8180:127.0.0.1:8180 root@<staging-ip>`, then http://localhost:8180, login `admin@staging.live.moafunk.de` with `Moafunk STAGING_AZURACAST_ADMIN_PASSWORD`. Change things in the admin of our app, not here: the API overwrites what it manages.
+- Bitwarden: `Moafunk STAGING_AZURACAST_API_KEY` (`<16 hex>:<32 hex>`), `STAGING_AZURACAST_DB_PASSWORD`, `STAGING_AZURACAST_ADMIN_PASSWORD`. `push-secrets.sh` creates them.
+- Its data is in the Docker volumes `unheard-staging_azuracast_stations` and `unheard-staging_azuracast_db`. `down` keeps them.
+
 ## Chaos test show
 
 `e2e/` is a Playwright test that runs one live show and one pre-recorded set on staging, as `e2e-host` with a fake microphone (a 440 Hz tone). The live show must survive a 20 s network cut, a Liquidsoap restart and a page reload by itself: `/live.mp3` carries the tone again within 15 s each time, and the show ends in exactly one recording as long as its time on air, with its mp3 in the archive.
@@ -99,8 +110,8 @@ For the test, the CI key may also run, on the box:
 
 | Request | What it does |
 |---------|--------------|
-| `e2e-hold <run>` | holds staging, unless it is on hold already |
-| `e2e-unhold <run>` | removes the hold, only if this run set it |
+| `e2e-hold <run>` | holds staging, unless it is on hold already, and stops AzuraCast |
+| `e2e-unhold <run>` | removes the hold, only if this run set it, and starts AzuraCast |
 | `e2e-restart-liquidsoap` | restarts the Liquidsoap container |
 | `e2e-restart-api` | restarts the API container, returns once `/health` answers |
 | `e2e-restart-icecast` | restarts the Icecast container, returns once both mounts are back |

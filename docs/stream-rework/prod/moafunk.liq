@@ -42,6 +42,25 @@ enc = %mp3(bitrate=256, samplerate=44100, stereo=true)
 # liquidsoap #3439/#3474). Dead-air auto-fill would be a fallback to a `single`
 # track, not blank.strip+mksafe — left out until a fallback asset exists.
 live_in = input.harbor("live", port=harbor_port, password=harbor_live_pw)
+
+# Playlists when no show is live (AzuraCast), only where PLAYLIST_URL is set.
+# Order: live show, then the playlist stream, then PLAYLIST_BACKUP if set.
+# track_sensitive=false switches at once instead of at the end of a track.
+# buffer() gives the playlist its own clock: without it a frozen AzuraCast
+# blocks the clock of our output, and listeners get no data for 10 s, even
+# during a show. Without PLAYLIST_URL this chain is exactly mksafe(live_in).
+playlist_url    = environment.get("PLAYLIST_URL")
+playlist_backup = environment.get("PLAYLIST_BACKUP")
+radio =
+  if playlist_url == "" then
+    live_in
+  else
+    playlist_in = buffer(input.http(id="playlist", playlist_url))
+    backup =
+      if playlist_backup == "" then [] else [single(id="backup", playlist_backup)] end
+    fallback(id="radio", track_sensitive=false, list.append([live_in, playlist_in], backup))
+  end
+
 output.icecast(
   enc,
   host=ice_host, port=ice_port, password=ice_source_pw,
@@ -50,7 +69,7 @@ output.icecast(
   description="Moafunk live radio",
   genre="radio",
   public=true,
-  mksafe(live_in)
+  mksafe(radio)
 )
 
 # --- preview chain: harbor "test" → Icecast /test.mp3 -------------------------
