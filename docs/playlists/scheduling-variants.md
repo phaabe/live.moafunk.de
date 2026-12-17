@@ -132,7 +132,7 @@ on if our API is down for days.
 
 **How.** Random among the entry's chosen variants that have at least one track.
 Not the same variant as the previous occurrence of this entry, when there are
-two or more (open question 3).
+two or more (decision 3).
 
 **Where it is stored.** A new table, for the data-model session:
 `playlist_slot_picks(slot_id, starts_on, variant_id)`, primary key
@@ -154,17 +154,18 @@ first sync compares everything once, as today.
 - Admin week strip: each occurrence in the next 7 days shows its picked
   variant ("Night · random"). Later ones show "random: Night / Day / Dub".
 - Admin On air card: playlist and variant of the track that plays now.
-- Listeners: only the playlist name (open question 5).
+- Listeners: only the playlist name (decision 5).
 - `on_stream()` gets the AzuraCast playlist name. We map it to the target,
   then to the playlist name and variant names.
 
 ## 4. Shuffle, jingles, on-time cut, flush, standard
 
 **Shuffle and order.** A target takes shuffle from its playlist. Variants of
-one playlist (open question 1) all use that playlist's setting. Without
+one playlist (decision 1) all use that playlist's setting. A mix playlist
+uses its own setting, also for the tracks of the variants it links. Without
 shuffle, the order is the playlist's track order cut down to the target's
 tracks. Linked tracks come after the own tracks, in the linked playlist's
-order (open question 10).
+order (decision 9).
 
 **Jingles.** `sync_jingles()` stays as it is. `on` becomes the playlist of the
 running occurrence (in all three modes, the playlist the target belongs to),
@@ -241,6 +242,9 @@ unit tests:
 - Two entries with the same target make one AzuraCast playlist with both
   items.
 - (b): the target playlist has exactly the union of the tracks.
+- A mix playlist that links variants of two playlists: one target with its
+  own tracks and the linked ones, shuffle and jingles of the mix, plays count
+  to the mix.
 - (c): dated items only on the picked variant's target, one per occurrence in
   the next 7 days; an overnight window is one item; 24 h are two halves, the
   second dated the next day.
@@ -261,28 +265,35 @@ unit tests:
 - By hand on staging: a random entry with two variants over two days. Check the
   dated items in AzuraCast and the history.
 
-## 7. Open questions for Anton (with my default)
+## 7. Decisions (Anton, 2026-12-17)
 
-1. Can (b) and (c) choose variants of more than one playlist? **Default: no,
-   one playlist.** Jingles, shuffle and order then come from that playlist,
-   and it fits "never mix tracks across playlists" (links are the way to mix).
-2. Random pick per occurrence, per calendar day or per week? **Default: per
-   occurrence** (one day's window of the entry).
-3. Pure random, or never the same variant twice in a row? **Default: never
-   twice in a row** when there are two or more.
-4. A "pick again" button on the week strip? **Default: no** in the first
-   version.
-5. Do listeners see the variant name? **Default: no**, only the playlist name.
-   Admins see the variant.
-6. Can the standard be a variant set? **Default: yes for (b), not (c).**
-7. How far ahead are picks made? **Default: 7 days.** It is also how long the
-   plan runs on without our API.
+All defaults below are accepted. Number 1 has his addition.
+
+1. (b) and (c) choose variants of **one playlist only**. To mix playlists, a
+   host makes a **mix playlist**:
+   1. Create a new playlist, for example "Evening mix".
+   2. Link variants of several other playlists into it.
+   3. Plan the mix playlist as a whole (a). Its All tracks are its own tracks
+      plus the tracks of the linked variants, so one shuffle round runs across
+      all of them.
+
+   This needs nothing new in AzuraCast: the mix is target `playlist:<mix id>`.
+   Shuffle, order, jingles and play counts come from the mix playlist, not
+   from the linked playlists. A track of a linked variant counts as a play of
+   the mix.
+2. Random pick **per occurrence** (one day's window of the entry).
+3. **Never the same variant twice in a row** when there are two or more.
+4. **No "pick again" button** in the first version.
+5. Listeners see **only the playlist name**. Admins see the variant.
+6. The standard can be a variant set **(b), not (c)**.
+7. Picks are made **7 days ahead**. It is also how long the plan runs on
+   without our API.
 8. A track in two targets has two shuffle rounds and can play in both on one
-   day. **Default: accept** (duplicate prevention by time helps).
-9. Order of a target that does not shuffle? **Default: the playlist's order,
-   linked tracks after the own ones.**
-10. An entry whose variants all have no tracks? **Default: the standard plays
-    (AzuraCast falls through), and the strip shows a warning.**
+   day: **accepted** (duplicate prevention by time helps).
+9. A target that does not shuffle plays in **the playlist's order, linked
+   tracks after the own ones**.
+10. An entry whose variants all have no tracks: **the standard plays**
+    (AzuraCast falls through), and the strip shows a warning.
 
 ## What I could not check
 
