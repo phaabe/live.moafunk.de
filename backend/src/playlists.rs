@@ -1324,9 +1324,11 @@ pub fn spawn_poller(state: Arc<AppState>) {
         let mut interval = tokio::time::interval(std::time::Duration::from_secs(POLL_SECS));
         interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let mut cut_done = None;
-        for round in 0.. {
+        let mut round: u64 = 0;
+        loop {
             interval.tick().await;
             poll(&state, round, &mut cut_done).await;
+            round = round.wrapping_add(1);
         }
     });
 }
