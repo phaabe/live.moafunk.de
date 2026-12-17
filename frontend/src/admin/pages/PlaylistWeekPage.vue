@@ -65,8 +65,13 @@ const nameOf = (b: Block) =>
     ? (b.show.name ?? 'Show')
     : ((b.slot ? info.value?.playlists.find((p) => p.id === b.slot!.playlist_id) : standard.value)
         ?.name ?? '');
-const KIND = { plan: 'Planned', standard: 'Standard', show: 'Show' };
-const labelOf = (b: Block) => `${KIND[b.kind]}: ${nameOf(b)}, ${DAYS[b.day]} ${blockTime(b)}`;
+const KIND = computed(() => ({
+  plan: 'Planned',
+  standard: standard.value ? 'Standard' : 'Off air',
+  show: 'Show',
+}));
+const labelOf = (b: Block) =>
+  `${KIND.value[b.kind]}: ${nameOf(b) || 'nothing plays'}, ${DAYS[b.day]} ${blockTime(b)}`;
 
 // ---------- selection ----------
 const pickedKey = ref<string | null>(null);
@@ -92,9 +97,11 @@ function openDay(i: number) {
 
 const head = computed(
   () =>
-    ({ plan: 'Planned playlist', standard: 'Standard playlist', show: 'Booked show' })[
-      picked.value?.kind ?? 'plan'
-    ]
+    ({
+      plan: 'Planned playlist',
+      standard: standard.value ? 'Standard playlist' : 'Off air',
+      show: 'Booked show',
+    })[picked.value?.kind ?? 'plan']
 );
 const plays = computed(() => {
   const b = picked.value;
@@ -220,7 +227,10 @@ function planTime(b: Block) {
 
         <div class="legend">
           <span><i class="plan"></i>Planned playlist</span>
-          <span><i class="standard"></i>Empty hours: standard playlist</span>
+          <span
+            ><i class="standard"></i>Empty hours:
+            {{ standard ? 'standard playlist' : 'off air' }}</span
+          >
           <span><i class="show"></i>Booked show</span>
         </div>
       </section>
@@ -239,7 +249,7 @@ function planTime(b: Block) {
           <div class="pl-col">
             <p v-if="!picked" class="pl-text">Pick a block to see it here.</p>
             <template v-else>
-              <p class="picked-name">{{ nameOf(picked) || 'No playlist yet' }}</p>
+              <p class="picked-name">{{ nameOf(picked) || 'Nothing plays' }}</p>
               <dl class="pl-facts">
                 <div>
                   <dt>Plays</dt>
@@ -274,7 +284,13 @@ function planTime(b: Block) {
                 >
               </div>
               <template v-else-if="picked.kind === 'standard'">
-                <p class="pl-text">Plays because nothing is planned.</p>
+                <p class="pl-text">
+                  {{
+                    standard
+                      ? 'Plays because nothing is planned.'
+                      : 'Nothing is planned, so the station is off air.'
+                  }}
+                </p>
                 <BaseButton
                   variant="secondary"
                   :disabled="!canChange || !info.playlists.length"

@@ -2,7 +2,8 @@
 //! plan and this module keeps AzuraCast in step with it.
 //!
 //! Exactly one playlist plays at a time: the one that the week plan has for
-//! this time, else the standard playlist. AzuraCast gets the planned times as
+//! this time, else the standard playlist. Without a standard, nothing plays
+//! then and the station is off air. AzuraCast gets the planned times as
 //! schedule items, so the plan also goes on while this server restarts. The
 //! standard playlist has no schedule items, which AzuraCast plays only when no
 //! scheduled playlist is due.
@@ -31,6 +32,9 @@ const POLL_SECS: u64 = 5;
 const DOWN_AFTER: u32 = 2;
 /// Until AzuraCast has really skipped a track.
 const SKIP_SECS: i64 = 2;
+/// AzuraCast reports a new track within this time. Later, it plays its own
+/// filler: no playlist plays, the station is off air.
+const REPORT_SECS: i64 = 30;
 
 // ── Plan ────────────────────────────────────────────────────────────────────
 
@@ -831,8 +835,11 @@ fn on_stream(seen: &Seen, now: i64) -> Option<OnStream> {
         end += jingle.duration as i64;
     }
     match next {
-        Some(next) if now < end + next.duration as i64 => Some(show(next, end, None, None)),
-        _ => Some(show(play, play.played_at, None, next)),
+        Some(next) if now < end + next.duration as i64 + REPORT_SECS => {
+            Some(show(next, end, None, None))
+        }
+        None if now < end + REPORT_SECS => Some(show(play, play.played_at, None, None)),
+        _ => None,
     }
 }
 

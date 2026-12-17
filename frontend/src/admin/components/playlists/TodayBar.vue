@@ -18,7 +18,8 @@ const blocks = computed(
     ]
 );
 const nameOf = (b: Block) =>
-  props.info.playlists.find((p) => (b.slot ? p.id === b.slot.playlist_id : p.standard))?.name ?? '';
+  props.info.playlists.find((p) => (b.slot ? p.id === b.slot.playlist_id : p.standard))?.name ??
+  (b.slot ? '' : 'Off air');
 const isNow = (b: Block) => b.from <= minute.value && minute.value < b.to;
 const share = (m: number) => `${(m / DAY) * 100}%`;
 

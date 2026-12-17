@@ -454,6 +454,45 @@ async fn one_playlist_plays_at_a_time() {
 }
 
 #[tokio::test]
+async fn without_a_standard_nothing_plays_when_nothing_is_planned() {
+    let (state, fake, _temp) = setup().await;
+    let (h, ids) = with_playlists(&state, &["House", "Dub"]).await;
+    let slot =
+        json!({"playlist_id": ids[1], "days": [1], "start": "18:00", "end": "22:00", "week": null});
+    assert_eq!(plan(&state, &h, slot).await.0, StatusCode::OK);
+
+    // Off air: only the planned one is on, and only at its times.
+    save_settings(&state, json!({"standard": null})).await;
+    assert_eq!(remote(&fake, ids[0])["is_enabled"], false);
+    assert_eq!(remote(&fake, ids[1])["is_enabled"], true);
+    assert_ne!(remote(&fake, ids[1])["schedule_items"], json!([]));
+
+    // A new playlist does not end it; picking a standard does.
+    let name = body(json!({"name": "Disco"}));
+    api::create(State(state.clone()), h.clone(), name)
+        .await
+        .unwrap();
+    let standards = |list: Value| -> Vec<Value> {
+        list["playlists"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| p["standard"].clone())
+            .collect()
+    };
+    assert_eq!(
+        standards(listed(&state, &h).await),
+        [json!(false), json!(false), json!(false)]
+    );
+    save_settings(&state, json!({"standard": ids[0]})).await;
+    assert_eq!(remote(&fake, ids[0])["is_enabled"], true);
+    assert_eq!(
+        standards(listed(&state, &h).await),
+        [json!(true), json!(false), json!(false)]
+    );
+}
+
+#[tokio::test]
 async fn a_taken_time_is_refused_and_an_edit_does_not_clash_with_itself() {
     let (state, _fake, _temp) = setup().await;
     let (h, ids) = with_playlists(&state, &["House", "Dub", "Jazz"]).await;
@@ -991,12 +1030,25 @@ async fn now_playing_bridges_the_gap_until_azuracast_reports_the_next_track() {
         ("Night Bus".into(), 100, Some("ID 1".into()), next.clone())
     );
     assert_eq!(seen(115), ("Slow Tide".into(), 5, None, None));
-    assert_eq!(seen(900), ("Night Bus".into(), 100, None, next));
+    assert_eq!(seen(330), ("Slow Tide".into(), 200, None, None));
+    // No new report for so long: AzuraCast plays its filler, nothing is on.
+    let at = |after: i64| chrono::DateTime::from_timestamp(start + after, 0).unwrap();
+    assert!(state.playlists.on_stream(at(345)).is_none());
 
     state
         .playlists
         .mark_skipped(chrono::DateTime::from_timestamp(start + 20, 0).unwrap());
     assert_eq!(seen(25).0, "Slow Tide");
+
+    // Nothing comes next, as in the empty hours when off air.
+    fake.lock().unwrap().now = json!({
+        "is_online": true,
+        "now_playing": play("Haus 2", "Dub", start + 200, 100),
+        "playing_next": null,
+    });
+    poll(&state, 2).await;
+    assert_eq!(seen(325), ("Haus 2".into(), 100, None, None));
+    assert!(state.playlists.on_stream(at(335)).is_none());
 }
 
 #[tokio::test]

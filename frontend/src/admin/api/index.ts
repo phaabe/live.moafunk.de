@@ -1702,7 +1702,7 @@ export interface Playlist {
   jingle_minutes: number;
   /** The jingles it plays, null = all. */
   jingle_picks: number[] | null;
-  /** Plays when nothing is planned. Exactly one playlist is the standard. */
+  /** Plays when nothing is planned. At most one is; none = off air then. */
   standard: boolean;
   can_delete: boolean;
 }
@@ -1712,7 +1712,7 @@ export type JingleSet = Pick<Playlist, 'jingle_minutes' | 'jingle_picks'>;
 
 /** Playlist settings for the whole station, admins only. */
 export interface PlaylistSettings {
-  /** The playlist for the empty hours; null without playlists. */
+  /** The playlist for the empty hours; null = nothing plays then, off air. */
   standard: number | null;
   /** How a new playlist starts. */
   shuffle: boolean;

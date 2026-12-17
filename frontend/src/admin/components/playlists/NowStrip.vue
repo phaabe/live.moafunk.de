@@ -10,7 +10,7 @@ import { trackName, type Planned } from './weekPlan';
 
 // The strip on top of Playlists: what listeners hear now, then today's plan.
 // live (a show goes first), down (backup track), jingle, playing, or silent
-// (no playlist has tracks yet).
+// (off air: nothing planned and no standard, or no tracks).
 const props = defineProps<{
   info: PlaylistsInfo;
   plan: Planned;
@@ -151,11 +151,15 @@ watch(
           </template>
           <p v-else-if="state === 'starting'" class="name">Loading…</p>
           <template v-else>
-            <p class="name">Nothing plays yet</p>
+            <p class="name">Off air</p>
             <p class="line">
-              Listeners hear the backup track.<template v-if="!hasTracks">
-                Add tracks to a playlist.</template
-              >
+              {{
+                !hasTracks
+                  ? 'Add tracks to a playlist.'
+                  : plan.playlist
+                    ? `${plan.playlist.name} has no tracks.`
+                    : 'Nothing is planned now.'
+              }}
             </p>
           </template>
         </div>

@@ -2,7 +2,7 @@
   "format": "flow-contract",
   "version": 1,
   "flow": "moafunk",
-  "rev": 120,
+  "rev": 121,
   "screens": [
     {
       "id": "dashboard",
@@ -501,7 +501,7 @@
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/playlists",
       "hash": "d20ffed5",
-      "notesHash": "f02f44d4",
+      "notesHash": "e5a43886",
       "elements": [
         {
           "k": "h1",
@@ -1023,7 +1023,7 @@
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/playlists/week",
       "hash": "522beb79",
-      "notesHash": "f1aeff09",
+      "notesHash": "fc701c7a",
       "elements": [
         {
           "k": "h1",
@@ -1576,7 +1576,7 @@
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/playlist-settings",
       "hash": "d0fc4253",
-      "notesHash": "742ec074",
+      "notesHash": "32095796",
       "elements": [
         {
           "k": "h1",

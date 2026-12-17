@@ -181,10 +181,11 @@ pub async fn create(
     let name = free_name(&state, &new.name, None).await?;
     let id = playlists::station(&state)?.create(&name).await?;
     let start = playlists::settings(&state).await?;
-    // The first playlist fills every hour until there is a plan.
+    // The first playlist fills every hour until there is a plan. Later ones never
+    // do by themselves: without a standard, the station is off air when nothing is planned.
     sqlx::query(
         "INSERT INTO playlists (id, name, created_by, shuffle, jingles, jingle_minutes, is_standard) \
-         VALUES (?, ?, ?, ?, ?, ?, NOT EXISTS (SELECT 1 FROM playlists WHERE is_standard))",
+         VALUES (?, ?, ?, ?, ?, ?, NOT EXISTS (SELECT 1 FROM playlists))",
     )
     .bind(id)
     .bind(&name)
@@ -588,7 +589,7 @@ pub async fn skip(
 
 #[derive(Serialize, Deserialize)]
 pub struct StationSettings {
-    /// Plays when nothing is planned; `None` only without playlists.
+    /// Plays when nothing is planned; `None` = nothing plays then, off air.
     standard: Option<i64>,
     #[serde(flatten)]
     rest: Settings,
@@ -626,11 +627,11 @@ pub async fn update_settings(
     let mut pushed = state.playlists.lock().await;
     if let Some(standard) = new.standard {
         find(&state, standard).await?;
-        sqlx::query("UPDATE playlists SET is_standard = (id = ?)")
-            .bind(standard)
-            .execute(&state.db)
-            .await?;
     }
+    sqlx::query("UPDATE playlists SET is_standard = (id IS ?)")
+        .bind(new.standard)
+        .execute(&state.db)
+        .await?;
     playlists::save_settings(&state, &new.rest).await?;
     playlists::sync_now(&state, &mut pushed).await;
     Ok(StatusCode::NO_CONTENT)

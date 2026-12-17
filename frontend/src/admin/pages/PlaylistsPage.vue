@@ -41,8 +41,7 @@ async function create(name: string) {
         <div>
           <h2>No playlist yet</h2>
           <p class="pl-text">
-            When no show is live, listeners hear the backup track. Make a playlist and add some
-            tracks.
+            When no show is live, the station is off air. Make a playlist and add some tracks.
           </p>
         </div>
         <BaseButton :disabled="!canChange" data-tour="pl-new" @click="naming = true"

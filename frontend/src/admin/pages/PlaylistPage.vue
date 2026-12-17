@@ -81,7 +81,9 @@ const deleteText = computed(() => {
     text &&
       `${text[0].toUpperCase()}${text.slice(1)} ${tracks + times === 1 ? 'is' : 'are'} deleted.`,
     'This cannot be undone.',
-    times && standard.value?.id !== id && `${standard.value?.name} plays at those times.`,
+    times &&
+      standard.value?.id !== id &&
+      `${standard.value?.name ?? 'Nothing'} plays at those times.`,
   ]
     .filter(Boolean)
     .join(' ');

@@ -76,12 +76,18 @@ async function save() {
         <div class="pl-col">
           <label class="pl-field"
             ><span class="label">Standard playlist</span
-            ><select v-model="draft.standard" :disabled="!playlists.length">
-              <option v-if="!playlists.length" :value="null">No playlist yet</option>
+            ><select v-model="draft.standard">
               <option v-for="p in playlists" :key="p.id" :value="p.id">{{ p.name }}</option>
+              <option :value="null">Nothing: off air</option>
             </select></label
           >
-          <p class="pl-text">Plays whenever no playlist is planned.</p>
+          <p class="pl-text">
+            {{
+              draft.standard === null
+                ? 'Nothing plays when no playlist is planned. The station is off air then.'
+                : 'Plays whenever no playlist is planned.'
+            }}
+          </p>
         </div>
       </section>
 

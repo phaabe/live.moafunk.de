@@ -377,13 +377,19 @@ describe('Playlists', () => {
     expect(button('New playlist').disabled).toBe(down);
   });
 
+  it('says off air when nothing is planned and there is no standard', async () => {
+    info.now = null;
+    info.slots = [];
+    info.playlists.forEach((p) => (p.standard = false));
+    await open('/playlists');
+    expect(strip()).toBe('Off airNothing is planned now.');
+  });
+
   it('asks for the first playlist, then for tracks', async () => {
     info.now = null;
     info.playlists.forEach((p) => (p.tracks = 0));
     await open('/playlists');
-    expect(strip()).toBe(
-      'Nothing plays yet Listeners hear the backup track. Add tracks to a playlist.'
-    );
+    expect(strip()).toBe('Off airAdd tracks to a playlist.');
     app!.unmount();
     info.playlists = [];
     info.slots = [];
@@ -627,6 +633,15 @@ describe('week plan', () => {
     expect(calls).toEqual(['DELETE /api/playlist-slots/1']);
   });
 
+  it('shows the empty hours as off air without a standard', async () => {
+    info.playlists.forEach((p) => (p.standard = false));
+    await open('/playlists/week');
+    expect(text(root.querySelector('.legend'))).toContain('Empty hours: off air');
+    await click('Off air: nothing plays, Mo 00:00–00:00');
+    expect(side()).toContain('Off airNothing plays');
+    expect(side()).toContain('Nothing is planned, so the station is off air.');
+  });
+
   it('has no Empty hours: admins pick the standard on Playlist settings', async () => {
     await open('/playlists/week');
     expect(root.querySelector('.side select')).toBeNull();
@@ -694,6 +709,18 @@ describe('Playlist settings', () => {
       'PUT /api/playlists/settings {"standard":1,"shuffle":true,"jingles":true,"jingle_minutes":20,"fade":0,"same_loudness":true,"artist_minutes":90}',
     ]);
     expect(button('Save').disabled).toBe(true);
+  });
+
+  it('can leave the empty hours off air', async () => {
+    await open('/playlist-settings', false, 'admin');
+    const select = root.querySelector('select')!;
+    expect([...select.options].map(text)).toEqual(['Dub', 'House', 'Nothing: off air']);
+    select.selectedIndex = 2;
+    select.dispatchEvent(new Event('change'));
+    await settle();
+    expect(text(root)).toContain('The station is off air then.');
+    await click('Save');
+    expect(calls[0]).toMatch(/^PUT \/api\/playlists\/settings \{"standard":null,/);
   });
 
   it('shows the minutes of new playlists only with Jingles on', async () => {
