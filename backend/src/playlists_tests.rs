@@ -24,6 +24,8 @@ struct Remote {
     media: Vec<(i64, Value)>,
     now: Value,
     queue: Vec<Value>,
+    history: Vec<Value>,
+    sound: Value,
     next_id: i64,
     down: bool,
 }
@@ -41,6 +43,8 @@ async fn fake_azuracast(
     if fake.lock().unwrap().down {
         return StatusCode::BAD_GATEWAY.into_response();
     }
+    let range = request.headers().get("range");
+    let range = range.map(|r| r.to_str().unwrap().to_string());
     let bytes = if path.ends_with("/files/upload") {
         return fake_upload(
             &fake,
@@ -82,6 +86,37 @@ async fn fake_azuracast(
                 .map(|(_, m)| json!({ "media": m }))
                 .collect();
             json!({"rows": rows, "total_pages": 1})
+        }
+        (&Method::GET, "/history") => json!({"rows": f.history, "total_pages": 1}),
+        (&Method::GET, "/profile/edit") => json!({"backend_config": f.sound}),
+        (&Method::PUT, "/profile/edit") => {
+            f.sound = body["backend_config"].clone();
+            json!({"success": true})
+        }
+        (&Method::GET, "/file/7/play") => {
+            let range = range.as_deref().unwrap_or("all").to_string();
+            return (
+                StatusCode::PARTIAL_CONTENT,
+                [
+                    ("content-type", "audio/mpeg"),
+                    ("content-range", "bytes 0-3/9"),
+                ],
+                range,
+            )
+                .into_response();
+        }
+        (&Method::GET, p) if p.ends_with("/play") => return StatusCode::NOT_FOUND.into_response(),
+        (&Method::PUT, "/files/batch") if body["do"] == "playlist" => {
+            // Sets the playlists of these files, like AzuraCast.
+            for path in body["files"].as_array().unwrap() {
+                let media = f.media.iter().find(|(_, m)| m["path"] == *path);
+                let media = media.unwrap().1.clone();
+                f.media.retain(|(_, m)| m["path"] != *path);
+                for id in body["playlists"].as_array().unwrap() {
+                    f.media.push((id.as_i64().unwrap(), media.clone()));
+                }
+            }
+            json!({"success": true})
         }
         (&Method::PUT, "/files/batch") => {
             let dir = format!("{}/", body["dirs"][0].as_str().unwrap());
@@ -220,6 +255,24 @@ async fn upload(
         .await,
     )
     .await
+}
+
+/// Saves the settings as an admin, with `change` on top of the old ones.
+async fn save_settings(state: &Arc<AppState>, change: Value) {
+    let admin = add_user(state, &uuid::Uuid::new_v4().to_string(), "admin").await;
+    let h = headers(state, admin).await;
+    let (_, mut new) = reply(api::settings(State(state.clone()), h.clone()).await).await;
+    new.as_object_mut()
+        .unwrap()
+        .extend(change.as_object().unwrap().clone());
+    let saved = api::update_settings(State(state.clone()), h, body(new)).await;
+    assert_eq!(reply(saved).await.0, StatusCode::NO_CONTENT);
+}
+
+async fn change(state: &Arc<AppState>, h: &HeaderMap, id: i64, change: Value) -> StatusCode {
+    reply(api::update(State(state.clone()), h.clone(), Path(id), body(change)).await)
+        .await
+        .0
 }
 
 async fn track_list(state: &Arc<AppState>, h: &HeaderMap, playlist: &str) -> Value {
@@ -384,10 +437,7 @@ async fn one_playlist_plays_at_a_time() {
     assert_eq!(disco["is_enabled"], false);
 
     // The standard moves: House is off now, Dub plays in every gap.
-    let change = body(json!({"standard": true}));
-    api::update(State(state.clone()), h.clone(), Path(ids[1]), change)
-        .await
-        .unwrap();
+    save_settings(&state, json!({"standard": ids[1]})).await;
     assert_eq!(remote(&fake, ids[0])["is_enabled"], false);
     let dub = remote(&fake, ids[1]);
     assert_eq!(
@@ -468,6 +518,7 @@ async fn names_are_used_once() {
     for (name, want) in [
         (" house ", StatusCode::CONFLICT),
         ("Moafunk jingles", StatusCode::CONFLICT),
+        ("moafunk jingles on air", StatusCode::CONFLICT),
         ("  ", StatusCode::BAD_REQUEST),
     ] {
         let new = body(json!({ "name": name }));
@@ -625,7 +676,7 @@ async fn turning_shuffle_off_brings_the_hosts_order_back() {
     let list = track_list(&state, &h, &house).await;
     let id = |i: usize| list[i]["id"].as_i64().unwrap();
     let order = body(json!({"tracks": [id(2), id(0)]}));
-    api::set_order(State(state.clone()), h.clone(), Path(ids[0]), order)
+    api::set_order(State(state.clone()), h.clone(), Path(house.clone()), order)
         .await
         .unwrap();
     set(json!({"shuffle": true})).await.unwrap();
@@ -651,41 +702,252 @@ async fn turning_shuffle_off_brings_the_hosts_order_back() {
 
 // ── Jingles ─────────────────────────────────────────────────────────────────
 
+/// The jingle playlist that is on air, and the titles in it.
+fn on_air(fake: &Fake) -> (Value, Vec<String>) {
+    let f = fake.lock().unwrap();
+    let named = |p: &&Value| p["name"] == playlists::JINGLES_ON_AIR;
+    let playlist = f.playlists.iter().find(named).unwrap().clone();
+    let id = playlist["id"].as_i64().unwrap();
+    let mine = f.media.iter().filter(|(p, _)| *p == id);
+    let mut titles: Vec<String> = mine
+        .map(|(_, m)| m["title"].as_str().unwrap().to_string())
+        .collect();
+    titles.sort();
+    (playlist, titles)
+}
+
+const ALL_WEEK: [u32; 7] = [1, 2, 3, 4, 5, 6, 7];
+
 #[tokio::test]
-async fn jingles_play_only_in_playlists_that_want_them() {
+async fn each_playlist_has_its_own_jingles_and_minutes() {
     let (state, fake, _temp) = setup().await;
     let (h, ids) = with_playlists(&state, &["House", "Dub"]).await;
-    upload(&state, &h, "jingles", "id.mp3").await;
-    let id = playlists::jingles(&state).await.unwrap().id.unwrap();
-    let jingles = remote(&fake, id);
-    assert_eq!(jingles["type"], "once_per_x_songs");
-    assert_eq!(jingles["play_per_songs"], 4);
+    for file in ["id1.mp3", "id2.mp3"] {
+        upload(&state, &h, "jingles", file).await;
+    }
+    let (jingles, titles) = on_air(&fake);
+    assert_eq!(jingles["type"], "once_per_x_minutes");
+    assert_eq!(jingles["play_per_minutes"], 20);
     assert_eq!(
         (&jingles["is_jingle"], &jingles["is_enabled"]),
         (&json!(true), &json!(true))
     );
+    assert_eq!(titles, ["id1.mp3", "id2.mp3"], "all, also the later one");
+    let library = playlists::jingles(&state).await.unwrap().id.unwrap();
+    assert_eq!(remote(&fake, library)["is_enabled"], false);
 
-    let every = body(json!({"every": 2, "shuffle": false}));
-    api::update_jingles(State(state.clone()), h.clone(), every)
-        .await
-        .unwrap();
-    assert_eq!(remote(&fake, id)["play_per_songs"], 2);
-    assert_eq!(remote(&fake, id)["order"], "sequential");
-    let none = body(json!({"every": 11}));
-    let refused = api::update_jingles(State(state.clone()), h.clone(), none).await;
-    assert_eq!(reply(refused).await.0, StatusCode::BAD_REQUEST);
+    // Dub: only one of them, every 45 minutes. House is on, so nothing is sent.
+    let list = track_list(&state, &h, "jingles").await;
+    let (id1, id2) = (list[0]["id"].clone(), list[1]["id"].as_i64().unwrap());
+    let set = json!({"jingle_set": {"jingle_minutes": 45, "jingle_picks": [id2]}});
+    assert_eq!(
+        change(&state, &h, ids[1], set).await,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(on_air(&fake).0["play_per_minutes"], 20);
+    let seen = listed(&state, &h).await["playlists"].clone();
+    assert_eq!(
+        (&seen[0]["jingle_picks"], &seen[1]["jingle_picks"]),
+        (&Value::Null, &json!([id2]))
+    );
 
-    // House is on now (nothing is planned) and does not want any.
-    let off = body(json!({"jingles": false}));
-    api::update(State(state.clone()), h.clone(), Path(ids[0]), off)
-        .await
-        .unwrap();
-    assert_eq!(remote(&fake, id)["is_enabled"], false);
-    // Dub wants them and plays all week.
-    let slot = json!({"playlist_id": ids[1], "days": [1, 2, 3, 4, 5, 6, 7], "start": "00:00", "end": "00:00", "week": null});
+    // Dub plays all week now.
+    let slot = json!({"playlist_id": ids[1], "days": ALL_WEEK, "start": "00:00", "end": "00:00", "week": null});
     assert_eq!(plan(&state, &h, slot).await.0, StatusCode::OK);
-    assert_eq!(remote(&fake, id)["is_enabled"], true);
-    assert_eq!(listed(&state, &h).await["jingles"]["tracks"], 1);
+    let (jingles, titles) = on_air(&fake);
+    assert_eq!(jingles["play_per_minutes"], 45);
+    assert_eq!(titles, ["id2.mp3"]);
+    assert_eq!(listed(&state, &h).await["jingles"]["tracks"], 2);
+
+    let off = json!({"jingles": false});
+    assert_eq!(
+        change(&state, &h, ids[1], off).await,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(on_air(&fake).0["is_enabled"], false);
+    let on = json!({"jingles": true});
+    change(&state, &h, ids[1], on).await;
+    assert_eq!(on_air(&fake).0["is_enabled"], true);
+
+    // Its only jingle is deleted: no jingles, not all the others.
+    let gone = Path(("jingles".to_string(), id2));
+    api::delete_track(State(state.clone()), h.clone(), gone)
+        .await
+        .unwrap();
+    let dub = listed(&state, &h).await["playlists"][1].clone();
+    assert_eq!(
+        (&dub["jingles"], &dub["jingle_picks"]),
+        (&json!(false), &Value::Null)
+    );
+    assert_eq!(on_air(&fake).0["is_enabled"], false);
+    assert_eq!(track_list(&state, &h, "jingles").await[0]["id"], id1);
+
+    for bad in [
+        json!({"jingle_minutes": 4, "jingle_picks": null}),
+        json!({"jingle_minutes": 121, "jingle_picks": null}),
+        json!({"jingle_minutes": 20, "jingle_picks": []}),
+    ] {
+        let bad = json!({ "jingle_set": bad });
+        assert_eq!(
+            change(&state, &h, ids[0], bad).await,
+            StatusCode::BAD_REQUEST
+        );
+    }
+}
+
+#[tokio::test]
+async fn shuffle_of_a_playlist_counts_for_its_jingles_too() {
+    let (state, fake, _temp) = setup().await;
+    let (h, ids) = with_playlists(&state, &["House"]).await;
+    for file in ["id1.mp3", "id2.mp3"] {
+        upload(&state, &h, "jingles", file).await;
+    }
+    assert_eq!(on_air(&fake).0["order"], "shuffle");
+    let id = |list: &Value, i: usize| list[i]["id"].as_i64().unwrap();
+    let list = track_list(&state, &h, "jingles").await;
+    let order = body(json!({"tracks": [id(&list, 1), id(&list, 0)]}));
+    api::set_order(
+        State(state.clone()),
+        h.clone(),
+        Path("jingles".into()),
+        order,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        id(&track_list(&state, &h, "jingles").await, 0),
+        id(&list, 1)
+    );
+
+    change(&state, &h, ids[0], json!({"shuffle": false})).await;
+    let (jingles, _) = on_air(&fake);
+    assert_eq!(jingles["order"], "sequential");
+    let path = format!("/playlist/{}/order", jingles["id"]);
+    let sent = calls(&fake, &format!("PUT /station/moafunk_playlist{path}"));
+    let key = |i: usize| (id(&list, i) + 100).to_string();
+    assert_eq!(sent, [json!({ "order": {key(1): 1, key(0): 2} })]);
+}
+
+// ── Settings, play counts, listening ────────────────────────────────────────
+
+#[tokio::test]
+async fn only_admins_see_and_change_the_settings() {
+    let (state, fake, _temp) = setup().await;
+    let (h, ids) = with_playlists(&state, &["House"]).await;
+    let (status, _) = reply(api::settings(State(state.clone()), h.clone()).await).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let new = json!({"standard": null, "shuffle": true, "jingles": true, "jingle_minutes": 20,
+                     "fade": 2, "same_loudness": true, "artist_minutes": 60});
+    let refused = api::update_settings(State(state.clone()), h.clone(), body(new.clone())).await;
+    assert_eq!(reply(refused).await.0, StatusCode::FORBIDDEN);
+
+    let admin = add_user(&state, "boss", "admin").await;
+    let admin = headers(&state, admin).await;
+    for (key, value) in [("jingle_minutes", 4), ("fade", 11), ("artist_minutes", 241)] {
+        let mut bad = new.clone();
+        bad[key] = json!(value);
+        let refused = api::update_settings(State(state.clone()), admin.clone(), body(bad)).await;
+        assert_eq!(reply(refused).await.0, StatusCode::BAD_REQUEST, "{key}");
+    }
+
+    // They are how a new playlist starts; the old ones stay as they are.
+    let change = json!({"shuffle": false, "jingles": false, "jingle_minutes": 30});
+    save_settings(&state, change).await;
+    let name = body(json!({"name": "Dub"}));
+    api::create(State(state.clone()), h.clone(), name)
+        .await
+        .unwrap();
+    let list = listed(&state, &h).await["playlists"].clone();
+    let start = |i: usize| {
+        (
+            list[i]["shuffle"] == true,
+            list[i]["jingles"] == true,
+            list[i]["jingle_minutes"].as_i64().unwrap(),
+        )
+    };
+    assert_eq!((start(0), start(1)), ((true, true, 20), (false, false, 30)));
+    assert_eq!(list[0]["id"], ids[0]);
+    assert_eq!(list[0]["standard"], true, "the first one keeps it");
+    assert!(!calls(&fake, "PUT /station/moafunk_playlist/profile/edit").is_empty());
+}
+
+#[tokio::test]
+async fn only_fade_and_loudness_restart_the_player() {
+    let (state, fake, _temp) = setup().await;
+    with_playlists(&state, &["House"]).await;
+    let restarts = || calls(&fake, "POST /station/moafunk_playlist/backend/restart").len();
+    let sound = || fake.lock().unwrap().sound.clone();
+    // The first sync brings AzuraCast to our settings.
+    assert_eq!(
+        sound(),
+        json!({"crossfade_type": "normal", "crossfade": 2, "enable_replaygain_metadata": true,
+               "duplicate_prevention_artist_time_range": 60})
+    );
+    let before = restarts();
+    save_settings(&state, json!({"artist_minutes": 90})).await;
+    assert_eq!(sound()["duplicate_prevention_artist_time_range"], 90);
+    assert_eq!(restarts(), before);
+    save_settings(&state, json!({"fade": 0})).await;
+    assert_eq!(sound()["crossfade_type"], "none");
+    assert_eq!(restarts(), before + 1);
+    poll(&state, 1).await;
+    assert_eq!(restarts(), before + 1, "once");
+}
+
+#[tokio::test]
+async fn plays_are_counted_per_playlist_from_the_first_poll_on() {
+    let (state, fake, _temp) = setup().await;
+    let (h, ids) = with_playlists(&state, &["House", "Dub"]).await;
+    let house = ids[0].to_string();
+    upload(&state, &h, &house, "a.mp3").await;
+    upload(&state, &h, "jingles", "id.mp3").await;
+    let song = |list: &Value| list[0]["song_id"].clone();
+    let track = song(&track_list(&state, &h, &house).await);
+    let jingle = song(&track_list(&state, &h, "jingles").await);
+    let now = Utc::now().timestamp();
+    let started = |id: i64, playlist: &str, song: &Value| {
+        let mut row = play("x", playlist, now - 100 + id, 5);
+        row["sh_id"] = json!(id);
+        row["song"]["id"] = song.clone();
+        fake.lock().unwrap().history.push(row);
+    };
+    started(1, "House", &track);
+    poll(&state, 0).await;
+    let plays = || async {
+        (
+            track_list(&state, &h, &house).await[0]["plays"].clone(),
+            track_list(&state, &h, "jingles").await[0]["plays"].clone(),
+        )
+    };
+    assert_eq!(plays().await, (json!(0), json!(0)), "from now on only");
+
+    started(2, "House", &track);
+    started(3, playlists::JINGLES_ON_AIR, &jingle);
+    started(4, "Dub", &track);
+    started(5, "House", &track);
+    poll(&state, 6).await;
+    poll(&state, 12).await;
+    assert_eq!(plays().await, (json!(2), json!(1)), "each start once");
+}
+
+#[tokio::test]
+async fn hosts_listen_to_a_track_and_can_jump_in_it() {
+    let (state, _fake, _temp) = setup().await;
+    let (mut h, _) = with_playlists(&state, &[]).await;
+    let listen = |h: &HeaderMap, id: i64| api::audio(State(state.clone()), h.clone(), Path(id));
+    h.insert("range", "bytes=0-3".parse().unwrap());
+    let file = listen(&h, 7).await.into_response();
+    assert_eq!(file.status(), StatusCode::PARTIAL_CONTENT);
+    assert_eq!(file.headers()["content-type"], "audio/mpeg");
+    assert_eq!(file.headers()["content-range"], "bytes 0-3/9");
+    assert_eq!(
+        to_bytes(file.into_body(), 99).await.unwrap(),
+        "bytes=0-3",
+        "the range goes to AzuraCast"
+    );
+    assert_eq!(reply(listen(&h, 8).await).await.0, StatusCode::NOT_FOUND);
+    let nobody = listen(&HeaderMap::new(), 7).await;
+    assert_eq!(reply(nobody).await.0, StatusCode::UNAUTHORIZED);
 }
 
 // ── Now playing and the poller ──────────────────────────────────────────────
@@ -705,7 +967,7 @@ async fn poll(state: &Arc<AppState>, round: u64) {
 async fn now_playing_bridges_the_gap_until_azuracast_reports_the_next_track() {
     let (state, fake, _temp) = setup().await;
     let start = Utc::now().timestamp() - 90;
-    let mut jingle = play("ID 1", playlists::JINGLES_NAME, start + 103, 10);
+    let mut jingle = play("ID 1", playlists::JINGLES_ON_AIR, start + 103, 10);
     jingle["links"] = json!({"self": "http://x/queue/7"});
     {
         let mut f = fake.lock().unwrap();

@@ -3,11 +3,12 @@ import { createApp, h, nextTick, type App } from 'vue';
 import { createPinia } from 'pinia';
 import { createMemoryHistory, createRouter, RouterView, type Router } from 'vue-router';
 import NavBar from '@shared/components/NavBar.vue';
-import type { PlaylistsInfo, PlaylistTrack, TrackItem } from '../api';
+import type { PlaylistSettings, PlaylistsInfo, PlaylistTrack, TrackItem } from '../api';
 import { useFlash } from '../composables/useFlash';
 import { expectFlow } from '../flow/expectFlow';
 import PlaylistJinglesPage from '../pages/PlaylistJinglesPage.vue';
 import PlaylistPage from '../pages/PlaylistPage.vue';
+import PlaylistSettingsPage from '../pages/PlaylistSettingsPage.vue';
 import PlaylistsPage from '../pages/PlaylistsPage.vue';
 import PlaylistWeekPage from '../pages/PlaylistWeekPage.vue';
 import { useAuthStore } from '../stores/auth';
@@ -30,11 +31,13 @@ const track = (id: number, title: string, artist: string, extra: Partial<TrackIt
   length: 336,
   added_by: 'jens',
   can_remove: true,
+  plays: 14,
   ...extra,
 });
 
 /** What the fake server has. A change is kept in `calls`, as "PUT /api/… {json}". */
 let info: PlaylistsInfo;
+let settings: PlaylistSettings;
 let tracks: Record<string, TrackItem[]>;
 let calls: string[];
 /** Paths that answer with this error. */
@@ -54,7 +57,7 @@ beforeEach(() => {
     week: null,
     cut: false,
   });
-  const list = { shuffle: true, jingles: true, can_delete: true };
+  const list = { shuffle: true, jingles: true, jingle_minutes: 20, can_delete: true };
   info = {
     state: 'ok',
     now: PLAYING,
@@ -67,6 +70,7 @@ beforeEach(() => {
         created_by: 'jens',
         tracks: 25,
         seconds: 7500,
+        jingle_picks: [8, 9, 10],
         standard: false,
         ...list,
       },
@@ -76,16 +80,32 @@ beforeEach(() => {
         created_by: 'anton',
         tracks: 42,
         seconds: 11400,
+        jingle_picks: null,
         standard: true,
         ...list,
       },
     ],
     slots: [slot(1, [3], '18:00', '22:00'), slot(2, [5], '20:00', '00:00')],
-    jingles: { every: 4, shuffle: true, tracks: 5, seconds: 56 },
+    jingles: { tracks: 5, seconds: 56 },
+  };
+  settings = {
+    standard: 2,
+    shuffle: true,
+    jingles: true,
+    jingle_minutes: 20,
+    fade: 2,
+    same_loudness: true,
+    artist_minutes: 60,
   };
   tracks = {
     1: [track(1, 'Night Bus', 'Artist A'), track(2, 'Slow Tide', 'Artist B')],
-    jingles: [track(8, 'Moafunk ID 1', ''), track(9, 'Moafunk ID 2', '')],
+    jingles: [
+      track(8, 'Moafunk ID 1', '', { length: 8 }),
+      track(9, 'Moafunk ID 2', '', { length: 11 }),
+      track(10, 'You hear Moafunk Radio', '', { length: 6 }),
+      track(11, 'Brunchtime every Sunday', '', { length: 22 }),
+      track(12, 'Live from Moabit', '', { length: 9 }),
+    ],
   };
   calls = [];
   failing = {};
@@ -109,6 +129,7 @@ beforeEach(() => {
         return Response.json({ id: 7 }, { status: 201 });
       if (method !== 'GET') return new Response(null, { status: 204 });
       if (path === '/api/playlists') return Response.json(info);
+      if (path === '/api/playlists/settings') return Response.json(settings);
       if (path === '/api/booked-times')
         return Response.json({
           times: [
@@ -137,7 +158,7 @@ async function settle() {
   }
 }
 
-async function open(path: string, nav = false) {
+async function open(path: string, nav = false, role: 'host' | 'admin' = 'host') {
   router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -145,6 +166,11 @@ async function open(path: string, nav = false) {
       { path: '/playlists/week', name: 'playlist-week', component: PlaylistWeekPage },
       { path: '/playlists/jingles', name: 'playlist-jingles', component: PlaylistJinglesPage },
       { path: '/playlists/:id(\\d+)', name: 'playlist', component: PlaylistPage },
+      {
+        path: '/playlist-settings',
+        name: 'admin-playlist-settings',
+        component: PlaylistSettingsPage,
+      },
       { path: '/:rest(.*)', component: { render: () => h('div') } },
     ],
   });
@@ -154,7 +180,12 @@ async function open(path: string, nav = false) {
       h('div', [nav ? h(NavBar) : null, h(RouterView, { key: router.currentRoute.value.path })]),
   });
   app.use(pinia).use(router);
-  useAuthStore(pinia).user = { id: 1, username: 'lena', role: 'host', playlists: true };
+  useAuthStore(pinia).user = {
+    id: 1,
+    username: role === 'host' ? 'lena' : 'anton',
+    role,
+    playlists: true,
+  };
   await router.push(path);
   app.mount(root);
   await settle();
@@ -206,6 +237,18 @@ describe('flow screens', () => {
   it('shows the jingles', async () => {
     await open('/playlists/jingles', true);
     await expectFlow('playlist-jingles', root);
+  });
+
+  it('shows Playlist settings, and the admin menu', async () => {
+    await open('/playlist-settings', true, 'admin');
+    await expectFlow('admin-playlist-settings', root);
+  });
+
+  it('shows the jingles of one playlist', async () => {
+    await open('/playlists/1');
+    await click('Change');
+    const popup = dialog()!;
+    await expectFlow('playlist-jingle-set', popup);
   });
 
   it('shows the popups', async () => {
@@ -275,14 +318,15 @@ describe('Playlists', () => {
     expect([...root.querySelectorAll('.marks span')].map(text)).toEqual(['00', '18', '22', '24']);
   });
 
-  it('switches shuffle at once and takes it back when the server says no', async () => {
+  it('shows Shuffle and Jingles on a card only when they are on', async () => {
+    info.playlists[0].shuffle = false;
+    info.playlists[1].jingles = false;
     await open('/playlists');
-    await click('Shuffle in Dub');
-    expect(calls).toEqual(['PUT /api/playlists/1 {"shuffle":false}']);
-    failing['/api/playlists/2'] = 'The playlists are down.';
-    await click('Jingles in House');
-    expect(button('Jingles in House').getAttribute('aria-checked')).toBe('true');
-    expect(useFlash().messages.value.map((m) => m.message)).toEqual(['The playlists are down.']);
+    const labels = [...root.querySelectorAll('.pl-item')].map((c) =>
+      text(c.querySelector('.labels'))
+    );
+    expect(labels).toEqual(['Jingles', 'Shuffle']);
+    expect(root.querySelector('.pl-item [role="switch"]')).toBeNull();
   });
 
   it('skips a track and waits for the next one', async () => {
@@ -331,7 +375,6 @@ describe('Playlists', () => {
     expect(root.querySelector('.now-strip button')).toBeNull();
     const down = info.state === 'down';
     expect(button('New playlist').disabled).toBe(down);
-    expect(button('Shuffle in Dub').disabled).toBe(down);
   });
 
   it('asks for the first playlist, then for tracks', async () => {
@@ -412,25 +455,93 @@ describe('one playlist', () => {
     expect(calls).toEqual(['PUT /api/playlists/1/order {"tracks":[2,1]}']);
   });
 
-  it('moves the standard here, the standard itself stays on', async () => {
+  it('switches shuffle at once and takes it back when the server says no', async () => {
     await open('/playlists/1');
-    expect(text(root)).toContain('Off. House plays when nothing is planned.');
-    button('Standard playlist').click();
-    info.playlists[0].standard = true;
-    info.playlists[1].standard = false;
-    await settle();
-    expect(calls).toEqual(['PUT /api/playlists/1 {"standard":true}']);
-    expect(text(root)).toContain(
-      'Also plays when nothing is planned. House is no longer the standard.'
+    const how = () => text(root.querySelector('.pl-how'));
+    expect(how()).toBe(
+      'ShuffleOnTracks and jingles are mixed. Each track plays once before it starts again.' +
+        'JinglesOnAfter 20+ minutes · 3 jingles. Change'
     );
-    expect(button('Standard playlist').disabled).toBe(true);
+    info.playlists[0].shuffle = false;
+    await click('Shuffle');
+    expect(calls).toEqual(['PUT /api/playlists/1 {"shuffle":false}']);
+    expect(how()).toContain('Tracks and jingles play from top to bottom. Drag a track to move it.');
+    failing['/api/playlists/1'] = 'The playlists are down.';
+    await click('Jingles');
+    expect(button('Jingles').getAttribute('aria-checked')).toBe('true');
+    expect(useFlash().messages.value.map((m) => m.message)).toEqual(['The playlists are down.']);
+  });
+
+  it('says how it plays without jingles', async () => {
+    info.playlists[0].jingles = false;
+    info.playlists[0].shuffle = false;
+    await open('/playlists/1');
+    expect(text(root.querySelector('.pl-how'))).toBe(
+      'ShuffleOffTracks play from top to bottom. Drag a track to move it.' +
+        'JinglesOffNo jingles while this playlist plays.'
+    );
+    expect(() => button('Change')).toThrow();
+  });
+
+  it('sets the minutes and picks the jingles of this playlist', async () => {
+    await open('/playlists/1');
+    await click('Change');
+    expect(text(dialog())).toContain('3 of 5 picked');
+    await click('More minutes between jingles');
+    for (const name of ['Moafunk ID 1', 'Moafunk ID 2', 'You hear Moafunk Radio']) {
+      const box = [...dialog()!.querySelectorAll('label')].find((l) => text(l) === name);
+      box!.querySelector('input')!.click();
+      await settle();
+    }
+    expect(text(dialog())).toContain('Pick a jingle');
+    expect(button('Save').disabled).toBe(true);
+    dialog()!.querySelector<HTMLInputElement>('input[type="radio"]')!.click();
+    await settle();
+    expect(dialog()!.querySelector('.picks')).toBeNull();
+    await click('Save');
+    expect(calls).toEqual([
+      'PUT /api/playlists/1 {"jingle_set":{"jingle_minutes":25,"jingle_picks":null}}',
+    ]);
+    expect(dialog()).toBeNull();
+  });
+
+  it('plays a track only here, with Played in the table', async () => {
+    const played: string[] = [];
+    vi.stubGlobal(
+      'Audio',
+      class {
+        constructor(public src: string) {}
+        addEventListener() {}
+        play() {
+          played.push(this.src);
+          return Promise.resolve();
+        }
+        pause() {
+          played.push('pause');
+        }
+      }
+    );
+    await open('/playlists/1');
+    expect([...root.querySelectorAll('thead th')].map(text)).toEqual([
+      'Track',
+      'Added by',
+      'Played',
+      'Length',
+      'Remove',
+    ]);
+    expect(text(root.querySelector('tbody td.plays'))).toBe('14');
+    await click('Listen to Night Bus');
+    expect(played).toEqual(['/api/playlist-tracks/1/audio']);
+    await click('Stop Night Bus');
+    expect(played).toEqual(['/api/playlist-tracks/1/audio', 'pause']);
+    expect(calls).toEqual([]);
   });
 
   it('does not delete the standard while there are others', async () => {
     await open('/playlists/2');
     await click('Edit');
     expect(button('Delete playlist').disabled).toBe(true);
-    expect(text(dialog())).toContain('Make another playlist the standard first.');
+    expect(text(dialog())).toContain('An admin must make another playlist the standard first.');
     await click('Cancel');
     info.playlists[0].can_delete = false;
     app!.unmount();
@@ -516,32 +627,41 @@ describe('week plan', () => {
     expect(calls).toEqual(['DELETE /api/playlist-slots/1']);
   });
 
-  it('picks the standard playlist', async () => {
+  it('has no Empty hours: admins pick the standard on Playlist settings', async () => {
     await open('/playlists/week');
-    await type(root.querySelector('.side select')!, '1', 'change');
-    expect(calls).toEqual(['PUT /api/playlists/1 {"standard":true}']);
+    expect(root.querySelector('.side select')).toBeNull();
+    expect([...root.querySelectorAll('h2')].map(text)).not.toContain('Empty hours');
   });
 });
 
 describe('jingles', () => {
-  it('sets how many tracks play between two jingles, 1 to 10', async () => {
-    info.jingles.every = 9;
+  it('orders the jingles with the arrow keys', async () => {
     await open('/playlists/jingles');
-    button('More tracks').click();
-    await nextTick();
-    expect(button('More tracks').disabled).toBe(true);
-    expect(root.querySelectorAll('.order i')).toHaveLength(20);
+    button('Move Moafunk ID 2').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp' }));
     await settle();
-    expect(calls).toEqual(['PUT /api/playlists/jingles {"every":10}']);
+    await vi.waitFor(
+      () => expect(calls).toEqual(['PUT /api/playlists/jingles/order {"tracks":[9,8,10,11,12]}']),
+      2000
+    );
+    expect(text(root.querySelector('.foot'))).toBe(
+      'Drag a jingle to move it. Playlists with Shuffle off play the jingles in this order.'
+    );
   });
 
-  it('switches shuffle and the jingles of one playlist', async () => {
+  it('says per playlist how jingles play, switches and sets them', async () => {
+    info.playlists[1].jingles = false;
     await open('/playlists/jingles');
-    await click('Shuffle');
+    expect([...root.querySelectorAll('.lists .text')].map(text)).toEqual([
+      'DubAfter 20+ minutes3 jingles',
+      'HouseNo jingles',
+    ]);
     await click('Jingles in House');
+    await click('Jingle settings of Dub');
+    await click('Fewer minutes between jingles');
+    await click('Save');
     expect(calls).toEqual([
-      'PUT /api/playlists/jingles {"shuffle":false}',
-      'PUT /api/playlists/2 {"jingles":false}',
+      'PUT /api/playlists/2 {"jingles":true}',
+      'PUT /api/playlists/1 {"jingle_set":{"jingle_minutes":15,"jingle_picks":[8,9,10]}}',
     ]);
   });
 
@@ -552,5 +672,43 @@ describe('jingles', () => {
     expect(text(root.querySelector('.none'))).toBe(
       'No jingles yetAdd some, then they play between the tracks.'
     );
+  });
+});
+
+describe('Playlist settings', () => {
+  it('saves only a change, and warns when the music restarts', async () => {
+    await open('/playlist-settings', false, 'admin');
+    expect(button('Save').disabled).toBe(true);
+    await click('More: time until the same artist plays again');
+    expect(text(root)).toContain('90 min');
+    expect(root.querySelector('.warn')).toBeNull();
+    await click('Less: fade between tracks');
+    await click('Less: fade between tracks');
+    expect(text(root)).toContain('Off');
+    expect(text(root.querySelector('.warn'))).toBe(
+      'Saving restarts the music. Listeners hear the backup track for a few seconds.'
+    );
+    await type(root.querySelector('select')!, '1', 'change');
+    await click('Save');
+    expect(calls).toEqual([
+      'PUT /api/playlists/settings {"standard":1,"shuffle":true,"jingles":true,"jingle_minutes":20,"fade":0,"same_loudness":true,"artist_minutes":90}',
+    ]);
+    expect(button('Save').disabled).toBe(true);
+  });
+
+  it('shows the minutes of new playlists only with Jingles on', async () => {
+    await open('/playlist-settings', false, 'admin');
+    expect(() => button('More: minutes between jingles')).not.toThrow();
+    await click('Jingles in new playlists');
+    expect(() => button('More: minutes between jingles')).toThrow();
+  });
+
+  it('is in the Configuration menu of admins only where playlists are set up', async () => {
+    await open('/playlist-settings', true, 'admin');
+    const items = () => [...root.querySelectorAll('a')].map(text);
+    expect(items()).toContain('Playlist settings');
+    useAuthStore().user = { id: 1, username: 'anton', role: 'admin', playlists: false };
+    await settle();
+    expect(items()).not.toContain('Playlist settings');
   });
 });

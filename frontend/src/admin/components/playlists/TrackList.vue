@@ -6,10 +6,13 @@ import { playlistsApi, type TrackItem, type TrackOwner } from '../../api';
 import { setLength } from '../../episodeRow';
 import BoardIcon from '../BoardIcon.vue';
 import ConfirmDialog from './ConfirmDialog.vue';
+import ListenButton from './ListenButton.vue';
+import { stopListening } from './listen';
 import { countText, sizeText } from './weekPlan';
 
-// The tracks of a playlist, or the jingles: drop files, the table and × to
-// remove one. `sortable` (shuffle is off) adds numbers and handles.
+// The tracks of a playlist, or the jingles: drop files, the table with a
+// listen button and play count, and × to remove one. `sortable` (shuffle is
+// off, and always for the jingles) adds numbers and handles.
 const props = defineProps<{
   owner: TrackOwner;
   title: string;
@@ -128,7 +131,6 @@ async function sendOrder() {
   moved = false;
   const { owner } = props;
   const ids = tracks.value?.map((t) => t.id) ?? [];
-  if (owner === 'jingles') return;
   if (!(await props.change(() => playlistsApi.setOrder(owner, ids)))) await load();
 }
 
@@ -166,6 +168,7 @@ async function step(e: KeyboardEvent, id: number, index: number, by: number) {
 
 onUnmounted(() => {
   gone = true;
+  stopListening();
   window.removeEventListener('beforeunload', beforeUnload);
   letGo();
   if (saveTimer) {
@@ -238,6 +241,13 @@ onUnmounted(() => {
         <tr>
           <th scope="col">{{ noun === 'jingle' ? 'Jingle' : 'Track' }}</th>
           <th scope="col" class="by">Added by</th>
+          <th
+            scope="col"
+            class="plays"
+            :title="`How often it played${noun === 'track' ? ' in this playlist' : ''}`"
+          >
+            Played
+          </th>
           <th scope="col" class="length">Length</th>
           <th scope="col" class="last">Remove</th>
         </tr>
@@ -264,18 +274,21 @@ onUnmounted(() => {
                 </button>
                 <span class="number">{{ i + 1 }}</span>
               </template>
+              <ListenButton :track="t" class="listen" />
               <div class="track-text">
                 <span class="track-title"
                   >{{ t.title
                   }}<span v-if="playing && t.song_id === playing" class="pl-tag playing"
-                    >Playing now</span
+                    >Playing<span class="tag-now"> now</span></span
                   ></span
                 >
                 <span v-if="t.artist" class="artist">{{ t.artist }}</span>
+                <span class="played">Played {{ t.plays }}×</span>
               </div>
             </div>
           </th>
           <td class="by">{{ t.added_by }}</td>
+          <td class="plays">{{ t.plays }}</td>
           <td class="length">{{ setLength(t.length) }}</td>
           <td class="last">
             <button
@@ -292,6 +305,7 @@ onUnmounted(() => {
         </tr>
       </tbody>
     </table>
+    <p v-if="$slots.foot && tracks?.length" class="foot"><slot name="foot" /></p>
     <div v-if="tracks && shown.length < tracks.length" class="more">
       <BaseButton variant="secondary" class="block" @click="all = true"
         >Show all {{ countText(tracks.length, noun) }}</BaseButton
@@ -477,6 +491,32 @@ tr.moving > * {
   color: #c8c8d4;
 }
 
+.plays {
+  width: 60px;
+  padding-right: 0;
+  color: #d0d0dc;
+  text-align: right;
+}
+
+td.plays {
+  font: 700 14px var(--font-family);
+}
+
+.played {
+  display: none;
+  color: #a0a0b4;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.listen {
+  margin-left: -12px;
+}
+
+.grip + .number + .listen {
+  margin-left: -4px;
+}
+
 .length {
   width: 14%;
   color: #d0d0dc;
@@ -547,14 +587,49 @@ thead .last {
   font-size: var(--font-size-sm);
 }
 
+.foot {
+  margin: 0;
+  padding: 12px 16px;
+  border-top: 1px solid #1e1e34;
+  color: #b0b0c4;
+  font-size: var(--font-size-sm);
+}
+
 .more {
   padding: 12px 16px;
   border-top: 1px solid #1e1e34;
 }
 
 @media (max-width: 640px) {
-  .by {
+  .by,
+  .plays {
     display: none;
+  }
+
+  .played {
+    display: block;
+  }
+
+  .number {
+    display: none;
+  }
+
+  .tag-now {
+    display: none;
+  }
+
+  .track {
+    gap: 4px;
+  }
+
+  th,
+  td {
+    padding-right: 8px;
+    padding-left: 8px;
+  }
+
+  th[scope='row'] {
+    padding-left: 12px;
   }
 }
 </style>

@@ -58,7 +58,9 @@ function save() {
           @click="emit('remove')"
           ><BoardIcon name="trash" :size="16" />Delete playlist</BaseButton
         >
-        <p v-if="blocked" class="pl-text">Make another playlist the standard first.</p>
+        <p v-if="blocked" class="pl-text">
+          An admin must make another playlist the standard first.
+        </p>
       </div>
     </template>
   </PlaylistDialog>

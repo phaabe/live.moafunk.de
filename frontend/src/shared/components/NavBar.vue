@@ -53,6 +53,13 @@ const navItems: NavItem[] = [
     roles: ['admin', 'superadmin'],
     category: 'Configuration',
   },
+  {
+    // Only where the server has playlists, like Playlists.
+    label: 'Playlist settings',
+    path: '/playlist-settings',
+    roles: ['admin', 'superadmin'],
+    category: 'Configuration',
+  },
 ];
 
 // Preserve category order
@@ -71,7 +78,7 @@ const visibleNavItems = computed(() =>
   navItems.filter(
     (item) =>
       (!item.roles || (authStore.user && item.roles.includes(authStore.user.role))) &&
-      (item.path !== '/playlists' || authStore.user?.playlists)
+      (!['/playlists', '/playlist-settings'].includes(item.path) || authStore.user?.playlists)
   )
 );
 

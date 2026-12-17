@@ -2,7 +2,7 @@
   "format": "flow-contract",
   "version": 1,
   "flow": "moafunk",
-  "rev": 118,
+  "rev": 120,
   "screens": [
     {
       "id": "dashboard",
@@ -11,7 +11,7 @@
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/dashboard",
       "hash": "354eb968",
-      "notesHash": "72a4d0cd",
+      "notesHash": "085a2545",
       "elements": [
         {
           "k": "h1",
@@ -389,7 +389,7 @@
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/shows",
       "hash": "41d5edac",
-      "notesHash": "88065434",
+      "notesHash": "25f97298",
       "elements": [
         {
           "k": "h1",
@@ -500,8 +500,8 @@
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/playlists",
-      "hash": "646f895f",
-      "notesHash": "9f49beb1",
+      "hash": "d20ffed5",
+      "notesHash": "f02f44d4",
       "elements": [
         {
           "k": "h1",
@@ -609,16 +609,8 @@
           "to": null
         },
         {
-          "k": "button",
-          "text": "Shuffle in Dub",
-          "to": null,
-          "primary": false
-        },
-        {
-          "k": "button",
-          "text": "Jingles in Dub",
-          "to": null,
-          "primary": false
+          "k": "text",
+          "text": "Shuffle · Jingles"
         },
         {
           "k": "button",
@@ -642,16 +634,8 @@
           "to": null
         },
         {
-          "k": "button",
-          "text": "Shuffle in House",
-          "to": null,
-          "primary": false
-        },
-        {
-          "k": "button",
-          "text": "Jingles in House",
-          "to": null,
-          "primary": false
+          "k": "text",
+          "text": "Shuffle · Jingles"
         },
         {
           "k": "nav",
@@ -717,7 +701,7 @@
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/playlists",
       "hash": "e1f9e5e8",
-      "notesHash": "68722632",
+      "notesHash": "cfcc6758",
       "elements": [
         {
           "k": "h2",
@@ -752,8 +736,8 @@
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/playlists/1",
-      "hash": "05993a71",
-      "notesHash": "9a51472b",
+      "hash": "3accb7af",
+      "notesHash": "8e6f7a57",
       "elements": [
         {
           "k": "back",
@@ -777,6 +761,32 @@
           "k": "button",
           "text": "Edit",
           "to": "playlist-edit",
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Shuffle",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "text",
+          "text": "Tracks and jingles are mixed. Each track plays once before it starts again."
+        },
+        {
+          "k": "button",
+          "text": "Jingles",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "text",
+          "text": "After 20+ minutes · 3 jingles."
+        },
+        {
+          "k": "button",
+          "text": "Change",
+          "to": "playlist-jingle-set",
           "primary": false
         },
         {
@@ -807,36 +817,6 @@
           "k": "button",
           "text": "Remove Slow Tide",
           "to": "playlist-remove-track",
-          "primary": false
-        },
-        {
-          "k": "h2",
-          "text": "How it plays"
-        },
-        {
-          "k": "button",
-          "text": "Shuffle",
-          "to": null,
-          "primary": false
-        },
-        {
-          "k": "text",
-          "text": "The tracks of this playlist play mixed. Each one plays once before it starts again."
-        },
-        {
-          "k": "button",
-          "text": "Jingles",
-          "to": null,
-          "primary": false
-        },
-        {
-          "k": "text",
-          "text": "One jingle after every 4 tracks."
-        },
-        {
-          "k": "button",
-          "text": "Open Jingles",
-          "to": "playlist-jingles",
           "primary": false
         },
         {
@@ -878,16 +858,6 @@
           "text": "Add time",
           "to": "playlist-slot",
           "primary": false
-        },
-        {
-          "k": "button",
-          "text": "Standard playlist",
-          "to": null,
-          "primary": false
-        },
-        {
-          "k": "text",
-          "text": "Off. House plays when nothing is planned."
         },
         {
           "k": "nav",
@@ -984,7 +954,7 @@
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/playlists/1",
       "hash": "f88c3df7",
-      "notesHash": "6f464bdf",
+      "notesHash": "658587da",
       "elements": [
         {
           "k": "h2",
@@ -1052,8 +1022,8 @@
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/playlists/week",
-      "hash": "15fe08e8",
-      "notesHash": "9f38ae97",
+      "hash": "522beb79",
+      "notesHash": "f1aeff09",
       "elements": [
         {
           "k": "h1",
@@ -1155,19 +1125,6 @@
           "text": "Remove",
           "to": null,
           "primary": false
-        },
-        {
-          "k": "h2",
-          "text": "Empty hours"
-        },
-        {
-          "k": "field",
-          "text": "Standard playlist",
-          "value": "House"
-        },
-        {
-          "k": "text",
-          "text": "Plays whenever no playlist is planned."
         },
         {
           "k": "nav",
@@ -1348,8 +1305,8 @@
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/playlists/jingles",
-      "hash": "3784dcf7",
-      "notesHash": "3f50bae0",
+      "hash": "a5725145",
+      "notesHash": "64ab83c8",
       "elements": [
         {
           "k": "h1",
@@ -1357,7 +1314,7 @@
         },
         {
           "k": "text",
-          "text": "Short clips between the tracks: station name, show trailers."
+          "text": "Short clips between the tracks: station name, show trailers. Never during a live show."
         },
         {
           "k": "nav",
@@ -1405,42 +1362,22 @@
           "primary": false
         },
         {
-          "k": "h2",
-          "text": "When jingles play"
-        },
-        {
           "k": "text",
-          "text": "One jingle after every"
-        },
-        {
-          "k": "button",
-          "text": "Fewer tracks",
-          "to": null,
-          "primary": false
-        },
-        {
-          "k": "button",
-          "text": "More tracks",
-          "to": null,
-          "primary": false
-        },
-        {
-          "k": "button",
-          "text": "Shuffle",
-          "to": null,
-          "primary": false
-        },
-        {
-          "k": "text",
-          "text": "Jingles come in mixed order."
-        },
-        {
-          "k": "text",
-          "text": "Never during a live show."
+          "text": "Drag a jingle to move it. Playlists with Shuffle off play the jingles in this order."
         },
         {
           "k": "h2",
           "text": "Jingles in"
+        },
+        {
+          "k": "button",
+          "text": "Dub",
+          "to": "playlist",
+          "primary": false
+        },
+        {
+          "k": "text",
+          "text": "After 20+ minutes · 3 jingles"
         },
         {
           "k": "button",
@@ -1450,8 +1387,30 @@
         },
         {
           "k": "button",
+          "text": "Jingle settings of Dub",
+          "to": "playlist-jingle-set",
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "House",
+          "to": "playlist",
+          "primary": false
+        },
+        {
+          "k": "text",
+          "text": "After 20+ minutes · all jingles"
+        },
+        {
+          "k": "button",
           "text": "Jingles in House",
           "to": null,
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Jingle settings of House",
+          "to": "playlist-jingle-set",
           "primary": false
         },
         {
@@ -1492,6 +1451,334 @@
         {
           "k": "nav",
           "text": "lena",
+          "to": null
+        },
+        {
+          "k": "nav",
+          "text": "Profile",
+          "to": "profile"
+        },
+        {
+          "k": "nav",
+          "text": "Change Password",
+          "to": "set-password"
+        },
+        {
+          "k": "nav",
+          "text": "Logout",
+          "to": "login"
+        }
+      ]
+    },
+    {
+      "id": "playlist-jingle-set",
+      "title": "Jingles in a playlist",
+      "who": "host",
+      "lane": "plan",
+      "path": "admin.live.moafunk.de/#/playlists/1",
+      "hash": "a6740376",
+      "notesHash": "18083beb",
+      "elements": [
+        {
+          "k": "h2",
+          "text": "Jingles in Dub"
+        },
+        {
+          "k": "text",
+          "text": "One jingle after"
+        },
+        {
+          "k": "button",
+          "text": "Fewer minutes between jingles",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "More minutes between jingles",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "text",
+          "text": "20 minutes"
+        },
+        {
+          "k": "text",
+          "text": "Then the running track ends first."
+        },
+        {
+          "k": "text",
+          "text": "Which jingles"
+        },
+        {
+          "k": "choice",
+          "text": "All jingles",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "choice",
+          "text": "Only some",
+          "to": null,
+          "on": true
+        },
+        {
+          "k": "text",
+          "text": "New ones join by themselves."
+        },
+        {
+          "k": "text",
+          "text": "3 of 5 picked"
+        },
+        {
+          "k": "check",
+          "text": "Moafunk ID 1",
+          "meta": "",
+          "on": true
+        },
+        {
+          "k": "check",
+          "text": "Moafunk ID 2",
+          "meta": "",
+          "on": true
+        },
+        {
+          "k": "check",
+          "text": "You hear Moafunk Radio",
+          "meta": "",
+          "on": false
+        },
+        {
+          "k": "button",
+          "text": "Listen to Moafunk ID 1",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Cancel",
+          "to": "playlist",
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Save",
+          "to": "playlist",
+          "primary": true
+        }
+      ]
+    },
+    {
+      "id": "admin-playlist-settings",
+      "title": "Playlist settings",
+      "who": "admin",
+      "lane": "plan",
+      "path": "admin.live.moafunk.de/#/playlist-settings",
+      "hash": "d0fc4253",
+      "notesHash": "742ec074",
+      "elements": [
+        {
+          "k": "h1",
+          "text": "Playlist settings"
+        },
+        {
+          "k": "text",
+          "text": "For the whole station. Only admins see this page."
+        },
+        {
+          "k": "h2",
+          "text": "Empty hours"
+        },
+        {
+          "k": "field",
+          "text": "Standard playlist",
+          "value": "House"
+        },
+        {
+          "k": "text",
+          "text": "Plays whenever no playlist is planned."
+        },
+        {
+          "k": "h2",
+          "text": "New playlists"
+        },
+        {
+          "k": "text",
+          "text": "How they start"
+        },
+        {
+          "k": "button",
+          "text": "Shuffle in new playlists",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "text",
+          "text": "Mixes the tracks and jingles."
+        },
+        {
+          "k": "button",
+          "text": "Jingles in new playlists",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "text",
+          "text": "All jingles play."
+        },
+        {
+          "k": "text",
+          "text": "One jingle after"
+        },
+        {
+          "k": "button",
+          "text": "Less: minutes between jingles",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "More: minutes between jingles",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "text",
+          "text": "Then the running track ends first."
+        },
+        {
+          "k": "h2",
+          "text": "All playlists"
+        },
+        {
+          "k": "text",
+          "text": "Counts for every playlist"
+        },
+        {
+          "k": "text",
+          "text": "Fade between tracks"
+        },
+        {
+          "k": "button",
+          "text": "Less: fade between tracks",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "More: fade between tracks",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "text",
+          "text": "How long one track runs into the next."
+        },
+        {
+          "k": "button",
+          "text": "Same loudness for all tracks",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "text",
+          "text": "Quiet tracks get louder, loud tracks get quieter."
+        },
+        {
+          "k": "text",
+          "text": "Same artist again after"
+        },
+        {
+          "k": "button",
+          "text": "Less: time until the same artist plays again",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "More: time until the same artist plays again",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "text",
+          "text": "Only if the playlist has other artists left."
+        },
+        {
+          "k": "button",
+          "text": "Save",
+          "to": null,
+          "primary": true
+        },
+        {
+          "k": "nav",
+          "text": "Admin",
+          "to": "dashboard"
+        },
+        {
+          "k": "nav",
+          "text": "Dashboard",
+          "to": "dashboard"
+        },
+        {
+          "k": "nav",
+          "text": "Schedule",
+          "to": "schedule"
+        },
+        {
+          "k": "nav",
+          "text": "Shows",
+          "to": "my-shows"
+        },
+        {
+          "k": "nav",
+          "text": "Playlists",
+          "to": "playlists"
+        },
+        {
+          "k": "nav",
+          "text": "Pool",
+          "to": "unheard-pool"
+        },
+        {
+          "k": "nav",
+          "text": "Configuration",
+          "to": null
+        },
+        {
+          "k": "nav",
+          "text": "Users",
+          "to": null
+        },
+        {
+          "k": "nav",
+          "text": "Config",
+          "to": null
+        },
+        {
+          "k": "nav",
+          "text": "Help tours",
+          "to": null
+        },
+        {
+          "k": "nav",
+          "text": "Instagram",
+          "to": null
+        },
+        {
+          "k": "nav",
+          "text": "Playlist settings",
+          "to": null
+        },
+        {
+          "k": "nav",
+          "text": "Help for this page",
+          "to": null
+        },
+        {
+          "k": "nav",
+          "text": "anton",
           "to": null
         },
         {

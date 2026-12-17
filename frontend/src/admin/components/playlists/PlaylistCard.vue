@@ -2,19 +2,16 @@
 import { computed } from 'vue';
 import type { Playlist, PlaylistSlot } from '../../api';
 import BoardIcon from '../BoardIcon.vue';
-import OnOffSwitch from './OnOffSwitch.vue';
 import PatternCover from './PatternCover.vue';
 import { playsLine, sizeText } from './weekPlan';
 
-// One playlist on Playlists: cover, name, size, when it plays, and the two
-// switches. Only its name opens it, so a switch is never hit by mistake.
+// One playlist on Playlists: cover, name, size, Shuffle and Jingles as labels
+// (only what is on) and when it plays. They are changed on the playlist.
 const props = defineProps<{
   playlist: Playlist;
   slots: PlaylistSlot[];
   playing: boolean;
-  canChange: boolean;
 }>();
-defineEmits<{ toggle: [key: 'shuffle' | 'jingles'] }>();
 
 const plays = computed(() => playsLine(props.playlist, props.slots));
 const idle = computed(() => plays.value === 'Not planned');
@@ -42,6 +39,10 @@ const meta = computed(() =>
             /></router-link>
           </h3>
           <p class="meta">{{ meta }}</p>
+          <p v-if="playlist.shuffle || playlist.jingles" class="labels">
+            <span v-if="playlist.shuffle"><BoardIcon name="shuffle" :size="14" />Shuffle</span>
+            <span v-if="playlist.jingles"><BoardIcon name="jingle" :size="14" />Jingles</span>
+          </p>
         </div>
         <span v-if="playing" class="pl-tag playing"
           ><BoardIcon name="music" :size="12" />Playing now</span
@@ -54,24 +55,6 @@ const meta = computed(() =>
           <dd>{{ plays }}</dd>
         </div>
       </dl>
-      <div class="fact">
-        <span class="pl-label"><BoardIcon name="shuffle" :size="14" />Shuffle</span>
-        <OnOffSwitch
-          :label="`Shuffle in ${playlist.name}`"
-          :on="playlist.shuffle"
-          :disabled="!canChange"
-          @toggle="$emit('toggle', 'shuffle')"
-        />
-      </div>
-      <div class="fact">
-        <span class="pl-label"><BoardIcon name="jingle" :size="14" />Jingles</span>
-        <OnOffSwitch
-          :label="`Jingles in ${playlist.name}`"
-          :on="playlist.jingles"
-          :disabled="!canChange"
-          @toggle="$emit('toggle', 'jingles')"
-        />
-      </div>
     </div>
   </section>
 </template>
@@ -137,6 +120,26 @@ h3 svg {
   color: #a0a0b4;
   font-size: 13px;
   font-weight: 600;
+}
+
+.labels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 6px 0 0;
+  color: #d0d0dc;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.labels span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.labels svg {
+  color: #b7a3ff;
 }
 
 .fact,

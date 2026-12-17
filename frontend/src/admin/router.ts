@@ -441,6 +441,13 @@ const router = createRouter({
       meta: { requiresAuth: true, roles: ['admin', 'superadmin'] },
     },
     {
+      // Configuration › Playlist settings: the standard playlist and station-wide playlist settings.
+      path: '/playlist-settings',
+      name: 'admin-playlist-settings',
+      component: () => import('./pages/PlaylistSettingsPage.vue'),
+      meta: { requiresAuth: true, roles: ['admin', 'superadmin'] },
+    },
+    {
       path: '/admin/instagram',
       name: 'admin-instagram',
       component: () => import('./pages/AdminInstagramPage.vue'),

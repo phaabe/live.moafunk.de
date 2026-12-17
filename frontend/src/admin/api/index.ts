@@ -1698,9 +1698,31 @@ export interface Playlist {
   seconds: number;
   shuffle: boolean;
   jingles: boolean;
+  /** One jingle after this many minutes. */
+  jingle_minutes: number;
+  /** The jingles it plays, null = all. */
+  jingle_picks: number[] | null;
   /** Plays when nothing is planned. Exactly one playlist is the standard. */
   standard: boolean;
   can_delete: boolean;
+}
+
+/** How the jingles play in one playlist. */
+export type JingleSet = Pick<Playlist, 'jingle_minutes' | 'jingle_picks'>;
+
+/** Playlist settings for the whole station, admins only. */
+export interface PlaylistSettings {
+  /** The playlist for the empty hours; null without playlists. */
+  standard: number | null;
+  /** How a new playlist starts. */
+  shuffle: boolean;
+  jingles: boolean;
+  jingle_minutes: number;
+  /** Seconds one track runs into the next, 0 = off. */
+  fade: number;
+  same_loudness: boolean;
+  /** Minutes until the same artist plays again, 0 = off. */
+  artist_minutes: number;
 }
 
 /** An entry of the week plan. */
@@ -1726,7 +1748,7 @@ export interface PlaylistsInfo {
   next_show: { name: string; date: string; start_time: string } | null;
   playlists: Playlist[];
   slots: PlaylistSlot[];
-  jingles: { every: number; shuffle: boolean; tracks: number; seconds: number };
+  jingles: { tracks: number; seconds: number };
 }
 
 export interface TrackItem {
@@ -1737,6 +1759,8 @@ export interface TrackItem {
   length: number;
   added_by: string | null;
   can_remove: boolean;
+  /** How often it played in this playlist. */
+  plays: number;
 }
 
 /** Whose tracks: a playlist's id, or the jingles. */
@@ -1749,21 +1773,23 @@ export const playlistsApi = {
   create: (name: string) => api.post<{ id: number }>('/api/playlists', { name }),
   update: (
     id: number,
-    change: { name?: string; shuffle?: boolean; jingles?: boolean; standard?: true }
+    change: { name?: string; shuffle?: boolean; jingles?: boolean; jingle_set?: JingleSet }
   ) => api.put<void>(`/api/playlists/${id}`, change),
   remove: (id: number) => api.delete<void>(`/api/playlists/${id}`),
   /** Start the next track after a few seconds. */
   skip: () => api.post<void>('/api/playlists/skip'),
-  updateJingles: (change: { every?: number; shuffle?: boolean }) =>
-    api.put<void>('/api/playlists/jingles', change),
+  settings: () => api.get<PlaylistSettings>('/api/playlists/settings'),
+  saveSettings: (settings: PlaylistSettings) => api.put<void>('/api/playlists/settings', settings),
+  /** The file of a track or jingle, for the listen button. */
+  audioUrl: (track: number) => `${API_BASE}/api/playlist-tracks/${track}/audio`,
 
   tracks: (owner: TrackOwner) =>
     api.get<{ tracks: TrackItem[] }>(`/api/playlists/${owner}/tracks`).then((r) => r.tracks),
   removeTrack: (owner: TrackOwner, track: number) =>
     api.delete<void>(`/api/playlists/${owner}/tracks/${track}`),
   /** All track ids from top to bottom. */
-  setOrder: (id: number, tracks: number[]) =>
-    api.put<void>(`/api/playlists/${id}/order`, { tracks }),
+  setOrder: (owner: TrackOwner, tracks: number[]) =>
+    api.put<void>(`/api/playlists/${owner}/order`, { tracks }),
 
   /** Add one file, sent in parts. Resolves when the track is in the playlist. */
   addTrack: async (owner: TrackOwner, file: File, onProgress?: (percent: number) => void) => {

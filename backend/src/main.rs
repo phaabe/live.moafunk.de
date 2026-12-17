@@ -1019,8 +1019,8 @@ async fn main() -> anyhow::Result<()> {
         )
         .route("/api/playlists/skip", post(handlers::playlists::skip))
         .route(
-            "/api/playlists/jingles",
-            put(handlers::playlists::update_jingles),
+            "/api/playlists/settings",
+            get(handlers::playlists::settings).put(handlers::playlists::update_settings),
         )
         .route(
             "/api/playlists/:id",
@@ -1037,6 +1037,10 @@ async fn main() -> anyhow::Result<()> {
         .route(
             "/api/playlists/:id/tracks/:track",
             axum::routing::delete(handlers::playlists::delete_track),
+        )
+        .route(
+            "/api/playlist-tracks/:track/audio",
+            get(handlers::playlists::audio),
         )
         .route("/api/playlist-slots", post(handlers::playlists::add_slot))
         .route(

@@ -16,8 +16,15 @@ use std::sync::Arc;
 
 use crate::{AppError, AppState, Result};
 
-/// AzuraCast's name of the playlist that holds the jingles. Hosts cannot use it.
+/// AzuraCast's name of the playlist that holds all jingles. It never plays.
 pub const JINGLES_NAME: &str = "Moafunk jingles";
+/// AzuraCast's name of the playlist that plays them: it gets the jingles and the
+/// minutes of the playlist that is on now. Hosts cannot use both names.
+pub const JINGLES_ON_AIR: &str = "Moafunk jingles on air";
+/// `playlist_plays` has the jingles under this id.
+pub const JINGLES: i64 = 0;
+/// Where [`sync`] remembers the sound settings it sent.
+const SOUND: i64 = 0;
 const WEEK: i64 = 7 * 24 * 60;
 const POLL_SECS: u64 = 5;
 /// The playlists count as down after this many failed polls in a row.
@@ -181,6 +188,10 @@ pub struct Playlist {
     pub created_by_name: Option<String>,
     pub shuffle: bool,
     pub jingles: bool,
+    /// One jingle after this many minutes.
+    pub jingle_minutes: i64,
+    /// The ids of the jingles it plays as JSON, `None` = all.
+    jingle_picks: Option<String>,
     pub is_standard: bool,
     track_order: String,
 }
@@ -189,34 +200,64 @@ impl Playlist {
     /// Tracks in the host's order, new ones at the end. AzuraCast loses the
     /// order while it shuffles, so we keep it.
     pub fn sort_tracks(&self, tracks: &mut [Track]) {
-        let order: Vec<i64> = serde_json::from_str(&self.track_order).unwrap_or_default();
-        tracks.sort_by_key(|t| {
-            (
-                order
-                    .iter()
-                    .position(|id| *id == t.id)
-                    .unwrap_or(usize::MAX),
-                t.id,
-            )
-        });
+        sort_by(
+            &serde_json::from_str::<Vec<i64>>(&self.track_order).unwrap_or_default(),
+            tracks,
+        );
+    }
+
+    /// The jingles it plays, `None` = all.
+    pub fn picks(&self) -> Option<Vec<i64>> {
+        serde_json::from_str(self.jingle_picks.as_deref()?).ok()
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Jingles {
-    /// AzuraCast's playlist of the jingles; `None` until the first upload.
-    pub id: Option<i64>,
-    /// One jingle after this many tracks.
-    pub every: i64,
-    pub shuffle: bool,
+/// In `order`, the rest after it by age.
+fn sort_by(order: &[i64], tracks: &mut [Track]) {
+    let place = |id: i64| order.iter().position(|o| *o == id).unwrap_or(usize::MAX);
+    tracks.sort_by_key(|t| (place(t.id), t.id));
 }
 
-impl Default for Jingles {
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Jingles {
+    /// AzuraCast's playlist with all jingles; `None` until the first upload.
+    pub id: Option<i64>,
+    /// AzuraCast's playlist that plays them, see [`JINGLES_ON_AIR`].
+    on_air: Option<i64>,
+    /// The hosts' order, for playlists that do not shuffle.
+    pub order: Vec<i64>,
+}
+
+impl Jingles {
+    pub fn sort(&self, jingles: &mut [Track]) {
+        sort_by(&self.order, jingles);
+    }
+}
+
+/// What admins set for the whole station.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Settings {
+    /// A new playlist starts with these three.
+    pub shuffle: bool,
+    pub jingles: bool,
+    pub jingle_minutes: i64,
+    /// Seconds one track runs into the next, 0 = not at all.
+    pub fade: i64,
+    pub same_loudness: bool,
+    /// Minutes until the same artist plays again, 0 = any time.
+    pub artist_minutes: i64,
+}
+
+impl Default for Settings {
     fn default() -> Self {
-        Jingles {
-            id: None,
-            every: 4,
+        Settings {
             shuffle: true,
+            jingles: true,
+            jingle_minutes: 20,
+            fade: 2,
+            same_loudness: true,
+            artist_minutes: 60,
         }
     }
 }
@@ -230,6 +271,8 @@ pub async fn migrate(pool: &sqlx::SqlitePool) -> std::result::Result<(), sqlx::E
             created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
             shuffle INTEGER NOT NULL DEFAULT 1,
             jingles INTEGER NOT NULL DEFAULT 1,
+            jingle_minutes INTEGER NOT NULL DEFAULT 20,
+            jingle_picks TEXT,
             is_standard INTEGER NOT NULL DEFAULT 0,
             track_order TEXT NOT NULL DEFAULT '[]',
             created_at TEXT NOT NULL DEFAULT (datetime('now'))
@@ -242,6 +285,12 @@ pub async fn migrate(pool: &sqlx::SqlitePool) -> std::result::Result<(), sqlx::E
             end_time TEXT NOT NULL,
             week TEXT,
             cut INTEGER NOT NULL DEFAULT 0
+        )",
+        "CREATE TABLE IF NOT EXISTS playlist_plays (
+            playlist_id INTEGER NOT NULL,
+            song_id TEXT NOT NULL,
+            plays INTEGER NOT NULL,
+            PRIMARY KEY (playlist_id, song_id)
         )",
     ] {
         sqlx::query(table).execute(pool).await?;
@@ -266,16 +315,40 @@ pub async fn slots(state: &AppState) -> Result<Vec<Slot>> {
     Ok(rows.into_iter().map(Slot::from).collect())
 }
 
+async fn load<T: serde::de::DeserializeOwned>(state: &AppState, key: &str) -> Result<Option<T>> {
+    let value = crate::db::get_setting(&state.db, key).await?;
+    Ok(value.and_then(|v| serde_json::from_str(&v).ok()))
+}
+
+async fn save<T: Serialize>(state: &AppState, key: &str, value: &T) -> Result<()> {
+    let value = serde_json::to_string(value).expect("plain data");
+    Ok(crate::db::set_setting(&state.db, key, &value).await?)
+}
+
 pub async fn jingles(state: &AppState) -> Result<Jingles> {
-    Ok(crate::db::get_setting(&state.db, "playlist_jingles")
-        .await?
-        .and_then(|v| serde_json::from_str(&v).ok())
-        .unwrap_or_default())
+    Ok(load(state, "playlist_jingles").await?.unwrap_or_default())
 }
 
 pub async fn save_jingles(state: &AppState, jingles: &Jingles) -> Result<()> {
-    let value = serde_json::to_string(jingles).expect("plain data");
-    Ok(crate::db::set_setting(&state.db, "playlist_jingles", &value).await?)
+    save(state, "playlist_jingles", jingles).await
+}
+
+pub async fn settings(state: &AppState) -> Result<Settings> {
+    Ok(load(state, "playlist_settings").await?.unwrap_or_default())
+}
+
+pub async fn save_settings(state: &AppState, settings: &Settings) -> Result<()> {
+    save(state, "playlist_settings", settings).await
+}
+
+/// How often each song played in this playlist, see [`count_plays`].
+pub async fn plays(state: &AppState, playlist: i64) -> Result<HashMap<String, i64>> {
+    let rows: Vec<(String, i64)> =
+        sqlx::query_as("SELECT song_id, plays FROM playlist_plays WHERE playlist_id = ?")
+            .bind(playlist)
+            .fetch_all(&state.db)
+            .await?;
+    Ok(rows.into_iter().collect())
 }
 
 // ── AzuraCast ───────────────────────────────────────────────────────────────
@@ -452,6 +525,45 @@ impl Station<'_> {
                 .await
                 .map(drop),
         }
+    }
+
+    /// The file of a track, for listening in the browser. `range` is the
+    /// browser's header, so it can jump inside the track.
+    pub async fn audio(
+        &self,
+        track: i64,
+        range: Option<&axum::http::HeaderValue>,
+    ) -> Result<reqwest::Response> {
+        let failed = |e: String| AppError::External(format!("Playlist server: {e}"));
+        let mut request = self
+            .api
+            .request(Method::GET, &self.path(&format!("/file/{track}/play")))
+            .timeout(std::time::Duration::from_secs(600))
+            .header("X-API-Key", self.api.key);
+        if let Some(range) = range {
+            request = request.header("Range", range);
+        }
+        let response = request.send().await;
+        let response = response.map_err(|e| failed(e.without_url().to_string()))?;
+        match response.status() {
+            status if status.is_success() => Ok(response),
+            reqwest::StatusCode::NOT_FOUND => {
+                Err(AppError::NotFound("This track is gone".to_string()))
+            }
+            status => Err(failed(status.to_string())),
+        }
+    }
+
+    /// Puts these files into exactly these playlists.
+    async fn set_playlists(&self, tracks: &[&Track], playlists: &[i64]) -> Result<()> {
+        if tracks.is_empty() {
+            return Ok(());
+        }
+        let files: Vec<&str> = tracks.iter().map(|t| t.path.as_str()).collect();
+        let body = json!({"do": "playlist", "playlists": playlists, "files": files, "dirs": []});
+        self.call(Method::PUT, "/files/batch", Some(&body))
+            .await
+            .map(drop)
     }
 
     /// Puts AzuraCast's order of a playlist that does not shuffle.
@@ -811,15 +923,17 @@ pub fn running(slots: &[Slot], now: NaiveDateTime) -> Option<(&Slot, NaiveDateTi
         .find_map(|s| s.running_since(now).map(|since| (s, since)))
 }
 
-/// What AzuraCast should have, by playlist.
-fn wanted(
-    playlists: &[Playlist],
-    slots: &[Slot],
-    jingles: &Jingles,
-    now: NaiveDateTime,
-) -> Vec<(i64, Value)> {
-    let order = |shuffle: bool| if shuffle { "shuffle" } else { "sequential" };
-    let mut out: Vec<(i64, Value)> = playlists
+fn order(shuffle: bool) -> &'static str {
+    if shuffle {
+        "shuffle"
+    } else {
+        "sequential"
+    }
+}
+
+/// What AzuraCast should have, by playlist. The jingles: [`sync_jingles`].
+fn wanted(playlists: &[Playlist], slots: &[Slot]) -> Vec<(i64, Value)> {
+    playlists
         .iter()
         .map(|p| {
             // The standard playlist fills every gap, so its own times need no
@@ -837,32 +951,16 @@ fn wanted(
                 }),
             )
         })
-        .collect();
-    if let Some(id) = jingles.id {
-        let planned = running(slots, now).map(|(s, _)| s.playlist_id);
-        let on = playlists
-            .iter()
-            .find(|p| planned.map_or(p.is_standard, |id| id == p.id))
-            .is_some_and(|p| p.jingles);
-        out.push((
-            id,
-            json!({
-                "name": JINGLES_NAME, "type": "once_per_x_songs", "play_per_songs": jingles.every,
-                "is_jingle": true, "order": order(jingles.shuffle), "is_enabled": on,
-            }),
-        ));
-    }
-    out
+        .collect()
 }
 
 /// Sends AzuraCast what changed. The poller calls it too, so a change that
 /// failed is sent again and jingles follow the plan.
 pub async fn sync(state: &AppState, pushed: &mut HashMap<i64, Value>) -> Result<()> {
     let station = station(state)?;
-    let now = berlin(Utc::now());
     let (playlists, slots) = (all(state).await?, slots(state).await?);
     let mut plan_changed = false;
-    for (id, want) in wanted(&playlists, &slots, &jingles(state).await?, now) {
+    for (id, want) in wanted(&playlists, &slots) {
         if pushed.get(&id) == Some(&want) {
             continue;
         }
@@ -872,8 +970,126 @@ pub async fn sync(state: &AppState, pushed: &mut HashMap<i64, Value>) -> Result<
         plan_changed = true;
         pushed.insert(id, want);
     }
+    let planned = running(&slots, berlin(Utc::now())).map(|(s, _)| s.playlist_id);
+    let on = playlists
+        .iter()
+        .find(|p| planned.map_or(p.is_standard, |id| id == p.id));
+    plan_changed |= sync_jingles(state, &station, pushed, on).await?;
     if plan_changed {
         station.clear_queue().await?;
+    }
+    // The music must go on as planned, also when this fails.
+    if let Err(e) = sync_sound(&station, pushed, &settings(state).await?).await {
+        tracing::warn!("Playlists: sound settings: {e}");
+    }
+    Ok(())
+}
+
+/// Gives [`JINGLES_ON_AIR`] the jingles, the minutes and the order of the
+/// playlist that is on now. One playlist for all of them, so the minutes since
+/// the last jingle go on when the next playlist starts. True = changed.
+async fn sync_jingles(
+    state: &AppState,
+    station: &Station<'_>,
+    pushed: &mut HashMap<i64, Value>,
+    on: Option<&Playlist>,
+) -> Result<bool> {
+    let mut jingles = jingles(state).await?;
+    let Some(library) = jingles.id else {
+        return Ok(false);
+    };
+    let on_air = match jingles.on_air {
+        Some(id) => id,
+        None => {
+            let id = station.create(JINGLES_ON_AIR).await?;
+            jingles.on_air = Some(id);
+            save_jingles(state, &jingles).await?;
+            id
+        }
+    };
+    let on = on.filter(|p| p.jingles);
+    let want = match on {
+        Some(p) => json!({
+            "name": JINGLES_ON_AIR, "type": "once_per_x_minutes", "play_per_minutes": p.jingle_minutes,
+            "is_jingle": true, "order": order(p.shuffle), "is_enabled": true,
+        }),
+        None => json!({"name": JINGLES_ON_AIR, "is_enabled": false}),
+    };
+    let picks = on.and_then(Playlist::picks);
+    let sorted = on.filter(|p| !p.shuffle).map(|_| &jingles.order);
+    let all = json!({"playlist": want, "picks": picks, "sorted": sorted});
+    if pushed.get(&on_air) == Some(&all) {
+        return Ok(false);
+    }
+    if on.is_some() {
+        let mut tracks = station.tracks(library).await?;
+        jingles.sort(&mut tracks);
+        let has: Vec<i64> = station.tracks(on_air).await?.iter().map(|t| t.id).collect();
+        let wants = |t: &Track| picks.as_ref().is_none_or(|picks| picks.contains(&t.id));
+        let (new, old): (Vec<&Track>, Vec<&Track>) = tracks
+            .iter()
+            .filter(|t| wants(t) != has.contains(&t.id))
+            .partition(|t| wants(t));
+        station.set_playlists(&new, &[library, on_air]).await?;
+        station.set_playlists(&old, &[library]).await?;
+        let path = format!("/playlist/{on_air}");
+        station.call(Method::PUT, &path, Some(&want)).await?;
+        if sorted.is_some() {
+            station.set_order(on_air, &tracks).await?;
+        }
+    } else {
+        let path = format!("/playlist/{on_air}");
+        station.call(Method::PUT, &path, Some(&want)).await?;
+    }
+    pushed.insert(on_air, all);
+    Ok(true)
+}
+
+/// Forgets what plays the jingles got, so the next [`sync`] looks at the files again.
+pub fn jingles_changed(jingles: &Jingles, pushed: &mut HashMap<i64, Value>) {
+    if let Some(id) = jingles.on_air {
+        pushed.remove(&id);
+    }
+}
+
+/// Fade, loudness and "same artist" are settings of AzuraCast's station. The
+/// first two work only after a restart of its player.
+async fn sync_sound(
+    station: &Station<'_>,
+    pushed: &mut HashMap<i64, Value>,
+    settings: &Settings,
+) -> Result<()> {
+    const PATH: &str = "/profile/edit";
+    let want = json!({
+        "crossfade_type": if settings.fade > 0 { "normal" } else { "none" },
+        "crossfade": settings.fade,
+        "enable_replaygain_metadata": settings.same_loudness,
+        "duplicate_prevention_artist_time_range": settings.artist_minutes,
+    });
+    if pushed.get(&SOUND) == Some(&want) {
+        return Ok(());
+    }
+    let has = station.call(Method::GET, PATH, None).await?["backend_config"].take();
+    let differs = |key: &str| match (has[key].as_f64(), want[key].as_f64()) {
+        (Some(has), Some(want)) => has != want,
+        _ => has[key] != want[key],
+    };
+    let restart = ["crossfade_type", "crossfade", "enable_replaygain_metadata"]
+        .into_iter()
+        .any(differs);
+    if restart || differs("duplicate_prevention_artist_time_range") {
+        let body = json!({ "backend_config": want });
+        station.call(Method::PUT, PATH, Some(&body)).await?;
+    }
+    // Before the restart: it must never be tried again and again.
+    pushed.insert(SOUND, want);
+    if restart {
+        tracing::info!("Playlists: restarting AzuraCast's player for new sound settings");
+        let request = station
+            .api
+            .request(Method::POST, &station.path("/backend/restart"))
+            .timeout(std::time::Duration::from_secs(60));
+        station.api.send(request).await?;
     }
     Ok(())
 }
@@ -902,7 +1118,7 @@ async fn poll_now_playing(state: &AppState) -> Result<()> {
     seen.jingles
         .retain(|_, j| (time - 600..=time + POLL_SECS as i64).contains(&j.played_at));
     for row in queue {
-        if row.play.playlist.as_deref() == Some(JINGLES_NAME) {
+        if row.play.playlist.as_deref() == Some(JINGLES_ON_AIR) {
             seen.jingles.insert(row.links.self_, row.play);
         }
     }
@@ -911,14 +1127,89 @@ async fn poll_now_playing(state: &AppState) -> Result<()> {
     Ok(())
 }
 
+/// A row of AzuraCast's history: one start of a track or a jingle.
+#[derive(Debug, Deserialize)]
+struct HistoryRow {
+    sh_id: i64,
+    #[serde(flatten)]
+    play: Play,
+}
+
+/// Counts the starts since the last call per playlist and song. The very first
+/// call counts nothing: numbers begin when this goes live.
+async fn count_plays(state: &AppState, now: DateTime<Utc>) -> Result<()> {
+    const KEY: &str = "playlist_history";
+    let station = station(state)?;
+    // Start and id of the last counted row. AzuraCast keeps 14 days.
+    let last: Option<(i64, i64)> = load(state, KEY).await?;
+    let time = |t: i64| {
+        let t = DateTime::from_timestamp(t, 0).unwrap_or(now);
+        t.format("%Y-%m-%dT%H:%M:%SZ").to_string()
+    };
+    let (from, to) = (
+        time(last.map_or(now.timestamp() - 3600, |(at, _)| at)),
+        time(now.timestamp() + 60),
+    );
+    let mut rows: HashMap<(i64, i64), Play> = HashMap::new();
+    for page in 1.. {
+        let query = format!("/history?start={from}&end={to}&rowCount=500&page={page}");
+        let list = station.call(Method::GET, &query, None).await?;
+        let found: Vec<HistoryRow> = serde_json::from_value(list["rows"].clone())
+            .map_err(|e| AppError::External(format!("History: {e}")))?;
+        rows.extend(
+            found
+                .into_iter()
+                .map(|r| ((r.play.played_at, r.sh_id), r.play)),
+        );
+        if page >= list["total_pages"].as_i64().unwrap_or(1) {
+            break;
+        }
+    }
+    let newest = rows.keys().copied().max();
+    let Some(seen) = last else {
+        return save(state, KEY, &newest.unwrap_or((now.timestamp(), 0))).await;
+    };
+    let Some(newest) = newest.filter(|newest| *newest > seen) else {
+        return Ok(());
+    };
+    let playlists: HashMap<String, i64> = all(state)
+        .await?
+        .into_iter()
+        .map(|p| (p.name, p.id))
+        .chain([(JINGLES_ON_AIR.to_string(), JINGLES)])
+        .collect();
+    let mut tx = state.db.begin().await?;
+    for (_, play) in rows.iter().filter(|(row, _)| **row > seen) {
+        let Some(playlist) = play.playlist.as_ref().and_then(|name| playlists.get(name)) else {
+            continue;
+        };
+        sqlx::query(
+            "INSERT INTO playlist_plays (playlist_id, song_id, plays) VALUES (?, ?, 1) \
+             ON CONFLICT (playlist_id, song_id) DO UPDATE SET plays = plays + 1",
+        )
+        .bind(playlist)
+        .bind(&play.song.id)
+        .execute(&mut *tx)
+        .await?;
+    }
+    // In the same transaction: no row is counted twice or lost.
+    sqlx::query("UPDATE app_settings SET value = ? WHERE key = ?")
+        .bind(json!(newest).to_string())
+        .bind(KEY)
+        .execute(&mut *tx)
+        .await?;
+    Ok(tx.commit().await?)
+}
+
 /// Reads track counts and turns off playlists we do not know (an older
-/// database): they would mix with the standard playlist.
+/// database): they would mix with the standard playlist. The one that holds all
+/// jingles is off too.
 async fn poll_playlists(state: &AppState) -> Result<()> {
     let station = station(state)?;
     let _changes = state.playlists.lock().await;
     let remote = station.playlists().await?;
     let mut known: Vec<i64> = all(state).await?.iter().map(|p| p.id).collect();
-    known.extend(jingles(state).await?.id);
+    known.extend(jingles(state).await?.on_air);
     for p in remote.iter().filter(|p| p.is_enabled) {
         if !known.contains(&p.id) {
             tracing::warn!("Playlists: turning off unknown playlist {}", p.id);
@@ -1006,6 +1297,7 @@ pub(crate) async fn poll(state: &AppState, round: u64, cut_done: &mut Cut) {
     let rest = async {
         if round.is_multiple_of(6) {
             poll_playlists(state).await?;
+            count_plays(state, now).await?;
         }
         let mut pushed = state.playlists.lock().await;
         for slot in slots(state).await?.iter().filter(|s| s.is_over(local)) {

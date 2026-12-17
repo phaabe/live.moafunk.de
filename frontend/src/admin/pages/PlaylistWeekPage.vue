@@ -20,7 +20,7 @@ import {
   type Block,
 } from '../components/playlists/weekPlan';
 
-// Flow screen `playlist-week` (rev 118): seven days with 24 hours. Planned
+// Flow screen `playlist-week` (rev 120): seven days with 24 hours. Planned
 // playlists violet, empty hours dashed (standard playlist), booked shows red.
 // A click on a block shows it on the right. On phones one day as a list.
 
@@ -121,13 +121,6 @@ async function remove(id: number) {
 /** "Plan this time": an empty hour of the week becomes a new time. */
 function planTime(b: Block) {
   draft.value = { days: [b.day + 1], start: clock(b.from), end: clock(b.to) };
-}
-function setStandard(e: Event) {
-  const id = Number((e.target as HTMLSelectElement).value);
-  void change(
-    () => playlistsApi.update(id, { standard: true }),
-    () => info.value?.playlists.forEach((p) => (p.standard = p.id === id))
-  );
 }
 </script>
 
@@ -296,20 +289,6 @@ function setStandard(e: Event) {
                 ><BoardIcon name="eye" :size="16" />Open episode</BaseButton
               >
             </template>
-          </div>
-        </section>
-        <section v-if="info.playlists.length" class="board-card" data-tour="pl-empty">
-          <div class="board-card-head">
-            <h2 class="board-card-title">Empty hours</h2>
-          </div>
-          <div class="pl-col">
-            <label class="pl-field"
-              ><span class="label">Standard playlist</span
-              ><select :value="standard?.id" :disabled="!canChange" @change="setStandard">
-                <option v-for="p in info.playlists" :key="p.id" :value="p.id">{{ p.name }}</option>
-              </select></label
-            >
-            <p class="pl-text">Plays whenever no playlist is planned.</p>
           </div>
         </section>
       </div>

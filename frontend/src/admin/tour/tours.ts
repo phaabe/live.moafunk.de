@@ -366,7 +366,7 @@ export const TOURS: Record<string, Tour> = {
       {
         target: at('pl-card'),
         title: 'A playlist',
-        text: 'Click its name to add tracks. Shuffle mixes the tracks inside this playlist; Jingles plays short clips between them.',
+        text: 'Click its name to add tracks and change Shuffle and Jingles. The labels show what is on.',
         side: 'right',
       },
       {
@@ -389,9 +389,15 @@ export const TOURS: Record<string, Tour> = {
     steps: [
       intro('One playlist: its tracks, how they play and when.'),
       {
+        target: at('pl-how'),
+        title: 'Shuffle and Jingles',
+        text: 'Shuffle on: mixed. Off: from top to bottom, in the order you drag them. Change sets how often and which jingles play here.',
+        side: 'bottom',
+      },
+      {
         target: at('pl-tracks'),
         title: 'Tracks',
-        text: 'All tracks of this playlist. The violet one plays now. × removes a track.',
+        text: 'All tracks of this playlist. ▶ plays one here, only for you. Played says how often it played. × removes a track.',
         side: 'right',
       },
       {
@@ -401,15 +407,9 @@ export const TOURS: Record<string, Tour> = {
         side: 'bottom',
       },
       {
-        target: at('pl-how'),
-        title: 'How it plays',
-        text: 'Shuffle on: mixed. Off: from top to bottom, in the order you drag them. Jingles can be off for this playlist.',
-        side: 'left',
-      },
-      {
         target: at('pl-when'),
         title: 'When it plays',
-        text: 'Its times in the week plan. The standard playlist plays when nothing is planned.',
+        text: 'Its times in the week plan. When nothing is planned, the standard playlist plays.',
         side: 'left',
       },
       HELP,
@@ -431,12 +431,6 @@ export const TOURS: Record<string, Tour> = {
         text: 'Pick a playlist, its days and its time, every week or only once.',
         side: 'bottom',
       },
-      {
-        target: at('pl-empty'),
-        title: 'Empty hours',
-        text: 'The standard playlist fills every hour without a plan. Pick another one here.',
-        side: 'left',
-      },
       HELP,
     ],
   },
@@ -447,20 +441,39 @@ export const TOURS: Record<string, Tour> = {
       {
         target: at('pl-tracks'),
         title: 'All jingles',
-        text: 'Drop your clips here. One file is one jingle.',
+        text: 'Drop your clips here. One file is one jingle. Drag them into the order for playlists with Shuffle off.',
         side: 'right',
-      },
-      {
-        target: at('pl-jingle-when'),
-        title: 'When jingles play',
-        text: 'How many tracks play before the next jingle, and if jingles come mixed or from top to bottom.',
-        side: 'left',
       },
       {
         target: at('pl-jingle-in'),
         title: 'Jingles in',
-        text: 'Turn jingles on or off for each playlist.',
+        text: 'Turn jingles on or off for each playlist. The pencil sets how often and which jingles play.',
         side: 'left',
+      },
+      HELP,
+    ],
+  },
+  'admin-playlist-settings': {
+    page: 'Playlist settings',
+    steps: [
+      intro('Playlist settings for the whole station.'),
+      {
+        target: at('pl-set-empty'),
+        title: 'Empty hours',
+        text: 'The standard playlist plays whenever no playlist is planned.',
+        side: 'bottom',
+      },
+      {
+        target: at('pl-set-new'),
+        title: 'New playlists',
+        text: 'How a new playlist starts. Each playlist can change it later.',
+        side: 'bottom',
+      },
+      {
+        target: at('pl-set-all'),
+        title: 'All playlists',
+        text: 'Fade, loudness and artist spacing count for every playlist.',
+        side: 'top',
       },
       HELP,
     ],

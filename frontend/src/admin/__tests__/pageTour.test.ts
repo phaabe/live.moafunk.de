@@ -498,6 +498,7 @@ describe('page help tour', () => {
       'Playlist',
       'Week plan',
       'Jingles',
+      'Playlist settings',
       'Show',
       'New Show',
       'Book Slot',

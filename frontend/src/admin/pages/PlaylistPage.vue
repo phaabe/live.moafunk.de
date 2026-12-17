@@ -6,6 +6,7 @@ import { playlistsApi, type PlaylistSlot } from '../api';
 import { usePlaylists } from '../composables/usePlaylists';
 import BoardIcon from '../components/BoardIcon.vue';
 import ConfirmDialog from '../components/playlists/ConfirmDialog.vue';
+import JingleDialog from '../components/playlists/JingleDialog.vue';
 import NameDialog from '../components/playlists/NameDialog.vue';
 import PatternCover from '../components/playlists/PatternCover.vue';
 import PlaySetting from '../components/playlists/PlaySetting.vue';
@@ -13,14 +14,15 @@ import SlotDialog, { type SlotDraft } from '../components/playlists/SlotDialog.v
 import TrackList from '../components/playlists/TrackList.vue';
 import {
   countText,
+  jingleText,
   mondayOf,
   playsTimes,
   slotDays,
   slotRepeats,
 } from '../components/playlists/weekPlan';
 
-// Flow screen `playlist` (rev 118): one playlist. Its tracks on the left, how
-// it plays and when on the right.
+// Flow screen `playlist` (rev 120): one playlist. The info card on top has
+// Shuffle and Jingles; the tracks on the left, when it plays on the right.
 
 const route = useRoute();
 const router = useRouter();
@@ -42,10 +44,8 @@ const until = computed(() =>
   plan.value.playlist?.id === id && plan.value.next ? ` · until ${plan.value.next.from}` : ''
 );
 
-const open = ref<'edit' | 'delete' | SlotDraft | null>(null);
+const open = ref<'edit' | 'delete' | 'jingles' | SlotDraft | null>(null);
 const busy = ref(false);
-/** The playlist that was the standard until it moved here on this page. */
-const before = ref<string | null>(null);
 
 async function run(what: () => Promise<unknown>) {
   busy.value = true;
@@ -62,11 +62,6 @@ function toggle(key: 'shuffle' | 'jingles') {
     () => playlistsApi.update(id, { [key]: on }),
     () => (p[key] = on)
   );
-}
-
-async function makeStandard() {
-  const name = standard.value?.name ?? null;
-  if (await run(() => playlistsApi.update(id, { standard: true }))) before.value = name;
 }
 
 async function remove() {
@@ -93,6 +88,14 @@ const deleteText = computed(() => {
 });
 
 const times = (s: PlaylistSlot) => `${s.start}–${s.end}`;
+
+const shuffleText = computed(() => {
+  const { shuffle, jingles } = playlist.value!;
+  const what = jingles ? 'Tracks and jingles' : 'Tracks';
+  return shuffle
+    ? `${what} are mixed. Each track plays once before it starts again.`
+    : `${what} play from top to bottom. Drag a track to move it.`;
+});
 </script>
 
 <template>
@@ -103,23 +106,49 @@ const times = (s: PlaylistSlot) => `${s.start}–${s.end}`;
     <p v-if="error" class="field-error" role="alert">{{ error }}</p>
     <p v-else-if="info && !playlist" class="empty">This playlist does not exist.</p>
     <template v-if="info && playlist">
-      <header class="pl-top">
-        <PatternCover :name="playlist.name" class="cover" />
-        <div class="pl-top-text">
-          <h1 class="page-title">{{ playlist.name }}</h1>
-          <p>
-            <template v-for="(t, i) in playsTimes(playlist, info.slots)" :key="t"
-              ><template v-if="i"> · </template><span>{{ t }}</span></template
+      <section class="board-card pl-info" :aria-label="playlist.name">
+        <div class="pl-top">
+          <PatternCover :name="playlist.name" class="cover" />
+          <div class="pl-top-text">
+            <h1 class="page-title">{{ playlist.name }}</h1>
+            <p>
+              <template v-for="(t, i) in playsTimes(playlist, info.slots)" :key="t"
+                ><template v-if="i"> · </template><span>{{ t }}</span></template
+              >
+            </p>
+            <span v-if="playing" class="pl-tag playing"
+              ><BoardIcon name="music" :size="12" />Playing now{{ until }}</span
             >
-          </p>
-          <span v-if="playing" class="pl-tag playing"
-            ><BoardIcon name="music" :size="12" />Playing now{{ until }}</span
+          </div>
+          <BaseButton variant="secondary" :disabled="!canChange" @click="open = 'edit'"
+            ><BoardIcon name="pencil" :size="16" />Edit</BaseButton
           >
         </div>
-        <BaseButton variant="secondary" :disabled="!canChange" @click="open = 'edit'"
-          ><BoardIcon name="pencil" :size="16" />Edit</BaseButton
-        >
-      </header>
+        <div class="pl-how" data-tour="pl-how">
+          <PlaySetting
+            icon="shuffle"
+            title="Shuffle"
+            :on="playlist.shuffle"
+            :disabled="!canChange"
+            @toggle="toggle('shuffle')"
+            >{{ shuffleText }}</PlaySetting
+          >
+          <div class="pl-rule"></div>
+          <PlaySetting
+            icon="jingle"
+            title="Jingles"
+            :on="playlist.jingles"
+            :disabled="!canChange"
+            @toggle="toggle('jingles')"
+            ><template v-if="playlist.jingles"
+              >{{ jingleText(playlist) }}.
+              <button type="button" class="change" :disabled="!canChange" @click="open = 'jingles'">
+                Change
+              </button></template
+            ><template v-else>No jingles while this playlist plays.</template></PlaySetting
+          >
+        </div>
+      </section>
 
       <div class="cols">
         <TrackList
@@ -142,42 +171,6 @@ const times = (s: PlaylistSlot) => `${s.start}–${s.end}`;
         </TrackList>
 
         <div class="side">
-          <section class="board-card" data-tour="pl-how">
-            <div class="board-card-head">
-              <h2 class="board-card-title"><BoardIcon name="list" :size="16" />How it plays</h2>
-            </div>
-            <div class="pl-col">
-              <PlaySetting
-                icon="shuffle"
-                title="Shuffle"
-                :on="playlist.shuffle"
-                :disabled="!canChange"
-                @toggle="toggle('shuffle')"
-                >{{
-                  playlist.shuffle
-                    ? 'The tracks of this playlist play mixed. Each one plays once before it starts again.'
-                    : 'Plays from top to bottom and goes on where it stopped. Drag a track to move it.'
-                }}</PlaySetting
-              >
-              <div class="pl-rule"></div>
-              <PlaySetting
-                icon="jingle"
-                title="Jingles"
-                :on="playlist.jingles"
-                :disabled="!canChange"
-                @toggle="toggle('jingles')"
-                >{{
-                  playlist.jingles
-                    ? `One jingle after every ${countText(info.jingles.every, 'track')}.`
-                    : 'No jingles while this playlist plays.'
-                }}
-                <router-link :to="{ name: 'playlist-jingles' }" class="jingles-link"
-                  >Open Jingles</router-link
-                ></PlaySetting
-              >
-            </div>
-          </section>
-
           <section class="board-card" data-tour="pl-when">
             <div class="board-card-head">
               <h2 class="board-card-title"><BoardIcon name="clock" :size="16" />When it plays</h2>
@@ -209,21 +202,6 @@ const times = (s: PlaylistSlot) => `${s.start}–${s.end}`;
                 @click="open = { playlist_id: id }"
                 ><BoardIcon name="plus" :size="16" />Add time</BaseButton
               >
-              <div class="pl-rule"></div>
-              <PlaySetting
-                icon="music"
-                title="Standard playlist"
-                :on="playlist.standard"
-                :disabled="!canChange || playlist.standard || busy"
-                @toggle="makeStandard"
-                >{{
-                  !playlist.standard
-                    ? `Off. ${standard?.name} plays when nothing is planned.`
-                    : before
-                      ? `Also plays when nothing is planned. ${before} is no longer the standard.`
-                      : 'Plays when nothing is planned. To change it, turn it on for another playlist.'
-                }}</PlaySetting
-              >
             </div>
           </section>
         </div>
@@ -237,6 +215,13 @@ const times = (s: PlaylistSlot) => `${s.start}–${s.end}`;
         @close="open = null"
         @save="(name) => run(() => playlistsApi.update(id, { name }))"
         @remove="open = 'delete'"
+      />
+      <JingleDialog
+        v-else-if="open === 'jingles'"
+        :playlist="playlist"
+        :busy="busy"
+        @close="open = null"
+        @save="(jingle_set) => run(() => playlistsApi.update(id, { jingle_set }))"
       />
       <ConfirmDialog
         v-else-if="open === 'delete'"
@@ -266,16 +251,52 @@ const times = (s: PlaylistSlot) => `${s.start}–${s.end}`;
   text-decoration: none;
 }
 
+.host-page .pl-info {
+  display: flex;
+  flex-wrap: wrap;
+  border-color: #43357f;
+}
+
 .pl-top {
+  flex: 1 1 340px;
+  min-width: 0;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 16px 24px;
+  gap: 16px 20px;
+  padding: 20px;
+}
+
+.pl-how {
+  flex: 1 1 340px;
+  min-width: 0;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 10px;
+  /* The line sits on top when it wraps, on the left when side by side. */
+  margin: -1px 0 0 -1px;
+  padding: 14px 20px;
+  border-top: 1px solid #2a2a42;
+  border-left: 1px solid #2a2a42;
+}
+
+.change {
+  min-height: 24px;
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  color: var(--color-playlist-text);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
 }
 
 .cover {
-  width: 112px;
-  height: 112px;
+  width: 96px;
+  height: 96px;
   border-radius: 12px;
 }
 
@@ -312,11 +333,6 @@ const times = (s: PlaylistSlot) => `${s.start}–${s.end}`;
 
 .side .board-card-title svg {
   color: #8e8ea4;
-}
-
-.jingles-link {
-  color: var(--color-playlist-text);
-  text-decoration: underline;
 }
 
 .slots {

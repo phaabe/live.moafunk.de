@@ -239,3 +239,7 @@ export const sizeText = (tracks: number, seconds: number, noun = 'track') =>
 
 export const trackName = (t: { title: string; artist: string }) =>
   t.artist ? `${t.title} – ${t.artist}` : t.title;
+
+/** "After 20+ minutes · 3 jingles", or "… · all jingles". */
+export const jingleText = (p: Pick<Playlist, 'jingle_minutes' | 'jingle_picks'>) =>
+  `After ${p.jingle_minutes}+ minutes · ${p.jingle_picks ? countText(p.jingle_picks.length, 'jingle') : 'all jingles'}`;

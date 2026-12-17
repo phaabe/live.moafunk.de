@@ -2,7 +2,7 @@
 import { ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { BaseButton } from '@shared/components';
-import { playlistsApi, type Playlist } from '../api';
+import { playlistsApi } from '../api';
 import { usePlaylists } from '../composables/usePlaylists';
 import BoardIcon from '../components/BoardIcon.vue';
 import NameDialog from '../components/playlists/NameDialog.vue';
@@ -28,14 +28,6 @@ async function create(name: string) {
   });
   busy.value = false;
   if (ok) void router.push({ name: 'playlist', params: { id } });
-}
-
-function toggle(p: Playlist, key: 'shuffle' | 'jingles') {
-  const on = !p[key];
-  void change(
-    () => playlistsApi.update(p.id, { [key]: on }),
-    () => (p[key] = on)
-  );
 }
 </script>
 
@@ -85,8 +77,6 @@ function toggle(p: Playlist, key: 'shuffle' | 'jingles') {
               :playlist="p"
               :slots="info.slots"
               :playing="!info.live && info.state === 'ok' && info.now?.playlist === p.name"
-              :can-change="canChange"
-              @toggle="toggle(p, $event)"
             />
           </div>
         </section>
