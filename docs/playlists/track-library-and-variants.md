@@ -159,7 +159,7 @@ Who may do what (hosts = show creators, as today):
 | Remove an own track from a playlist | who added it, the playlist's creator, admins |
 | Remove a link | who added it, the playlist's creator, admins |
 | Rename / delete a variant | its creator, the playlist's creator, admins |
-| Delete a library track | admins; the uploader too while it is in no playlist |
+| Delete a library track | admins and the uploader |
 | Delete a playlist | as today; refused while another playlist links it |
 | Delete a variant | refused while a link or a week plan entry uses it |
 
@@ -198,10 +198,10 @@ in `library_tracks`, so "maybe the same" is one query, no AzuraCast call
 
 **Deleting tracks:** removing a track from a playlist never deletes it. A
 track that is in no playlist stays in the library **forever**; any host finds
-it in the library search. Only admins, and the uploader while the track is in
-no playlist, delete it (`do: delete` on its dir). Admins can delete a used one
-with `?force=true`: it leaves every playlist first. "In no playlist" means not
-one own `playlist_tracks` row. It says nothing about how often a track played.
+it in the library search. Only admins and the uploader delete a track from the
+library (`do: delete` on its dir). If playlists still have it, the first call
+answers 409 with their names; the app asks again and sends `?force=true`.
+Then the track leaves every playlist and variant first.
 
 ## 3. Mapping to AzuraCast
 
@@ -271,7 +271,7 @@ same tags share one count (same `song_id`).
 | `PUT /api/playlist-variants/:id` | `{name}` | see rights | |
 | `PUT /api/playlist-variants/:id/tracks` | `{track_ids: [..]}` | host | Replaces the set; every id must be in All tracks |
 | `DELETE /api/playlist-variants/:id` | — | see rights | 409 lists the links and entries that use it |
-| `DELETE /api/library/tracks/:id?force=` | — | admin; uploader if in no playlist | Deletes the track and its file |
+| `DELETE /api/library/tracks/:id?force=` | — | admin, uploader | Deletes the track and its file. Still in playlists: 409 with their names, unless `force` |
 | `POST/PUT /api/playlist-slots` | today's body + `target`, `variant_ids` | host | Checks the count per target |
 
 `GET /api/playlists/:id/tracks` reads our DB (no AzuraCast call) and gives All
@@ -314,7 +314,7 @@ Decided: staging keeps its playlists. A one-time task in the poller (flag
 | # | Question | Decision |
 |---|----------|----------|
 | 1 | Keep staging's playlists? | Yes: the migration task in section 5. |
-| 2 | How long does a track in no playlist stay in the library? | Forever. Only admins (and the uploader) delete it. |
+| 2 | How long does a track in no playlist stay in the library? | Forever. Only admins and the uploader delete a track from the library, also when playlists still have it (after a warning that names them). Removing a track from a playlist never deletes it. |
 | 6 | Source drops a track: linking playlists and their variants lose it? | Yes. |
 | 7 | What can be linked? | Only whole playlists and variants. Library tracks added by search are own tracks, same as uploads. |
 | 8 | Plays per playlist or per track? | Per track, for all playlists and variants together (`track_plays`). |
