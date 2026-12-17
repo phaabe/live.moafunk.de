@@ -194,7 +194,7 @@ out of the library (own AzuraCast playlist, own sync, `sync_jingles` unchanged).
 **Not caught:** the same music with other tags or another encoding. Same tags
 but other bytes (e.g. another encoding) share one `song_id`. We keep `song_id`
 in `library_tracks`, so "maybe the same" is one query, no AzuraCast call
-(open question 10). An audio fingerprint (Chromaprint) can come later.
+(decision 10). An audio fingerprint (Chromaprint) can come later.
 
 **Deleting tracks:** removing a track from a playlist never deletes it. A
 track that is in no playlist stays in the library **forever**; any host finds
@@ -259,7 +259,7 @@ same tags share one count (same `song_id`).
 | Method, path | Body | Who | What |
 |--------------|------|-----|------|
 | `GET /api/library/tracks?q=&in_no_playlist=&page=` | — | host | Search title, artist, file name in `library_tracks`. Each row: track, `playlists` (names), `plays` |
-| `GET /api/library/tracks?sha256=<hex>` | — | host | Only with the browser pre-check (open question 3) |
+| `GET /api/library/tracks?sha256=<hex>` | — | host | Only with the browser pre-check (decision 3) |
 | `POST /api/playlists/:id/tracks?upload=&filename=&part=&parts=&size=` | bytes | host | Upload, as today. Last part answers `{added, reused, track_id}` |
 | `POST /api/playlists/:id/library-tracks` | `{track_ids: [..]}` | host | Add from the library. Already in All tracks: skipped, listed in the answer |
 | `DELETE /api/playlists/:id/tracks/:track` | — | see rights | Removes the own track. Linked track: 409 "Comes from <link>. Remove the link." |
@@ -319,13 +319,8 @@ Decided: staging keeps its playlists. A one-time task in the poller (flag
 | 7 | What can be linked? | Only whole playlists and variants. Library tracks added by search are own tracks, same as uploads. |
 | 8 | Plays per playlist or per track? | Per track, for all playlists and variants together (`track_plays`). |
 | 9 | Jingles in the library? | No. They keep their own folder and sync. |
-
-## 7. Open questions for Anton
-
-| # | Question | Recommended default |
-|---|----------|---------------------|
-| 3 | Browser pre-check: hash the file in the browser and skip the upload when the library has it? Effort: small, about half a day (one lookup endpoint, about 20 lines in `addTrack`, a test each side). Catch: `crypto.subtle` hashes only a whole file in memory; uploads may be up to 500 MB, too much for a phone. | Later, and then only for files up to 100 MB. The server already stops the second copy; only upload time is lost. |
-| 4 | Playlist B links playlist A. Someone deletes A. Refuse ("B links it, remove that link first"), or delete A and B loses A's tracks without a word? | Refuse and name B. |
-| 5 | Variant "Chill" of A is linked by B, or a week plan entry plays it. Someone deletes "Chill". Refuse, or delete it and remove the link / the entry with it? | Refuse and name the link and the entry. |
-| 7b | Order inside a playlist: link blocks always after the own tracks, or can they sit between them? | After them. Most playlists shuffle anyway. |
-| 10 | Show "maybe the same track" (same tags, other bytes) to admins? Effort: small, about half a day for a read-only list: `SELECT … FROM library_tracks GROUP BY song_id HAVING COUNT(*) > 1`, one admin endpoint, one list in the UI. We have `song_id` ourselves, so no AzuraCast call is needed. A "merge" button (keep one, move the playlists of the other to it, delete it) is about one more day. | The read-only list, no merge, after the first release. |
+| 3 | Browser pre-check (hash in the browser, skip the upload if the library has it)? | Later, only for files up to 100 MB (`crypto.subtle` hashes a whole file in memory). About half a day. |
+| 4 | Delete a playlist that another playlist links? | Refused; the answer names the linking playlists. |
+| 5 | Delete a variant that a link or a week plan entry uses? | Refused; the answer names the links and entries. |
+| 7b | Where do link blocks go? | Always after the own tracks. |
+| 10 | "Maybe the same track" (same tags, other bytes)? | Read-only list for admins after the first release (`GROUP BY song_id HAVING COUNT(*) > 1`, no AzuraCast call). About half a day. No merge button. |
