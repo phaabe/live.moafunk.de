@@ -28,6 +28,8 @@ struct Remote {
     sound: Value,
     next_id: i64,
     down: bool,
+    /// Lines the player answers to a command.
+    telnet: Vec<String>,
 }
 
 type Fake = Arc<Mutex<Remote>>;
@@ -147,6 +149,9 @@ async fn fake_azuracast(
             f.playlists.retain(|p| p["id"] != id);
             json!({"success": true})
         }
+        (&Method::PUT, "/admin/debug/station/moafunk_playlist/telnet") => json!({
+            "logs": [{"message": "Telnet Command Response", "context": {"response": f.telnet}}],
+        }),
         (&Method::DELETE, p) if p.starts_with("/queue/") => {
             f.queue.clear();
             json!({"success": true})
@@ -1049,6 +1054,12 @@ async fn now_playing_bridges_the_gap_until_azuracast_reports_the_next_track() {
     poll(&state, 2).await;
     assert_eq!(seen(325), ("Haus 2".into(), 100, None, None));
     assert!(state.playlists.on_stream(at(335)).is_none());
+
+    // AzuraCast still reports the next track of before, which played already.
+    fake.lock().unwrap().now["playing_next"] = play("Haus 1", "Dub", start + 150, 300);
+    poll(&state, 3).await;
+    assert_eq!(seen(250), ("Haus 2".into(), 50, None, None));
+    assert!(state.playlists.on_stream(at(335)).is_none());
 }
 
 #[tokio::test]
@@ -1171,7 +1182,70 @@ async fn an_entry_on_time_skips_the_old_track_and_one_loaded_ahead() {
             fake.lock().unwrap().now["now_playing"] = track;
         }
         playlists::poll(&state, round as u64, &mut done).await;
-        let calls = calls(&fake, "POST /station/moafunk_playlist/backend/skip");
-        assert_eq!(calls.len(), skips, "round {round}");
+        assert_eq!(flushes(&fake).len(), skips, "round {round}");
     }
+}
+
+/// Calls that skip the track and drop the ones AzuraCast's player loaded ahead.
+fn flushes(fake: &Fake) -> Vec<Value> {
+    let flushes = calls(fake, "PUT /admin/debug/station/moafunk_playlist/telnet");
+    for body in &flushes {
+        assert_eq!(body["command"], "next_song.flush_and_skip");
+    }
+    flushes
+}
+
+#[tokio::test]
+async fn tracks_loaded_ahead_from_the_old_playlist_are_dropped() {
+    let (state, fake, _temp) = setup().await;
+    let (h, ids) = with_playlists(&state, &["House", "Dub"]).await;
+    upload(&state, &h, &ids[0].to_string(), "a.mp3").await;
+    let now = Utc::now().timestamp();
+    // House is the standard and nothing is planned.
+    for (round, playing, flushed) in [
+        (1, play("Old", "Dub", now - 100, 300), 0), // played before the change: may end
+        (2, play("Loaded", "Dub", now - 5, 300), 1),
+        (3, play("Loaded", "Dub", now - 5, 300), 1), // still reported: skipping
+        (4, play("Right", "House", now, 300), 1),
+        (5, play("ID 1", playlists::JINGLES_ON_AIR, now, 10), 1),
+    ] {
+        fake.lock().unwrap().now =
+            json!({"is_online": true, "now_playing": playing, "playing_next": null});
+        poll(&state, round).await;
+        assert_eq!(flushes(&fake).len(), flushed, "round {round}");
+    }
+
+    // Off air: every track that starts now is left over, AzuraCast's filler not.
+    save_settings(&state, json!({"standard": null})).await;
+    for (round, playing, flushed) in [
+        (7, play("Next", "House", now - 1, 300), 2),
+        (8, play("ID 2", playlists::JINGLES_ON_AIR, now - 2, 10), 3),
+        (9, play("Silence", "", now - 3, 30), 3),
+    ] {
+        fake.lock().unwrap().now =
+            json!({"is_online": true, "now_playing": playing, "playing_next": null});
+        poll(&state, round).await;
+        assert_eq!(flushes(&fake).len(), flushed, "round {round}");
+    }
+
+    // AzuraCast starts a planned playlist a little early: its track fits.
+    upload(&state, &h, &ids[1].to_string(), "b.mp3").await;
+    let soon = playlists::berlin(Utc::now() + chrono::Duration::seconds(30));
+    let minute = soon.format("%H:%M").to_string();
+    let slot = json!({"playlist_id": ids[1], "days": [chrono::Datelike::weekday(&soon).number_from_monday()], "start": minute, "end": minute, "week": null});
+    assert_eq!(plan(&state, &h, slot).await.0, StatusCode::OK);
+    fake.lock().unwrap().now["now_playing"] = play("Early", "Dub", now - 4, 300);
+    poll(&state, 10).await;
+    assert_eq!(flushes(&fake).len(), 3);
+}
+
+#[tokio::test]
+async fn a_failed_flush_is_reported() {
+    let (state, fake, _temp) = setup().await;
+    fake.lock().unwrap().telnet = vec!["ERROR: unknown command".into()];
+    let station = playlists::station(&state).unwrap();
+    let error = station.flush().await.unwrap_err().to_string();
+    assert!(error.contains("ERROR: unknown command"), "{error}");
+    fake.lock().unwrap().telnet = vec!["Done".into()];
+    station.flush().await.unwrap();
 }
