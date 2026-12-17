@@ -74,7 +74,7 @@ During a hold, `up` and `down` by hand refuse: a hand deploy in the middle of a 
 By hand, on the box:
 
 ```bash
-/opt/unheard-staging/staging.sh up sha-1234567   # checks env and R2, pulls, starts, waits for health and both mounts
+/opt/unheard-staging/staging.sh up sha-1234567   # checks env and R2, pulls, starts a fresh API (reads .env), waits for health and both mounts
 /opt/unheard-staging/staging.sh status           # running tag, hold, containers, health
 /opt/unheard-staging/staging.sh down             # stop (data stays)
 ```
