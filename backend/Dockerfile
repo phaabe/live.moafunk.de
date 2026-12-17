@@ -72,6 +72,9 @@ COPY --from=frontend-builder /app/dist/assets ./static/admin/assets
 COPY --from=frontend-builder /app/dist/moafunk.png ./static/admin/moafunk.png
 COPY --from=frontend-builder /app/dist/Shoika-font ./static/admin/Shoika-font
 COPY --from=frontend-builder /app/dist/icons ./static/admin/icons
+# 4. Public player page at /listen.html: plays this host's /live.mp3, so staging
+#    can be heard like the public site. It only needs the files above.
+COPY --from=frontend-builder /app/dist/index.html ./static/admin/listen.html
 
 # Create data directory
 RUN mkdir -p /app/data
