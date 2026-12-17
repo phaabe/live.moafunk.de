@@ -111,6 +111,15 @@ async function createUser() {
   }
 }
 
+// The server sends UTC without a zone.
+function lastOnline(at?: string | null): string {
+  if (!at) return 'Never';
+  return new Date(`${at.replace(' ', 'T')}Z`).toLocaleString([], {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  });
+}
+
 // Check if current user can edit target user based on role hierarchy
 function canEditUser(targetUser: AdminUser): boolean {
   const currentUser = authStore.user;
@@ -174,6 +183,7 @@ onMounted(loadUsers);
           <tr>
             <th>Username</th>
             <th>Role</th>
+            <th>Last online</th>
             <th>Linked UNHEARD Artist</th>
             <th>Expires</th>
             <th>Created</th>
@@ -192,6 +202,7 @@ onMounted(loadUsers);
                 {{ user.role }}
               </span>
             </td>
+            <td class="text-muted">{{ lastOnline(user.last_online_at) }}</td>
             <td>
               <span v-if="user.linked_artist_id">{{ user.linked_artist_name }}</span>
               <span v-else class="text-muted">—</span>

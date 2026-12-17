@@ -56,6 +56,15 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it('shows when each user was last online, read as UTC', () => {
+  const rows = [...root.querySelectorAll('tbody tr')].map((r) => r.children[2].textContent);
+  const at = new Date('2026-12-07T18:51:04Z');
+  expect(rows).toEqual([
+    at.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }),
+    'Never',
+  ]);
+});
+
 it('creates a host from a username and a role only', async () => {
   root.querySelector<HTMLButtonElement>('.page-header button')!.click();
   await settle();

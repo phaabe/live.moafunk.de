@@ -419,6 +419,16 @@ pub async fn run_migrations(pool: &SqlitePool) -> Result<(), sqlx::Error> {
     .execute(pool)
     .await?;
 
+    // When the user's app last checked in (login or `GET /api/auth/me`), for the
+    // admin user list. Starts with the last login we still have a session for.
+    add_column_if_missing(pool, "users", "last_online_at", "TEXT").await?;
+    sqlx::query(
+        "UPDATE users SET last_online_at = (SELECT MAX(created_at) FROM sessions WHERE user_id = users.id) \
+         WHERE last_online_at IS NULL",
+    )
+    .execute(pool)
+    .await?;
+
     // Reusable show templates (name + cover + description) owned by a user.
     // A show can be created from a template, copying its content into the show.
     sqlx::query(

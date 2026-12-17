@@ -1052,6 +1052,7 @@ async fn admins_create_users_below_superadmin() {
     assert_eq!(code, StatusCode::CREATED);
     assert_eq!(created["user"]["role"], "host");
     assert_eq!(created["user"]["expires_at"], Value::Null);
+    assert_eq!(created["user"]["last_online_at"], Value::Null);
     let password = created["password"].as_str().unwrap().to_string();
     assert_eq!(password.len(), 16);
     let must_change: bool =
@@ -1518,6 +1519,53 @@ async fn a_refused_user_create_leaves_no_user() {
     assert_eq!(code, StatusCode::BAD_REQUEST);
     assert!(error["error"].as_str().unwrap().contains("already exists"));
     assert_eq!(users().await, before);
+}
+
+/// Login and every check-in save the time. A restart starts from the last login.
+#[tokio::test]
+async fn the_user_list_shows_when_each_user_was_last_online() {
+    let (state, _temp) = state().await;
+    let p = people(&state).await;
+    let last_online = |id: i64| {
+        let state = state.clone();
+        async move {
+            let h = headers(&state, p.admin).await;
+            let (code, body) = reply(api::api_users_list(State(state), h).await).await;
+            assert_eq!(code, OK);
+            let users = body["users"].as_array().unwrap();
+            users.iter().find(|u| u["id"] == id).unwrap()["last_online_at"].clone()
+        }
+    };
+    let set = |sql: &'static str| sqlx::query(sql).bind(p.host).execute(&state.db);
+    assert_eq!(last_online(p.host).await, Value::Null);
+
+    // An old session fills the time once. Users without a login stay empty.
+    set(
+        "INSERT INTO sessions (token, user_id, created_at, expires_at) \
+         VALUES ('old', ?, '2026-07-01 10:00:00', '2026-07-08 10:00:00')",
+    )
+    .await
+    .unwrap();
+    db::run_migrations(&state.db).await.unwrap();
+    assert_eq!(last_online(p.host).await, "2026-07-01 10:00:00");
+    assert_eq!(last_online(p.other_host).await, Value::Null);
+
+    let h = headers(&state, p.host).await;
+    api::api_me(State(state.clone()), h).await.unwrap();
+    let seen = last_online(p.host).await;
+    assert!(seen.as_str().unwrap() > "2026-07-01 10:00:00");
+    db::run_migrations(&state.db).await.unwrap();
+    assert_eq!(last_online(p.host).await, seen);
+
+    // Login counts too, before the first check-in.
+    let (_, created) =
+        create_user(&state, p.admin, json!({"username": "h1", "role": "host"})).await;
+    let login = json!({"username": "h1", "password": created["password"]});
+    api::api_login(State(state.clone()), req(login))
+        .await
+        .unwrap();
+    let id = created["user"]["id"].as_i64().unwrap();
+    assert!(last_online(id).await.is_string());
 }
 
 /// A bad artist link is refused before any other field changes.

@@ -39,18 +39,27 @@ pub struct HostAccount {
 
 /// When each user's app last called `GET /api/auth/me`, by user id. The app
 /// calls it once a minute. Memory only: after a restart everyone is offline
-/// until their next call.
+/// until their next call. `users.last_online_at` keeps the time for the admin
+/// user list.
 pub type LastSeen = std::sync::Mutex<HashMap<i64, Instant>>;
 
 /// A minute between calls, plus slack for a background tab's late timer.
 pub const ONLINE_FOR: Duration = Duration::from_secs(150);
 
-pub fn mark_seen(state: &AppState, user_id: i64) {
+pub async fn mark_seen(state: &AppState, user_id: i64) {
     state
         .last_seen
         .lock()
         .unwrap()
         .insert(user_id, Instant::now());
+    // A failed write must not fail the login or check-in it belongs to.
+    if let Err(e) = sqlx::query("UPDATE users SET last_online_at = datetime('now') WHERE id = ?")
+        .bind(user_id)
+        .execute(&state.db)
+        .await
+    {
+        tracing::warn!("Failed to save last online of user {user_id}: {e}");
+    }
 }
 
 pub fn is_online(state: &AppState, user_id: i64) -> bool {

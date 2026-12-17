@@ -1593,6 +1593,8 @@ export interface AdminUser {
   role: string;
   expires_at?: string;
   created_at: string;
+  /** UTC, `YYYY-MM-DD HH:MM:SS`. Null: never logged in. */
+  last_online_at?: string | null;
   linked_artist_id?: number;
   linked_artist_name?: string;
 }

@@ -99,6 +99,7 @@ pub async fn api_login(
 
     // Create session
     let token = auth::create_session(&state, user.id).await?;
+    super::hosts::mark_seen(&state, user.id).await;
 
     // Look up linked artist and show assignment for the user
     let artist_info: Option<(i64, String)> =
@@ -179,7 +180,7 @@ pub async fn api_me(
 
     match user {
         Some(u) => {
-            super::hosts::mark_seen(&state, u.id);
+            super::hosts::mark_seen(&state, u.id).await;
             // Look up linked artist and show assignment
             let artist_info: Option<(i64, String)> =
                 sqlx::query_as("SELECT a.id, a.name FROM artists a WHERE a.user_id = ?")
@@ -4150,6 +4151,8 @@ pub struct UserListItem {
     role: String,
     expires_at: Option<String>,
     created_at: String,
+    /// UTC. `None`: never logged in.
+    last_online_at: Option<String>,
     linked_artist_id: Option<i64>,
     linked_artist_name: Option<String>,
 }
@@ -4166,7 +4169,7 @@ pub async fn api_users_list(
     require_admin(&state, &headers).await?;
 
     let users: Vec<UserListItem> = sqlx::query_as(
-        "SELECT u.id, u.username, u.role, u.expires_at, u.created_at, \
+        "SELECT u.id, u.username, u.role, u.expires_at, u.created_at, u.last_online_at, \
          a.id AS linked_artist_id, a.name AS linked_artist_name \
          FROM users u LEFT JOIN artists a ON a.user_id = u.id \
          ORDER BY u.created_at DESC",
@@ -4232,7 +4235,7 @@ pub async fn api_create_user(
 
     // Fetch the created user
     let user: UserListItem = sqlx::query_as(
-        "SELECT u.id, u.username, u.role, u.expires_at, u.created_at, \
+        "SELECT u.id, u.username, u.role, u.expires_at, u.created_at, u.last_online_at, \
              a.id AS linked_artist_id, a.name AS linked_artist_name \
              FROM users u LEFT JOIN artists a ON a.user_id = u.id \
              WHERE u.id = ?",
@@ -4484,7 +4487,7 @@ pub async fn api_update_user(
 
     // Fetch updated user
     let user: UserListItem = sqlx::query_as(
-        "SELECT u.id, u.username, u.role, u.expires_at, u.created_at, \
+        "SELECT u.id, u.username, u.role, u.expires_at, u.created_at, u.last_online_at, \
              a.id AS linked_artist_id, a.name AS linked_artist_name \
              FROM users u LEFT JOIN artists a ON a.user_id = u.id \
              WHERE u.id = ?",
