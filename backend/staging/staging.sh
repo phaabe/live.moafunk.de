@@ -620,6 +620,9 @@ cmd_up() {
     docker image inspect --format '{{join .RepoDigests "\n"}}' "$API_IMAGE:$tag" | grep -qxF "$API_IMAGE@$digest" ||
       die "$API_IMAGE:$tag is not $digest; nothing was started"
   fi
+  # The API reads the mounted .env only when it starts, and compose does not see
+  # a change in that file: always start a fresh API.
+  compose up -d --no-deps --force-recreate api
   compose up -d
   echo "$tag" >"$STAGING_DIR/tag"
   wait_healthy

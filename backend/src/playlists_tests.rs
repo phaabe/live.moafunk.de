@@ -1099,6 +1099,32 @@ async fn two_failed_polls_mean_down_and_changes_are_refused() {
 }
 
 #[tokio::test]
+async fn a_new_station_that_never_played_is_not_down() {
+    let (state, fake, _temp) = setup().await;
+    let (h, _) = with_playlists(&state, &["House"]).await;
+    let offline = |history: Value| {
+        json!({"is_online": false, "now_playing": play("Station Offline", "", 0, 0),
+               "playing_next": null, "song_history": history})
+    };
+    fake.lock().unwrap().now = offline(json!([]));
+    for round in 0..3 {
+        poll(&state, round).await;
+    }
+    let list = listed(&state, &h).await;
+    assert_eq!((&list["state"], &list["now"]), (&json!("ok"), &Value::Null));
+    let new = body(json!({"name": "Dub"}));
+    let made = api::create(State(state.clone()), h.clone(), new).await;
+    assert_eq!(reply(made).await.0, StatusCode::CREATED);
+
+    // Once it played something, offline means its player is off.
+    fake.lock().unwrap().now = offline(json!([play("Night Bus", "House", 0, 100)]));
+    for round in 3..5 {
+        poll(&state, round).await;
+    }
+    assert_eq!(listed(&state, &h).await["state"], "down");
+}
+
+#[tokio::test]
 async fn the_poller_repairs_azuracast_and_drops_old_entries() {
     let (state, fake, _temp) = setup().await;
     let (_, ids) = with_playlists(&state, &["House"]).await;

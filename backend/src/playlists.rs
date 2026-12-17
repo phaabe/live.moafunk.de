@@ -716,6 +716,8 @@ struct NowPlaying {
     is_online: bool,
     now_playing: Option<Play>,
     playing_next: Option<Play>,
+    #[serde(default)]
+    song_history: Vec<Value>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -1115,7 +1117,9 @@ async fn poll_now_playing(state: &AppState) -> Result<()> {
     let now = station.api.call(Method::GET, &path, None).await?;
     let now: NowPlaying =
         serde_json::from_value(now).map_err(|e| AppError::External(format!("Now playing: {e}")))?;
-    if !now.is_online {
+    // A new station that never played a track says offline, too: then nothing
+    // plays yet, and hosts must still be able to make the first playlist.
+    if !now.is_online && !now.song_history.is_empty() {
         return Err(AppError::External("The playlist player is off".to_string()));
     }
     let queue = station.queue().await?;
