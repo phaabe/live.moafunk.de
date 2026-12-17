@@ -12,7 +12,7 @@ import {
 import { setLength } from '../../episodeRow';
 import BoardIcon from '../BoardIcon.vue';
 import PlaylistDialog from './PlaylistDialog.vue';
-import { includes, listText, variantColor } from './variants';
+import { includes, listText, usedInNames, variantColor } from './variants';
 import { countText } from './weekPlan';
 
 // Flow screen `playlist-add` (rev 122): one popup with three tabs. Upload
@@ -126,11 +126,29 @@ async function upload(row: Row) {
     row.percent = p;
     row.note = `Uploading · ${p} %`;
   };
-  progress(0);
+  row.note = 'Checking';
   const before = new Set(props.tracks.map((t) => t.id));
   try {
-    const answer = await playlistsApi.addTrack(props.playlist.id, row.file!, progress);
-    const track = answer.track_id;
+    // The same bytes in the library: add that track, nothing to upload.
+    const sha = await sha256(row.file!);
+    const known = sha ? await playlistsApi.libraryBySha(sha) : null;
+    let track: number | undefined;
+    let reused = false;
+    if (known) {
+      track = known.id;
+      const here =
+        before.has(track) || known.used_in.some((u) => u.playlist_id === props.playlist.id);
+      if (here) before.add(track);
+      else {
+        await playlistsApi.addFromLibrary(props.playlist.id, [track]);
+        reused = true;
+      }
+    } else {
+      progress(0);
+      const answer = await playlistsApi.addTrack(props.playlist.id, row.file!, progress);
+      track = answer.track_id;
+      reused = !!answer.reused;
+    }
     if (track !== undefined) await tickInto(track);
     const ticked = intoNames.value;
     if (track !== undefined && before.has(track)) {
@@ -138,7 +156,7 @@ async function upload(row: Row) {
       row.note = `Already in ${props.playlist.name}. ${
         ticked.length ? `Ticked into ${listText(ticked)}, nothing uploaded.` : 'Nothing uploaded.'
       }`;
-    } else if (answer.reused) {
+    } else if (reused) {
       row.kind = 'same';
       row.note = 'Already in the track library. Added from there, not uploaded again.';
     } else {
@@ -153,6 +171,14 @@ async function upload(row: Row) {
     row.kind = 'err';
     row.note = e instanceof Error ? e.message : 'The upload failed.';
   }
+}
+
+/** SHA-256 in hex; null where the browser has no crypto.subtle (not a secure context). */
+async function sha256(file: File): Promise<string | null> {
+  if (!globalThis.crypto?.subtle) return null;
+  // shortcut: reads the whole file into memory; fine for tracks, stream it if files get huge.
+  const hash = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
+  return [...new Uint8Array(hash)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
 const LEAVE = 'Files are still uploading. Leave and stop the upload?';
@@ -217,8 +243,10 @@ function isHere(t: LibraryTrack) {
   if (!mine) return added.value.includes(t.id) && !into.value.length;
   return into.value.every((v) => mine.variants?.includes(v));
 }
-const usedText = (t: LibraryTrack) =>
-  t.playlists.length ? `In ${listText(t.playlists)}` : 'Not used yet';
+const usedText = (t: LibraryTrack) => {
+  const names = usedInNames(t);
+  return names.length ? `In ${listText(names)}` : 'Not used yet';
+};
 const trackText = (t: LibraryTrack) =>
   [t.title || t.file, t.artist, setLength(t.length)].filter(Boolean).join(' · ');
 

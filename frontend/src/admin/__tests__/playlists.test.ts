@@ -31,18 +31,32 @@ const PLAYING: PlaylistTrack = {
   jingle: null,
   next: { title: 'Slow Tide', artist: 'Artist B' },
 };
-const libraryTrack = (id: number, title: string, playlists: string[]): LibraryTrack => ({
-  id,
-  song_id: String(id),
-  title,
-  artist: 'Artist A',
-  length: 336,
-  file: `${title}.mp3`,
-  added_by: 'jens',
-  playlists,
-  plays: 14,
-  can_delete: true,
-});
+const PLAYLIST_IDS: Record<string, number> = { Dub: 1, House: 2, Groove: 3 };
+/** `usedIn`: "Dub · Late night" = in Dub and its variant Late night. */
+const libraryTrack = (id: number, title: string, usedIn: string[]): LibraryTrack => {
+  const used_in = usedIn.map((name) => {
+    const [playlist, variant] = name.split(' · ');
+    const variants = variant ? [variant] : [];
+    return { playlist_id: PLAYLIST_IDS[playlist] ?? 9, playlist, variants };
+  });
+  return {
+    id,
+    song_id: String(id),
+    title,
+    artist: 'Artist A',
+    length: 336,
+    file: `${title}.mp3`,
+    added_by: 'jens',
+    added_at: '2026-12-15 23:30:00',
+    unused_since: used_in.length ? null : '2026-12-16 08:00:00',
+    playlists: used_in.map((u) => u.playlist),
+    used_in,
+    plays: 14,
+    can_delete: true,
+  };
+};
+/** sha256 of the 1-byte file "x" that drop() sends. */
+const SHA_OF_X = '2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881';
 const track = (id: number, title: string, artist: string, extra: Partial<TrackItem> = {}) => ({
   id,
   song_id: String.fromCharCode(96 + id),
@@ -65,6 +79,8 @@ let failing: Record<string, string>;
 /** "DELETE /api/…" that answers 409 with this body, unless sent with force. */
 let conflicts: Record<string, object>;
 let library: LibraryTrack[];
+/** What GET /api/library/tracks/by-sha256/:sha finds. */
+let bySha: Record<string, LibraryTrack>;
 
 let uploaded = 40;
 let app: App | undefined;
@@ -120,6 +136,7 @@ beforeEach(() => {
     ],
     slots: [slot(1, [3], '18:00', '22:00'), slot(2, [5], '20:00', '00:00')],
     jingles: { tracks: 5, seconds: 56 },
+    standard_variants: [],
   };
   settings = {
     standard: 2,
@@ -145,6 +162,7 @@ beforeEach(() => {
   failing = {};
   conflicts = {};
   uploaded = 40;
+  bySha = {};
   library = [
     libraryTrack(1, 'Night Bus', ['Dub · Late night', 'Groove']),
     libraryTrack(2, 'Slow Tide', ['Dub']),
@@ -184,6 +202,8 @@ beforeEach(() => {
       if (method !== 'GET') return new Response(null, { status: 204 });
       if (path === '/api/playlists') return Response.json(info);
       if (path === '/api/playlists/settings') return Response.json(settings);
+      const sha = path.match(/^\/api\/library\/tracks\/by-sha256\/(\w+)$/)?.[1];
+      if (sha) return Response.json({ track: bySha[sha] ?? null });
       if (path === '/api/library/tracks') {
         const q = new URL(url, 'http://x').searchParams;
         const word = q.get('q')!.toLowerCase();
@@ -285,7 +305,12 @@ async function choose(name: string) {
 }
 async function drop(...names: string[]) {
   const event = new Event('drop') as Event & { dataTransfer: unknown };
-  event.dataTransfer = { files: names.map((n) => new File(['x'], n)) };
+  // jsdom's File has no arrayBuffer(); browsers have it.
+  const file = (n: string) =>
+    Object.assign(new File(['x'], n), {
+      arrayBuffer: async () => new TextEncoder().encode('x').buffer,
+    });
+  event.dataTransfer = { files: names.map(file) };
   document.querySelector('.drop')!.dispatchEvent(event);
   await settle();
 }
@@ -1068,7 +1093,11 @@ describe('variants and links', () => {
     app!.unmount();
 
     unused();
-    conflicts['DELETE /api/playlist-variants/12'] = { error: 'In use.', used_by: ['Standard'] };
+    conflicts['DELETE /api/playlist-variants/12'] = {
+      error: 'Standard use this variant. It stays.',
+      used_by: ['Standard'],
+      uses: [{ kind: 'standard', name: 'Standard' }],
+    };
     await open('/playlists/1');
     await click('Warm-up · 7');
     await click('Delete Warm-up');
@@ -1099,7 +1128,11 @@ describe('variants and links', () => {
     app!.unmount();
 
     info.playlists.pop();
-    conflicts['DELETE /api/playlists/1'] = { error: 'In use.', used_by: ['Techno'] };
+    conflicts['DELETE /api/playlists/1'] = {
+      error: 'In use.',
+      used_by: ['Techno'],
+      uses: [{ kind: 'link', name: 'Techno' }],
+    };
     await open('/playlists/1');
     await click('Edit');
     await click('Delete playlist');
@@ -1108,6 +1141,56 @@ describe('variants and links', () => {
       "Dub can't be deleted. Techno links it. Remove that link first."
     );
     expect(router.currentRoute.value.path).toBe('/playlists/1');
+  });
+
+  it('warns before the delete when the empty hours play the variant', async () => {
+    withVariants();
+    unused();
+    info.standard_variants = [13];
+    await open('/playlists/1');
+    await click('Peak time · 6');
+    await click('Delete Peak time');
+    expect(text(dialog()!.querySelector('p'))).toBe(
+      "Peak time can't be deleted. It plays in the empty hours. Change those first."
+    );
+    expect(() => button('Delete')).toThrow();
+  });
+
+  it('names the week plan entries the server knows', async () => {
+    withVariants();
+    unused();
+    conflicts['DELETE /api/playlist-variants/13'] = {
+      error: 'In use.',
+      used_by: ['Week plan Sa 10:00–12:00', 'Week plan So 08:00–10:00', 'Techno'],
+      uses: [
+        { kind: 'time', name: 'Week plan Sa 10:00–12:00' },
+        { kind: 'random', name: 'Week plan So 08:00–10:00' },
+        { kind: 'link', name: 'Techno' },
+      ],
+    };
+    await open('/playlists/1');
+    await click('Peak time · 6');
+    await click('Delete Peak time');
+    await click('Delete');
+    expect(text(dialog()!.querySelector('p'))).toBe(
+      "Peak time can't be deleted. It plays Sa 10:00–12:00, is in the random pool of So 08:00–10:00, and Techno links it. Change those first."
+    );
+  });
+
+  it('says a standard playlist the server keeps', async () => {
+    unused();
+    conflicts['DELETE /api/playlists/1'] = {
+      error: 'An admin must make another playlist the standard first',
+      used_by: ['Standard'],
+      uses: [{ kind: 'standard', name: 'Standard' }],
+    };
+    await open('/playlists/1');
+    await click('Edit');
+    await click('Delete playlist');
+    await click('Delete');
+    expect(text(dialog())).toContain(
+      "Dub can't be deleted. It is the standard playlist. An admin must make another playlist the standard first."
+    );
   });
 
   it('shows the times with what they play', async () => {
@@ -1140,14 +1223,32 @@ describe('Add tracks', () => {
     );
   });
 
-  it('says when an upload was in the library or in the playlist already', async () => {
+  it('does not upload a file the library has: it adds that track', async () => {
     withVariants();
     await open('/playlists/1');
+    await click('Late night · 9');
     await click('Add tracks');
-    uploaded = 2; // Slow Tide: in Dub already.
-    await drop('tide.mp3');
+    bySha[SHA_OF_X] = libraryTrack(5, 'Old Demo', []);
+    await drop('demo.mp3');
+    expect(calls).toEqual([
+      'POST /api/playlists/1/library-tracks {"track_ids":[5]}',
+      'PUT /api/playlist-variants/11/tracks {"track_ids":[1,30,5]}',
+    ]);
     expect(text(dialog()!.querySelector('.uploads li'))).toBe(
-      '=tide.mp3Already in Dub. Nothing uploaded.'
+      '=demo.mp3Already in the track library. Added from there, not uploaded again.'
+    );
+  });
+
+  it('does not upload a file the playlist has: it only ticks it into the variant', async () => {
+    withVariants();
+    await open('/playlists/1');
+    await click('Late night · 9');
+    await click('Add tracks');
+    bySha[SHA_OF_X] = libraryTrack(2, 'Slow Tide', ['Dub']);
+    await drop('tide.mp3');
+    expect(calls).toEqual(['PUT /api/playlist-variants/11/tracks {"track_ids":[1,30,2]}']);
+    expect(text(dialog()!.querySelector('.uploads li'))).toBe(
+      '=tide.mp3Already in Dub. Ticked into Late night, nothing uploaded.'
     );
   });
 
@@ -1213,10 +1314,15 @@ describe('week plan with variants', () => {
 
   it('says the random pick in the Now strip', async () => {
     withVariants();
-    vi.setSystemTime(new Date('2026-12-17T11:30:00Z'));
-    info.now = { ...PLAYING, variant: 'Late night' };
+    info.now = { ...PLAYING, variant: 'Late night', random: true };
     await open('/playlists');
     expect(text(root.querySelector('.now-strip .now'))).toContain('from Dub · random: Late night');
+    app!.unmount();
+    info.now = { ...PLAYING, variant: 'Late night, Peak time', random: false };
+    await open('/playlists');
+    expect(text(root.querySelector('.now-strip .now'))).toContain(
+      'from Dub · Late night + Peak time'
+    );
   });
 });
 
@@ -1227,6 +1333,9 @@ describe('Track library', () => {
   it('deletes a track still in playlists only after naming them', async () => {
     await open('/track-library', false, 'admin');
     expect(text(root.querySelector('.count'))).toBe('3 tracks · 1 not used');
+    expect(text(root.querySelector('tbody tr'))).toBe(
+      'Night BusArtist A · Dub · Late night, GrooveArtist ADub · Late night, Groove16.12.2026145:36'
+    );
     expect(rows()).toEqual(['Night Bus', 'Slow Tide', 'Old Demo']);
     await click('Delete Night Bus');
     expect(text(dialog()!.querySelector('p'))).toBe(

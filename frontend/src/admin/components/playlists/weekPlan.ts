@@ -128,16 +128,6 @@ export function weekBlocks(monday: string, slots: PlaylistSlot[], shows: BookedT
   });
 }
 
-/** The week plan entry that runs now, and the Berlin date its time started. */
-export function slotNow(
-  now: { date: string; minute: number },
-  slots: PlaylistSlot[]
-): { slot: PlaylistSlot; date: string } | null {
-  const monday = mondayOf(now.date);
-  const w = windowsIn(monday, slots).find((x) => x.start <= now.minute && now.minute < x.end);
-  return w ? { slot: w.slot, date: addDays(monday, Math.floor(w.start / DAY)) } : null;
-}
-
 export interface Planned {
   /** The playlist for now, null = none has tracks. */
   playlist: Playlist | null;

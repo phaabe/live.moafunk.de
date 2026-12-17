@@ -3,10 +3,12 @@ import { computed, nextTick, onUnmounted, ref, watch } from 'vue';
 import { BaseButton } from '@shared/components';
 import {
   conflictNames,
+  conflictUses,
   playlistsApi,
   type Playlist,
   type PlaylistSlot,
   type TrackItem,
+  type Use,
 } from '../../api';
 import { setLength } from '../../episodeRow';
 import BoardIcon from '../BoardIcon.vue';
@@ -14,7 +16,7 @@ import AddTracksDialog from './AddTracksDialog.vue';
 import ListenButton from './ListenButton.vue';
 import PlaylistDialog from './PlaylistDialog.vue';
 import { stopListening } from './listen';
-import { linksInto, listText, variantColor, variantUses } from './variants';
+import { linksInto, listText, usesText, variantColor, variantUses } from './variants';
 import { countText, sizeText } from './weekPlan';
 
 // Flow screen `playlist` (rev 122), the Tracks card: All tracks and one tab
@@ -24,6 +26,8 @@ const props = defineProps<{
   playlist: Playlist;
   playlists: Playlist[];
   slots: PlaylistSlot[];
+  /** The variants the standard plays in the empty hours. */
+  standardVariants: number[];
   canChange: boolean;
   /** Shuffle is off: own tracks get numbers and handles. */
   sortable: boolean;
@@ -323,32 +327,33 @@ async function removeLink(link: number) {
 
 // ---------- delete a variant ----------
 const deleting = ref(false);
-/** Why it can't be deleted, from the week plan and the links; on a 409 the server's names. */
+/** Why it can't be deleted: from the week plan, the links and the standard; on a 409 the server's uses. */
 const blocked = ref<string | null>(null);
+const blockedText = (name: string, uses: Use[]) => {
+  const why = usesText(uses);
+  return why && `${name} can't be deleted. ${why} Change those first.`;
+};
 function askDelete() {
   const v = variant.value!;
-  const uses = variantUses(v, props.playlists, props.slots, []);
-  blocked.value = uses && `${v.name} can't be deleted. ${uses} Change those first.`;
+  blocked.value = blockedText(
+    v.name,
+    variantUses(v, props.playlists, props.slots, props.standardVariants)
+  );
   deleting.value = true;
 }
 async function deleteVariant() {
   const v = variant.value!;
-  let usedBy: string[] | null = null;
+  let uses: Use[] | null = null;
   const ok = await run(async () => {
     try {
       await playlistsApi.removeVariant(v.id);
     } catch (e) {
-      usedBy = conflictNames(e, 'used_by');
-      if (!usedBy) throw e;
+      uses = conflictUses(e);
+      if (!uses) throw e;
     }
   });
-  if (usedBy) {
-    const names: string[] = usedBy;
-    const uses = names.includes('Standard')
-      ? 'It plays in the empty hours.'
-      : `${listText(names)} use it.`;
-    blocked.value = `${v.name} can't be deleted. ${uses} Change those first.`;
-  } else if (ok) {
+  if (uses) blocked.value = blockedText(v.name, uses);
+  else if (ok) {
     deleting.value = false;
     tab.value = null;
   }

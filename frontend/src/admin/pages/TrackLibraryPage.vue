@@ -6,6 +6,7 @@ import { setLength } from '../episodeRow';
 import { useFlash } from '../composables/useFlash';
 import BoardIcon from '../components/BoardIcon.vue';
 import PlaylistDialog from '../components/playlists/PlaylistDialog.vue';
+import { usedInNames } from '../components/playlists/variants';
 import { countText } from '../components/playlists/weekPlan';
 
 // Flow screen `admin-track-library` (rev 122, admins only): every audio file
@@ -49,12 +50,12 @@ watch(query, () => {
 watch(unused, () => load());
 
 // ---------- sort ----------
-type Key = 'title' | 'artist' | 'used' | 'by' | 'plays' | 'length';
+type Key = 'title' | 'artist' | 'used' | 'added' | 'plays' | 'length';
 const COLUMNS: { key: Key; name: string }[] = [
   { key: 'title', name: 'Title' },
   { key: 'artist', name: 'Artist' },
   { key: 'used', name: 'Used in' },
-  { key: 'by', name: 'Added' },
+  { key: 'added', name: 'Added' },
   { key: 'plays', name: 'Plays' },
   { key: 'length', name: 'Length' },
 ];
@@ -64,13 +65,21 @@ function sortBy(key: Key) {
   sort.value = { key, dir: on ? -sort.value!.dir : key === 'plays' ? -1 : 1 };
 }
 const titleOf = (t: LibraryTrack) => t.title || t.file;
-const usedText = (t: LibraryTrack) => (t.playlists.length ? t.playlists.join(', ') : 'Not used');
+const usedText = (t: LibraryTrack) => usedInNames(t).join(', ') || 'Not used';
+/** The Berlin date it was uploaded: "16.12.2026". */
+const addedText = (t: LibraryTrack) =>
+  new Date(`${t.added_at.replace(' ', 'T')}Z`).toLocaleDateString('de-DE', {
+    timeZone: 'Europe/Berlin',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+  });
 const value = (t: LibraryTrack, key: Key): string | number =>
   ({
     title: titleOf(t),
     artist: t.artist ?? '',
-    used: t.playlists.join(', '),
-    by: t.added_by ?? '',
+    used: usedText(t),
+    added: t.added_at,
     plays: t.plays,
     length: t.length,
   })[key];
@@ -92,7 +101,7 @@ const busy = ref(false);
 
 function askDelete(t: LibraryTrack) {
   deleting.value = t;
-  usedBy.value = t.playlists;
+  usedBy.value = usedInNames(t);
 }
 async function remove() {
   const t = deleting.value!;
@@ -213,8 +222,8 @@ async function removeAll() {
               <span class="narrow">{{ [t.artist, usedText(t)].filter(Boolean).join(' · ') }}</span>
             </th>
             <td class="artist">{{ t.artist }}</td>
-            <td :class="['used', { not: !t.playlists.length }]">{{ usedText(t) }}</td>
-            <td class="by">{{ t.added_by }}</td>
+            <td :class="['used', { not: !t.used_in.length }]">{{ usedText(t) }}</td>
+            <td class="added">{{ addedText(t) }}</td>
             <td class="plays">{{ t.plays }}</td>
             <td class="length">{{ setLength(t.length) }}</td>
             <td class="last">
@@ -395,7 +404,7 @@ th:first-child {
 }
 
 .artist,
-.by {
+.added {
   color: #c8c8d4;
   font-size: 14px;
 }
@@ -448,7 +457,7 @@ thead .last {
 @media (max-width: 760px) {
   .artist,
   .used,
-  .by,
+  .added,
   .plays {
     display: none;
   }

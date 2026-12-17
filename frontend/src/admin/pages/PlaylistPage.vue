@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { BaseButton } from '@shared/components';
-import { conflictNames, playlistsApi, type PlaylistSlot } from '../api';
+import { conflictUses, playlistsApi, type PlaylistSlot, type Use } from '../api';
 import { usePlaylists } from '../composables/usePlaylists';
 import BoardIcon from '../components/BoardIcon.vue';
 import ConfirmDialog from '../components/playlists/ConfirmDialog.vue';
@@ -73,13 +73,18 @@ const linkedInto = computed(() =>
 );
 /** "Dub can't be deleted. Groove links Dub · Late night. Remove that link first." */
 const deleteBlocked = ref<string | null>(null);
-function blockedText(names: string[]) {
+/** From the links this page knows; on a 409 from the server's uses (link, standard). */
+function blockedText(uses: Use[]) {
+  const name = playlist.value!.name;
+  if (uses.some((u) => u.kind === 'standard'))
+    return `${name} can't be deleted. It is the standard playlist. An admin must make another playlist the standard first.`;
+  const names = uses.filter((u) => u.kind === 'link').map((u) => u.name);
   const links = linkedInto.value.map(({ by, link }) => `${by.name} links ${link.name}`);
   const why = links.length
     ? listText(links)
     : `${listText(names)} ${names.length === 1 ? 'links' : 'link'} it`;
   const one = (links.length || names.length) === 1;
-  return `${playlist.value!.name} can't be deleted. ${why}. Remove ${one ? 'that link' : 'those links'} first.`;
+  return `${name} can't be deleted. ${why}. Remove ${one ? 'that link' : 'those links'} first.`;
 }
 function askDelete() {
   deleteBlocked.value = linkedInto.value.length ? blockedText([]) : null;
@@ -87,18 +92,18 @@ function askDelete() {
 }
 
 async function remove() {
-  let usedBy: string[] | null = null;
+  let uses: Use[] | null = null;
   const ok = await run(async () => {
     try {
       await playlistsApi.remove(id);
     } catch (e) {
-      usedBy = conflictNames(e, 'used_by');
-      if (!usedBy) throw e;
+      uses = conflictUses(e);
+      if (!uses) throw e;
     }
   });
-  if (usedBy) {
+  if (uses) {
     open.value = 'delete';
-    deleteBlocked.value = blockedText(usedBy);
+    deleteBlocked.value = blockedText(uses);
   } else if (ok) void router.push({ name: 'playlists' });
 }
 
@@ -193,6 +198,7 @@ const shuffleText = computed(() => {
           :playlist="playlist"
           :playlists="info.playlists"
           :slots="info.slots"
+          :standard-variants="info.standard_variants ?? []"
           :can-change="canChange"
           :sortable="!playlist.shuffle"
           :playing="playing && !info.now?.jingle ? info.now?.song_id : null"

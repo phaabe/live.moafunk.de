@@ -1,4 +1,11 @@
-import type { Playlist, PlaylistLink, PlaylistSlot, PlaylistVariant } from '../../api';
+import type {
+  LibraryTrack,
+  Playlist,
+  PlaylistLink,
+  PlaylistSlot,
+  PlaylistVariant,
+  Use,
+} from '../../api';
 import { addDays, minutes, slotDays, type Block } from './weekPlan';
 
 /**
@@ -83,29 +90,43 @@ export function includes(from: number, target: number, all: Playlist[]): boolean
 
 const when = (s: PlaylistSlot) => `${slotDays(s)} ${s.start}–${s.end}`;
 
-/**
- * Why a variant can't be deleted, from the week plan, the links and the
- * standard; null = nothing uses it. "It plays Fr 20:00–00:00, is in the
- * random pool of Do 12:00–16:00, and Groove links it."
- */
+/** What uses a variant, from the week plan, the links and the standard: kinds as the server's 409. */
 export function variantUses(
   v: PlaylistVariant,
   all: Playlist[],
   slots: PlaylistSlot[],
   standard: number[]
-): string | null {
+): Use[] {
   const using = slots.filter((s) => s.variant_ids.includes(v.id));
-  const plays = using.filter((s) => s.target === 'variants').map(when);
-  const pools = using.filter((s) => s.target === 'random').map(when);
-  const linkers = all.filter((p) => p.links.some((l) => l.source_variant_id === v.id));
+  return [
+    ...using.map(
+      (s): Use => ({
+        kind: s.target === 'random' ? 'random' : 'time',
+        name: `Week plan ${when(s)}`,
+      })
+    ),
+    ...(standard.includes(v.id) ? [{ kind: 'standard', name: 'Standard' } as Use] : []),
+    ...all
+      .filter((p) => p.links.some((l) => l.source_variant_id === v.id))
+      .map((p): Use => ({ kind: 'link', name: p.name })),
+  ];
+}
+
+/**
+ * Why a variant can't be deleted; null = nothing uses it.
+ * "It plays Fr 20:00–00:00, is in the random pool of Do 12:00–16:00, and Groove links it."
+ */
+export function usesText(uses: Use[]): string | null {
+  const of = (kind: Use['kind']) =>
+    uses.filter((u) => u.kind === kind).map((u) => u.name.replace(/^Week plan /, ''));
+  const [plays, pools, linkers] = [of('time'), of('random'), of('link')];
   const verbs = [
     plays.length && `plays ${listText(plays)}`,
     pools.length && `is in the random pool of ${listText(pools)}`,
-    standard.includes(v.id) && 'plays in the empty hours',
+    of('standard').length && 'plays in the empty hours',
   ].filter((x): x is string => !!x);
   const linked =
-    linkers.length &&
-    `${listText(linkers.map((p) => p.name))} ${linkers.length === 1 ? 'links' : 'link'} it`;
+    linkers.length && `${listText(linkers)} ${linkers.length === 1 ? 'links' : 'link'} it`;
   if (!verbs.length && !linked) return null;
   if (!verbs.length) return `${linked}.`;
   const parts = linked ? [...verbs, linked] : verbs;
@@ -116,3 +137,9 @@ export function variantUses(
       : parts.join(' and ');
   return `It ${text}.`;
 }
+
+/** Where a library track is used: "Dub · Late night + Warm-up", "Groove". */
+export const usedInNames = (t: LibraryTrack) =>
+  t.used_in.map((u) =>
+    u.variants.length ? `${u.playlist} · ${u.variants.join(' + ')}` : u.playlist
+  );

@@ -30,6 +30,19 @@ export function conflictNames(e: unknown, key: 'used_by' | 'playlists'): string[
   return Array.isArray(names) ? names.map(String) : null;
 }
 
+/** One use of a variant or playlist that blocks its delete. */
+export interface Use {
+  kind: 'link' | 'time' | 'random' | 'standard';
+  /** The linking playlist, "Week plan Fr 20:00–00:00", or "Standard". */
+  name: string;
+}
+
+/** The `uses` of a 409 for a variant or playlist in use; null for any other error. */
+export function conflictUses(e: unknown): Use[] | null {
+  if (!(e instanceof ApiCallError) || e.status !== 409 || !Array.isArray(e.body.uses)) return null;
+  return e.body.uses as Use[];
+}
+
 let onUnauthorized: (() => void) | null = null;
 
 /** Run `handler` when an API call answers 401: the session has expired. */
@@ -1679,6 +1692,8 @@ export interface PlaylistTrack {
   playlist: string;
   /** The variants that play, ", "-joined; null = the whole playlist. Admins only. */
   variant?: string | null;
+  /** The variant was picked at random for this week plan entry. */
+  random?: boolean;
   elapsed: number;
   duration: number;
   jingle: string | null;
@@ -1809,6 +1824,8 @@ export interface PlaylistsInfo {
   playlists: Playlist[];
   slots: PlaylistSlot[];
   jingles: { tracks: number; seconds: number };
+  /** The variants the standard plays in the empty hours; none = all of it. */
+  standard_variants: number[];
 }
 
 export interface TrackItem {
@@ -1844,6 +1861,12 @@ export interface LibraryTrack {
   added_by: string | null;
   /** The playlists that have it, links included. */
   playlists: string[];
+  /** Per playlist that has it, the names of its variants with it. */
+  used_in: { playlist_id: number; playlist: string; variants: string[] }[];
+  /** UTC, "YYYY-MM-DD HH:MM:SS". */
+  added_at: string;
+  /** In no playlist since then (UTC); deleted after 30 days. */
+  unused_since: string | null;
   plays: number;
   can_delete: boolean;
 }
@@ -1926,6 +1949,11 @@ export const playlistsApi = {
     api.get<LibraryPage>(
       `/api/library/tracks?${new URLSearchParams({ q, in_no_playlist: String(unused), page: String(page) })}`
     ),
+  /** The library track with these bytes (SHA-256, hex), or null. */
+  libraryBySha: (sha: string) =>
+    api
+      .get<{ track: LibraryTrack | null }>(`/api/library/tracks/by-sha256/${sha}`)
+      .then((r) => r.track),
   /** Without `force` a 409 names the playlists that still have it. */
   deleteLibraryTrack: (id: number, force = false) =>
     api.delete<void>(`/api/library/tracks/${id}${force ? '?force=true' : ''}`),
