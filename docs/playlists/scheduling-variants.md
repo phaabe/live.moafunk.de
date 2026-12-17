@@ -37,7 +37,8 @@ are under `backend/src/` of AzuraCast.
    playlist that needs it (AzuraCast allows this).
 5. The standard playlist is a target too: (a) or (b), never (c).
 6. Clear AzuraCast's queue on any plan change, as today. Flush the tracks
-   loaded ahead **only when what plays now changes**.
+   loaded ahead **only when a track of another target has just started**:
+   `drop_left_over()` (PR 1239) with target names.
 
 ## 1. AzuraCast facts this design rests on
 
@@ -143,7 +144,7 @@ picks of past occurrences, as it deletes entries that are over.
 **When a pick changes.** A stored pick is never rolled again, with three
 exceptions: its variant leaves the entry, is deleted, or has no tracks left.
 Then the sync picks again. If that occurrence runs now, this is a change of
-what plays now (clear the queue and flush, section 4).
+what plays now (clear the queue; `drop_left_over()` flushes, section 4).
 
 **After an API restart.** Picks come from the DB, so nothing is rolled again.
 AzuraCast still has the dated items in any case. `pushed` starts empty, so the
@@ -178,17 +179,23 @@ the name of the **target playlist of the running occurrence** (for (c): the
 picked variant's). The size check reads the size of that target playlist. The
 two-skips rule stays until the flush is proven on staging.
 
-**Loaded-ahead flush** (`next_song.flush_and_skip` on branch
-`fix/playlist-flush-loaded-tracks`). The flush also skips the track that plays
-now, so it must not run on every plan change. With (c), the 7-day window rolls
-on every day: a new dated item appears, `wanted()` changes, and today that
-counts as a plan change. Rule:
+**Loaded-ahead flush.** PR 1239 (`db3e7ca` on staging, after this branch's
+base) added `Station::flush()` (`next_song.flush_and_skip`, which also skips
+the track that plays now) and `drop_left_over()`. Each poll, it flushes only
+when the track that has just started (within `REPORT_SECS`) is from a playlist
+that is neither on now nor on in `REPORT_SECS` (`on_now()`), and not the
+jingles. This already fits the targets:
 
-- `clear_queue()`: on any change of `wanted()`, as today. It only removes
-  tracks not yet sent to Liquidsoap.
-- Flush: only when the target that plays now differs before and after the
-  sync. Not for a changed list of tracks, not for a later occurrence.
-- An entry marked "On time" starts with `cut_on_time()`, not with the flush.
+- `on_now()` returns the **target** of now and of soon: the running
+  occurrence's target (for (c) the picked variant's), else the standard
+  target. `is_left_over()` compares with the target names.
+- The 7-day window rolls on every day and changes `wanted()`, but the target
+  of now does not change, so nothing is flushed.
+- The empty check (`size(p.id).0 == 0`) reads the size of the target.
+- `clear_queue()`: on any change of `wanted()`, as today. Also when the target
+  that plays now loses a track: a queued track stays valid in AzuraCast when
+  only its membership changes (fact 7). Not the flush.
+- An entry marked "On time" starts with `cut_on_time()`, which now flushes too.
 
 **The standard playlist.** Yes, it can be a variant set. It is a target like
 the others, key `playlist:<id>` or `variants:…`, with no schedule items and
@@ -217,17 +224,24 @@ the track library, files belong to the library, not to a playlist.
   unused targets off.
 - `sync()`:
   1. Fill missing picks for the 7-day window (DB).
-  2. Create missing target playlists; keep the map AzuraCast id ↔ key.
+  2. Create missing target playlists; keep the map in `az_targets(az_id, key,
+     name)` (data-model doc). Names: `playlist:<id>` = the playlist name,
+     `variants:<ids>` = `<playlist> · v<ids>`.
   3. PUT each changed playlist, as today.
   4. File links: for each changed target, compare its tracks with what
      AzuraCast has. Send `files/batch` per group of files with the same
-     playlist list, the jingles playlists included.
+     playlist list. Library files only: jingles are never library tracks
+     and stay with `sync_jingles()`, never in the same `files/batch` call.
   5. `sync_jingles()` with the playlist of the running occurrence.
-  6. `clear_queue()` on change; flush only if the target that plays now changed.
+  6. `clear_queue()` on change. The flush stays with `drop_left_over()`.
 - `running()` also returns the occurrence's target (the pick for (c)).
 - `cut_on_time()`: target name and size of the running occurrence.
-- `on_stream()` and `count_plays()`: map the AzuraCast name to the target, then
-  to the playlist (and variant). Plays still count per playlist.
+- `on_now()`, `on_stream()` and `cut_on_time()`: map the AzuraCast name to
+  the target, then to the playlist (and variant).
+- `count_plays()`: plays count per track for all playlists together (Anton).
+  New table `track_plays(song_id PRIMARY KEY, plays)` replaces
+  `playlist_plays`. It adds 1 per history row that has any playlist, so it
+  needs no name map.
 - `poll_playlists()`: known = target playlists + jingles. Sizes by target.
 - `poll()`: also deletes picks of past occurrences.
 - `Station::delete()`: split "delete playlist" from "delete files".
@@ -243,19 +257,22 @@ unit tests:
   items.
 - (b): the target playlist has exactly the union of the tracks.
 - A mix playlist that links variants of two playlists: one target with its
-  own tracks and the linked ones, shuffle and jingles of the mix, plays count
-  to the mix.
+  own tracks and the linked ones, shuffle and jingles of the mix.
 - (c): dated items only on the picked variant's target, one per occurrence in
   the next 7 days; an overnight window is one item; 24 h are two halves, the
   second dated the next day.
 - Pick: never an empty variant; not twice in a row with two or more; one
   variant is always picked.
 - Restart: a new `AppState` on the same DB sends the same picks.
-- Editing out the picked variant: a new pick. If it runs now: clear queue and
-  flush; if not: no flush.
+- Editing out the picked variant: a new pick. If it runs now: the queue is
+  cleared, and `drop_left_over()` flushes once a track of the old target
+  starts; if not: no flush.
+- The target that plays now loses a track: `clear_queue()`, no flush.
+- File links: one `files/batch` per group of library files; no jingle file in
+  it.
 - The window rolls on by a day: items change, no flush, no skip.
-- `on_stream()` shows the playlist and the picked variant; plays count to the
-  playlist.
+- `on_stream()` shows the playlist and the picked variant.
+- `count_plays()` counts a track once per start, whatever target played it.
 - Jingle minutes follow the playlist of a running (c) entry.
 - `cut_on_time()` skips while another target plays and not while the picked
   variant's target plays.
@@ -278,9 +295,8 @@ All defaults below are accepted. Number 1 has his addition.
       all of them.
 
    This needs nothing new in AzuraCast: the mix is target `playlist:<mix id>`.
-   Shuffle, order, jingles and play counts come from the mix playlist, not
-   from the linked playlists. A track of a linked variant counts as a play of
-   the mix.
+   Shuffle, order and jingles come from the mix playlist, not from the
+   linked playlists. Plays count per track for all playlists together.
 2. Random pick **per occurrence** (one day's window of the entry).
 3. **Never the same variant twice in a row** when there are two or more.
 4. **No "pick again" button** in the first version.
@@ -301,9 +317,8 @@ All defaults below are accepted. Number 1 has his addition.
   the same build as staging, so I took it as the reference.
 - No trial run of dated items or of one file in many playlists. I may not
   change the trial stack. The behaviour comes from the source only.
-- I did not read the flush branch `fix/playlist-flush-loaded-tracks`: it is
-  not in this checkout's branches or worktrees. The flush rule above is based
-  on the brief (`flush_and_skip` also skips the current track).
+- The flush fix (PR 1239) landed after I started. Section 4 now builds on its
+  merged code (`db3e7ca`), which I read in git, not on staging.
 - The Liquidsoap side ("loads up to 2 tracks ahead") is from the brief, not
   from the source.
 - Whether `DELETE /queue/<id>` (our `clear_queue()`) uses up shuffle places in
