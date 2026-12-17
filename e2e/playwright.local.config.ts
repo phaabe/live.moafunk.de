@@ -1,5 +1,5 @@
 import { defineConfig } from '@playwright/test';
-import staging from './playwright.config';
+import staging, { toursSeen } from './playwright.config';
 
 // The Studio soundcheck in a real browser against the local mock
 // (frontend/scripts/studio-mock.mjs): no staging, no secrets.
@@ -12,7 +12,11 @@ export default defineConfig({
   testDir: './tests-local',
   globalSetup: './local-setup.ts',
   globalTeardown: undefined,
-  use: { ...staging.use, baseURL: 'http://localhost:3000' },
+  use: {
+    ...staging.use,
+    baseURL: 'http://localhost:3000',
+    storageState: toursSeen('http://localhost:3000'),
+  },
   projects: [
     { name: 'chromium' },
     {

@@ -704,7 +704,12 @@ function replaceFile() {
         />
       </div>
     </BaseModal>
-    <CalendarAskDialog v-if="askCalendar" :show="show" @close="askCalendar = false" />
+    <!-- Not over a running help tour: on a first visit the tour opens by itself. -->
+    <CalendarAskDialog
+      v-if="askCalendar && !tourStore.step"
+      :show="show"
+      @close="askCalendar = false"
+    />
   </div>
   <p v-else-if="error" class="field-error" role="alert">{{ error }}</p>
 </template>

@@ -83,15 +83,13 @@ const groupedNavItems = computed(() => {
 });
 
 /** The "?" shows on pages with a help tour; its dot stays until the tour was opened once. */
-const tourKey = computed(() =>
-  tourStore.variant ? `${String(route.name)}:${tourStore.variant}` : route.name
-);
+const tourKey = computed(() => tourStore.keyFor(route.name));
 const tour = computed(() => tourFor(tourKey.value, authStore.user?.role, tourStore.texts));
-const tourSeen = computed(() => tourStore.seen.includes(String(tourKey.value)));
+const tourSeen = computed(() => tourStore.isSeen(tourKey.value));
 
 function toggleTour() {
   if (tourStore.step) tourStore.stop();
-  else if (tour.value) tourStore.start(String(tourKey.value), tour.value);
+  else if (tour.value) tourStore.start(tourKey.value, tour.value);
 }
 
 function isActive(path: string): boolean {
