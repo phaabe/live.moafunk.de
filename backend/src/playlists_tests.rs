@@ -79,6 +79,18 @@ async fn fake_azuracast(
             f.playlists.push(made.clone());
             made
         }
+        (&Method::GET, "/files/list") if query.contains("currentDirectory=") => {
+            let dir = query.split("currentDirectory=").nth(1).unwrap();
+            let dir = format!("{}/", dir.split('&').next().unwrap());
+            let mut rows: Vec<Value> = Vec::new();
+            for (_, m) in &f.media {
+                let inside = m["path"].as_str().unwrap().starts_with(&dir);
+                if inside && !rows.iter().any(|r| r["media"]["id"] == m["id"]) {
+                    rows.push(json!({"path": m["path"], "media": m}));
+                }
+            }
+            json!({"rows": rows, "total_pages": 1})
+        }
         (&Method::GET, "/files/list") => {
             let of: i64 = query.rsplit(':').next().unwrap().parse().unwrap();
             let rows: Vec<Value> = f
@@ -109,13 +121,17 @@ async fn fake_azuracast(
         }
         (&Method::GET, p) if p.ends_with("/play") => return StatusCode::NOT_FOUND.into_response(),
         (&Method::PUT, "/files/batch") if body["do"] == "playlist" => {
-            // Sets the playlists of these files, like AzuraCast.
+            // Sets the playlists of these files, like AzuraCast. 0 = in none.
             for path in body["files"].as_array().unwrap() {
                 let media = f.media.iter().find(|(_, m)| m["path"] == *path);
                 let media = media.unwrap().1.clone();
                 f.media.retain(|(_, m)| m["path"] != *path);
-                for id in body["playlists"].as_array().unwrap() {
+                let ids = body["playlists"].as_array().unwrap();
+                for id in ids {
                     f.media.push((id.as_i64().unwrap(), media.clone()));
+                }
+                if ids.is_empty() {
+                    f.media.push((0, media));
                 }
             }
             json!({"success": true})
@@ -145,6 +161,10 @@ async fn fake_azuracast(
                 .extend(body.as_object().unwrap().clone());
             json!({"success": true})
         }
+        (&Method::DELETE, p) if p.starts_with("/file/") => {
+            f.media.retain(|(_, m)| m["id"] != id);
+            json!({"success": true})
+        }
         (&Method::DELETE, p) if p.starts_with("/playlist/") => {
             f.playlists.retain(|p| p["id"] != id);
             json!({"success": true})
@@ -162,6 +182,7 @@ async fn fake_azuracast(
 }
 
 /// Files named "broken…" have no music: AzuraCast keeps them with length 0.
+/// Without `searchPhrase` the file goes into no playlist (0).
 async fn fake_upload(fake: &Fake, mut form: Multipart) -> Response {
     let mut fields: HashMap<String, String> = HashMap::new();
     while let Some(field) = form.next_field().await.unwrap() {
@@ -180,8 +201,11 @@ async fn fake_upload(fake: &Fake, mut form: Multipart) -> Response {
             "length": if file.starts_with("broken") { 0.0 } else { 200.0 },
             "path": format!("{}/{file}", fields["currentDirectory"]),
         });
-        let playlist = fields["searchPhrase"].rsplit(':').next().unwrap();
-        f.media.push((playlist.parse().unwrap(), media));
+        let playlist = fields
+            .get("searchPhrase")
+            .map(|p| p.rsplit(':').next().unwrap());
+        f.media
+            .push((playlist.map_or(0, |p| p.parse().unwrap()), media));
     }
     Json(json!({"success": true})).into_response()
 }
@@ -239,15 +263,31 @@ async fn plan(state: &Arc<AppState>, h: &HeaderMap, slot: Value) -> (StatusCode,
     reply(api::add_slot(State(state.clone()), h.clone(), body(slot)).await).await
 }
 
+/// A file in one part; its bytes are its name.
 async fn upload(
     state: &Arc<AppState>,
     h: &HeaderMap,
     playlist: &str,
     filename: &str,
 ) -> (StatusCode, Value) {
+    let data = filename.as_bytes().to_vec();
+    let id = uuid::Uuid::new_v4();
+    upload_part(state, h, playlist, filename, id, (1, 1), data).await
+}
+
+/// One part of an upload: (part, parts).
+async fn upload_part(
+    state: &Arc<AppState>,
+    h: &HeaderMap,
+    playlist: &str,
+    filename: &str,
+    id: uuid::Uuid,
+    (part, parts): (u32, u32),
+    data: Vec<u8>,
+) -> (StatusCode, Value) {
     let q = serde_json::from_value(json!({
-        "upload": uuid::Uuid::new_v4().to_string(), "filename": filename,
-        "part": 1, "parts": 1, "size": 4,
+        "upload": id.to_string(), "filename": filename,
+        "part": part, "parts": parts, "size": data.len() as u64 * u64::from(parts),
     }));
     reply(
         api::upload_track(
@@ -255,7 +295,7 @@ async fn upload(
             h.clone(),
             Path(playlist.to_string()),
             Query(q.unwrap()),
-            axum::body::Bytes::from_static(b"data"),
+            axum::body::Bytes::from(data),
         )
         .await,
     )
@@ -286,6 +326,28 @@ async fn track_list(state: &Arc<AppState>, h: &HeaderMap, playlist: &str) -> Val
         .await
         .1["tracks"]
         .clone()
+}
+
+/// AzuraCast's playlist with this name.
+fn named(fake: &Fake, name: &str) -> Option<Value> {
+    let f = fake.lock().unwrap();
+    f.playlists.iter().find(|p| p["name"] == name).cloned()
+}
+
+fn az_id(fake: &Fake, name: &str) -> i64 {
+    named(fake, name).unwrap()["id"].as_i64().unwrap()
+}
+
+/// AzuraCast's playlists of a file, sorted; 0 = in none.
+fn playlists_of(fake: &Fake, file: &str) -> Vec<i64> {
+    let f = fake.lock().unwrap();
+    let has = f
+        .media
+        .iter()
+        .filter(|(_, m)| m["path"].as_str().unwrap().ends_with(file));
+    let mut ids: Vec<i64> = has.map(|(p, _)| *p).collect();
+    ids.sort_unstable();
+    ids
 }
 
 fn remote(fake: &Fake, id: i64) -> Value {
@@ -423,12 +485,9 @@ async fn one_playlist_plays_at_a_time() {
     let slot = json!({"playlist_id": ids[1], "days": [5, 3], "start": "18:00", "end": "22:00", "week": null});
     assert_eq!(plan(&state, &h, slot).await.0, StatusCode::OK);
 
-    // The standard playlist has no schedule, the planned one has, the rest is off.
-    let (house, dub, disco) = (
-        remote(&fake, ids[0]),
-        remote(&fake, ids[1]),
-        remote(&fake, ids[2]),
-    );
+    // The standard playlist has no schedule, the planned one has, the rest has
+    // no AzuraCast playlist at all.
+    let (house, dub) = (named(&fake, "House").unwrap(), named(&fake, "Dub").unwrap());
     assert_eq!(
         (&house["is_enabled"], &house["schedule_items"]),
         (&json!(true), &json!([]))
@@ -439,12 +498,12 @@ async fn one_playlist_plays_at_a_time() {
         json!([{"start_time": 1800, "end_time": 2200, "days": [3, 5],
                 "start_date": null, "end_date": null, "loop_once": false}])
     );
-    assert_eq!(disco["is_enabled"], false);
+    assert!(named(&fake, "Disco").is_none());
 
     // The standard moves: House is off now, Dub plays in every gap.
     save_settings(&state, json!({"standard": ids[1]})).await;
-    assert_eq!(remote(&fake, ids[0])["is_enabled"], false);
-    let dub = remote(&fake, ids[1]);
+    assert_eq!(named(&fake, "House").unwrap()["is_enabled"], false);
+    let dub = named(&fake, "Dub").unwrap();
     assert_eq!(
         (&dub["is_enabled"], &dub["schedule_items"]),
         (&json!(true), &json!([]))
@@ -468,9 +527,9 @@ async fn without_a_standard_nothing_plays_when_nothing_is_planned() {
 
     // Off air: only the planned one is on, and only at its times.
     save_settings(&state, json!({"standard": null})).await;
-    assert_eq!(remote(&fake, ids[0])["is_enabled"], false);
-    assert_eq!(remote(&fake, ids[1])["is_enabled"], true);
-    assert_ne!(remote(&fake, ids[1])["schedule_items"], json!([]));
+    assert_eq!(named(&fake, "House").unwrap()["is_enabled"], false);
+    assert_eq!(named(&fake, "Dub").unwrap()["is_enabled"], true);
+    assert_ne!(named(&fake, "Dub").unwrap()["schedule_items"], json!([]));
 
     // A new playlist does not end it; picking a standard does.
     let name = body(json!({"name": "Disco"}));
@@ -490,7 +549,7 @@ async fn without_a_standard_nothing_plays_when_nothing_is_planned() {
         [json!(false), json!(false), json!(false)]
     );
     save_settings(&state, json!({"standard": ids[0]})).await;
-    assert_eq!(remote(&fake, ids[0])["is_enabled"], true);
+    assert_eq!(named(&fake, "House").unwrap()["is_enabled"], true);
     assert_eq!(
         standards(listed(&state, &h).await),
         [json!(true), json!(false), json!(false)]
@@ -545,7 +604,7 @@ async fn a_whole_day_goes_to_azuracast_in_two_halves() {
     assert_eq!(plan(&state, &h, slot).await.0, StatusCode::OK);
     let day = |d: i64| json!(monday + chrono::Duration::days(d));
     assert_eq!(
-        remote(&fake, ids[1])["schedule_items"],
+        named(&fake, "Dub").unwrap()["schedule_items"],
         json!([
             {"start_time": 1800, "end_time": 600, "days": [7],
              "start_date": day(0), "end_date": day(6), "loop_once": false},
@@ -575,13 +634,14 @@ async fn names_are_used_once() {
 }
 
 #[tokio::test]
-async fn deleting_a_playlist_takes_its_files_and_times_along() {
+async fn deleting_a_playlist_takes_its_times_along_and_keeps_its_files() {
     let (state, fake, _temp) = setup().await;
     let (h, ids) = with_playlists(&state, &["House", "Dub"]).await;
     let slot =
         json!({"playlist_id": ids[1], "days": [3], "start": "18:00", "end": "22:00", "week": null});
     plan(&state, &h, slot).await;
     upload(&state, &h, &ids[1].to_string(), "a.mp3").await;
+    assert_eq!(playlists_of(&fake, "a.mp3"), [az_id(&fake, "Dub")]);
     let delete = |id: i64, h: &HeaderMap| api::delete(State(state.clone()), h.clone(), Path(id));
 
     let other = add_user(&state, "mira", "host").await;
@@ -601,7 +661,12 @@ async fn deleting_a_playlist_takes_its_files_and_times_along() {
     let list = listed(&state, &h).await;
     assert_eq!(list["playlists"].as_array().unwrap().len(), 1);
     assert_eq!(list["slots"], json!([]));
-    assert!(fake.lock().unwrap().media.is_empty());
+    assert!(named(&fake, "Dub").is_none());
+    // The file stays in the library, in no playlist.
+    assert_eq!(playlists_of(&fake, "a.mp3"), [0]);
+    assert!(calls(&fake, "PUT /station/moafunk_playlist/files/batch")
+        .iter()
+        .all(|c| c["do"] == "playlist"));
     // The last one may go, although it is the standard.
     assert_eq!(
         reply(delete(ids[0], &h).await).await.0,
@@ -729,7 +794,10 @@ async fn turning_shuffle_off_brings_the_hosts_order_back() {
 
     let order = calls(
         &fake,
-        &format!("PUT /station/moafunk_playlist/playlist/{house}/order"),
+        &format!(
+            "PUT /station/moafunk_playlist/playlist/{}/order",
+            az_id(&fake, "House")
+        ),
     );
     let key = |i: usize| (id(i) + 100).to_string();
     let want = json!({ "order": {key(2): 1, key(0): 2, key(1): 3} });
@@ -742,6 +810,240 @@ async fn turning_shuffle_off_brings_the_hosts_order_back() {
         .map(|t| t["title"].clone())
         .collect();
     assert_eq!(titles, ["c.mp3", "a.mp3", "b.mp3"]);
+}
+
+// ── Track library ───────────────────────────────────────────────────────────
+
+fn sha256(data: &[u8]) -> String {
+    use sha2::Digest;
+    format!("{:x}", sha2::Sha256::digest(data))
+}
+
+fn files_batches(fake: &Fake, what: &str) -> Vec<Value> {
+    let all = calls(fake, "PUT /station/moafunk_playlist/files/batch");
+    all.into_iter().filter(|c| c["do"] == what).collect()
+}
+
+#[tokio::test]
+async fn the_same_file_is_stored_once_and_sits_in_every_target_that_has_it() {
+    let (state, fake, _temp) = setup().await;
+    let (h, ids) = with_playlists(&state, &["House", "Dub"]).await;
+    let (house, dub) = (ids[0].to_string(), ids[1].to_string());
+    let (_, a) = upload(&state, &h, &house, "a.mp3").await;
+    let (_, b) = upload(&state, &h, &house, "b.mp3").await;
+    assert_eq!((&a["added"], &a["reused"]), (&json!(true), &json!(false)));
+    let path = format!("moafunk/library/{}/a.mp3", sha256(b"a.mp3"));
+    assert_eq!(fake.lock().unwrap().media[0].1["path"], path);
+
+    // The same bytes under another name: not sent again.
+    for (name, data) in [("copy.mp3", b"a.mp3"), ("b.mp3", b"b.mp3")] {
+        let id = uuid::Uuid::new_v4();
+        let (_, again) = upload_part(&state, &h, &dub, name, id, (1, 1), data.to_vec()).await;
+        assert_eq!(again["reused"], true);
+    }
+    assert_eq!(calls(&fake, "POST upload").len(), 2);
+    let titles = |list: Value| -> Vec<Value> {
+        list.as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["id"].clone())
+            .collect()
+    };
+    assert_eq!(
+        titles(track_list(&state, &h, &dub).await),
+        [a["track_id"].clone(), b["track_id"].clone()]
+    );
+
+    // Dub is planned: both files go into House and Dub, in one call.
+    let before = files_batches(&fake, "playlist").len();
+    let slot =
+        json!({"playlist_id": ids[1], "days": [3], "start": "18:00", "end": "22:00", "week": null});
+    assert_eq!(plan(&state, &h, slot).await.0, StatusCode::OK);
+    let sent = files_batches(&fake, "playlist")[before..].to_vec();
+    let both = [az_id(&fake, "House"), az_id(&fake, "Dub")];
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    assert_eq!(sent[0]["playlists"], json!(both));
+    assert_eq!(sent[0]["files"].as_array().unwrap().len(), 2);
+    assert_eq!(playlists_of(&fake, "a.mp3"), both);
+    assert_eq!(listed(&state, &h).await["playlists"][1]["tracks"], 2);
+}
+
+#[tokio::test]
+async fn parts_must_come_in_order_and_the_hash_covers_all_of_them() {
+    let (state, fake, _temp) = setup().await;
+    let (h, ids) = with_playlists(&state, &["House"]).await;
+    let house = ids[0].to_string();
+    let send =
+        |id, at, data: &[u8]| upload_part(&state, &h, &house, "long.mp3", id, at, data.to_vec());
+    let id = uuid::Uuid::new_v4();
+    assert_eq!(send(id, (2, 2), b"two").await.0, StatusCode::CONFLICT);
+    assert_eq!(send(id, (1, 2), b"one").await.1, json!({"added": false}));
+    assert_eq!(
+        send(uuid::Uuid::new_v4(), (2, 2), b"two").await.0,
+        StatusCode::CONFLICT
+    );
+    let (status, done) = send(id, (2, 2), b"two").await;
+    assert_eq!((status, &done["reused"]), (StatusCode::OK, &json!(false)));
+    let dirs: Vec<Value> = calls(&fake, "POST upload")
+        .iter()
+        .map(|c| c["currentDirectory"].clone())
+        .collect();
+    let dir = format!("moafunk/library/{}", sha256(b"onetwo"));
+    assert_eq!(dirs, [json!("moafunk/library"), json!(dir)]);
+
+    // The same bytes in one part are the same file.
+    let one = uuid::Uuid::new_v4();
+    let (_, again) = send(one, (1, 1), b"onetwo").await;
+    assert_eq!(
+        (&again["reused"], &again["track_id"]),
+        (&json!(true), &done["track_id"])
+    );
+}
+
+#[tokio::test]
+async fn removing_a_track_keeps_the_file_until_the_library_deletes_it() {
+    let (state, fake, _temp) = setup().await;
+    let (jens, ids) = with_playlists(&state, &["House", "Dub"]).await;
+    let (house, dub) = (ids[0].to_string(), ids[1].to_string());
+    let (_, a) = upload(&state, &jens, &house, "a.mp3").await;
+    let track = a["track_id"].as_i64().unwrap();
+    upload(&state, &jens, &dub, "a.mp3").await;
+    let remove = api::delete_track(
+        State(state.clone()),
+        jens.clone(),
+        Path((house.clone(), track)),
+    );
+    assert_eq!(reply(remove.await).await.0, StatusCode::NO_CONTENT);
+    assert_eq!(track_list(&state, &jens, &house).await, json!([]));
+    assert_eq!(
+        playlists_of(&fake, "a.mp3"),
+        [0],
+        "House was the only target"
+    );
+
+    let delete = |h: &HeaderMap, force: bool| {
+        let q = Query(serde_json::from_value(json!({ "force": force })).unwrap());
+        api::delete_library_track(State(state.clone()), h.clone(), Path(track), q)
+    };
+    let mira_id = add_user(&state, "mira", "host").await;
+    let mira = headers(&state, mira_id).await;
+    assert_eq!(
+        reply(delete(&mira, true).await).await.0,
+        StatusCode::FORBIDDEN
+    );
+    let (status, warning) = reply(delete(&jens, false).await).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(warning["playlists"], json!(["Dub"]));
+    assert!(files_batches(&fake, "delete").is_empty());
+
+    let admin_id = add_user(&state, "boss", "admin").await;
+    let admin = headers(&state, admin_id).await;
+    assert_eq!(
+        reply(delete(&admin, true).await).await.0,
+        StatusCode::NO_CONTENT
+    );
+    let dir = format!("moafunk/library/{}", sha256(b"a.mp3"));
+    assert_eq!(files_batches(&fake, "delete")[0]["dirs"], json!([dir]));
+    assert_eq!(track_list(&state, &jens, &dub).await, json!([]));
+    assert!(fake.lock().unwrap().media.is_empty());
+    assert_eq!(
+        reply(delete(&admin, true).await).await.0,
+        StatusCode::NOT_FOUND
+    );
+}
+
+#[tokio::test]
+async fn a_track_in_no_playlist_is_deleted_after_30_days() {
+    let (state, fake, _temp) = setup().await;
+    let (h, ids) = with_playlists(&state, &["House"]).await;
+    let house = ids[0].to_string();
+    let (_, a) = upload(&state, &h, &house, "a.mp3").await;
+    let (_, b) = upload(&state, &h, &house, "b.mp3").await;
+    for track in [&a, &b] {
+        let path = Path((house.clone(), track["track_id"].as_i64().unwrap()));
+        api::delete_track(State(state.clone()), h.clone(), path)
+            .await
+            .unwrap();
+    }
+    poll(&state, 0).await;
+    let count = || async {
+        let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM library_tracks")
+            .fetch_one(&state.db)
+            .await
+            .unwrap();
+        n
+    };
+    assert_eq!(count().await, 2, "not yet");
+    sqlx::query(
+        "UPDATE library_tracks SET unused_since = datetime('now', '-31 days') WHERE id = ?",
+    )
+    .bind(a["track_id"].as_i64())
+    .execute(&state.db)
+    .await
+    .unwrap();
+    // b is used again: its 30 days start anew next time.
+    upload(&state, &h, &house, "b.mp3").await;
+    poll(&state, 6).await;
+    assert_eq!(count().await, 1);
+    let dir = format!("moafunk/library/{}", sha256(b"a.mp3"));
+    assert_eq!(files_batches(&fake, "delete")[0]["dirs"], json!([dir]));
+    let since: Option<String> = sqlx::query_scalar("SELECT unused_since FROM library_tracks")
+        .fetch_one(&state.db)
+        .await
+        .unwrap();
+    assert_eq!(since, None);
+}
+
+#[tokio::test]
+async fn the_target_on_air_that_loses_a_track_drops_the_planned_tracks() {
+    let (state, fake, _temp) = setup().await;
+    let (h, ids) = with_playlists(&state, &["House"]).await;
+    let house = ids[0].to_string();
+    upload(&state, &h, &house, "a.mp3").await;
+    let (_, b) = upload(&state, &h, &house, "b.mp3").await;
+    let queued = || calls(&fake, "DELETE /station/moafunk_playlist/queue").len();
+    let mut next = play("a", "House", Utc::now().timestamp() + 100, 200);
+    next["links"] = json!({"self": "http://x/queue/3"});
+    fake.lock().unwrap().queue = vec![next];
+    let gone = Path((house.clone(), b["track_id"].as_i64().unwrap()));
+    api::delete_track(State(state.clone()), h.clone(), gone)
+        .await
+        .unwrap();
+    assert_eq!(queued(), 1);
+    assert!(flushes(&fake).is_empty(), "the track that plays may end");
+}
+
+#[tokio::test]
+async fn playlists_from_before_the_library_start_again_empty() {
+    let (state, fake, _temp) = setup().await;
+    sqlx::query("ALTER TABLE playlists ADD COLUMN track_order TEXT NOT NULL DEFAULT '[]'")
+        .execute(&state.db)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO playlists (id, name) VALUES (41, 'Old')")
+        .execute(&state.db)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO playlist_slots (playlist_id, days, start_time, end_time) VALUES (41, '1', '10:00', '12:00')")
+        .execute(&state.db)
+        .await
+        .unwrap();
+    playlists::migrate(&state.db).await.unwrap();
+    playlists::migrate(&state.db).await.unwrap();
+    assert!(playlists::all(&state).await.unwrap().is_empty());
+    assert!(playlists::slots(&state).await.unwrap().is_empty());
+
+    poll(&state, 0).await;
+    assert_eq!(
+        calls(&fake, "DELETE /station/moafunk_playlist/playlist/41").len(),
+        1
+    );
+    assert_eq!(
+        files_batches(&fake, "delete")[0]["dirs"],
+        json!(["moafunk/41"])
+    );
+    poll(&state, 6).await;
+    assert_eq!(files_batches(&fake, "delete").len(), 1, "once");
 }
 
 // ── Jingles ─────────────────────────────────────────────────────────────────
@@ -939,7 +1241,7 @@ async fn only_fade_and_loudness_restart_the_player() {
 }
 
 #[tokio::test]
-async fn plays_are_counted_per_playlist_from_the_first_poll_on() {
+async fn plays_are_counted_per_track_from_the_first_poll_on() {
     let (state, fake, _temp) = setup().await;
     let (h, ids) = with_playlists(&state, &["House", "Dub"]).await;
     let house = ids[0].to_string();
@@ -971,7 +1273,11 @@ async fn plays_are_counted_per_playlist_from_the_first_poll_on() {
     started(5, "House", &track);
     poll(&state, 6).await;
     poll(&state, 12).await;
-    assert_eq!(plays().await, (json!(2), json!(1)), "each start once");
+    assert_eq!(
+        plays().await,
+        (json!(3), json!(1)),
+        "each start once, in any playlist"
+    );
 }
 
 #[tokio::test]

@@ -1039,6 +1039,10 @@ async fn main() -> anyhow::Result<()> {
             axum::routing::delete(handlers::playlists::delete_track),
         )
         .route(
+            "/api/library/tracks/:id",
+            axum::routing::delete(handlers::playlists::delete_library_track),
+        )
+        .route(
             "/api/playlist-tracks/:track/audio",
             get(handlers::playlists::audio),
         )

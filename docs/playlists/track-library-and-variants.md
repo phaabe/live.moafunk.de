@@ -63,7 +63,8 @@ CREATE TABLE library_tracks (
     song_id TEXT NOT NULL,                -- AzuraCast's, for plays
     added_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
     added_at TEXT NOT NULL DEFAULT (datetime('now')),
-    az_playlists TEXT NOT NULL DEFAULT '[]'  -- AzuraCast playlist ids last sent, sorted
+    az_playlists TEXT NOT NULL DEFAULT '[]', -- AzuraCast playlist ids last sent, sorted
+    unused_since TEXT                     -- in no playlist since; deleted after 30 days
 );
 
 -- Plays per track, for all playlists and variants together. Replaces
@@ -219,8 +220,10 @@ in `library_tracks`, so "maybe the same" is one query, no AzuraCast call
 (decision 10). An audio fingerprint (Chromaprint) can come later.
 
 **Deleting tracks:** removing a track from a playlist never deletes it. A
-track that is in no playlist stays in the library **forever**; any host finds
-it in the library search. Only admins and the uploader delete a track from the
+track that is in no playlist stays in the library for **30 days** (ticket
+https://github.com/phaabe/live.moafunk.de/issues/1240); any host finds it in
+the library search. The poller sets `unused_since` and deletes the file after
+30 days. Only admins and the uploader delete a track from the
 library (`do: delete` on its dir). If playlists still have it, the first call
 answers 409 with their names; the app asks again and sends `?force=true`.
 Then the track leaves every playlist and variant first.
@@ -306,9 +309,13 @@ when the link goes or when the source drops them; variants lose them then too.
 
 ## 5. Migration from today's data
 
-Production has no playlists, so this runs on staging and local machines only.
-Decided: staging keeps its playlists. A one-time task in the poller (flag
-`library_migrated` in `app_settings`, under the lock, safe to run again):
+**Changed by ticket https://github.com/phaabe/live.moafunk.de/issues/1240:
+staging's playlists are reset, not migrated.** `migrate()` sees the old
+`playlists.track_order` column, deletes all playlists and entries, drops
+`track_order` and `playlist_plays`, and stores the old AzuraCast ids in
+`app_settings.playlists_reset`. The poller then deletes those AzuraCast
+playlists and their `moafunk/<id>/` folders once. Jingles stay. The plan below
+was the earlier idea and is not built:
 
 1. Create the tables.
 2. For each playlist except the jingles: list its media (`tracks()`), stream
@@ -334,8 +341,8 @@ Decided: staging keeps its playlists. A one-time task in the poller (flag
 
 | # | Question | Decision |
 |---|----------|----------|
-| 1 | Keep staging's playlists? | Yes: the migration task in section 5. |
-| 2 | How long does a track in no playlist stay in the library? | Forever. Only admins and the uploader delete a track from the library, also when playlists still have it (after a warning that names them). Removing a track from a playlist never deletes it. |
+| 1 | Keep staging's playlists? | No (ticket 1240): reset, see section 5. |
+| 2 | How long does a track in no playlist stay in the library? | 30 days (ticket 1240). Only admins and the uploader delete a track from the library, also when playlists still have it (after a warning that names them). Removing a track from a playlist never deletes it. |
 | 6 | Source drops a track: linking playlists and their variants lose it? | Yes. |
 | 7 | What can be linked? | Only whole playlists and variants. Library tracks added by search are own tracks, same as uploads. |
 | 8 | Plays per playlist or per track? | Per track, for all playlists and variants together (`track_plays`). |

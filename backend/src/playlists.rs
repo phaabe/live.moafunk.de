@@ -7,12 +7,18 @@
 //! schedule items, so the plan also goes on while this server restarts. The
 //! standard playlist has no schedule items, which AzuraCast plays only when no
 //! scheduled playlist is due.
+//!
+//! Every audio file is stored once, in the track library (`library_tracks`).
+//! A playlist points at library tracks. AzuraCast gets one playlist per target
+//! (`az_targets`), which is what the plan plays. Our playlist ids are not
+//! AzuraCast's.
 
 use chrono::{DateTime, Datelike, Duration, NaiveDate, NaiveDateTime, Timelike, Utc};
 use chrono_tz::Europe::Berlin;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use sha2::{Digest, Sha256};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
 use crate::{AppError, AppState, Result};
@@ -22,8 +28,14 @@ pub const JINGLES_NAME: &str = "Moafunk jingles";
 /// AzuraCast's name of the playlist that plays them: it gets the jingles and the
 /// minutes of the playlist that is on now. Hosts cannot use both names.
 pub const JINGLES_ON_AIR: &str = "Moafunk jingles on air";
-/// `playlist_plays` has the jingles under this id.
-pub const JINGLES: i64 = 0;
+/// AzuraCast's folder of the track library: one folder per file, named by its sha256.
+pub const LIBRARY: &str = "moafunk/library";
+/// A track that is in no playlist is deleted after this many days.
+const UNUSED_DAYS: i64 = 30;
+/// An upload that got no part for this long is forgotten.
+const UPLOAD_SECS: u64 = 3600;
+/// Our AzuraCast playlists from before the track library, to delete once.
+const RESET: &str = "playlists_reset";
 /// Where [`sync`] remembers the sound settings it sent.
 const SOUND: i64 = 0;
 const WEEK: i64 = 7 * 24 * 60;
@@ -197,19 +209,9 @@ pub struct Playlist {
     /// The ids of the jingles it plays as JSON, `None` = all.
     jingle_picks: Option<String>,
     pub is_standard: bool,
-    track_order: String,
 }
 
 impl Playlist {
-    /// Tracks in the host's order, new ones at the end. AzuraCast loses the
-    /// order while it shuffles, so we keep it.
-    pub fn sort_tracks(&self, tracks: &mut [Track]) {
-        sort_by(
-            &serde_json::from_str::<Vec<i64>>(&self.track_order).unwrap_or_default(),
-            tracks,
-        );
-    }
-
     /// The jingles it plays, `None` = all.
     pub fn picks(&self) -> Option<Vec<i64>> {
         serde_json::from_str(self.jingle_picks.as_deref()?).ok()
@@ -268,7 +270,6 @@ impl Default for Settings {
 
 pub async fn migrate(pool: &sqlx::SqlitePool) -> std::result::Result<(), sqlx::Error> {
     for table in [
-        // `id` is AzuraCast's id.
         "CREATE TABLE IF NOT EXISTS playlists (
             id INTEGER PRIMARY KEY,
             name TEXT NOT NULL UNIQUE COLLATE NOCASE,
@@ -278,7 +279,6 @@ pub async fn migrate(pool: &sqlx::SqlitePool) -> std::result::Result<(), sqlx::E
             jingle_minutes INTEGER NOT NULL DEFAULT 20,
             jingle_picks TEXT,
             is_standard INTEGER NOT NULL DEFAULT 0,
-            track_order TEXT NOT NULL DEFAULT '[]',
             created_at TEXT NOT NULL DEFAULT (datetime('now'))
         )",
         "CREATE TABLE IF NOT EXISTS playlist_slots (
@@ -290,16 +290,77 @@ pub async fn migrate(pool: &sqlx::SqlitePool) -> std::result::Result<(), sqlx::E
             week TEXT,
             cut INTEGER NOT NULL DEFAULT 0
         )",
-        "CREATE TABLE IF NOT EXISTS playlist_plays (
-            playlist_id INTEGER NOT NULL,
+        // `id` is AzuraCast's media id. `sha256` is of the bytes as uploaded:
+        // AzuraCast writes tags into the file later.
+        "CREATE TABLE IF NOT EXISTS library_tracks (
+            id INTEGER PRIMARY KEY,
+            sha256 TEXT NOT NULL UNIQUE,
+            size INTEGER NOT NULL,
+            path TEXT NOT NULL UNIQUE,
+            title TEXT,
+            artist TEXT,
+            length REAL NOT NULL,
             song_id TEXT NOT NULL,
-            plays INTEGER NOT NULL,
-            PRIMARY KEY (playlist_id, song_id)
+            added_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+            added_at TEXT NOT NULL DEFAULT (datetime('now')),
+            az_playlists TEXT NOT NULL DEFAULT '[]',
+            unused_since TEXT
+        )",
+        // AzuraCast's history names the song, not the file.
+        "CREATE TABLE IF NOT EXISTS track_plays (
+            song_id TEXT PRIMARY KEY,
+            plays INTEGER NOT NULL
+        )",
+        "CREATE TABLE IF NOT EXISTS playlist_tracks (
+            playlist_id INTEGER NOT NULL REFERENCES playlists(id) ON DELETE CASCADE,
+            track_id INTEGER NOT NULL REFERENCES library_tracks(id),
+            position INTEGER NOT NULL,
+            added_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+            added_at TEXT NOT NULL DEFAULT (datetime('now')),
+            PRIMARY KEY (playlist_id, track_id)
+        )",
+        "CREATE TABLE IF NOT EXISTS az_targets (
+            az_id INTEGER PRIMARY KEY,
+            key TEXT NOT NULL UNIQUE,
+            name TEXT NOT NULL UNIQUE
         )",
     ] {
         sqlx::query(table).execute(pool).await?;
     }
-    Ok(())
+    reset_old(pool).await
+}
+
+/// Before the track library, our playlist ids were AzuraCast's and each
+/// playlist had its own folder of files. Only staging had such playlists: they
+/// start again empty. The poller deletes them in AzuraCast, see [`finish_reset`].
+async fn reset_old(pool: &sqlx::SqlitePool) -> std::result::Result<(), sqlx::Error> {
+    let old: bool = sqlx::query_scalar(
+        "SELECT COUNT(*) > 0 FROM pragma_table_info('playlists') WHERE name = 'track_order'",
+    )
+    .fetch_one(pool)
+    .await?;
+    if !old {
+        return Ok(());
+    }
+    let ids: Vec<i64> = sqlx::query_scalar("SELECT id FROM playlists")
+        .fetch_all(pool)
+        .await?;
+    tracing::warn!("Playlists: deleting the playlists from before the track library");
+    let mut tx = pool.begin().await?;
+    sqlx::query("INSERT INTO app_settings (key, value) VALUES (?, ?)")
+        .bind(RESET)
+        .bind(json!(ids).to_string())
+        .execute(&mut *tx)
+        .await?;
+    for step in [
+        "DELETE FROM playlist_slots",
+        "DELETE FROM playlists",
+        "ALTER TABLE playlists DROP COLUMN track_order",
+        "DROP TABLE IF EXISTS playlist_plays",
+    ] {
+        sqlx::query(step).execute(&mut *tx).await?;
+    }
+    tx.commit().await
 }
 
 pub async fn all(state: &AppState) -> Result<Vec<Playlist>> {
@@ -345,14 +406,373 @@ pub async fn save_settings(state: &AppState, settings: &Settings) -> Result<()> 
     save(state, "playlist_settings", settings).await
 }
 
-/// How often each song played in this playlist, see [`count_plays`].
-pub async fn plays(state: &AppState, playlist: i64) -> Result<HashMap<String, i64>> {
-    let rows: Vec<(String, i64)> =
-        sqlx::query_as("SELECT song_id, plays FROM playlist_plays WHERE playlist_id = ?")
-            .bind(playlist)
-            .fetch_all(&state.db)
-            .await?;
+/// How often each song played, in all playlists together, see [`count_plays`].
+pub async fn plays(state: &AppState) -> Result<HashMap<String, i64>> {
+    let rows: Vec<(String, i64)> = sqlx::query_as("SELECT song_id, plays FROM track_plays")
+        .fetch_all(&state.db)
+        .await?;
     Ok(rows.into_iter().collect())
+}
+
+// ── Track library ───────────────────────────────────────────────────────────
+
+/// One audio file on the station.
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct LibraryTrack {
+    pub id: i64,
+    pub path: String,
+    pub title: Option<String>,
+    pub artist: Option<String>,
+    pub length: f64,
+    pub song_id: String,
+    /// Who uploaded it.
+    pub added_by: Option<i64>,
+    /// AzuraCast's playlists it was last put into, sorted.
+    az_playlists: String,
+}
+
+impl LibraryTrack {
+    fn az_playlists(&self) -> Vec<i64> {
+        serde_json::from_str(&self.az_playlists).unwrap_or_default()
+    }
+}
+
+/// What AzuraCast plays from one playlist of ours.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Target {
+    /// All tracks of the playlist.
+    Playlist(i64),
+}
+
+impl Target {
+    pub fn key(&self) -> String {
+        match self {
+            Target::Playlist(id) => format!("playlist:{id}"),
+        }
+    }
+
+    fn parse(key: &str) -> Option<Self> {
+        let (kind, id) = key.split_once(':')?;
+        match kind {
+            "playlist" => Some(Target::Playlist(id.parse().ok()?)),
+            _ => None,
+        }
+    }
+
+    /// The playlist it belongs to: its shuffle and jingles count.
+    pub fn playlist(&self) -> i64 {
+        match self {
+            Target::Playlist(id) => *id,
+        }
+    }
+}
+
+/// Playlists and their tracks, as the database has them now.
+pub struct Library {
+    pub playlists: Vec<Playlist>,
+    pub tracks: HashMap<i64, LibraryTrack>,
+    /// Own tracks per playlist in the host's order: (track, who added it).
+    own: HashMap<i64, Vec<(i64, Option<i64>)>>,
+}
+
+impl Library {
+    pub async fn load(state: &AppState) -> Result<Self> {
+        let playlists = all(state).await?;
+        let tracks: Vec<LibraryTrack> = sqlx::query_as(
+            "SELECT id, path, title, artist, length, song_id, added_by, az_playlists \
+             FROM library_tracks",
+        )
+        .fetch_all(&state.db)
+        .await?;
+        let rows: Vec<(i64, i64, Option<i64>)> = sqlx::query_as(
+            "SELECT playlist_id, track_id, added_by FROM playlist_tracks \
+             ORDER BY playlist_id, position, added_at",
+        )
+        .fetch_all(&state.db)
+        .await?;
+        let mut own: HashMap<i64, Vec<(i64, Option<i64>)>> = HashMap::new();
+        for (playlist, track, by) in rows {
+            own.entry(playlist).or_default().push((track, by));
+        }
+        Ok(Library {
+            playlists,
+            tracks: tracks.into_iter().map(|t| (t.id, t)).collect(),
+            own,
+        })
+    }
+
+    pub fn playlist(&self, id: i64) -> Option<&Playlist> {
+        self.playlists.iter().find(|p| p.id == id)
+    }
+
+    /// Own tracks in the host's order, with who added them.
+    pub fn own(&self, playlist: i64) -> &[(i64, Option<i64>)] {
+        self.own.get(&playlist).map_or(&[], Vec::as_slice)
+    }
+
+    /// All tracks of a playlist, each once, in the host's order.
+    pub fn all_tracks(&self, playlist: i64) -> Vec<i64> {
+        self.own(playlist).iter().map(|(t, _)| *t).collect()
+    }
+
+    /// The tracks AzuraCast plays for a target, each once.
+    pub fn tracks(&self, target: &Target) -> Vec<i64> {
+        match target {
+            Target::Playlist(id) => self.all_tracks(*id),
+        }
+    }
+
+    /// AzuraCast's name of a target, `None` = its playlist is gone. Now
+    /// playing reports it, so it must be unique.
+    pub fn name(&self, target: &Target) -> Option<String> {
+        let playlist = self.playlist(target.playlist())?;
+        match target {
+            Target::Playlist(_) => Some(playlist.name.clone()),
+        }
+    }
+
+    /// Track count and seconds.
+    pub fn size(&self, tracks: &[i64]) -> (i64, f64) {
+        let length = tracks.iter().filter_map(|t| self.tracks.get(t));
+        (tracks.len() as i64, length.map(|t| t.length).sum())
+    }
+
+    /// The names of the playlists that have this track.
+    pub fn users(&self, track: i64) -> Vec<String> {
+        let has = |p: &&Playlist| self.all_tracks(p.id).contains(&track);
+        self.playlists
+            .iter()
+            .filter(has)
+            .map(|p| p.name.clone())
+            .collect()
+    }
+}
+
+/// One of AzuraCast's playlists that we made for a target.
+#[derive(Debug, Clone, sqlx::FromRow)]
+struct AzTarget {
+    az_id: i64,
+    key: String,
+    name: String,
+}
+
+async fn az_targets(state: &AppState) -> Result<Vec<AzTarget>> {
+    Ok(
+        sqlx::query_as("SELECT az_id, key, name FROM az_targets ORDER BY az_id")
+            .fetch_all(&state.db)
+            .await?,
+    )
+}
+
+/// The library track with these bytes.
+async fn by_sha(state: &AppState, sha256: &str) -> Result<Option<i64>> {
+    Ok(
+        sqlx::query_scalar("SELECT id FROM library_tracks WHERE sha256 = ?")
+            .bind(sha256)
+            .fetch_optional(&state.db)
+            .await?,
+    )
+}
+
+/// Puts a library track at the end of a playlist's own tracks. Nothing
+/// happens when it is there already.
+pub async fn add_own(state: &AppState, playlist: i64, track: i64, user: i64) -> Result<()> {
+    sqlx::query(
+        "INSERT INTO playlist_tracks (playlist_id, track_id, position, added_by) \
+         SELECT ?, ?, COALESCE(MAX(position), 0) + 1, ? FROM playlist_tracks WHERE playlist_id = ? \
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(playlist)
+    .bind(track)
+    .bind(user)
+    .bind(playlist)
+    .execute(&state.db)
+    .await?;
+    Ok(())
+}
+
+/// What the last part of an upload did.
+pub struct Added {
+    pub track_id: i64,
+    /// The library had the file already: it was not stored again.
+    pub reused: bool,
+}
+
+/// One upload on its way: the parts come one after another.
+struct Upload {
+    next: u32,
+    hash: Sha256,
+    user: i64,
+    last: std::time::Instant,
+}
+
+impl Playlists {
+    /// The hash with this part, if it is the next part of its upload.
+    fn hash_part(&self, part: &Part<'_>) -> Result<Sha256> {
+        let mut uploads = self.uploads.lock().unwrap();
+        let limit = std::time::Duration::from_secs(UPLOAD_SECS);
+        uploads.retain(|_, u| u.last.elapsed() < limit);
+        let mut hash = match uploads.get(&part.upload) {
+            _ if part.number == 1 => Sha256::new(),
+            Some(u) if u.next == part.number && u.user == part.user => u.hash.clone(),
+            // A part is missing, or this server restarted in between.
+            _ => return Err(AppError::Conflict("Upload again".to_string())),
+        };
+        hash.update(&part.data);
+        Ok(hash)
+    }
+
+    fn part_sent(&self, part: &Part<'_>, hash: Sha256) {
+        let upload = Upload {
+            next: part.number + 1,
+            hash,
+            user: part.user,
+            last: std::time::Instant::now(),
+        };
+        self.uploads.lock().unwrap().insert(part.upload, upload);
+    }
+}
+
+/// Passes one part of an upload into the track library. The last part adds the
+/// file to the playlist. A file the library has already is not stored again.
+pub async fn upload(state: &AppState, playlist: i64, part: Part<'_>) -> Result<Option<Added>> {
+    let station = station(state)?;
+    let hash = state.playlists.hash_part(&part)?;
+    if part.number < part.count {
+        // AzuraCast reads the folder only with the last part.
+        station.send_part(LIBRARY, None, &part).await?;
+        state.playlists.part_sent(&part, hash);
+        return Ok(None);
+    }
+    state.playlists.uploads.lock().unwrap().remove(&part.upload);
+    let sha256 = format!("{:x}", hash.finalize());
+    let (id, reused) = match by_sha(state, &sha256).await? {
+        // The parts sent before stay in AzuraCast's temp folder, which it empties.
+        Some(id) => (id, true),
+        None => store(state, &station, &sha256, &part).await?,
+    };
+    add_own(state, playlist, id, part.user).await?;
+    sync_now(state, &mut *state.playlists.lock().await).await;
+    Ok(Some(Added {
+        track_id: id,
+        reused,
+    }))
+}
+
+/// Sends the last part and puts the new file into the library. True = another
+/// upload of the same file came first.
+async fn store(
+    state: &AppState,
+    station: &Station<'_>,
+    sha256: &str,
+    part: &Part<'_>,
+) -> Result<(i64, bool)> {
+    let dir = format!("{LIBRARY}/{sha256}");
+    let found = match station.send_part(&dir, None, part).await {
+        Ok(()) => station.uploaded(&dir).await?,
+        // "200 OK" with an error is AzuraCast's answer for an unreadable file.
+        Err(e) if e.to_string().contains("200 OK") => None,
+        Err(e) => return Err(e),
+    };
+    // AzuraCast keeps a file without music, with the length 0.
+    let Some(mut track) = found.filter(|t| t.length > 0.0) else {
+        if let Err(e) = station.delete_dir(&dir).await {
+            tracing::warn!("Playlists: could not delete a refused upload: {e}");
+        }
+        return Err(AppError::BadRequest(format!(
+            "{} has no music we can play. It was not added.",
+            part.filename
+        )));
+    };
+    station.keep_capitals(&mut track, part.filename).await;
+    let added: Option<i64> = sqlx::query_scalar(
+        "INSERT INTO library_tracks (id, sha256, size, path, title, artist, length, song_id, added_by) \
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING RETURNING id",
+    )
+    .bind(track.id)
+    .bind(sha256)
+    .bind(part.size as i64)
+    .bind(&track.path)
+    .bind(&track.title)
+    .bind(&track.artist)
+    .bind(track.length)
+    .bind(&track.song_id)
+    .bind(part.user)
+    .fetch_optional(&state.db)
+    .await?;
+    if let Some(id) = added {
+        return Ok((id, false));
+    }
+    let first = by_sha(state, sha256).await?.ok_or_else(|| {
+        AppError::Conflict("The same file was uploaded at the same time. Upload again".to_string())
+    })?;
+    // Same name: AzuraCast wrote over the first one's record, nothing to delete.
+    if first != track.id {
+        station.delete_file(track.id).await?;
+    }
+    Ok((first, true))
+}
+
+/// Deletes a track from the library with its file. It leaves every playlist.
+/// Hold [`Playlists::lock`].
+pub async fn delete_from_library(state: &AppState, track: &LibraryTrack) -> Result<()> {
+    let station = station(state)?;
+    let prefix = format!("{LIBRARY}/");
+    match track.path.rsplit_once('/') {
+        Some((dir, _)) if dir.starts_with(&prefix) => station.delete_dir(dir).await?,
+        _ => station.delete_file(track.id).await?,
+    }
+    let mut tx = state.db.begin().await?;
+    for step in [
+        "DELETE FROM playlist_tracks WHERE track_id = ?",
+        "DELETE FROM library_tracks WHERE id = ?",
+    ] {
+        sqlx::query(step).bind(track.id).execute(&mut *tx).await?;
+    }
+    Ok(tx.commit().await?)
+}
+
+/// Deletes tracks that have been in no playlist for [`UNUSED_DAYS`].
+async fn drop_unused(state: &AppState) -> Result<()> {
+    for step in [
+        "UPDATE library_tracks SET unused_since = datetime('now') WHERE unused_since IS NULL \
+         AND id NOT IN (SELECT track_id FROM playlist_tracks)",
+        "UPDATE library_tracks SET unused_since = NULL WHERE unused_since IS NOT NULL \
+         AND id IN (SELECT track_id FROM playlist_tracks)",
+    ] {
+        sqlx::query(step).execute(&state.db).await?;
+    }
+    let old: Vec<LibraryTrack> = sqlx::query_as(
+        "SELECT id, path, title, artist, length, song_id, added_by, az_playlists \
+         FROM library_tracks WHERE unused_since < datetime('now', ?)",
+    )
+    .bind(format!("-{UNUSED_DAYS} days"))
+    .fetch_all(&state.db)
+    .await?;
+    for track in old {
+        tracing::info!("Playlists: deleting unused track {}", track.path);
+        delete_from_library(state, &track).await?;
+    }
+    Ok(())
+}
+
+/// Deletes our AzuraCast playlists from before the track library, see [`reset_old`].
+async fn finish_reset(state: &AppState) -> Result<()> {
+    let Some(ids) = load::<Vec<i64>>(state, RESET).await? else {
+        return Ok(());
+    };
+    let station = station(state)?;
+    for id in ids {
+        station.delete_playlist(id).await?;
+        if let Err(e) = station.delete_dir(&format!("moafunk/{id}")).await {
+            tracing::warn!("Playlists: old folder moafunk/{id}: {e}");
+        }
+    }
+    sqlx::query("DELETE FROM app_settings WHERE key = ?")
+        .bind(RESET)
+        .execute(&state.db)
+        .await?;
+    Ok(())
 }
 
 // ── AzuraCast ───────────────────────────────────────────────────────────────
@@ -482,11 +902,21 @@ impl Station<'_> {
             .ok_or_else(|| AppError::External("The playlist server made no playlist".to_string()))
     }
 
-    /// Deletes the playlist and its files.
-    pub async fn delete(&self, id: i64) -> Result<()> {
-        self.call(Method::DELETE, &format!("/playlist/{id}"), None)
-            .await?;
-        self.delete_dir(&format!("moafunk/{id}")).await
+    /// Deletes the playlist, not its files: they belong to the library.
+    pub async fn delete_playlist(&self, id: i64) -> Result<()> {
+        match self
+            .call(Method::DELETE, &format!("/playlist/{id}"), None)
+            .await
+        {
+            Err(e) if e.to_string().contains("404") => Ok(()),
+            done => done.map(drop),
+        }
+    }
+
+    async fn delete_file(&self, media: i64) -> Result<()> {
+        self.call(Method::DELETE, &format!("/file/{media}"), None)
+            .await
+            .map(drop)
     }
 
     async fn delete_dir(&self, dir: &str) -> Result<()> {
@@ -545,10 +975,7 @@ impl Station<'_> {
     pub async fn delete_track(&self, track: &Track) -> Result<()> {
         match track.path.rsplit_once('/') {
             Some((dir, _)) if track.added_by().is_some() => self.delete_dir(dir).await,
-            _ => self
-                .call(Method::DELETE, &format!("/file/{}", track.id), None)
-                .await
-                .map(drop),
+            _ => self.delete_file(track.id).await,
         }
     }
 
@@ -579,23 +1006,23 @@ impl Station<'_> {
         }
     }
 
-    /// Puts these files into exactly these playlists.
-    async fn set_playlists(&self, tracks: &[&Track], playlists: &[i64]) -> Result<()> {
-        if tracks.is_empty() {
+    /// Puts these files into exactly these playlists. An empty list takes them
+    /// out of all.
+    async fn set_playlists(&self, files: &[&str], playlists: &[i64]) -> Result<()> {
+        if files.is_empty() {
             return Ok(());
         }
-        let files: Vec<&str> = tracks.iter().map(|t| t.path.as_str()).collect();
         let body = json!({"do": "playlist", "playlists": playlists, "files": files, "dirs": []});
         self.call(Method::PUT, "/files/batch", Some(&body))
             .await
             .map(drop)
     }
 
-    /// Puts AzuraCast's order of a playlist that does not shuffle.
-    pub async fn set_order(&self, playlist: i64, tracks: &[Track]) -> Result<()> {
+    /// Puts AzuraCast's order of a playlist that does not shuffle. `tracks` are media ids.
+    pub async fn set_order(&self, playlist: i64, tracks: &[i64]) -> Result<()> {
         let path = format!("/playlist/{playlist}/order");
         let rows = self.call(Method::GET, &path, None).await?;
-        let place = |media: i64| tracks.iter().position(|t| t.id == media);
+        let place = |media: i64| tracks.iter().position(|t| *t == media);
         let order: serde_json::Map<String, Value> = rows
             .as_array()
             .into_iter()
@@ -610,32 +1037,52 @@ impl Station<'_> {
             .map(drop)
     }
 
-    /// Passes one part of an upload on. The last part answers
-    /// with all tracks of the playlist, the new one included.
-    pub async fn upload(&self, playlist: i64, part: Part<'_>) -> Result<Option<Vec<Track>>> {
-        let dir = format!("moafunk/{playlist}/{}-{}", part.user, part.upload);
-        let len = part.data.len();
+    /// Passes one part of an upload on, into `dir`. With `playlist` AzuraCast
+    /// adds the file to it.
+    async fn send_part(&self, dir: &str, playlist: Option<i64>, part: &Part<'_>) -> Result<()> {
         let text = |v: String| reqwest::multipart::Part::text(v);
-        let form = reqwest::multipart::Form::new()
+        let mut form = reqwest::multipart::Form::new()
             .part("flowIdentifier", text(part.upload.to_string()))
             .part("flowChunkNumber", text(part.number.to_string()))
             .part("flowTotalChunks", text(part.count.to_string()))
             .part("flowTotalSize", text(part.size.to_string()))
-            .part("flowCurrentChunkSize", text(len.to_string()))
+            .part("flowCurrentChunkSize", text(part.data.len().to_string()))
             .part("flowFilename", text(part.filename.to_string()))
-            .part("currentDirectory", text(dir.clone()))
-            .part("searchPhrase", text(format!("playlist:{playlist}")))
-            .part(
-                "file_data",
-                reqwest::multipart::Part::stream(part.data).file_name(part.filename.to_string()),
-            );
+            .part("currentDirectory", text(dir.to_string()));
+        if let Some(playlist) = playlist {
+            form = form.part("searchPhrase", text(format!("playlist:{playlist}")));
+        }
+        let form = form.part(
+            "file_data",
+            reqwest::multipart::Part::stream(part.data.clone())
+                .file_name(part.filename.to_string()),
+        );
         let request = self
             .api
             .request(Method::POST, &self.path("/files/upload"))
             // The last part also reads the tags and moves the file.
             .timeout(std::time::Duration::from_secs(180))
             .multipart(form);
-        let sent = self.api.send(request).await;
+        self.api.send(request).await.map(drop)
+    }
+
+    /// The newest file in a folder of the library. The upload answer has no id.
+    async fn uploaded(&self, dir: &str) -> Result<Option<Track>> {
+        let query = format!("/files/list?currentDirectory={dir}&flushCache=true&rowCount=500");
+        let list = self.call(Method::GET, &query, None).await?;
+        let inside = format!("{dir}/");
+        let rows = list["rows"].as_array().into_iter().flatten();
+        let tracks = rows.filter_map(|r| serde_json::from_value::<Track>(r["media"].clone()).ok());
+        Ok(tracks
+            .filter(|t| t.path.starts_with(&inside))
+            .max_by_key(|t| t.id))
+    }
+
+    /// Passes one part of a jingle on. The last part answers with all
+    /// jingles, the new one included.
+    pub async fn upload(&self, playlist: i64, part: Part<'_>) -> Result<Option<Vec<Track>>> {
+        let dir = format!("moafunk/{playlist}/{}-{}", part.user, part.upload);
+        let sent = self.send_part(&dir, Some(playlist), &part).await;
         if part.number < part.count {
             return sent.map(|_| None);
         }
@@ -812,6 +1259,8 @@ pub struct Playlists {
     seen: std::sync::RwLock<Seen>,
     /// What AzuraCast has, by playlist. The lock also keeps changes in order.
     pushed: tokio::sync::Mutex<HashMap<i64, Value>>,
+    /// Uploads into the library on their way, by the app's upload id.
+    uploads: std::sync::Mutex<HashMap<uuid::Uuid, Upload>>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, PartialEq)]
@@ -958,17 +1407,17 @@ pub fn running(slots: &[Slot], now: NaiveDateTime) -> Option<(&Slot, NaiveDateTi
         .find_map(|s| s.running_since(now).map(|since| (s, since)))
 }
 
-/// The playlist that plays at `now` (Berlin time): the planned one, else the
-/// standard. `None` = off air.
-fn on_now<'a>(
-    playlists: &'a [Playlist],
-    slots: &[Slot],
-    now: NaiveDateTime,
-) -> Option<&'a Playlist> {
-    let planned = running(slots, now).map(|(s, _)| s.playlist_id);
-    playlists
-        .iter()
-        .find(|p| planned.map_or(p.is_standard, |id| id == p.id))
+/// What plays at `now` (Berlin time): the planned target, else the standard.
+/// `None` = off air.
+fn on_now(lib: &Library, slots: &[Slot], now: NaiveDateTime) -> Option<Target> {
+    match running(slots, now) {
+        Some((slot, _)) => Some(Target::Playlist(slot.playlist_id)),
+        None => lib
+            .playlists
+            .iter()
+            .find(|p| p.is_standard)
+            .map(|p| Target::Playlist(p.id)),
+    }
 }
 
 fn order(shuffle: bool) -> &'static str {
@@ -979,48 +1428,209 @@ fn order(shuffle: bool) -> &'static str {
     }
 }
 
-/// What AzuraCast should have, by playlist. The jingles: [`sync_jingles`].
-fn wanted(playlists: &[Playlist], slots: &[Slot]) -> Vec<(i64, Value)> {
-    playlists
-        .iter()
-        .map(|p| {
-            // The standard playlist fills every gap, so its own times need no
-            // schedule items: it must stay without any to play when nothing is due.
-            let items: Vec<Value> = slots
-                .iter()
-                .filter(|s| s.playlist_id == p.id && !p.is_standard)
-                .flat_map(Slot::schedule_items)
-                .collect();
-            (
-                p.id,
-                json!({
-                    "name": p.name, "type": "default", "order": order(p.shuffle),
-                    "is_enabled": p.is_standard || !items.is_empty(), "schedule_items": items,
-                }),
-            )
+/// What AzuraCast should have for the targets the plan uses. The others are
+/// off. The jingles: [`sync_jingles`].
+fn wanted(lib: &Library, slots: &[Slot]) -> BTreeMap<Target, Value> {
+    let standard = lib.playlists.iter().find(|p| p.is_standard);
+    let standard = standard.map(|p| Target::Playlist(p.id));
+    let mut items: BTreeMap<Target, Vec<Value>> = BTreeMap::new();
+    items.extend(standard.clone().map(|t| (t, Vec::new())));
+    for slot in slots {
+        let target = Target::Playlist(slot.playlist_id);
+        let list = items.entry(target.clone()).or_default();
+        // The standard fills every gap, so its own times need no schedule
+        // items: it must stay without any to play when nothing is due.
+        if Some(&target) != standard.as_ref() {
+            list.extend(slot.schedule_items());
+        }
+    }
+    items
+        .into_iter()
+        .filter_map(|(target, items)| {
+            let name = lib.name(&target)?;
+            let shuffle = lib.playlist(target.playlist())?.shuffle;
+            let want = json!({
+                "name": name, "type": "default", "order": order(shuffle),
+                "is_enabled": true, "schedule_items": items,
+            });
+            Some((target, want))
         })
         .collect()
+}
+
+/// Makes AzuraCast's target playlists match `want`: deletes those of deleted
+/// playlists, makes new ones and keeps the names in step.
+async fn keep_targets(
+    state: &AppState,
+    station: &Station<'_>,
+    lib: &Library,
+    want: &BTreeMap<Target, Value>,
+    pushed: &mut HashMap<i64, Value>,
+) -> Result<Vec<(AzTarget, Target)>> {
+    let mut targets = Vec::new();
+    for t in az_targets(state).await? {
+        match Target::parse(&t.key).filter(|target| lib.name(target).is_some()) {
+            Some(target) => targets.push((t, target)),
+            None => {
+                // Its files stay: they belong to the library.
+                station.delete_playlist(t.az_id).await?;
+                sqlx::query("DELETE FROM az_targets WHERE az_id = ?")
+                    .bind(t.az_id)
+                    .execute(&state.db)
+                    .await?;
+                pushed.remove(&t.az_id);
+            }
+        }
+    }
+    let renamed: Vec<(i64, String)> = targets
+        .iter()
+        .filter_map(|(t, target)| Some((t.az_id, lib.name(target)?)))
+        .filter(|(az, name)| {
+            targets
+                .iter()
+                .any(|(t, _)| t.az_id == *az && t.name != *name)
+        })
+        .collect();
+    if !renamed.is_empty() {
+        // Names are unique: two playlists can swap theirs.
+        let mut tx = state.db.begin().await?;
+        for (az, _) in &renamed {
+            sqlx::query("UPDATE az_targets SET name = key WHERE az_id = ?")
+                .bind(az)
+                .execute(&mut *tx)
+                .await?;
+        }
+        for (az, name) in &renamed {
+            sqlx::query("UPDATE az_targets SET name = ? WHERE az_id = ?")
+                .bind(name)
+                .bind(az)
+                .execute(&mut *tx)
+                .await?;
+        }
+        tx.commit().await?;
+        for (t, _) in &mut targets {
+            if let Some((_, name)) = renamed.iter().find(|(az, _)| *az == t.az_id) {
+                t.name = name.clone();
+            }
+        }
+    }
+    for (target, value) in want {
+        let key = target.key();
+        if targets.iter().any(|(t, _)| t.key == key) {
+            continue;
+        }
+        let name = value["name"].as_str().unwrap_or_default().to_string();
+        let az_id = station.create(&name).await?;
+        sqlx::query("INSERT INTO az_targets (az_id, key, name) VALUES (?, ?, ?)")
+            .bind(az_id)
+            .bind(&key)
+            .bind(&name)
+            .execute(&state.db)
+            .await?;
+        targets.push((AzTarget { az_id, key, name }, target.clone()));
+    }
+    Ok(targets)
+}
+
+/// Puts every library file into exactly the targets that are on and have it:
+/// one call per set of AzuraCast playlists. `on`: AzuraCast's id and the
+/// tracks of each target that is on. Jingles are no library files.
+async fn sync_members(
+    state: &AppState,
+    station: &Station<'_>,
+    lib: &Library,
+    on: &[(i64, Vec<i64>)],
+) -> Result<()> {
+    let mut sets: HashMap<i64, BTreeSet<i64>> = HashMap::new();
+    for (az, tracks) in on {
+        for track in tracks {
+            sets.entry(*track).or_default().insert(*az);
+        }
+    }
+    let mut tracks: Vec<&LibraryTrack> = lib.tracks.values().collect();
+    tracks.sort_by_key(|t| t.id);
+    let mut groups: BTreeMap<Vec<i64>, Vec<&LibraryTrack>> = BTreeMap::new();
+    for track in tracks {
+        let want: Vec<i64> = sets
+            .remove(&track.id)
+            .unwrap_or_default()
+            .into_iter()
+            .collect();
+        if track.az_playlists() != want {
+            groups.entry(want).or_default().push(track);
+        }
+    }
+    for (set, tracks) in groups {
+        let files: Vec<&str> = tracks.iter().map(|t| t.path.as_str()).collect();
+        station.set_playlists(&files, &set).await?;
+        let mut tx = state.db.begin().await?;
+        for track in tracks {
+            sqlx::query("UPDATE library_tracks SET az_playlists = ? WHERE id = ?")
+                .bind(json!(set).to_string())
+                .bind(track.id)
+                .execute(&mut *tx)
+                .await?;
+        }
+        tx.commit().await?;
+    }
+    Ok(())
 }
 
 /// Sends AzuraCast what changed. The poller calls it too, so a change that
 /// failed is sent again and jingles follow the plan.
 pub async fn sync(state: &AppState, pushed: &mut HashMap<i64, Value>) -> Result<()> {
     let station = station(state)?;
-    let (playlists, slots) = (all(state).await?, slots(state).await?);
-    let mut plan_changed = false;
-    for (id, want) in wanted(&playlists, &slots) {
-        if pushed.get(&id) == Some(&want) {
+    let (lib, slots) = (Library::load(state).await?, slots(state).await?);
+    let want = wanted(&lib, &slots);
+    let targets = keep_targets(state, &station, &lib, &want, pushed).await?;
+    let mut plan_changed = Vec::new();
+    for (t, target) in &targets {
+        let playlist = want.get(target).cloned().unwrap_or_else(|| {
+            let shuffle = lib.playlist(target.playlist()).is_none_or(|p| p.shuffle);
+            json!({"name": t.name, "type": "default", "order": order(shuffle),
+                   "is_enabled": false, "schedule_items": []})
+        });
+        let had = pushed.get(&t.az_id).cloned().unwrap_or(Value::Null);
+        if had["playlist"] == playlist {
             continue;
         }
-        station
-            .call(Method::PUT, &format!("/playlist/{id}"), Some(&want))
-            .await?;
-        plan_changed = true;
-        pushed.insert(id, want);
+        let path = format!("/playlist/{}", t.az_id);
+        station.call(Method::PUT, &path, Some(&playlist)).await?;
+        plan_changed.push(t.az_id);
+        pushed.insert(
+            t.az_id,
+            json!({"playlist": playlist, "tracks": had["tracks"]}),
+        );
     }
-    let on = on_now(&playlists, &slots, berlin(Utc::now()));
-    plan_changed |= sync_jingles(state, &station, pushed, on).await?;
-    if plan_changed {
+    let on_targets: Vec<(i64, Vec<i64>)> = targets
+        .iter()
+        .filter(|(_, target)| want.contains_key(target))
+        .map(|(t, target)| (t.az_id, lib.tracks(target)))
+        .collect();
+    sync_members(state, &station, &lib, &on_targets).await?;
+    let on = on_now(&lib, &slots, berlin(Utc::now()));
+    let mut lost = false;
+    for (t, target) in &targets {
+        let tracks = on_targets.iter().find(|(az, _)| *az == t.az_id);
+        let tracks = tracks.map_or(&[][..], |(_, tracks)| tracks.as_slice());
+        let had = pushed.get(&t.az_id).map_or(&Value::Null, |p| &p["tracks"]);
+        if *had == json!(tracks) && !plan_changed.contains(&t.az_id) {
+            continue;
+        }
+        // AzuraCast keeps a planned track whose file only left the playlist.
+        let had: Vec<i64> = serde_json::from_value(had.clone()).unwrap_or_default();
+        lost |= on.as_ref() == Some(target) && had.iter().any(|h| !tracks.contains(h));
+        let shuffle = lib.playlist(target.playlist()).is_none_or(|p| p.shuffle);
+        if !shuffle && !tracks.is_empty() {
+            station.set_order(t.az_id, tracks).await?;
+        }
+        if let Some(sent) = pushed.get_mut(&t.az_id) {
+            sent["tracks"] = json!(tracks);
+        }
+    }
+    let on = on.and_then(|t| lib.playlist(t.playlist()));
+    let jingles_changed = sync_jingles(state, &station, pushed, on).await?;
+    if !plan_changed.is_empty() || lost || jingles_changed {
         station.clear_queue().await?;
     }
     // The music must go on as planned, also when this fails.
@@ -1075,12 +1685,15 @@ async fn sync_jingles(
             .iter()
             .filter(|t| wants(t) != has.contains(&t.id))
             .partition(|t| wants(t));
+        let new: Vec<&str> = new.iter().map(|t| t.path.as_str()).collect();
+        let old: Vec<&str> = old.iter().map(|t| t.path.as_str()).collect();
         station.set_playlists(&new, &[library, on_air]).await?;
         station.set_playlists(&old, &[library]).await?;
         let path = format!("/playlist/{on_air}");
         station.call(Method::PUT, &path, Some(&want)).await?;
         if sorted.is_some() {
-            station.set_order(on_air, &tracks).await?;
+            let ids: Vec<i64> = tracks.iter().map(|t| t.id).collect();
+            station.set_order(on_air, &ids).await?;
         }
     } else {
         let path = format!("/playlist/{on_air}");
@@ -1182,8 +1795,8 @@ struct HistoryRow {
     play: Play,
 }
 
-/// Counts the starts since the last call per playlist and song. The very first
-/// call counts nothing: numbers begin when this goes live.
+/// Counts the starts since the last call per song, in all playlists together.
+/// The very first call counts nothing: numbers begin when this goes live.
 async fn count_plays(state: &AppState, now: DateTime<Utc>) -> Result<()> {
     const KEY: &str = "playlist_history";
     let station = station(state)?;
@@ -1219,22 +1832,16 @@ async fn count_plays(state: &AppState, now: DateTime<Utc>) -> Result<()> {
     let Some(newest) = newest.filter(|newest| *newest > seen) else {
         return Ok(());
     };
-    let playlists: HashMap<String, i64> = all(state)
-        .await?
-        .into_iter()
-        .map(|p| (p.name, p.id))
-        .chain([(JINGLES_ON_AIR.to_string(), JINGLES)])
-        .collect();
     let mut tx = state.db.begin().await?;
     for (_, play) in rows.iter().filter(|(row, _)| **row > seen) {
-        let Some(playlist) = play.playlist.as_ref().and_then(|name| playlists.get(name)) else {
+        // A row without a playlist is AzuraCast's own filler.
+        if play.playlist.as_deref().unwrap_or_default().is_empty() {
             continue;
-        };
+        }
         sqlx::query(
-            "INSERT INTO playlist_plays (playlist_id, song_id, plays) VALUES (?, ?, 1) \
-             ON CONFLICT (playlist_id, song_id) DO UPDATE SET plays = plays + 1",
+            "INSERT INTO track_plays (song_id, plays) VALUES (?, 1) \
+             ON CONFLICT (song_id) DO UPDATE SET plays = plays + 1",
         )
-        .bind(playlist)
         .bind(&play.song.id)
         .execute(&mut *tx)
         .await?;
@@ -1255,7 +1862,7 @@ async fn poll_playlists(state: &AppState) -> Result<()> {
     let station = station(state)?;
     let _changes = state.playlists.lock().await;
     let remote = station.playlists().await?;
-    let mut known: Vec<i64> = all(state).await?.iter().map(|p| p.id).collect();
+    let mut known: Vec<i64> = az_targets(state).await?.iter().map(|t| t.az_id).collect();
     known.extend(jingles(state).await?.on_air);
     for p in remote.iter().filter(|p| p.is_enabled) {
         if !known.contains(&p.id) {
@@ -1311,13 +1918,10 @@ async fn cut_on_time(state: &AppState, now: DateTime<Utc>, done: &mut Cut) -> Re
     if skips == 2 || local - since > Duration::minutes(1) || state.playlists.is_skipping() {
         return Ok(());
     }
-    let name = all(state)
-        .await?
-        .into_iter()
-        .find(|p| p.id == slot.playlist_id)
-        .map(|p| p.name);
+    let lib = Library::load(state).await?;
+    let target = Target::Playlist(slot.playlist_id);
     let playing = state.playlists.on_stream(now).map(|s| s.playlist);
-    if playing == name || state.playlists.size(slot.playlist_id).0 == 0 || is_live(state).await {
+    if playing == lib.name(&target) || lib.tracks(&target).is_empty() || is_live(state).await {
         return Ok(());
     }
     *done = Some((slot.id, since, skips + 1));
@@ -1344,21 +1948,22 @@ fn is_left_over(play: &Play, on: [Option<&str>; 2], now: i64) -> bool {
 /// Drops the old playlist's tracks that AzuraCast's player loaded ahead, so a
 /// change of the plan works once the track that plays now ends.
 async fn drop_left_over(state: &AppState, now: DateTime<Utc>) -> Result<()> {
-    let (playlists, slots) = (all(state).await?, slots(state).await?);
-    let on = on_now(&playlists, &slots, berlin(now));
+    let (lib, slots) = (Library::load(state).await?, slots(state).await?);
+    let on = on_now(&lib, &slots, berlin(now));
     // AzuraCast starts a playlist a little early: it plans by the time a track
     // will start. So the one that is on soon fits too.
     let soon = Duration::seconds(REPORT_SECS);
-    let soon = on_now(&playlists, &slots, berlin(now + soon));
+    let soon = on_now(&lib, &slots, berlin(now + soon));
     // AzuraCast plays the standard in the times of an empty playlist.
-    if on.is_some_and(|p| state.playlists.size(p.id).0 == 0) || state.playlists.is_skipping() {
+    if on.as_ref().is_some_and(|t| lib.tracks(t).is_empty()) || state.playlists.is_skipping() {
         return Ok(());
     }
     let play = {
         let seen = state.playlists.seen.read().unwrap();
         seen.now.as_ref().and_then(|n| n.now_playing.clone())
     };
-    let on = [on, soon].map(|p| p.map(|p| p.name.as_str()));
+    let [on, soon] = [on, soon].map(|t| t.and_then(|t| lib.name(&t)));
+    let on = [on.as_deref(), soon.as_deref()];
     if !play.is_some_and(|p| is_left_over(&p, on, now.timestamp())) || is_live(state).await {
         return Ok(());
     }
@@ -1388,6 +1993,10 @@ pub(crate) async fn poll(state: &AppState, round: u64, cut_done: &mut Cut) {
             count_plays(state, now).await?;
         }
         let mut pushed = state.playlists.lock().await;
+        if round.is_multiple_of(6) {
+            finish_reset(state).await?;
+            drop_unused(state).await?;
+        }
         for slot in slots(state).await?.iter().filter(|s| s.is_over(local)) {
             sqlx::query("DELETE FROM playlist_slots WHERE id = ?")
                 .bind(slot.id)

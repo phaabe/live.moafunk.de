@@ -1,7 +1,8 @@
 //! The Playlists pages: playlists, their tracks, the week plan and jingles.
 //! Every host and admin may use them. Removing a track is for who added it,
-//! deleting a playlist for who made it, both also for admins. The settings for
-//! the whole station are for admins only.
+//! deleting a playlist for who made it, both also for admins. Deleting a track
+//! from the library is for who uploaded it and admins. The settings for the
+//! whole station are for admins only.
 
 use axum::{
     body::{Body, Bytes},
@@ -17,7 +18,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use super::api::{require_admin, require_show_creator};
-use crate::playlists::{self, Health, Jingles, Playlist, Settings, Slot, Track};
+use crate::playlists::{self, Health, Jingles, Library, Playlist, Settings, Slot, Track};
 use crate::{models::User, AppError, AppState, Result};
 
 const NAME_MAX: usize = 60;
@@ -54,8 +55,12 @@ async fn find(state: &AppState, id: i64) -> Result<Playlist> {
         .ok_or_else(|| AppError::NotFound("This playlist does not exist".to_string()))
 }
 
+fn is_admin(user: &User) -> bool {
+    user.role_enum().can_access_admin()
+}
+
 fn may_delete(user: &User, playlist: &Playlist) -> bool {
-    user.role_enum().can_access_admin() || playlist.created_by == Some(user.id)
+    is_admin(user) || playlist.created_by == Some(user.id)
 }
 
 #[derive(Serialize)]
@@ -97,11 +102,13 @@ pub async fn list(
     headers: HeaderMap,
 ) -> Result<impl IntoResponse> {
     let user = host(&state, &headers).await?;
-    let items: Vec<PlaylistItem> = playlists::all(&state)
-        .await?
-        .into_iter()
+    let lib = Library::load(&state).await?;
+    let items: Vec<PlaylistItem> = lib
+        .playlists
+        .iter()
+        .cloned()
         .map(|p| {
-            let (tracks, seconds) = state.playlists.size(p.id);
+            let (tracks, seconds) = lib.size(&lib.all_tracks(p.id));
             PlaylistItem {
                 tracks,
                 seconds,
@@ -179,21 +186,19 @@ pub async fn create(
     let user = editor(&state, &headers).await?;
     let mut pushed = state.playlists.lock().await;
     let name = free_name(&state, &new.name, None).await?;
-    let id = playlists::station(&state)?.create(&name).await?;
     let start = playlists::settings(&state).await?;
     // The first playlist fills every hour until there is a plan. Later ones never
     // do by themselves: without a standard, the station is off air when nothing is planned.
-    sqlx::query(
-        "INSERT INTO playlists (id, name, created_by, shuffle, jingles, jingle_minutes, is_standard) \
-         VALUES (?, ?, ?, ?, ?, ?, NOT EXISTS (SELECT 1 FROM playlists))",
+    let id: i64 = sqlx::query_scalar(
+        "INSERT INTO playlists (name, created_by, shuffle, jingles, jingle_minutes, is_standard) \
+         VALUES (?, ?, ?, ?, ?, NOT EXISTS (SELECT 1 FROM playlists)) RETURNING id",
     )
-    .bind(id)
     .bind(&name)
     .bind(user.id)
     .bind(start.shuffle)
     .bind(start.jingles)
     .bind(start.jingle_minutes)
-    .execute(&state.db)
+    .fetch_one(&state.db)
     .await?;
     playlists::sync_now(&state, &mut pushed).await;
     Ok((StatusCode::CREATED, Json(json!({ "id": id }))))
@@ -241,12 +246,6 @@ pub async fn update(
     .execute(&state.db)
     .await?;
     playlists::sync_now(&state, &mut pushed).await;
-    if old.shuffle && change.shuffle == Some(false) {
-        let station = playlists::station(&state)?;
-        let mut tracks = station.tracks(id).await?;
-        old.sort_tracks(&mut tracks);
-        station.set_order(id, &tracks).await?;
-    }
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -268,14 +267,11 @@ pub async fn delete(
             "An admin must make another playlist the standard first".to_string(),
         ));
     }
-    playlists::station(&state)?.delete(id).await?;
-    for table in [
-        "DELETE FROM playlists WHERE id = ?",
-        "DELETE FROM playlist_plays WHERE playlist_id = ?",
-    ] {
-        sqlx::query(table).bind(id).execute(&state.db).await?;
-    }
-    pushed.remove(&id);
+    // Its tracks stay in the library. The sync deletes its AzuraCast playlist.
+    sqlx::query("DELETE FROM playlists WHERE id = ?")
+        .bind(id)
+        .execute(&state.db)
+        .await?;
     playlists::sync_now(&state, &mut pushed).await;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -298,35 +294,31 @@ impl Owner {
             .map_err(|_| AppError::NotFound("This playlist does not exist".to_string()))?;
         Ok(Owner::Playlist(Box::new(find(state, id).await?)))
     }
-
-    /// AzuraCast's playlist; the jingles have none before their first upload.
-    fn id(&self) -> Option<i64> {
-        match self {
-            Owner::Playlist(p) => Some(p.id),
-            Owner::Jingles(j) => j.id,
-        }
-    }
-
-    fn may_remove(&self, user: &User, track: &Track) -> bool {
-        user.role_enum().can_access_admin()
-            || track.added_by() == Some(user.id)
-            || matches!(self, Owner::Playlist(p) if p.created_by == Some(user.id))
-    }
-
-    async fn tracks(&self, state: &AppState) -> Result<Vec<Track>> {
-        let Some(id) = self.id() else {
-            return Ok(Vec::new());
-        };
-        let mut tracks = playlists::station(state)?.tracks(id).await?;
-        match self {
-            Owner::Playlist(p) => p.sort_tracks(&mut tracks),
-            Owner::Jingles(j) => j.sort(&mut tracks),
-        }
-        state.playlists.set_size(id, &tracks);
-        Ok(tracks)
-    }
 }
 
+/// The jingles in the hosts' order. They are not in the library: AzuraCast
+/// has them in their own playlist.
+async fn jingle_tracks(state: &AppState, jingles: &Jingles) -> Result<Vec<Track>> {
+    let Some(id) = jingles.id else {
+        return Ok(Vec::new());
+    };
+    let mut tracks = playlists::station(state)?.tracks(id).await?;
+    jingles.sort(&mut tracks);
+    state.playlists.set_size(id, &tracks);
+    Ok(tracks)
+}
+
+fn may_remove_jingle(user: &User, track: &Track) -> bool {
+    is_admin(user) || track.added_by() == Some(user.id)
+}
+
+/// Who added an own track, the host of the playlist and admins may remove it.
+fn may_remove(user: &User, playlist: &Playlist, added_by: Option<i64>) -> bool {
+    is_admin(user) || added_by == Some(user.id) || playlist.created_by == Some(user.id)
+}
+
+/// GET /api/playlists/:id/tracks: all tracks of a playlist, from our
+/// database, or the jingles.
 pub async fn tracks(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
@@ -339,23 +331,38 @@ pub async fn tracks(
         .await?
         .into_iter()
         .collect();
-    let plays = match &owner {
-        Owner::Playlist(p) => playlists::plays(&state, p.id).await?,
-        Owner::Jingles(_) => playlists::plays(&state, playlists::JINGLES).await?,
-    };
-    let tracks: Vec<Value> = owner
-        .tracks(&state)
-        .await?
-        .iter()
-        .map(|t| {
-            json!({
-                "id": t.id, "song_id": t.song_id, "title": t.title, "artist": t.artist,
-                "length": t.length, "added_by": t.added_by().and_then(|id| names.get(&id)),
-                "plays": plays.get(&t.song_id).unwrap_or(&0),
-                "can_remove": owner.may_remove(&user, t),
+    let name = |id: Option<i64>| id.and_then(|id| names.get(&id));
+    let plays = playlists::plays(&state).await?;
+    let plays = |song: &str| *plays.get(song).unwrap_or(&0);
+    let tracks: Vec<Value> = match owner {
+        Owner::Jingles(jingles) => jingle_tracks(&state, &jingles)
+            .await?
+            .iter()
+            .map(|t| {
+                json!({
+                    "id": t.id, "song_id": t.song_id, "title": t.title, "artist": t.artist,
+                    "length": t.length, "added_by": name(t.added_by()), "plays": plays(&t.song_id),
+                    "can_remove": may_remove_jingle(&user, t),
+                })
             })
-        })
-        .collect();
+            .collect(),
+        Owner::Playlist(playlist) => {
+            let lib = Library::load(&state).await?;
+            lib.own(playlist.id)
+                .iter()
+                .filter_map(|(id, by)| Some((lib.tracks.get(id)?, *by)))
+                .map(|(t, by)| {
+                    let can_remove = may_remove(&user, &playlist, by);
+                    json!({
+                        "id": t.id, "song_id": t.song_id, "title": t.title, "artist": t.artist,
+                        "length": t.length, "added_by": name(by), "plays": plays(&t.song_id),
+                        "can_remove": can_remove,
+                        "source": {"own": true, "added_by": name(by), "can_remove": can_remove},
+                    })
+                })
+                .collect()
+        }
+    };
     Ok(Json(json!({ "tracks": tracks })))
 }
 
@@ -380,8 +387,8 @@ fn clean_filename(name: &str) -> String {
     clean.trim_start_matches('.').trim().to_string()
 }
 
-/// POST /api/playlists/:id/tracks: one part of a file. The last part answers
-/// when the track is in the playlist.
+/// POST /api/playlists/:id/tracks: one part of a file. Parts come one after
+/// another. The last part answers when the track is in the playlist.
 pub async fn upload_track(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
@@ -405,12 +412,7 @@ pub async fn upload_track(
     }
     let upload = uuid::Uuid::parse_str(&q.upload)
         .map_err(|_| AppError::BadRequest("Bad upload id".to_string()))?;
-    let station = playlists::station(&state)?;
-    let is_jingle = id == "jingles";
-    let playlist = match Owner::find(&state, &id).await? {
-        Owner::Playlist(p) => p.id,
-        Owner::Jingles(_) => jingles_playlist(&state).await?,
-    };
+    let owner = Owner::find(&state, &id).await?;
     let part = playlists::Part {
         user: user.id,
         upload,
@@ -420,12 +422,21 @@ pub async fn upload_track(
         size: q.size,
         data,
     };
-    let tracks = station.upload(playlist, part).await?;
+    if let Owner::Playlist(playlist) = owner {
+        return Ok(Json(
+            match playlists::upload(&state, playlist.id, part).await? {
+                None => json!({ "added": false }),
+                Some(added) => {
+                    json!({ "added": true, "reused": added.reused, "track_id": added.track_id })
+                }
+            },
+        ));
+    }
+    let playlist = jingles_playlist(&state).await?;
+    let tracks = playlists::station(&state)?.upload(playlist, part).await?;
     if let Some(tracks) = &tracks {
         state.playlists.set_size(playlist, tracks);
-        if is_jingle {
-            send_jingles(&state).await?;
-        }
+        send_jingles(&state).await?;
     }
     Ok(Json(json!({ "added": tracks.is_some() })))
 }
@@ -472,33 +483,92 @@ async fn forget_jingle(state: &AppState, jingle: i64) -> Result<()> {
     send_jingles(state).await
 }
 
+/// DELETE /api/playlists/:id/tracks/:track: takes an own track out of the
+/// playlist. The file stays in the library. A jingle is deleted.
 pub async fn delete_track(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
     Path((id, track)): Path<(String, i64)>,
 ) -> Result<impl IntoResponse> {
     let user = editor(&state, &headers).await?;
-    let owner = Owner::find(&state, &id).await?;
-    let mut tracks = owner.tracks(&state).await?;
-    let at = tracks
-        .iter()
-        .position(|t| t.id == track)
-        .ok_or_else(|| AppError::NotFound("This track is not in the playlist".to_string()))?;
-    let track = tracks.remove(at);
-    if !owner.may_remove(&user, &track) {
+    let not_there = || AppError::NotFound("This track is not in the playlist".to_string());
+    let playlist = match Owner::find(&state, &id).await? {
+        Owner::Jingles(jingles) => {
+            let mut tracks = jingle_tracks(&state, &jingles).await?;
+            let at = tracks
+                .iter()
+                .position(|t| t.id == track)
+                .ok_or_else(not_there)?;
+            let jingle = tracks.remove(at);
+            if !may_remove_jingle(&user, &jingle) {
+                return Err(AppError::Forbidden(
+                    "Only the host who added this jingle and admins can remove it".to_string(),
+                ));
+            }
+            playlists::station(&state)?.delete_track(&jingle).await?;
+            if let Some(id) = jingles.id {
+                state.playlists.set_size(id, &tracks);
+            }
+            forget_jingle(&state, jingle.id).await?;
+            return Ok(StatusCode::NO_CONTENT);
+        }
+        Owner::Playlist(playlist) => playlist,
+    };
+    let mut pushed = state.playlists.lock().await;
+    let lib = Library::load(&state).await?;
+    let own = lib.own(playlist.id).iter().find(|(t, _)| *t == track);
+    let (_, added_by) = own.ok_or_else(not_there)?;
+    if !may_remove(&user, &playlist, *added_by) {
         return Err(AppError::Forbidden(
             "Only the host who added this track, the host of the playlist and admins can remove it"
                 .to_string(),
         ));
     }
-    playlists::station(&state)?.delete_track(&track).await?;
-    if let Some(id) = owner.id() {
-        state.playlists.set_size(id, &tracks);
-    }
-    if let Owner::Jingles(_) = owner {
-        forget_jingle(&state, track.id).await?;
-    }
+    sqlx::query("DELETE FROM playlist_tracks WHERE playlist_id = ? AND track_id = ?")
+        .bind(playlist.id)
+        .bind(track)
+        .execute(&state.db)
+        .await?;
+    playlists::sync_now(&state, &mut pushed).await;
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+pub struct Force {
+    #[serde(default)]
+    force: bool,
+}
+
+/// DELETE /api/library/tracks/:id?force=: deletes a track and its file from
+/// the library, for admins and who uploaded it. While playlists have it, the
+/// answer is 409 with their names, unless `force`: then it leaves them.
+pub async fn delete_library_track(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+    Query(q): Query<Force>,
+) -> Result<axum::response::Response> {
+    let user = editor(&state, &headers).await?;
+    let mut pushed = state.playlists.lock().await;
+    let lib = Library::load(&state).await?;
+    let track = lib
+        .tracks
+        .get(&id)
+        .ok_or_else(|| AppError::NotFound("This track is not in the library".to_string()))?;
+    if !is_admin(&user) && track.added_by != Some(user.id) {
+        return Err(AppError::Forbidden(
+            "Only the host who uploaded this track and admins can delete it".to_string(),
+        ));
+    }
+    let users = lib.users(id);
+    if !users.is_empty() && !q.force {
+        let error = format!("This track is in {}. It leaves them too.", users.join(", "));
+        let body = Json(json!({ "error": error, "playlists": users }));
+        return Ok((StatusCode::CONFLICT, body).into_response());
+    }
+    playlists::delete_from_library(&state, track).await?;
+    playlists::sync_now(&state, &mut pushed).await;
+    Ok(StatusCode::NO_CONTENT.into_response())
 }
 
 /// GET /api/playlist-tracks/:track/audio: a track or jingle for the listen
@@ -539,7 +609,8 @@ pub struct TrackOrder {
     tracks: Vec<i64>,
 }
 
-/// PUT /api/playlists/:id/order: the track ids from top to bottom.
+/// PUT /api/playlists/:id/order: the own track ids from top to bottom. The
+/// others follow in their old order.
 pub async fn set_order(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
@@ -548,8 +619,8 @@ pub async fn set_order(
 ) -> Result<impl IntoResponse> {
     editor(&state, &headers).await?;
     let mut pushed = state.playlists.lock().await;
-    let id = match Owner::find(&state, &id).await? {
-        Owner::Playlist(p) => p.id,
+    let playlist = match Owner::find(&state, &id).await? {
+        Owner::Playlist(p) => p,
         Owner::Jingles(mut jingles) => {
             jingles.order = order.tracks;
             playlists::save_jingles(&state, &jingles).await?;
@@ -557,18 +628,30 @@ pub async fn set_order(
             return Ok(StatusCode::NO_CONTENT);
         }
     };
-    sqlx::query("UPDATE playlists SET track_order = ? WHERE id = ?")
-        .bind(json!(order.tracks).to_string())
-        .bind(id)
-        .execute(&state.db)
+    let lib = Library::load(&state).await?;
+    let own: Vec<i64> = lib.own(playlist.id).iter().map(|(t, _)| *t).collect();
+    let place = |t: &i64| {
+        order
+            .tracks
+            .iter()
+            .position(|o| o == t)
+            .unwrap_or(usize::MAX)
+    };
+    let mut sorted = own.clone();
+    sorted.sort_by_key(|t| (place(t), own.iter().position(|o| o == t)));
+    let mut tx = state.db.begin().await?;
+    for (at, track) in sorted.iter().enumerate() {
+        sqlx::query(
+            "UPDATE playlist_tracks SET position = ? WHERE playlist_id = ? AND track_id = ?",
+        )
+        .bind(at as i64 + 1)
+        .bind(playlist.id)
+        .bind(track)
+        .execute(&mut *tx)
         .await?;
-    let playlist = find(&state, id).await?;
-    if !playlist.shuffle {
-        let station = playlists::station(&state)?;
-        let mut tracks = station.tracks(id).await?;
-        playlist.sort_tracks(&mut tracks);
-        station.set_order(id, &tracks).await?;
     }
+    tx.commit().await?;
+    playlists::sync_now(&state, &mut pushed).await;
     Ok(StatusCode::NO_CONTENT)
 }
 
