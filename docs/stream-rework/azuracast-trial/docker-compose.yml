@@ -30,7 +30,7 @@ services:
       PLAYLIST_URL: http://azuracast:8000/radio
       PLAYLIST_BACKUP: /media/backup.flac
     volumes:
-      - ./moafunk.liq:/moafunk.liq:ro
+      - ../prod/moafunk.liq:/moafunk.liq:ro
       - ./.run/backup:/media:ro
     command: ["liquidsoap", "/moafunk.liq"]
     restart: unless-stopped
