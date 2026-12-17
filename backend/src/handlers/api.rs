@@ -101,6 +101,7 @@ pub async fn api_login(
 
     // Create session
     let token = auth::create_session(&state, user.id).await?;
+    super::hosts::mark_seen(&state, user.id).await;
 
     // Look up linked artist and show assignment for the user
     let artist_info: Option<(i64, String)> =
@@ -182,7 +183,7 @@ pub async fn api_me(
 
     match user {
         Some(u) => {
-            super::hosts::mark_seen(&state, u.id);
+            super::hosts::mark_seen(&state, u.id).await;
             // Look up linked artist and show assignment
             let artist_info: Option<(i64, String)> =
                 sqlx::query_as("SELECT a.id, a.name FROM artists a WHERE a.user_id = ?")
@@ -4154,6 +4155,8 @@ pub struct UserListItem {
     role: String,
     expires_at: Option<String>,
     created_at: String,
+    /// UTC. `None`: never logged in.
+    last_online_at: Option<String>,
     linked_artist_id: Option<i64>,
     linked_artist_name: Option<String>,
 }
@@ -4170,7 +4173,7 @@ pub async fn api_users_list(
     require_admin(&state, &headers).await?;
 
     let users: Vec<UserListItem> = sqlx::query_as(
-        "SELECT u.id, u.username, u.role, u.expires_at, u.created_at, \
+        "SELECT u.id, u.username, u.role, u.expires_at, u.created_at, u.last_online_at, \
          a.id AS linked_artist_id, a.name AS linked_artist_name \
          FROM users u LEFT JOIN artists a ON a.user_id = u.id \
          ORDER BY u.created_at DESC",
@@ -4185,8 +4188,6 @@ pub async fn api_users_list(
 pub struct CreateUserRequest {
     username: String,
     role: String,
-    expires_at: Option<String>,
-    artist_id: Option<i64>,
 }
 
 #[derive(Debug, Serialize)]
@@ -4209,15 +4210,6 @@ pub async fn api_create_user(
         ));
     }
 
-    // Host users must have an expiration date
-    if req.role == "host" && req.expires_at.is_none() {
-        return Err(AppError::BadRequest(
-            "Expiration date is required for host users".to_string(),
-        ));
-    }
-
-    // Check the name and the artist before writing, so a refused request
-    // leaves no user behind.
     let existing: Option<(i64,)> = sqlx::query_as("SELECT id FROM users WHERE username = ?")
         .bind(&req.username)
         .fetch_optional(&state.db)
@@ -4227,53 +4219,27 @@ pub async fn api_create_user(
             "A user with this username already exists".to_string(),
         ));
     }
-    if let Some(artist_id) = req.artist_id {
-        let linked: Option<(Option<i64>,)> =
-            sqlx::query_as("SELECT user_id FROM artists WHERE id = ?")
-                .bind(artist_id)
-                .fetch_optional(&state.db)
-                .await?;
-        match linked {
-            None => return Err(AppError::NotFound("Artist not found".to_string())),
-            Some((Some(_),)) => {
-                return Err(AppError::BadRequest(
-                    "Artist is already linked to another user".to_string(),
-                ));
-            }
-            Some((None,)) => {}
-        }
-    }
 
     // Generate random password
     let password = auth::generate_session_token()[..16].to_string();
     let password_hash = auth::hash_password(&password)?;
 
     let result = sqlx::query(
-        "INSERT INTO users (username, password_hash, role, expires_at, must_change_password, welcome_pending) \
-         VALUES (?, ?, ?, ?, 1, ?)",
+        "INSERT INTO users (username, password_hash, role, must_change_password, welcome_pending) \
+         VALUES (?, ?, ?, 1, ?)",
     )
     .bind(&req.username)
     .bind(&password_hash)
     .bind(&req.role)
-    .bind(&req.expires_at)
     .bind(matches!(req.role.as_str(), "host" | "admin"))
     .execute(&state.db)
     .await?;
 
     let user_id = result.last_insert_rowid();
 
-    // Link to artist profile if requested (checked above)
-    if let Some(artist_id) = req.artist_id {
-        sqlx::query("UPDATE artists SET user_id = ? WHERE id = ?")
-            .bind(user_id)
-            .bind(artist_id)
-            .execute(&state.db)
-            .await?;
-    }
-
     // Fetch the created user
     let user: UserListItem = sqlx::query_as(
-        "SELECT u.id, u.username, u.role, u.expires_at, u.created_at, \
+        "SELECT u.id, u.username, u.role, u.expires_at, u.created_at, u.last_online_at, \
              a.id AS linked_artist_id, a.name AS linked_artist_name \
              FROM users u LEFT JOIN artists a ON a.user_id = u.id \
              WHERE u.id = ?",
@@ -4470,20 +4436,6 @@ pub async fn api_update_user(
         }
     }
 
-    // Determine final role (either new role or existing)
-    let final_role = req.role.as_ref().unwrap_or(&target.role);
-
-    // Host users must have an expiration date
-    if final_role == "host" {
-        // If changing to host or already host, check expires_at
-        let final_expires_at = req.expires_at.as_ref().or(target.expires_at.as_ref());
-        if final_expires_at.is_none() {
-            return Err(AppError::BadRequest(
-                "Expiration date is required for host users".to_string(),
-            ));
-        }
-    }
-
     // Check a new artist link before writing, so a refused request changes nothing.
     let new_artist_id = req.artist_id.as_ref().and_then(|v| v.as_i64());
     if let Some(artist_id) = new_artist_id {
@@ -4539,7 +4491,7 @@ pub async fn api_update_user(
 
     // Fetch updated user
     let user: UserListItem = sqlx::query_as(
-        "SELECT u.id, u.username, u.role, u.expires_at, u.created_at, \
+        "SELECT u.id, u.username, u.role, u.expires_at, u.created_at, u.last_online_at, \
              a.id AS linked_artist_id, a.name AS linked_artist_name \
              FROM users u LEFT JOIN artists a ON a.user_id = u.id \
              WHERE u.id = ?",

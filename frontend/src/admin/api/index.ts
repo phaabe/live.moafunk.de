@@ -1597,6 +1597,8 @@ export interface AdminUser {
   role: string;
   expires_at?: string;
   created_at: string;
+  /** UTC, `YYYY-MM-DD HH:MM:SS`. Null: never logged in. */
+  last_online_at?: string | null;
   linked_artist_id?: number;
   linked_artist_name?: string;
 }
@@ -1604,7 +1606,7 @@ export interface AdminUser {
 export const usersApi = {
   list: () => api.get<{ users: AdminUser[] }>('/api/users'),
 
-  create: (data: { username: string; role: string; expires_at?: string; artist_id?: number }) =>
+  create: (data: { username: string; role: string }) =>
     api.post<{ user: AdminUser; password: string }>('/api/users', data),
 
   update: (id: number, data: { role?: string; expires_at?: string; artist_id?: number | null }) =>

@@ -965,7 +965,7 @@ mod tests {
         assert_eq!(profile["name"], "jonas");
         assert_eq!(profile["online"], false);
         assert!(profile["since"].as_str().unwrap().starts_with("20"));
-        super::super::hosts::mark_seen(&state, jonas);
+        super::super::hosts::mark_seen(&state, jonas).await;
         assert_eq!(of(&state, lena, "jonas").await.unwrap()["online"], true);
         assert_eq!(
             profile["links"][0]["url"],
