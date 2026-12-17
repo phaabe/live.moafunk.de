@@ -7,6 +7,7 @@ pub mod chalkboard;
 pub mod chat_ws;
 pub mod download;
 pub mod hosts;
+pub mod playlists;
 pub mod profile;
 pub mod recording;
 pub mod recovery;

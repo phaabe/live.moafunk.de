@@ -590,6 +590,7 @@ describe('flow', () => {
   it('My Shows matches the flow', async () => {
     mySeries = [BRUNCHTIME];
     await mount({ render: () => [h(NavBar), h(HostMyShowsPage)] }, 'host');
+    useAuthStore().user!.playlists = true;
     await vi.waitFor(() => expect(root.querySelectorAll('.my-show-card')).toHaveLength(1));
     await vi.waitFor(() => expect(root.querySelectorAll('.show-tiles li')).toHaveLength(2));
     await expectFlow('my-shows', root);

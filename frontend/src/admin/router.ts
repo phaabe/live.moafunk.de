@@ -287,6 +287,31 @@ const router = createRouter({
       meta: { requiresAuth: true, roles: ['admin', 'superadmin', 'host'] },
     },
     {
+      // The music when no show is live. The nav shows it only where the server has playlists.
+      path: '/playlists',
+      name: 'playlists',
+      component: () => import('./pages/PlaylistsPage.vue'),
+      meta: { requiresAuth: true, roles: ['admin', 'superadmin', 'host'] },
+    },
+    {
+      path: '/playlists/week',
+      name: 'playlist-week',
+      component: () => import('./pages/PlaylistWeekPage.vue'),
+      meta: { requiresAuth: true, roles: ['admin', 'superadmin', 'host'] },
+    },
+    {
+      path: '/playlists/jingles',
+      name: 'playlist-jingles',
+      component: () => import('./pages/PlaylistJinglesPage.vue'),
+      meta: { requiresAuth: true, roles: ['admin', 'superadmin', 'host'] },
+    },
+    {
+      path: '/playlists/:id(\\d+)',
+      name: 'playlist',
+      component: () => import('./pages/PlaylistPage.vue'),
+      meta: { requiresAuth: true, roles: ['admin', 'superadmin', 'host'] },
+    },
+    {
       path: '/stream',
       component: FlowLayout,
       meta: { requiresAuth: true },
@@ -413,6 +438,13 @@ const router = createRouter({
       path: '/admin/tours',
       name: 'admin-tours',
       component: () => import('./pages/TourTextsPage.vue'),
+      meta: { requiresAuth: true, roles: ['admin', 'superadmin'] },
+    },
+    {
+      // Configuration › Playlist settings: the standard playlist and station-wide playlist settings.
+      path: '/playlist-settings',
+      name: 'admin-playlist-settings',
+      component: () => import('./pages/PlaylistSettingsPage.vue'),
       meta: { requiresAuth: true, roles: ['admin', 'superadmin'] },
     },
     {

@@ -15,6 +15,7 @@ mod instagram;
 mod metrics;
 mod models;
 mod pdf;
+mod playlists;
 mod recording;
 mod recording_edit;
 mod recording_finalizer;
@@ -50,6 +51,8 @@ mod fake_telegram;
 #[cfg(test)]
 mod hosts_tests;
 #[cfg(test)]
+mod playlists_tests;
+#[cfg(test)]
 mod recording_tests;
 #[cfg(test)]
 mod recovery_tests;
@@ -66,7 +69,7 @@ use axum::{
     extract::{DefaultBodyLimit, Query, State, WebSocketUpgrade},
     http::HeaderMap,
     response::{IntoResponse, Response},
-    routing::{get, post},
+    routing::{get, post, put},
     Router,
 };
 use sqlx::sqlite::SqlitePoolOptions;
@@ -128,6 +131,8 @@ pub struct AppState {
     pub peaks_jobs: recording_edit::PeaksJobs,
     /// When each user's app last checked in: who is online on the Hosts card.
     pub last_seen: handlers::hosts::LastSeen,
+    /// What plays when no show is live, see `playlists`.
+    pub playlists: playlists::Playlists,
 }
 
 // Stream handler wrappers that extract stream_state from AppState
@@ -147,8 +152,25 @@ async fn stream_ws_handler(
     .await
 }
 
+/// The public on-air signal, and what plays when no show is live.
+#[derive(serde::Serialize)]
+struct PublicStatus {
+    #[serde(flatten)]
+    stream: stream_bridge::StreamStatus,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    playlist: Option<playlists::PublicPlaylist>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    next_show: Option<playlists::NextShow>,
+}
+
 async fn stream_status_handler(State(state): State<Arc<AppState>>) -> impl IntoResponse {
-    handlers::stream_ws::stream_status(State(state.stream_state.clone())).await
+    let stream = state.stream_state.lock().await.get_status();
+    let (playlist, next_show) = playlists::public(&state, stream.active);
+    axum::Json(PublicStatus {
+        stream,
+        playlist,
+        next_show,
+    })
 }
 
 /// Latest cached Icecast listener/quality telemetry (#177). Read-only snapshot;
@@ -374,6 +396,7 @@ async fn main() -> anyhow::Result<()> {
         chat_hub: Arc::new(chat_bridge::ChatHub::new()),
         peaks_jobs: Default::default(),
         last_seen: Default::default(),
+        playlists: Default::default(),
     });
 
     // One-shot admin subcommands: run against the same config/db/R2 as the server,
@@ -989,6 +1012,41 @@ async fn main() -> anyhow::Result<()> {
         .route("/ws/chat", get(handlers::chat_ws::chat_ws_handler))
         .route("/api/stream/status", get(stream_status_handler))
         .route("/api/stream/metrics", get(stream_metrics_handler))
+        // Playlists when no show is live
+        .route(
+            "/api/playlists",
+            get(handlers::playlists::list).post(handlers::playlists::create),
+        )
+        .route("/api/playlists/skip", post(handlers::playlists::skip))
+        .route(
+            "/api/playlists/settings",
+            get(handlers::playlists::settings).put(handlers::playlists::update_settings),
+        )
+        .route(
+            "/api/playlists/:id",
+            put(handlers::playlists::update).delete(handlers::playlists::delete),
+        )
+        .route(
+            "/api/playlists/:id/order",
+            put(handlers::playlists::set_order),
+        )
+        .route(
+            "/api/playlists/:id/tracks",
+            get(handlers::playlists::tracks).post(handlers::playlists::upload_track),
+        )
+        .route(
+            "/api/playlists/:id/tracks/:track",
+            axum::routing::delete(handlers::playlists::delete_track),
+        )
+        .route(
+            "/api/playlist-tracks/:track/audio",
+            get(handlers::playlists::audio),
+        )
+        .route("/api/playlist-slots", post(handlers::playlists::add_slot))
+        .route(
+            "/api/playlist-slots/:id",
+            put(handlers::playlists::update_slot).delete(handlers::playlists::delete_slot),
+        )
         .route("/metrics", get(metrics_handler))
         .route("/api/stream/stop", post(stream_stop_handler))
         // Recording API for show recording with timecoded track markers
@@ -1152,6 +1210,7 @@ async fn main() -> anyhow::Result<()> {
     // Spawn the Icecast listener/quality telemetry poller (#177). No-op if no
     // status URL is configured (or derivable from icecast_url).
     stream_metrics::spawn_poller(state.clone());
+    playlists::spawn_poller(state.clone());
 
     let addr = format!("{}:{}", config.host, config.port);
     tracing::info!("Starting server on {}", addr);

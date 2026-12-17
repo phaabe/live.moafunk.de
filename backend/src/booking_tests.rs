@@ -648,6 +648,8 @@ async fn booked_times_list_times_and_show_names() {
     let mut listed = night.clone();
     listed["take_over"] = json!(false);
     listed["name"] = json!("Bare");
+    listed["id"] = times["times"][0]["id"].clone();
+    assert!(listed["id"].is_i64());
     assert_eq!(times["times"], json!([listed]), "the Show's name");
     let none = booked_times(
         &state,

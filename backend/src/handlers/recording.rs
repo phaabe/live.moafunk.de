@@ -2527,6 +2527,7 @@ mod tests {
             chat_hub: Arc::new(crate::chat_bridge::ChatHub::new()),
             peaks_jobs: Default::default(),
             last_seen: Default::default(),
+            playlists: Default::default(),
         });
 
         let raw_key = format!("recordings/{}/{}/raw.webm", show_id, version);
@@ -2698,6 +2699,7 @@ mod tests {
             chat_hub: Arc::new(crate::chat_bridge::ChatHub::new()),
             peaks_jobs: Default::default(),
             last_seen: Default::default(),
+            playlists: Default::default(),
         });
         (state, temp)
     }

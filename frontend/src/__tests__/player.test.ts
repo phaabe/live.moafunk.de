@@ -68,20 +68,48 @@ afterEach(() => {
 
 describe('live status', () => {
   it('shows "Live now" while a show is on', () => {
-    player.updateLiveStatus(true);
+    player.updateLiveStatus({ active: true });
     expect(status().textContent).toBe('Live now');
   });
 
   it('shows "Off air" and where shows are announced', () => {
-    player.updateLiveStatus(false);
+    player.updateLiveStatus({ active: false });
     expect(status().textContent).toContain('Off air');
     expect(status().textContent).toContain('Tele- and Instagram');
+  });
+
+  it('shows the track of the playlist and the next live show', () => {
+    player.updateLiveStatus({
+      active: false,
+      playlist: { state: 'ok', title: 'Night Bus', artist: 'Artist A' },
+      next_show: { name: 'Work Life Balance', date: '2026-12-20', start_time: '10:00' },
+    });
+    expect(
+      status()
+        .innerHTML.replace(/<br>/g, '\n')
+        .replace(/<[^>]+>/g, '')
+    ).toBe(
+      'Playlist\nNight Bus\nArtist A\n\nNext live show:\nWork Life Balance\nSo 20.12. 10:00\n'
+    );
+    expect(status().querySelector('b')?.textContent).toBe('Night Bus');
+  });
+
+  it('shows only "Playlist" while the backup track plays', () => {
+    player.updateLiveStatus({ active: false, playlist: { state: 'down' } });
+    expect(status().textContent).toBe('Playlist');
+  });
+
+  it('never reads a track name as HTML', () => {
+    const title = '<img src=x onerror=alert(1)>';
+    player.updateLiveStatus({ active: false, playlist: { state: 'ok', title } });
+    expect(status().querySelector('img')).toBeNull();
+    expect(status().textContent).toBe(`Playlist${title}`);
   });
 });
 
 describe('start and stop (Icecast)', () => {
   beforeEach(() => {
-    player.updateLiveStatus(true);
+    player.updateLiveStatus({ active: true });
     player.initializePlayer();
   });
 
@@ -108,7 +136,7 @@ describe('start and stop (Icecast)', () => {
   });
 
   it('does not start while off air', () => {
-    player.updateLiveStatus(false);
+    player.updateLiveStatus({ active: false });
     player.play();
     expect(HTMLMediaElement.prototype.play).not.toHaveBeenCalled();
     expect(button().className).toBe('btn');
@@ -160,7 +188,7 @@ describe('other platforms (no Icecast)', () => {
 
   it('plays FLV in the video element elsewhere and frees it when the show ends', () => {
     flv.supported = true;
-    player.updateLiveStatus(true);
+    player.updateLiveStatus({ active: true });
     player.initializePlayer();
     expect(flv.createPlayer).toHaveBeenCalledWith({ type: 'flv', url: cfg.stream.flv });
     expect(flv.player.attachMediaElement).toHaveBeenCalledWith(
@@ -189,7 +217,7 @@ describe('other platforms (no Icecast)', () => {
   });
 
   it('does nothing on Play when the browser can play neither', () => {
-    player.updateLiveStatus(true);
+    player.updateLiveStatus({ active: true });
     player.initializePlayer();
     player.play();
     expect(HTMLMediaElement.prototype.play).not.toHaveBeenCalled();
@@ -238,12 +266,35 @@ describe('status poll on the public page', () => {
     expect(audio().src).toBe(ICECAST);
   });
 
-  // Today one failed status check counts as "off air" and stops the listener's audio.
   // https://github.com/phaabe/live.moafunk.de/issues/367
-  it.skip('keeps the audio playing when one status check fails', async () => {
+  it('keeps the audio playing when one status check fails', async () => {
     await openPage(live(true), new TypeError('Failed to fetch'));
     await vi.advanceTimersByTimeAsync(8000);
     expect(audio().src).toBe(ICECAST);
+    expect(button().className).toBe('btn btn-pause');
+  });
+
+  const playing = (title: string) =>
+    Response.json({ active: false, playlist: { state: 'ok', title, artist: 'Artist A' } });
+
+  it('plays the playlist, names each new track and keeps the audio running into a show', async () => {
+    await openPage(playing('Night Bus'), playing('Slow Tide'), live(true), playing('Deep End'));
+    expect(audio().src).toBe(ICECAST);
+    expect(status().textContent).toContain('Night Bus');
+
+    for (const text of ['Slow Tide', 'Live now', 'Deep End']) {
+      await vi.advanceTimersByTimeAsync(8000);
+      expect(status().textContent).toContain(text);
+    }
+    expect(HTMLMediaElement.prototype.pause).not.toHaveBeenCalled();
+    expect(button().className).toBe('btn btn-pause');
+  });
+
+  it('keeps the audio playing while the server starts again', async () => {
+    const starting = Response.json({ active: false, playlist: { state: 'starting' } });
+    await openPage(playing('Night Bus'), starting);
+    await vi.advanceTimersByTimeAsync(8000);
+    expect(status().textContent).toContain('Night Bus');
     expect(button().className).toBe('btn btn-pause');
   });
 });

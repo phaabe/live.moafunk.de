@@ -626,3 +626,175 @@
     font-size: 10px;
   }
 }
+
+/* Playlists: shared by the pages under /playlists (components/playlists). */
+.host-page .pl-label {
+  font: 700 11px var(--font-ui);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #a8a8bc;
+}
+
+.host-page .pl-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border: 1px solid #5c5c78;
+  border-radius: 6px;
+  color: #d0d0dc;
+  font: 700 11px/1.5 var(--font-ui);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.host-page .pl-tag.playing {
+  border-color: var(--color-playlist);
+  background: var(--color-playlist-bg);
+  color: var(--color-playlist-text);
+}
+
+.host-page .pl-tag.live {
+  border-color: var(--color-error);
+  background: rgba(239, 68, 68, 0.2);
+  color: #ffb3ab;
+}
+
+.host-page .pl-tag.down {
+  border-color: var(--color-warning);
+  background: var(--color-warning-bg);
+  color: #fbbf24;
+}
+
+/* A track's time as a line: "2:14 ---- 5:36". */
+.host-page .pl-progress {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font: 700 12px var(--font-family);
+  color: #b0b0c4;
+}
+
+.host-page .pl-progress > [role='progressbar'] {
+  flex: 1;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: #2a2350;
+}
+
+.host-page .pl-progress i {
+  display: block;
+  height: 100%;
+  background: var(--color-playlist);
+}
+
+.host-page .pl-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 24px;
+  color: var(--color-playlist-text);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+}
+
+.host-page .pl-link:hover {
+  color: #fff;
+}
+
+.host-page .pl-icon-button {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #a8a8bc;
+  cursor: pointer;
+}
+
+.host-page .pl-icon-button:hover:not(:disabled) {
+  color: #fff;
+}
+
+.host-page .pl-icon-button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.host-page .pl-text {
+  margin: 0;
+  color: #b0b0c4;
+  font-size: var(--font-size-sm);
+}
+
+/* Label and value pairs. */
+.host-page .pl-facts {
+  display: grid;
+  grid-template-columns: fit-content(120px) minmax(0, 1fr);
+  align-items: baseline;
+  gap: 8px 16px;
+  margin: 0;
+}
+
+.host-page .pl-facts > div {
+  display: contents;
+}
+
+.host-page .pl-facts dt {
+  font: 700 11px var(--font-ui);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #a8a8bc;
+}
+
+.host-page .pl-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: #e4e4ee;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.host-page .pl-rule {
+  height: 1px;
+  background: #22223a;
+}
+
+.host-page .pl-col {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: var(--spacing-md);
+}
+
+/* Fields, also in a popup (outside .board-card). */
+.host-page .pl-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.host-page .pl-field .label {
+  font: 700 11px var(--font-ui);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #a8a8bc;
+}
+
+.host-page .pl-field :is(input, select) {
+  width: 100%;
+  height: 44px;
+  padding: 0 12px;
+  border: 1px solid #34344c;
+  border-radius: var(--radius-lg);
+  background: #06060f;
+  color: #fff;
+  color-scheme: dark;
+  font: 700 16px var(--font-family);
+}

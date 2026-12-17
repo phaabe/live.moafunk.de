@@ -350,6 +350,137 @@ export const TOURS: Record<string, Tour> = {
       HELP,
     ],
   },
+  playlists: {
+    page: 'Playlists',
+    steps: [
+      intro('The music between the shows. One playlist plays at a time, when nobody is live.'),
+      {
+        target: at('pl-now'),
+        title: 'Now on the stream',
+        text: 'What listeners hear right now, the next track and the next playlist. Skip track starts the next one after a few seconds.',
+        side: 'bottom',
+      },
+      {
+        target: at('pl-today'),
+        title: 'Today',
+        text: 'Which playlist plays when today. Violet is planned, dashed is the standard playlist.',
+        side: 'bottom',
+      },
+      {
+        target: at('pl-card'),
+        title: 'A playlist',
+        text: 'Click its name to add tracks and change Shuffle and Jingles. The labels show what is on.',
+        side: 'right',
+      },
+      {
+        target: at('pl-new'),
+        title: 'New playlist',
+        text: 'Make a playlist and add your tracks. Every host can do this.',
+        side: 'bottom',
+      },
+      {
+        target: at('pl-tabs'),
+        title: 'Week plan and Jingles',
+        text: 'Week plan says which playlist plays when. Jingles has the short clips between the tracks.',
+        side: 'bottom',
+      },
+      HELP,
+    ],
+  },
+  playlist: {
+    page: 'Playlist',
+    steps: [
+      intro('One playlist: its tracks, how they play and when.'),
+      {
+        target: at('pl-how'),
+        title: 'Shuffle and Jingles',
+        text: 'Shuffle on: mixed. Off: from top to bottom, in the order you drag them. Change sets how often and which jingles play here.',
+        side: 'bottom',
+      },
+      {
+        target: at('pl-tracks'),
+        title: 'Tracks',
+        text: 'All tracks of this playlist. ▶ plays one here, only for you. Played says how often it played. × removes a track.',
+        side: 'right',
+      },
+      {
+        target: at('pl-drop'),
+        title: 'Add tracks',
+        text: 'Drop one or more files here, or pick them. Title and artist come from the file.',
+        side: 'bottom',
+      },
+      {
+        target: at('pl-when'),
+        title: 'When it plays',
+        text: 'Its times in the week plan. When nothing is planned, the standard playlist plays.',
+        side: 'left',
+      },
+      HELP,
+    ],
+  },
+  'playlist-week': {
+    page: 'Week plan',
+    steps: [
+      intro('Which playlist plays when. A live show always goes first.'),
+      {
+        target: at('pl-week'),
+        title: 'The week',
+        text: 'Violet is a planned playlist, dashed is the standard playlist, red is a booked show. Click a block to see or change it.',
+        side: 'right',
+      },
+      {
+        target: at('pl-add'),
+        title: 'Add to the week',
+        text: 'Pick a playlist, its days and its time, every week or only once.',
+        side: 'bottom',
+      },
+      HELP,
+    ],
+  },
+  'playlist-jingles': {
+    page: 'Jingles',
+    steps: [
+      intro('Short clips between the tracks, like the station name.'),
+      {
+        target: at('pl-tracks'),
+        title: 'All jingles',
+        text: 'Drop your clips here. One file is one jingle. Drag them into the order for playlists with Shuffle off.',
+        side: 'right',
+      },
+      {
+        target: at('pl-jingle-in'),
+        title: 'Jingles in',
+        text: 'Turn jingles on or off for each playlist. The pencil sets how often and which jingles play.',
+        side: 'left',
+      },
+      HELP,
+    ],
+  },
+  'admin-playlist-settings': {
+    page: 'Playlist settings',
+    steps: [
+      intro('Playlist settings for the whole station.'),
+      {
+        target: at('pl-set-empty'),
+        title: 'Empty hours',
+        text: 'The standard playlist plays whenever no playlist is planned.',
+        side: 'bottom',
+      },
+      {
+        target: at('pl-set-new'),
+        title: 'New playlists',
+        text: 'How a new playlist starts. Each playlist can change it later.',
+        side: 'bottom',
+      },
+      {
+        target: at('pl-set-all'),
+        title: 'All playlists',
+        text: 'Fade, loudness and artist spacing count for every playlist.',
+        side: 'top',
+      },
+      HELP,
+    ],
+  },
   'show-series': {
     page: 'Show',
     steps: [

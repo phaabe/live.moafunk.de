@@ -1,0 +1,60 @@
+# Local trial: AzuraCast supplies the playlist, our Liquidsoap and Icecast stay.
+# See README.md. All passwords here are throwaway values for this local stack.
+name: moafunk-azuracast-trial
+
+services:
+  # Owns the network namespace that Liquidsoap joins, so both talk over
+  # 127.0.0.1 as in production and Liquidsoap can restart on its own.
+  icecast:
+    build:
+      context: ../prod
+      dockerfile: icecast-kh.Dockerfile
+    image: moafunk/icecast-kh:ci
+    pull_policy: never
+    volumes:
+      - ./.run/icecast.xml:/etc/moafunk/icecast.xml:ro
+    ports:
+      - "127.0.0.1:18010:8010"
+      - "127.0.0.1:18005:8005"
+
+  liquidsoap:
+    image: savonet/liquidsoap:v2.4.4
+    network_mode: service:icecast
+    depends_on: [icecast]
+    mem_limit: 512m
+    memswap_limit: 512m
+    environment:
+      HARBOR_LIVE_PASSWORD: trial-harbor-live
+      HARBOR_TEST_PASSWORD: trial-harbor-test
+      ICECAST_SOURCE_PASSWORD: trial-icecast-source
+      PLAYLIST_URL: http://azuracast:8000/radio
+      PLAYLIST_BACKUP: /media/backup.flac
+    volumes:
+      - ./moafunk.liq:/moafunk.liq:ro
+      - ./.run/backup:/media:ro
+    command: ["liquidsoap", "/moafunk.liq"]
+    restart: unless-stopped
+
+  azuracast:
+    image: ghcr.io/azuracast/azuracast:0.24.1
+    environment:
+      APPLICATION_ENV: production
+      ENABLE_WEB_UPDATER: "false"
+      MYSQL_PASSWORD: trial-mysql
+      MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+      INIT_BASE_URL: http://localhost:18080
+      INIT_INSTANCE_NAME: Moafunk trial
+      INIT_ADMIN_EMAIL: admin@example.com
+      INIT_ADMIN_PASSWORD: trial-admin
+      INIT_ADMIN_API_KEY: "0123456789abcdef:0123456789abcdef0123456789abcdef"
+    ports:
+      - "127.0.0.1:18080:80"
+    volumes:
+      - azuracast_stations:/var/azuracast/stations
+      - azuracast_db:/var/lib/mysql
+    ulimits:
+      nofile: { soft: 65536, hard: 65536 }
+
+volumes:
+  azuracast_stations: {}
+  azuracast_db: {}

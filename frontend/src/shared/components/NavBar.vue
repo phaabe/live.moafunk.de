@@ -32,6 +32,13 @@ const navItems: NavItem[] = [
     roles: ['admin', 'superadmin', 'host'],
     category: 'Radio',
   },
+  {
+    // Only where the server has playlists, see visibleNavItems.
+    label: 'Playlists',
+    path: '/playlists',
+    roles: ['admin', 'superadmin', 'host'],
+    category: 'Radio',
+  },
   { label: 'Users', path: '/users', roles: ['admin', 'superadmin'], category: 'Configuration' },
   { label: 'Config', path: '/config', roles: ['admin', 'superadmin'], category: 'Configuration' },
   {
@@ -43,6 +50,13 @@ const navItems: NavItem[] = [
   {
     label: 'Instagram',
     path: '/admin/instagram',
+    roles: ['admin', 'superadmin'],
+    category: 'Configuration',
+  },
+  {
+    // Only where the server has playlists, like Playlists.
+    label: 'Playlist settings',
+    path: '/playlist-settings',
     roles: ['admin', 'superadmin'],
     category: 'Configuration',
   },
@@ -62,7 +76,9 @@ const hasProfile = computed(() =>
 
 const visibleNavItems = computed(() =>
   navItems.filter(
-    (item) => !item.roles || (authStore.user && item.roles.includes(authStore.user.role))
+    (item) =>
+      (!item.roles || (authStore.user && item.roles.includes(authStore.user.role))) &&
+      (!['/playlists', '/playlist-settings'].includes(item.path) || authStore.user?.playlists)
   )
 );
 

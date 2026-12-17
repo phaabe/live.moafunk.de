@@ -71,6 +71,31 @@
       "screen": "episode",
       "release": "R5",
       "items": ["button: Add guest"]
+    },
+    {
+      "screen": "playlists",
+      "release": "UNHEARD",
+      "items": ["nav: Pool"]
+    },
+    {
+      "screen": "playlist",
+      "release": "UNHEARD",
+      "items": ["nav: Pool"]
+    },
+    {
+      "screen": "playlist-week",
+      "release": "UNHEARD",
+      "items": ["nav: Pool"]
+    },
+    {
+      "screen": "playlist-jingles",
+      "release": "UNHEARD",
+      "items": ["nav: Pool"]
+    },
+    {
+      "screen": "admin-playlist-settings",
+      "release": "UNHEARD",
+      "items": ["nav: Pool"]
     }
   ],
   "allowed": [
@@ -175,6 +200,124 @@
         "button: Remove section 2"
       ],
       "why": "The flow notes describe the whole-set map and the waveform (both clickable) and each section row: − and + volume, Play and Remove."
+    },
+    {
+      "screen": "playlists",
+      "items": ["button: Toggle menu", "button: Close menu"],
+      "why": "The flow note says the nav folds into a menu on phones."
+    },
+    {
+      "screen": "playlist",
+      "items": ["button: Toggle menu", "button: Close menu"],
+      "why": "The flow note says the nav folds into a menu on phones."
+    },
+    {
+      "screen": "playlist-week",
+      "items": ["button: Toggle menu", "button: Close menu"],
+      "why": "The flow note says the nav folds into a menu on phones."
+    },
+    {
+      "screen": "playlist-jingles",
+      "items": ["button: Toggle menu", "button: Close menu"],
+      "why": "The flow note says the nav folds into a menu on phones."
+    },
+    {
+      "screen": "playlist-week",
+      "items": [
+        "button: Standard: House, Mo 00:00–00:00",
+        "button: Standard: House, Di 00:00–00:00",
+        "button: Standard: House, Mi 00:00–18:00",
+        "button: Planned: Dub, Mi 18:00–22:00",
+        "button: Standard: House, Mi 22:00–00:00",
+        "button: Standard: House, Do 00:00–00:00",
+        "button: Standard: House, Fr 00:00–20:00",
+        "button: Planned: Dub, Fr 20:00–00:00",
+        "button: Standard: House, Sa 00:00–00:00",
+        "button: Standard: House, So 00:00–10:00",
+        "button: Show: WLB, So 10:00–12:00",
+        "button: Standard: House, So 12:00–00:00"
+      ],
+      "why": "The flow note says a click on a block of the week selects it (rev 118)."
+    },
+    {
+      "screen": "playlist-week",
+      "items": [
+        "button: Mo 14.12.",
+        "button: Di 15.12.",
+        "button: Mi 16.12.",
+        "button: Do 17.12.",
+        "button: Fr 18.12.",
+        "button: Sa 19.12.",
+        "button: So 20.12."
+      ],
+      "why": "The flow note says phones have a row of day buttons."
+    },
+    {
+      "screen": "playlist-new",
+      "items": ["button: Close"],
+      "why": "Every popup of the app has a × in its corner."
+    },
+    {
+      "screen": "playlist-remove-track",
+      "items": ["button: Close"],
+      "why": "Every popup of the app has a × in its corner."
+    },
+    {
+      "screen": "playlist-edit",
+      "items": ["button: Close"],
+      "why": "Every popup of the app has a × in its corner."
+    },
+    {
+      "screen": "playlist-delete",
+      "items": ["button: Close"],
+      "why": "Every popup of the app has a × in its corner."
+    },
+    {
+      "screen": "playlist-slot",
+      "items": ["button: Close"],
+      "why": "Every popup of the app has a × in its corner."
+    },
+    {
+      "screen": "playlist",
+      "items": ["button: Listen to Night Bus", "button: Listen to Slow Tide"],
+      "why": "The flow note (rev 120) says each row has a listen button."
+    },
+    {
+      "screen": "playlist-jingles",
+      "items": [
+        "button: Move Moafunk ID 1",
+        "button: Listen to Moafunk ID 1",
+        "button: Move Moafunk ID 2",
+        "button: Listen to Moafunk ID 2",
+        "button: Move You hear Moafunk Radio",
+        "button: Listen to You hear Moafunk Radio",
+        "button: Remove You hear Moafunk Radio",
+        "button: Move Brunchtime every Sunday",
+        "button: Listen to Brunchtime every Sunday",
+        "button: Remove Brunchtime every Sunday",
+        "button: Move Live from Moabit",
+        "button: Listen to Live from Moabit",
+        "button: Remove Live from Moabit"
+      ],
+      "why": "The flow note (rev 120) says each row has a handle, a listen button and ×; the flow names only the first rows."
+    },
+    {
+      "screen": "playlist-jingle-set",
+      "items": [
+        "button: Close",
+        "button: Listen to Moafunk ID 2",
+        "button: Listen to You hear Moafunk Radio",
+        "button: Listen to Brunchtime every Sunday",
+        "button: Listen to Live from Moabit",
+        "check: Brunchtime every Sunday",
+        "check: Live from Moabit"
+      ],
+      "why": "Every popup has a × in its corner. The flow note says the list has all jingles, each with a checkbox and a listen button."
+    },
+    {
+      "screen": "admin-playlist-settings",
+      "items": ["button: Toggle menu", "button: Close menu", "button: Configuration ›"],
+      "why": "The nav folds into a menu on phones; Configuration opens the admin menu."
     }
   ],
   "drift": [
@@ -190,6 +333,7 @@
         "nav: Dashboard",
         "nav: Schedule",
         "nav: Shows",
+        "nav: Playlists",
         "nav: Profile",
         "nav: Change Password",
         "nav: Logout"
@@ -489,6 +633,31 @@
       "screen": "show-edit",
       "items": ["button: Remove lena"],
       "why": "Anton (2026-12-15): the owner (or an admin) removes the owner when the Show has a co-host. A dialog picks the new owner and warns that the old owner loses ownership. Update the flow in Flow Lab, then pin the new rev."
+    },
+    {
+      "screen": "playlists",
+      "items": ["nav: Schedule"],
+      "why": "Redesign #1050 (approved in the issue): Schedule is gone from the host nav. Update the flow in Flow Lab, then pin the new rev."
+    },
+    {
+      "screen": "playlist",
+      "items": ["nav: Schedule"],
+      "why": "Redesign #1050 (approved in the issue): Schedule is gone from the host nav. Update the flow in Flow Lab, then pin the new rev."
+    },
+    {
+      "screen": "playlist-week",
+      "items": ["nav: Schedule"],
+      "why": "Redesign #1050 (approved in the issue): Schedule is gone from the host nav. Update the flow in Flow Lab, then pin the new rev."
+    },
+    {
+      "screen": "playlist-jingles",
+      "items": ["nav: Schedule"],
+      "why": "Redesign #1050 (approved in the issue): Schedule is gone from the host nav. Update the flow in Flow Lab, then pin the new rev."
+    },
+    {
+      "screen": "admin-playlist-settings",
+      "items": ["nav: Schedule"],
+      "why": "Redesign #1050 (approved in the issue): Schedule is gone from the host nav. Update the flow in Flow Lab, then pin the new rev."
     }
   ]
 }

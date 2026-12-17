@@ -5,7 +5,13 @@ import { createMemoryHistory, createRouter, RouterView, type Router } from 'vue-
 import { useAuthStore } from '../stores/auth';
 import NavBar from '@shared/components/NavBar.vue';
 import HostDashboardPage from '../pages/HostDashboardPage.vue';
-import type { HostAccount, PastEpisode, SeriesOverviewItem, UpcomingEpisode } from '../api';
+import type {
+  HostAccount,
+  PastEpisode,
+  PlaylistStatus,
+  SeriesOverviewItem,
+  UpcomingEpisode,
+} from '../api';
 import {
   byEpisodes,
   clockParts,
@@ -103,6 +109,8 @@ let root: HTMLDivElement;
 let streamActive: boolean;
 /** Who sends the stream; unset: the server does not say. */
 let streamUser: string | undefined;
+/** The playlists in the stream status; unset: the server has none. */
+let playlist: PlaylistStatus | undefined;
 let upcoming: UpcomingEpisode[];
 let past: PastEpisode[];
 /** What /api/series-overview answers. */
@@ -115,6 +123,7 @@ let failing: string[];
 beforeEach(() => {
   streamActive = false;
   streamUser = undefined;
+  playlist = undefined;
   upcoming = [...UPCOMING];
   past = [...PAST];
   shows = [...SHOWS];
@@ -132,7 +141,12 @@ beforeEach(() => {
         case '/api/hosts?admins=true':
           return Response.json(people);
         case '/api/stream/status':
-          return Response.json({ active: streamActive, user: streamUser, recording: false });
+          return Response.json({
+            active: streamActive,
+            user: streamUser,
+            recording: false,
+            playlist,
+          });
         case '/api/upcoming-episodes':
           return Response.json({ episodes: upcoming });
         case '/api/past-episodes':
@@ -578,6 +592,63 @@ describe('Dashboard on air', () => {
     expect(air().querySelector('a')).toBeNull();
   });
 
+  const NIGHT_BUS: PlaylistStatus = {
+    state: 'ok',
+    title: 'Night Bus',
+    artist: 'Artist A',
+    song_id: 'a',
+    playlist: 'Dub',
+    elapsed: 134,
+    duration: 336,
+    jingle: null,
+    next: { title: 'Slow Tide', artist: 'Artist B' },
+  };
+
+  it('names the playlist track in the header until the next show', async () => {
+    playlist = NIGHT_BUS;
+    await mount();
+    await vi.waitFor(() => expect(air().querySelector('.air-track')).not.toBeNull());
+    await vi.waitFor(() => expect(tags()).toContain('Up next'));
+    const link = air().querySelector('.board-card-head a')!;
+    expect(text(link)).toBe('PlaylistNight Bus');
+    expect(link.getAttribute('aria-label')).toBe('Listen to the playlist: Night Bus');
+    expect(tiles()).toHaveLength(4);
+    expect(air().querySelector('[role="progressbar"]')).toBeNull();
+  });
+
+  it('fills the card with the playlist when nothing is booked', async () => {
+    playlist = NIGHT_BUS;
+    upcoming = [];
+    await mount();
+    await vi.waitFor(() => expect(text(air().querySelector('.air-name'))).toBe('Night Bus'));
+    expect(text(air().querySelector('.air-state'))).toBe('No live show');
+    expect(text(air().querySelector('.air-hosts'))).toBe('Artist A · from Dub');
+    expect(text(air().querySelector('.air-text a'))).toBe('Listen live');
+    const bar = air().querySelector('[role="progressbar"]')!;
+    expect(bar.getAttribute('aria-valuenow')).toBe('40');
+    expect(text(bar.parentElement)).toBe('2:145:36');
+    expect(text(air().querySelector('.air-note'))).toBe(
+      'No show booked yet. Next track: Slow Tide – Artist B'
+    );
+    expect(air().querySelector('.air-last')).toBeNull();
+  });
+
+  it('says in the header that the playlists are down', async () => {
+    playlist = { state: 'down' };
+    await mount();
+    await vi.waitFor(() =>
+      expect(text(air().querySelector('.air-state'))).toBe('Playlists downBackup track plays')
+    );
+    await vi.waitFor(() => expect(tags()).toContain('Up next'));
+  });
+
+  it('shows the card as without playlists while they start', async () => {
+    playlist = { state: 'starting' };
+    await mount();
+    await vi.waitFor(() => expect(tags()).toContain('Up next'));
+    expect(text(air().querySelector('.air-state'))).toBe('Nothing live right now');
+  });
+
   it('offers Listen live while the stream is live outside any episode', async () => {
     streamActive = true;
     await mount();
@@ -836,6 +907,7 @@ describe('flow', () => {
     streamActive = true;
     upcoming = [DUB_ON_AIR, ...UPCOMING];
     await mount({ render: () => [h(NavBar), h(HostDashboardPage)] });
+    useAuthStore().user!.playlists = true;
     await vi.waitFor(() => expect(rows()).toHaveLength(3));
     await vi.waitFor(() => expect(root.textContent).toContain('Listen live'));
     await expectFlow('dashboard', root);
