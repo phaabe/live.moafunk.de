@@ -119,9 +119,6 @@ CREATE UNIQUE INDEX playlist_links_once
 -- Week plan entries: what they play.
 ALTER TABLE playlist_slots ADD COLUMN target TEXT NOT NULL DEFAULT 'all'
     CHECK (target IN ('all', 'variants', 'random'));
-ALTER TABLE playlist_slots ADD COLUMN az_id INTEGER;         -- see section 3
--- SQLite cannot ADD COLUMN ... UNIQUE.
-CREATE UNIQUE INDEX playlist_slots_az_id ON playlist_slots (az_id);
 CREATE TABLE playlist_slot_variants (
     slot_id INTEGER NOT NULL REFERENCES playlist_slots(id) ON DELETE CASCADE,
     playlist_id INTEGER NOT NULL,
@@ -129,11 +126,36 @@ CREATE TABLE playlist_slot_variants (
     PRIMARY KEY (slot_id, variant_id),
     FOREIGN KEY (variant_id, playlist_id) REFERENCES playlist_variants(id, playlist_id)
 );
+
+-- Random entries: the variant picked per occurrence, 7 days ahead
+-- (scheduling doc, section 3). starts_on = Berlin date the window starts.
+CREATE TABLE playlist_slot_picks (
+    slot_id INTEGER NOT NULL REFERENCES playlist_slots(id) ON DELETE CASCADE,
+    starts_on TEXT NOT NULL,
+    variant_id INTEGER NOT NULL REFERENCES playlist_variants(id) ON DELETE CASCADE,
+    PRIMARY KEY (slot_id, starts_on)
+);
+
+-- The standard as a variant set (b). No rows = the standard playlist plays whole.
+CREATE TABLE standard_variants (
+    playlist_id INTEGER NOT NULL,
+    variant_id INTEGER NOT NULL PRIMARY KEY,
+    FOREIGN KEY (variant_id, playlist_id) REFERENCES playlist_variants(id, playlist_id)
+);
+
+-- One AzuraCast playlist per distinct target (scheduling doc, section 2).
+-- Our playlist ids are no longer AzuraCast ids.
+CREATE TABLE az_targets (
+    az_id INTEGER PRIMARY KEY,            -- AzuraCast playlist id
+    key TEXT NOT NULL UNIQUE,             -- 'playlist:<id>' or 'variants:<id>,<id>' (sorted)
+    name TEXT NOT NULL UNIQUE             -- what now playing reports
+);
 ```
 
 Keys without `ON DELETE` are checked at the end of each statement. So deleting
-a playlist or variant that another playlist links, or that an entry plans,
-fails; deleting a playlist with its own entries works (entries and their
+a playlist or variant that another playlist links, that an entry plans,
+or that the standard uses, fails (a pick is not a block: it cascades and the
+sync picks again); deleting a playlist with its own entries works (entries and their
 variant rows go in the same cascade). The `ALTER`s need the same "column
 exists?" guard as the other `ALTER`s in `db.rs`.
 
@@ -143,7 +165,7 @@ Rules the app checks (in one transaction, under the existing `Playlists::lock()`
 |------|-----|
 | A variant track is in its playlist's All tracks | Checked on `PUT` of variant tracks (400 lists the bad ids). After any change of tracks or links, `prune_variants()` deletes variant tracks that left All tracks, also in playlists that link the changed one. |
 | No link cycles | Before insert: walk the links from the source (`source_playlist_id`, also for a variant link). If it reaches `playlist_id`, 409 "X already includes this playlist". |
-| Entry variants belong to the entry's playlist | Composite key + app sets `playlist_id` = the entry's. `variants`: 1+ rows, `random`: 2+ rows, `all`: none. |
+| Entry, pick and standard variants belong to one playlist | Composite key + app sets `playlist_id` = the entry's (the standard's). `variants`: 1+ rows, `random`: 2+ rows, `all`: none. A pick is one of the entry's variants (app). |
 | One track once per All tracks | Resolution is a set. A track that is own and also linked shows once, as own. |
 
 All tracks is resolved in Rust from the small tables (few playlists, some
@@ -161,7 +183,7 @@ Who may do what (hosts = show creators, as today):
 | Rename / delete a variant | its creator, the playlist's creator, admins |
 | Delete a library track | admins and the uploader |
 | Delete a playlist | as today; refused while another playlist links it |
-| Delete a variant | refused while a link or a week plan entry uses it |
+| Delete a variant | refused while a link, a week plan entry or the standard uses it |
 
 ## 2. No duplicates
 
@@ -205,48 +227,45 @@ Then the track leaves every playlist and variant first.
 
 ## 3. Mapping to AzuraCast
 
+The scheduling doc (`docs/playlists/scheduling-variants.md`) owns the targets.
+This section only adds what the library needs.
+
 | Our thing | AzuraCast playlist | Members |
 |-----------|--------------------|---------|
-| Playlist | one, as today (`playlists.id`) | All tracks (own + linked) |
-| Week plan entry, target `all` | none: the playlist's own gets the schedule items, as today | — |
-| Week plan entry, target `variants` or `random` | one per entry (`playlist_slots.az_id`), made on save, deleted with the entry | `variants`: union of the chosen variants. `random`: the tracks of the variant picked for the running window |
-| Variant | none | — |
-| Link | none: resolved into the members above | — |
+| Target `playlist:<id>` (entry `all`, or the standard) | one target playlist | All tracks (own + linked) |
+| Target `variants:<ids>` (entry `variants`, a random pick, or the standard as a variant set) | one target playlist, shared by all entries with the same key | union of the variants' tracks |
+| Playlist, variant, link | none of their own | resolved into the targets above |
 | Jingles | as today (`Moafunk jingles`, `Moafunk jingles on air`) | as today |
 
-Why one AzuraCast playlist per entry and none per variant: "all their tracks
-together" is exact only in one AzuraCast playlist (two scheduled playlists mix
-by weight, not by track). And every entry then has exactly one AzuraCast
-playlist for its schedule items, whatever its target. **The scheduling doc
-owns this choice** and how `random` picks (when, stored where). If it picks
-per-variant AzuraCast playlists instead, add `playlist_variants.az_id`; the
-membership sync below does not change.
+`az_targets` maps AzuraCast id, key and name. A target that nothing uses is
+turned off, later deleted. Deleting it never deletes files: files belong to
+the library (split `Station::delete`).
 
-**Membership sync** (new step in `sync()`, after the playlists):
+**Membership sync** (step 4 of the scheduling doc's `sync()`):
 
-1. Resolve the wanted members of every AzuraCast playlist above.
+1. Resolve the tracks of every target in `az_targets` that is on.
 2. Turn it around: per library track, the sorted set of AzuraCast playlist ids.
 3. Compare with `library_tracks.az_playlists`. Group the changed tracks by
    their new set. One `PUT /files/batch {do: playlist, playlists: set, files: paths}`
    per group (an empty set takes the file out of all). Save `az_playlists`.
-4. For sequential playlists that changed, send the order (`set_order`, as today).
-5. If the AzuraCast playlist that plays now lost a track or got a new pick,
-   `clear_queue()` (the existing flush of the track loaded ahead).
+4. For targets that do not shuffle and changed, send the order (`set_order`).
+5. If the target that plays now lost a track, `clear_queue()`: a queued track
+   stays valid in AzuraCast when only its membership changes. This is not
+   the flush, which runs only when the target that plays now changes.
 
-`do: playlist` replaces all playlists of a file, so library files must never
-be touched by the jingles sync and jingle files never by this one. Keeping
-jingles out of the library gives that.
+`do: playlist` replaces all playlists of a file. So this sync handles library
+files only, and `sync_jingles` handles jingle files only. Jingles are never
+library tracks, so no file is in both.
 
 **Names.** Now playing gives only the playlist name. So every AzuraCast
-playlist name must be unique and map back to us:
+playlist name must be unique and map back to us (`az_targets.name`):
 
-- Playlist: its name (as today).
-- Entry: `<playlist name> · <slot id>`, pushed in `wanted()` with the schedule items.
-  `free_name` then refuses `·` in playlist names, so the two kinds never clash.
+- `playlist:<id>`: the playlist's name.
+- `variants:<ids>`: `<playlist name> · v<ids>`, for example `Dub · v3,7`.
+  `free_name` refuses `·` in playlist names, so the two kinds never clash.
 
-`on_stream` maps the name back to show "Playlist · Variant". `cut_on_time`
-compares with the name of the entry's AzuraCast playlist and checks its size,
-not the playlist's.
+`on_stream` maps the name to playlist and variant names. `cut_on_time` uses
+the name and size of the running occurrence's target.
 
 **Plays.** One count per track, wherever it played. `count_plays` adds 1 to
 `track_plays` per history row with any playlist (a row without a playlist is
@@ -300,7 +319,9 @@ Decided: staging keeps its playlists. A one-time task in the poller (flag
    that had any copy, `position` from `track_order` (copies mapped to the keeper).
 4. Move each keeper: `do: move` from its old dir to `moafunk/library/<sha256>`.
    Media id and playlists stay.
-5. Run the membership sync: keepers join every playlist that had a copy.
+5. Insert `az_targets` rows: each playlist keeps its AzuraCast playlist as
+   `playlist:<id>` (`az_id` = today's `playlists.id`, name = its name).
+   Run the membership sync: keepers join every playlist that had a copy.
    Only then delete the other copies and the empty `moafunk/<playlist_id>/` dirs.
    `clear_queue()`. So there is no gap on air.
 6. Plays: `INSERT INTO track_plays SELECT song_id, SUM(plays) FROM playlist_plays GROUP BY song_id`,
