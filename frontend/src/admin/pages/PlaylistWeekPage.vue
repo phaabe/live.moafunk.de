@@ -8,6 +8,13 @@ import BoardIcon from '../components/BoardIcon.vue';
 import PlaylistsHead from '../components/playlists/PlaylistsHead.vue';
 import SlotDialog, { type SlotDraft } from '../components/playlists/SlotDialog.vue';
 import {
+  blockStart,
+  listText,
+  pickOf,
+  slotLabel,
+  variantsOf,
+} from '../components/playlists/variants';
+import {
   addDays,
   blockKey,
   blockTime,
@@ -20,9 +27,10 @@ import {
   type Block,
 } from '../components/playlists/weekPlan';
 
-// Flow screen `playlist-week` (rev 120): seven days with 24 hours. Planned
-// playlists violet, empty hours dashed (standard playlist), booked shows red.
-// A click on a block shows it on the right. On phones one day as a list.
+// Flow screen `playlist-week` (rev 122): seven days with 24 hours. Planned
+// playlists violet (variants blue, random striped), empty hours dashed
+// (standard playlist), booked shows red. Blocks name what they play, a random
+// one its pick. A click on a block shows it on the right. On phones one day as a list.
 
 const HOUR = 28;
 const { info, error, change, berlin, canChange } = usePlaylists();
@@ -60,11 +68,14 @@ const days = computed(() =>
   })
 );
 const standard = computed(() => info.value?.playlists.find((p) => p.standard));
+const playlistOf = (b: Block) =>
+  b.slot ? info.value?.playlists.find((p) => p.id === b.slot!.playlist_id) : standard.value;
 const nameOf = (b: Block) =>
   b.show
     ? (b.show.name ?? 'Show')
-    : ((b.slot ? info.value?.playlists.find((p) => p.id === b.slot!.playlist_id) : standard.value)
-        ?.name ?? '');
+    : b.slot
+      ? slotLabel(b.slot, playlistOf(b), blockStart(b, monday.value))
+      : (standard.value?.name ?? '');
 const KIND = computed(() => ({
   plan: 'Planned',
   standard: standard.value ? 'Standard' : 'Off air',
@@ -103,6 +114,20 @@ const head = computed(
       show: 'Booked show',
     })[picked.value?.kind ?? 'plan']
 );
+/** Random: the pool, and the pick for the picked block's time. */
+const pool = computed(() => {
+  const b = picked.value;
+  if (b?.slot?.target !== 'random') return null;
+  const p = playlistOf(b);
+  const pick = pickOf(b.slot, p, blockStart(b, monday.value));
+  return {
+    from: listText(
+      variantsOf(p, b.slot.variant_ids).map((v) => v.name),
+      'or'
+    ),
+    now: pick && `${pick.name} · picked 7 days ahead`,
+  };
+});
 const plays = computed(() => {
   const b = picked.value;
   if (!b) return '';
@@ -174,7 +199,7 @@ function planTime(b: Block) {
               v-for="b in d.blocks"
               :key="blockKey(b)"
               type="button"
-              :class="['block', b.kind, { tight: b.to - b.from < 120 }]"
+              :class="['block', b.kind, b.slot?.target, { tight: b.to - b.from < 120 }]"
               :style="{
                 top: `${(b.from / 60) * HOUR + 1}px`,
                 height: `${((b.to - b.from) / 60) * HOUR - 2}px`,
@@ -214,7 +239,7 @@ function planTime(b: Block) {
             v-for="b in days[day].blocks"
             :key="blockKey(b)"
             type="button"
-            :class="['line', b.kind]"
+            :class="['line', b.kind, b.slot?.target]"
             :aria-label="labelOf(b)"
             :aria-pressed="blockKey(b) === pickedKey"
             @click="pickedKey = blockKey(b)"
@@ -226,7 +251,9 @@ function planTime(b: Block) {
         </div>
 
         <div class="legend">
-          <span><i class="plan"></i>Planned playlist</span>
+          <span><i class="plan"></i>Whole playlist</span>
+          <span><i class="plan variants"></i>Variants</span>
+          <span><i class="plan random"></i>Random variant</span>
           <span
             ><i class="standard"></i>Empty hours:
             {{ standard ? 'standard playlist' : 'off air' }}</span
@@ -249,13 +276,28 @@ function planTime(b: Block) {
           <div class="pl-col">
             <p v-if="!picked" class="pl-text">Pick a block to see it here.</p>
             <template v-else>
-              <p class="picked-name">{{ nameOf(picked) || 'Nothing plays' }}</p>
+              <p class="picked-name">
+                {{
+                  (picked.slot ? slotLabel(picked.slot, playlistOf(picked)) : nameOf(picked)) ||
+                  'Nothing plays'
+                }}
+              </p>
               <dl class="pl-facts">
                 <div>
                   <dt>Plays</dt>
                   <dd>{{ plays }}</dd>
                 </div>
                 <template v-if="picked.slot">
+                  <template v-if="pool">
+                    <div>
+                      <dt>Picks from</dt>
+                      <dd>{{ pool.from }}</dd>
+                    </div>
+                    <div v-if="pool.now">
+                      <dt>Now</dt>
+                      <dd>{{ pool.now }}</dd>
+                    </div>
+                  </template>
                   <div>
                     <dt>Repeats</dt>
                     <dd>{{ slotRepeats(picked.slot) }}</dd>
@@ -442,6 +484,16 @@ function planTime(b: Block) {
   color: #fff;
 }
 
+.plan.variants {
+  border-color: #7ea2ff;
+  background: #1c2b5c;
+}
+
+.plan.random {
+  border-color: #7ea2ff;
+  background: repeating-linear-gradient(135deg, #2a2160 0 8px, #1c2b5c 8px 16px);
+}
+
 .standard {
   border: 1px dashed #5c5c78;
   background: repeating-linear-gradient(135deg, #17172c 0 6px, #111124 6px 12px);
@@ -559,6 +611,10 @@ function planTime(b: Block) {
   width: 18px;
   height: 14px;
   border-radius: 3px;
+}
+
+.legend i.random {
+  background: repeating-linear-gradient(135deg, #2a2160 0 3px, #1c2b5c 3px 6px);
 }
 
 .picked-name {

@@ -400,13 +400,13 @@ export const TOURS: Record<string, Tour> = {
       {
         target: at('pl-tracks'),
         title: 'Tracks',
-        text: 'All tracks of this playlist. ▶ plays one here, only for you. Played says how often it played. × removes a track.',
+        text: 'All tracks of this playlist. A variant is a part of them: pick a tab to see or change it. Linked tracks come from another playlist. ▶ plays one here, only for you. × removes a track.',
         side: 'right',
       },
       {
-        target: at('pl-drop'),
+        target: at('pl-add-tracks'),
         title: 'Add tracks',
-        text: 'Drop one or more files here, or pick them. Title and artist come from the file.',
+        text: 'Upload files or whole folders, add tracks from the track library, or link another playlist.',
         side: 'bottom',
       },
       {
@@ -476,6 +476,31 @@ export const TOURS: Record<string, Tour> = {
         target: at('pl-set-all'),
         title: 'All playlists',
         text: 'Fade, loudness and artist spacing count for every playlist.',
+        side: 'top',
+      },
+      HELP,
+    ],
+  },
+  'admin-track-library': {
+    page: 'Track library',
+    steps: [
+      intro('Every audio file of the playlists, stored once.'),
+      {
+        target: at('lib-search'),
+        title: 'Search',
+        text: 'Find a track by title or artist. Not used shows the tracks no playlist has.',
+        side: 'bottom',
+      },
+      {
+        target: at('lib-used'),
+        title: 'Used in',
+        text: 'The playlists that have the track. Removing it from a playlist keeps the file here.',
+        side: 'bottom',
+      },
+      {
+        target: at('lib-delete'),
+        title: 'Delete',
+        text: 'Deleting a track asks first. If playlists still have it, the warning names them.',
         side: 'top',
       },
       HELP,

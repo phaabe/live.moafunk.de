@@ -1,14 +1,16 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import { BaseButton } from '@shared/components';
 import { playlistsApi, type Playlist, type PlaylistSettings } from '../api';
 import { useFlash } from '../composables/useFlash';
 import BoardIcon from '../components/BoardIcon.vue';
 import OnOffSwitch from '../components/playlists/OnOffSwitch.vue';
 import StepButtons from '../components/playlists/StepButtons.vue';
+import { variantColor } from '../components/playlists/variants';
 
-// Flow screen `admin-playlist-settings` (rev 120, admins only): the standard
-// playlist, how new playlists start, and what counts for every playlist.
+// Flow screen `admin-playlist-settings` (rev 122, admins only): the standard
+// playlist (whole, or some of its variants together, never random), how new
+// playlists start, and what counts for every playlist.
 
 const flash = useFlash();
 const playlists = ref<Playlist[]>([]);
@@ -21,8 +23,9 @@ async function load() {
   try {
     const [info, settings] = await Promise.all([playlistsApi.info(), playlistsApi.settings()]);
     playlists.value = info.playlists;
-    saved.value = settings;
-    draft.value = { ...settings };
+    saved.value = { ...settings, standard_variants: settings.standard_variants ?? [] };
+    draft.value = { ...saved.value, standard_variants: [...saved.value.standard_variants] };
+    variantsMode.value = draft.value.standard_variants.length > 0;
     error.value = null;
   } catch (e) {
     error.value = e instanceof Error ? e.message : 'Could not load the playlist settings.';
@@ -31,12 +34,33 @@ async function load() {
 onMounted(load);
 
 const same = computed(
-  () =>
-    !draft.value ||
-    (Object.keys(draft.value) as (keyof PlaylistSettings)[]).every(
-      (k) => draft.value![k] === saved.value![k]
-    )
+  () => !draft.value || JSON.stringify(draft.value) === JSON.stringify(saved.value)
 );
+
+/** The standard plays some of its variants together. */
+const variantsMode = ref(false);
+const standardPlaylist = computed(() =>
+  playlists.value.find((p) => p.id === draft.value?.standard)
+);
+watch(
+  () => draft.value?.standard,
+  (_, before) => {
+    if (before === undefined || !draft.value) return;
+    draft.value.standard_variants = [];
+    variantsMode.value = false;
+  }
+);
+function setMode(on: boolean) {
+  variantsMode.value = on;
+  if (!on) draft.value!.standard_variants = [];
+}
+function toggleVariant(v: number) {
+  const ids = draft.value!.standard_variants;
+  draft.value!.standard_variants = ids.includes(v)
+    ? ids.filter((x) => x !== v)
+    : [...ids, v].sort((a, b) => a - b);
+}
+const noVariant = computed(() => variantsMode.value && !draft.value?.standard_variants.length);
 /** Fade and loudness need a restart of the player. */
 const restart = computed(
   () =>
@@ -47,7 +71,7 @@ const restart = computed(
 const off = (n: number, unit: string) => (n ? `${n} ${unit}` : 'Off');
 
 async function save() {
-  if (same.value || busy.value || !draft.value) return;
+  if (same.value || busy.value || !draft.value || noVariant.value) return;
   busy.value = true;
   try {
     await playlistsApi.saveSettings(draft.value);
@@ -88,6 +112,44 @@ async function save() {
                 : 'Plays whenever no playlist is planned.'
             }}
           </p>
+          <template v-if="standardPlaylist?.variants.length">
+            <div class="modes">
+              <label class="mode"
+                ><input
+                  type="radio"
+                  name="standard-mode"
+                  :checked="!variantsMode"
+                  @change="setMode(false)"
+                />Whole playlist</label
+              >
+              <label class="mode"
+                ><input
+                  type="radio"
+                  name="standard-mode"
+                  :checked="variantsMode"
+                  @change="setMode(true)"
+                />Variants</label
+              >
+            </div>
+            <template v-if="variantsMode">
+              <div class="vchips">
+                <button
+                  v-for="v in standardPlaylist.variants"
+                  :key="v.id"
+                  type="button"
+                  :class="['vchip', { on: draft.standard_variants.includes(v.id) }]"
+                  :style="{ '--c': variantColor(standardPlaylist, v.id) }"
+                  :aria-pressed="draft.standard_variants.includes(v.id)"
+                  @click="toggleVariant(v.id)"
+                >
+                  <i aria-hidden="true"></i>{{ v.name }} · {{ v.tracks }}
+                </button>
+              </div>
+              <p :class="['pl-text', { 'field-error': noVariant }]">
+                {{ noVariant ? 'Pick a variant.' : 'All ticked ones play mixed together.' }}
+              </p>
+            </template>
+          </template>
         </div>
       </section>
 
@@ -186,7 +248,7 @@ async function save() {
         <p v-if="restart" class="warn" role="status">
           Saving restarts the music. Listeners hear the backup track for a few seconds.
         </p>
-        <BaseButton :disabled="same || busy" @click="save">Save</BaseButton>
+        <BaseButton :disabled="same || busy || noVariant" @click="save">Save</BaseButton>
       </div>
     </template>
   </div>
@@ -241,6 +303,62 @@ async function save() {
 
 .row :deep(.value) {
   min-width: 92px;
+}
+
+.modes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+}
+
+.mode {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.mode input {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: #b7a3ff;
+}
+
+.vchips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.vchip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid #34344c;
+  border-radius: 18px;
+  background: #06060f;
+  color: #c8c8d4;
+  font: 700 14px var(--font-ui);
+  cursor: pointer;
+}
+
+.vchip i {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--c);
+}
+
+.vchip.on {
+  border-color: var(--c);
+  background: #1d1d36;
+  color: #fff;
+  box-shadow: inset 0 0 0 1px var(--c);
 }
 
 .save {

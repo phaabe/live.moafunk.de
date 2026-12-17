@@ -12,6 +12,7 @@ const TOURS_SEEN = [
   'show-announce',
   'stream-live',
   'stream-on-air',
+  'admin-track-library',
 ];
 
 /** A browser where every help tour was seen: a key without a user id counts for all users. */

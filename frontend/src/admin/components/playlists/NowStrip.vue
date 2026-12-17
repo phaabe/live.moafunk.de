@@ -6,7 +6,8 @@ import { episodeDay, setLength } from '../../episodeRow';
 import BoardIcon from '../BoardIcon.vue';
 import PatternCover from './PatternCover.vue';
 import TodayBar from './TodayBar.vue';
-import { trackName, type Planned } from './weekPlan';
+import { slotLabel } from './variants';
+import { slotNow, trackName, type Planned } from './weekPlan';
 
 // The strip on top of Playlists: what listeners hear now, then today's plan.
 // live (a show goes first), down (backup track), jingle, playing, or silent
@@ -30,6 +31,20 @@ const state = computed(() => {
 });
 const track = computed(() => props.info.now);
 const hasTracks = computed(() => props.info.playlists.some((p) => p.tracks > 0));
+
+/** "Dub", "Dub · Late night + Peak time", "Dub · random: Late night". Listeners see only "Dub". */
+const from = computed(() => {
+  const t = track.value;
+  if (!t) return '';
+  const run = slotNow(props.berlin, props.info.slots);
+  const p = props.info.playlists.find((x) => x.name === t.playlist);
+  if (run && p && run.slot.playlist_id === p.id && run.slot.target !== 'all') {
+    if (run.slot.target === 'variants') return slotLabel(run.slot, p);
+    return t.variant ? `${t.playlist} · random: ${t.variant}` : slotLabel(run.slot, p, run.date);
+  }
+  // The standard can play some of its variants together.
+  return t.variant ? `${t.playlist} · ${t.variant.split(', ').join(' + ')}` : t.playlist;
+});
 
 /** After Dub: the next playlist of the plan. Its time may have come already while the last track still runs. */
 const after = computed(() => {
@@ -70,7 +85,7 @@ watch(
         <div class="main">
           <p class="tags">
             <span class="pl-tag playing"><BoardIcon name="music" :size="12" />Playing now</span
-            ><span>from {{ track.playlist }}</span>
+            ><span>from {{ from }}</span>
           </p>
           <p class="name">{{ trackName(track) }}</p>
           <div class="pl-progress">

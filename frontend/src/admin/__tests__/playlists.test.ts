@@ -3,7 +3,14 @@ import { createApp, h, nextTick, type App } from 'vue';
 import { createPinia } from 'pinia';
 import { createMemoryHistory, createRouter, RouterView, type Router } from 'vue-router';
 import NavBar from '@shared/components/NavBar.vue';
-import type { PlaylistSettings, PlaylistsInfo, PlaylistTrack, TrackItem } from '../api';
+import type {
+  LibraryTrack,
+  Playlist,
+  PlaylistSettings,
+  PlaylistsInfo,
+  PlaylistTrack,
+  TrackItem,
+} from '../api';
 import { useFlash } from '../composables/useFlash';
 import { expectFlow } from '../flow/expectFlow';
 import PlaylistJinglesPage from '../pages/PlaylistJinglesPage.vue';
@@ -11,6 +18,7 @@ import PlaylistPage from '../pages/PlaylistPage.vue';
 import PlaylistSettingsPage from '../pages/PlaylistSettingsPage.vue';
 import PlaylistsPage from '../pages/PlaylistsPage.vue';
 import PlaylistWeekPage from '../pages/PlaylistWeekPage.vue';
+import TrackLibraryPage from '../pages/TrackLibraryPage.vue';
 import { useAuthStore } from '../stores/auth';
 
 const PLAYING: PlaylistTrack = {
@@ -23,6 +31,18 @@ const PLAYING: PlaylistTrack = {
   jingle: null,
   next: { title: 'Slow Tide', artist: 'Artist B' },
 };
+const libraryTrack = (id: number, title: string, playlists: string[]): LibraryTrack => ({
+  id,
+  song_id: String(id),
+  title,
+  artist: 'Artist A',
+  length: 336,
+  file: `${title}.mp3`,
+  added_by: 'jens',
+  playlists,
+  plays: 14,
+  can_delete: true,
+});
 const track = (id: number, title: string, artist: string, extra: Partial<TrackItem> = {}) => ({
   id,
   song_id: String.fromCharCode(96 + id),
@@ -42,7 +62,11 @@ let tracks: Record<string, TrackItem[]>;
 let calls: string[];
 /** Paths that answer with this error. */
 let failing: Record<string, string>;
+/** "DELETE /api/…" that answers 409 with this body, unless sent with force. */
+let conflicts: Record<string, object>;
+let library: LibraryTrack[];
 
+let uploaded = 40;
 let app: App | undefined;
 let root: HTMLDivElement;
 let router: Router;
@@ -56,8 +80,17 @@ beforeEach(() => {
     end,
     week: null,
     cut: false,
+    target: 'all' as const,
+    variant_ids: [],
   });
-  const list = { shuffle: true, jingles: true, jingle_minutes: 20, can_delete: true };
+  const list = {
+    shuffle: true,
+    jingles: true,
+    jingle_minutes: 20,
+    can_delete: true,
+    variants: [],
+    links: [],
+  };
   info = {
     state: 'ok',
     now: PLAYING,
@@ -96,6 +129,7 @@ beforeEach(() => {
     fade: 2,
     same_loudness: true,
     artist_minutes: 60,
+    standard_variants: [],
   };
   tracks = {
     1: [track(1, 'Night Bus', 'Artist A'), track(2, 'Slow Tide', 'Artist B')],
@@ -109,6 +143,13 @@ beforeEach(() => {
   };
   calls = [];
   failing = {};
+  conflicts = {};
+  uploaded = 40;
+  library = [
+    libraryTrack(1, 'Night Bus', ['Dub · Late night', 'Groove']),
+    libraryTrack(2, 'Slow Tide', ['Dub']),
+    libraryTrack(5, 'Old Demo', []),
+  ];
   useFlash().clear();
   root = document.createElement('div');
   document.body.appendChild(root);
@@ -121,15 +162,38 @@ beforeEach(() => {
       const path = url.split('?')[0];
       if (method !== 'GET')
         calls.push(
-          [method, path, typeof init?.body === 'string' ? init.body : ''].join(' ').trim()
+          [
+            method,
+            path + (url.includes('force=true') ? '?force=true' : ''),
+            typeof init?.body === 'string' ? init.body : '',
+          ]
+            .join(' ')
+            .trim()
         );
       if (failing[path]) return Response.json({ error: failing[path] }, { status: 400 });
-      if (method === 'POST' && path.endsWith('/tracks')) return Response.json({ added: true });
+      const conflict = conflicts[`${method} ${path}`];
+      if (conflict && !url.includes('force=true')) return Response.json(conflict, { status: 409 });
+      if (method === 'POST' && path.endsWith('/library-tracks'))
+        return Response.json({ added: [5], skipped: [] });
+      if (method === 'POST' && path.endsWith('/tracks'))
+        return Response.json({ added: true, track_id: uploaded++ });
+      if (method === 'POST' && /\/(variants|links)$/.test(path))
+        return Response.json({ id: 30 }, { status: 201 });
       if (method === 'POST' && path === '/api/playlists')
         return Response.json({ id: 7 }, { status: 201 });
       if (method !== 'GET') return new Response(null, { status: 204 });
       if (path === '/api/playlists') return Response.json(info);
       if (path === '/api/playlists/settings') return Response.json(settings);
+      if (path === '/api/library/tracks') {
+        const q = new URL(url, 'http://x').searchParams;
+        const word = q.get('q')!.toLowerCase();
+        const found = library.filter(
+          (t) =>
+            (q.get('in_no_playlist') !== 'true' || !t.playlists.length) &&
+            `${t.title} ${t.artist}`.toLowerCase().includes(word)
+        );
+        return Response.json({ tracks: found, page: 1, pages: 1, total: found.length });
+      }
       if (path === '/api/booked-times')
         return Response.json({
           times: [
@@ -171,6 +235,7 @@ async function open(path: string, nav = false, role: 'host' | 'admin' = 'host') 
         name: 'admin-playlist-settings',
         component: PlaylistSettingsPage,
       },
+      { path: '/track-library', name: 'admin-track-library', component: TrackLibraryPage },
       { path: '/:rest(.*)', component: { render: () => h('div') } },
     ],
   });
@@ -211,11 +276,104 @@ async function type(el: HTMLInputElement | HTMLSelectElement, value: string, eve
   el.dispatchEvent(new Event(event));
   await settle();
 }
+/** Clicks the radio of a label in the popup. */
+async function choose(name: string) {
+  const label = [...dialog()!.querySelectorAll('label')].find((l) => text(l) === name);
+  if (!label) throw new Error(`No choice "${name}"`);
+  label.querySelector('input')!.click();
+  await settle();
+}
 async function drop(...names: string[]) {
   const event = new Event('drop') as Event & { dataTransfer: unknown };
   event.dataTransfer = { files: names.map((n) => new File(['x'], n)) };
-  root.querySelector('.drop')!.dispatchEvent(event);
+  document.querySelector('.drop')!.dispatchEvent(event);
   await settle();
+}
+
+type Variant = Playlist['variants'][number];
+const variant = (id: number, name: string, n: number): Variant => ({
+  id,
+  name,
+  tracks: n,
+  seconds: n * 300,
+  created_by: 'jens',
+  can_edit: true,
+});
+/** Dub has 3 variants and links House · Warm-up; Groove links Dub · Late night. */
+function withVariants() {
+  const [dub, house] = info.playlists;
+  Object.assign(dub, {
+    tracks: 29,
+    seconds: 8700,
+    variants: [
+      variant(11, 'Late night', 9),
+      variant(12, 'Warm-up', 7),
+      variant(13, 'Peak time', 6),
+    ],
+    links: [
+      {
+        id: 21,
+        source_playlist_id: 2,
+        source_variant_id: 14,
+        name: 'House · Warm-up',
+        tracks: 4,
+        can_remove: true,
+      },
+    ],
+  });
+  Object.assign(house, { tracks: 8, seconds: 2400, variants: [variant(14, 'Warm-up', 4)] });
+  info.playlists.push({
+    ...house,
+    id: 3,
+    name: 'Groove',
+    standard: false,
+    tracks: 30,
+    variants: [],
+    links: [
+      {
+        id: 22,
+        source_playlist_id: 1,
+        source_variant_id: 11,
+        name: 'Dub · Late night',
+        tracks: 9,
+        can_remove: true,
+      },
+    ],
+  });
+  info.slots[1] = { ...info.slots[1], target: 'variants', variant_ids: [11, 13] };
+  info.slots.push({
+    ...info.slots[0],
+    id: 3,
+    days: [4],
+    start: '12:00',
+    end: '16:00',
+    target: 'random',
+    variant_ids: [11, 12],
+    picks: { '2026-12-17': 11 },
+  });
+  tracks[1] = [
+    track(1, 'Night Bus', 'Artist A', { variants: [11, 12] }),
+    track(2, 'Slow Tide', 'Artist B'),
+    track(30, 'Warm Air', 'Artist H', {
+      source: { link_id: 21, from: 'House · Warm-up' },
+      can_remove: false,
+      variants: [11],
+    }),
+  ];
+}
+/** No one uses a variant of Dub, and no one links Dub. */
+function unused() {
+  info.slots = [info.slots[0]];
+  info.playlists.pop();
+}
+const rowsText = () =>
+  [...root.querySelectorAll('tbody tr:not(.link-head) .track-title')].map((t) =>
+    text(t).replace('Playing now', '')
+  );
+/** The open popup without its tabs and buttons: the part one tab shows. */
+function panel(): Element[] {
+  const body = (dialog()!.cloneNode(true) as Element).querySelector('.ways')!.parentElement!;
+  return [...body.children].filter((e) => !e.matches('.ways, .pl-actions'));
 }
 
 describe('flow screens', () => {
@@ -224,14 +382,63 @@ describe('flow screens', () => {
     await expectFlow('playlists', root);
   });
 
-  it('shows one playlist', async () => {
+  it('shows one playlist with its variants and a link', async () => {
+    withVariants();
     await open('/playlists/1', true);
-    await expectFlow('playlist', root);
+    await click('Late night · 9');
+    const line = root.querySelector('.variant-line')!.cloneNode(true);
+    await click('All tracks · 29');
+    const page = root.cloneNode(true) as Element;
+    page.querySelector('[data-tour="pl-tracks"]')!.append(line);
+    await expectFlow('playlist', page);
   });
 
-  it('shows the week plan', async () => {
+  it('shows the week plan with variants and a random variant', async () => {
+    withVariants();
     await open('/playlists/week', true);
+    await click('Planned: Dub · random: Late night, Do 12:00–16:00');
     await expectFlow('playlist-week', root);
+  });
+
+  it('shows Add tracks with its three tabs', async () => {
+    withVariants();
+    library.push(
+      { ...libraryTrack(6, 'Night Shift', ['Techno']), artist: 'Artist N', length: 380 },
+      { ...libraryTrack(7, 'Nightjar', []), artist: 'Artist O', length: 281 }
+    );
+    await open('/playlists/1');
+    await click('Add tracks');
+    const popup = dialog()!.cloneNode(true) as Element;
+    await click('From library');
+    await click('Late night');
+    await type(dialog()!.querySelector('input')!, 'night');
+    await vi.waitFor(() => expect(dialog()!.querySelectorAll('.found li')).toHaveLength(3), 2000);
+    const fromLibrary = panel();
+    await click('Link');
+    const actions = popup.querySelector('.pl-actions')!;
+    actions.before(...fromLibrary, ...panel());
+    await expectFlow('playlist-add', popup);
+  });
+
+  it('shows the popup to delete a variant', async () => {
+    withVariants();
+    unused();
+    await open('/playlists/1');
+    await click('Late night · 9');
+    await click('Delete Late night');
+    const popup = dialog()!;
+    await expectFlow('playlist-variant-delete', popup);
+  });
+
+  it('shows the track library', async () => {
+    library.push(libraryTrack(8, 'Test Tone', []), libraryTrack(9, 'Click', []));
+    await open('/track-library', true, 'admin');
+    await click('Not used');
+    const deleteAll = button('Delete all 3').cloneNode(true);
+    await click('All');
+    const page = root.cloneNode(true) as Element;
+    page.querySelector('.filter')!.after(deleteAll);
+    await expectFlow('admin-track-library', page);
   });
 
   it('shows the jingles', async () => {
@@ -259,22 +466,28 @@ describe('flow screens', () => {
     await expectFlow('playlist-new', popup);
     app!.unmount();
 
+    withVariants();
     await open('/playlists/1');
     await click('Remove Night Bus');
     popup = dialog()!;
     await expectFlow('playlist-remove-track', popup);
     await click('Cancel');
+    app!.unmount();
+
+    info.playlists.pop(); // Groove: a link would block the delete.
+    await open('/playlists/1');
     await click('Edit');
     popup = dialog()!;
     await expectFlow('playlist-edit', popup);
     await click('Delete playlist');
-    expect(text(dialog())).toContain(
-      'Its 25 tracks and its 2 times in the week plan are deleted. This cannot be undone. House plays at those times.'
-    );
     popup = dialog()!;
     await expectFlow('playlist-delete', popup);
     await click('Cancel');
     await click('Add time');
+    for (const name of ['Late night · 9', 'Peak time · 6']) {
+      if (name === 'Late night · 9') await choose('Variants');
+      await click(name);
+    }
     popup = dialog()!;
     await expectFlow('playlist-slot', popup);
   });
@@ -407,20 +620,27 @@ describe('one playlist', () => {
     expect(text(root.querySelector('tr.now'))).toContain('Night Bus');
   });
 
-  it('uploads files one after another and names the one that failed', async () => {
+  it('uploads files one after another in Add tracks and names the one that failed', async () => {
     await open('/playlists/1');
+    await click('Add tracks');
     failing['/api/playlists/1/tracks'] = 'notes.mp3 has no music we can play. It was not added.';
-    await drop('notes.mp3');
-    expect(text(root.querySelector('.failed'))).toBe(
-      'notes.mp3 has no music we can play. It was not added.'
-    );
+    await drop('notes.mp3', 'cover.jpg');
+    const notes = () => [...dialog()!.querySelectorAll('.uploads li')].map(text);
+    expect(notes()).toEqual([
+      '!notes.mp3notes.mp3 has no music we can play. It was not added.',
+      '!cover.jpgNot an audio file. Skipped.',
+    ]);
     failing = {};
     calls = [];
-    info.playlists[0].tracks = 27;
-    tracks[1].push(track(3, 'One', ''), track(4, 'Two', ''));
+    tracks[1].push(track(40, 'One', ''), track(41, 'Two', 'Artist B'));
+    info.playlists[0].tracks = 4;
     await drop('one.mp3', 'two.mp3');
     expect(calls).toEqual(['POST /api/playlists/1/tracks', 'POST /api/playlists/1/tracks']);
-    expect(root.querySelector('.upload')).toBeNull();
+    expect(notes().slice(2)).toEqual([
+      '✓one.mp3Added · 5:36 · One',
+      '✓two.mp3Added · 5:36 · Two · Artist B',
+    ]);
+    await click('Done');
     expect(root.querySelectorAll('tbody tr')).toHaveLength(4);
   });
 
@@ -530,6 +750,7 @@ describe('one playlist', () => {
     await open('/playlists/1');
     expect([...root.querySelectorAll('thead th')].map(text)).toEqual([
       'Track',
+      'In variants',
       'Added by',
       'Played',
       'Length',
@@ -597,13 +818,15 @@ describe('week plan', () => {
     expect(button('Add').disabled).toBe(true);
     await type(from, '22:00');
     await type(dialog()!.querySelector('select')!, '2', 'change');
-    const once = dialog()!.querySelectorAll<HTMLInputElement>('input[type="radio"]')[1];
+    const once = [...dialog()!.querySelectorAll('label')]
+      .find((l) => text(l) === 'Only once')!
+      .querySelector('input')!;
     once.checked = true;
     once.dispatchEvent(new Event('change'));
     await settle();
     await click('Add');
     expect(calls).toEqual([
-      'POST /api/playlist-slots {"playlist_id":2,"days":[3],"start":"22:00","end":"00:00","cut":false,"week":"2026-12-14"}',
+      'POST /api/playlist-slots {"playlist_id":2,"days":[3],"start":"22:00","end":"00:00","cut":false,"target":"all","variant_ids":[],"week":"2026-12-14"}',
     ]);
     expect(dialog()).toBeNull();
   });
@@ -627,7 +850,7 @@ describe('week plan', () => {
     await click('Do');
     await click('Save');
     expect(calls.pop()).toBe(
-      'PUT /api/playlist-slots/1 {"playlist_id":1,"days":[3,4],"start":"18:00","end":"22:00","cut":false,"week":null}'
+      'PUT /api/playlist-slots/1 {"playlist_id":1,"days":[3,4],"start":"18:00","end":"22:00","cut":false,"target":"all","variant_ids":[],"week":null}'
     );
     await click('Remove');
     expect(calls).toEqual(['DELETE /api/playlist-slots/1']);
@@ -706,7 +929,7 @@ describe('Playlist settings', () => {
     await type(root.querySelector('select')!, '1', 'change');
     await click('Save');
     expect(calls).toEqual([
-      'PUT /api/playlists/settings {"standard":1,"shuffle":true,"jingles":true,"jingle_minutes":20,"fade":0,"same_loudness":true,"artist_minutes":90}',
+      'PUT /api/playlists/settings {"standard":1,"shuffle":true,"jingles":true,"jingle_minutes":20,"fade":0,"same_loudness":true,"artist_minutes":90,"standard_variants":[]}',
     ]);
     expect(button('Save').disabled).toBe(true);
   });
@@ -737,5 +960,322 @@ describe('Playlist settings', () => {
     useAuthStore().user = { id: 1, username: 'anton', role: 'admin', playlists: false };
     await settle();
     expect(items()).not.toContain('Playlist settings');
+  });
+});
+
+describe('variants and links', () => {
+  it('shows one tab per variant and only its tracks there', async () => {
+    withVariants();
+    await open('/playlists/1');
+    const tabs = [...root.querySelectorAll('[role="tab"]')].map(text);
+    expect(tabs).toEqual(['All tracks · 29', 'Late night · 9', 'Warm-up · 7', 'Peak time · 6']);
+    expect(text(root.querySelector('.head-text'))).toBe(
+      '29 tracks · 2 h 25 min · 3 variants · 1 link'
+    );
+    expect(rowsText()).toEqual(['Night Bus', 'Slow Tide', 'Warm Air']);
+    expect(text(root.querySelector('.link-text'))).toBe(
+      'Linked from House · Warm-up4 tracks. Read only. Follows the source: new tracks there show up here.'
+    );
+    await click('Peak time · 6');
+    expect(button('Peak time · 6').getAttribute('aria-selected')).toBe('true');
+    expect(text(root.querySelector('.none'))).toBe(
+      'No tracks in Peak time yetPick tracks from All tracks.'
+    );
+    await click('Late night · 9');
+    expect(text(root.querySelector('.variant-text'))).toBe(
+      'Late night · 9 of 29 tracksA part of Dub. Its tracks stay in All tracks.'
+    );
+    expect(rowsText()).toEqual(['Night Bus', 'Warm Air']);
+    expect(text(root.querySelector('.foot'))).toBe(
+      'The minus takes a track out of this variant only. It stays in All tracks.'
+    );
+    await click('Take Night Bus out of Late night');
+    expect(calls).toEqual(['PUT /api/playlist-variants/11/tracks {"track_ids":[30]}']);
+    expect(rowsText()).toEqual(['Warm Air']);
+  });
+
+  it('picks the tracks of a variant over all tracks', async () => {
+    withVariants();
+    await open('/playlists/1');
+    await click('Warm-up · 7');
+    await click('Pick tracks');
+    const boxes = [...root.querySelectorAll<HTMLInputElement>('tbody input[type="checkbox"]')];
+    expect(boxes.map((b) => b.checked)).toEqual([true, false, false]);
+    boxes[2].click();
+    await settle();
+    await click('Done');
+    expect(calls).toEqual(['PUT /api/playlist-variants/12/tracks {"track_ids":[1,30]}']);
+  });
+
+  it('makes a variant with a new name only', async () => {
+    withVariants();
+    await open('/playlists/1');
+    await click('New variant');
+    const name = root.querySelector<HTMLInputElement>('.line-form input')!;
+    await type(name, ' late NIGHT');
+    expect(text(root.querySelector('.line-form .field-error'))).toBe('This name is taken.');
+    expect(button('Create').disabled).toBe(true);
+    await type(name, 'Deep · Dark');
+    expect(text(root.querySelector('.line-form .field-error'))).toBe('The name cannot have “·”.');
+    await type(name, 'Deep ');
+    expect(text(root.querySelector('.line-form .hint'))).toBe(
+      'It starts empty. Then tick the tracks it plays.'
+    );
+    await click('Create');
+    expect(calls).toEqual(['POST /api/playlists/1/variants {"name":"Deep"}']);
+  });
+
+  it('says which playlists lose a track through a link, and removes it there too', async () => {
+    withVariants();
+    await open('/playlists/1');
+    await click('Remove Night Bus');
+    expect([...dialog()!.querySelectorAll('p')].map(text)).toEqual([
+      'Night Bus leaves Dub and its variants Late night and Warm-up. The file stays in the track library.',
+      'Groove links Dub. Night Bus leaves Groove too.',
+    ]);
+    await click('Remove');
+    expect(calls).toEqual(['DELETE /api/playlists/1/tracks/1?force=true']);
+    expect(dialog()).toBeNull();
+  });
+
+  it('names the playlists the server knows, then removes the track there too', async () => {
+    withVariants();
+    unused();
+    conflicts['DELETE /api/playlists/1/tracks/2'] = { error: 'In use.', playlists: ['Techno'] };
+    await open('/playlists/1');
+    await click('Remove Slow Tide');
+    expect(text(dialog())).not.toContain('too.');
+    await click('Remove');
+    expect(text(dialog())).toContain('Slow Tide leaves Techno too.');
+    await click('Remove');
+    expect(calls).toEqual([
+      'DELETE /api/playlists/1/tracks/2',
+      'DELETE /api/playlists/1/tracks/2?force=true',
+    ]);
+    expect(dialog()).toBeNull();
+  });
+
+  it('does not delete a variant the week plan, a link or the empty hours use', async () => {
+    withVariants();
+    await open('/playlists/1');
+    await click('Late night · 9');
+    await click('Delete Late night');
+    expect(text(dialog()!.querySelector('p'))).toBe(
+      "Late night can't be deleted. It plays Fr 20:00–00:00, is in the random pool of Do 12:00–16:00, and Groove links it. Change those first."
+    );
+    await click('OK');
+    expect(calls).toEqual([]);
+    app!.unmount();
+
+    unused();
+    conflicts['DELETE /api/playlist-variants/12'] = { error: 'In use.', used_by: ['Standard'] };
+    await open('/playlists/1');
+    await click('Warm-up · 7');
+    await click('Delete Warm-up');
+    expect(text(dialog())).toContain('The tracks stay in Dub.');
+    await click('Delete');
+    expect(text(dialog())).toContain(
+      "Warm-up can't be deleted. It plays in the empty hours. Change those first."
+    );
+    await click('OK');
+    await click('Peak time · 6');
+    await click('Delete Peak time');
+    await click('Delete');
+    expect(calls).toEqual(['DELETE /api/playlist-variants/12', 'DELETE /api/playlist-variants/13']);
+    expect(dialog()).toBeNull();
+  });
+
+  it('does not delete a playlist another one links', async () => {
+    withVariants();
+    await open('/playlists/1');
+    expect(text(root)).toContain('Groove links Dub · Late night. Changes here show up there.');
+    await click('Edit');
+    await click('Delete playlist');
+    expect(text(dialog())).toContain(
+      "Dub can't be deleted. Groove links Dub · Late night. Remove that link first."
+    );
+    expect(() => button('Delete')).toThrow();
+    await click('OK');
+    app!.unmount();
+
+    info.playlists.pop();
+    conflicts['DELETE /api/playlists/1'] = { error: 'In use.', used_by: ['Techno'] };
+    await open('/playlists/1');
+    await click('Edit');
+    await click('Delete playlist');
+    await click('Delete');
+    expect(text(dialog())).toContain(
+      "Dub can't be deleted. Techno links it. Remove that link first."
+    );
+    expect(router.currentRoute.value.path).toBe('/playlists/1');
+  });
+
+  it('shows the times with what they play', async () => {
+    withVariants();
+    await open('/playlists/1');
+    expect([...root.querySelectorAll('[data-tour="pl-when"] li')].map(text)).toEqual([
+      expect.stringContaining('Whole playlist'),
+      expect.stringContaining('Late night + Peak time'),
+      expect.stringContaining('Random: Late night or Warm-up'),
+    ]);
+  });
+});
+
+describe('Add tracks', () => {
+  it('ticks an upload into the variant of the tab', async () => {
+    withVariants();
+    await open('/playlists/1');
+    await click('Late night · 9');
+    await click('Add tracks');
+    tracks[1].push(track(40, 'Static Rain', 'Artist R', { length: 404 }));
+    expect(text(dialog()!.querySelector('h2'))).toBe('Add tracks to Dub · Late night');
+    expect(button('Late night').getAttribute('aria-pressed')).toBe('true');
+    await drop('rain.mp3');
+    expect(calls).toEqual([
+      'POST /api/playlists/1/tracks',
+      'PUT /api/playlist-variants/11/tracks {"track_ids":[1,30,40]}',
+    ]);
+    expect(text(dialog()!.querySelector('.uploads li'))).toBe(
+      '✓rain.mp3Added · 6:44 · Static Rain · Artist R'
+    );
+  });
+
+  it('says when an upload was in the library or in the playlist already', async () => {
+    withVariants();
+    await open('/playlists/1');
+    await click('Add tracks');
+    uploaded = 2; // Slow Tide: in Dub already.
+    await drop('tide.mp3');
+    expect(text(dialog()!.querySelector('.uploads li'))).toBe(
+      '=tide.mp3Already in Dub. Nothing uploaded.'
+    );
+  });
+
+  it('adds from the library and links another playlist', async () => {
+    withVariants();
+    await open('/playlists/1');
+    await click('Add tracks');
+    await click('From library');
+    await type(dialog()!.querySelector('input')!, 'old');
+    await vi.waitFor(() => expect(dialog()!.querySelectorAll('.found li')).toHaveLength(1), 2000);
+    expect(text(dialog()!.querySelector('.found li'))).toBe(
+      'Old Demo · Artist A · 5:36Not used yetAdd'
+    );
+    await click('Add Old Demo');
+    expect(calls).toEqual(['POST /api/playlists/1/library-tracks {"track_ids":[5]}']);
+    await click('Link');
+    const rows = [...dialog()!.querySelectorAll('.links li')].map(text);
+    expect(rows).toContainEqual(
+      expect.stringContaining('GrooveGroove links Dub. That would loop.')
+    );
+    await click('Link House');
+    expect(calls.pop()).toBe(
+      'POST /api/playlists/1/links {"source_playlist_id":2,"source_variant_id":null}'
+    );
+  });
+});
+
+describe('week plan with variants', () => {
+  it('names a time by what it plays, and a random time by its pick', async () => {
+    withVariants();
+    await open('/playlists/week');
+    expect(text(root.querySelector('.legend'))).toContain('Whole playlist');
+    expect(text(root.querySelector('.legend'))).toContain('Random variant');
+    await click('Planned: Dub · random: Late night, Do 12:00–16:00');
+    const side = text(root.querySelector('.side [aria-live]'));
+    expect(side).toContain('Dub · random');
+    expect(side).toContain('Picks fromLate night or Warm-up');
+    expect(side).toContain('NowLate night · picked 7 days ahead');
+  });
+
+  it('plays the whole playlist, some variants or a random one', async () => {
+    withVariants();
+    await open('/playlists/1');
+    await click('Add time');
+    const shows = () => text(dialog()!.querySelector('.shows-as'));
+    expect(shows()).toBe('Shows as: Dub');
+    await choose('Variants');
+    expect(shows()).toBe('Pick a variant.');
+    expect(button('Add').disabled).toBe(true);
+    await click('Late night · 9');
+    await click('Peak time · 6');
+    expect(shows()).toBe('Shows as: Dub · Late night + Peak time · 2 tracks');
+    await choose('One random variant');
+    expect(shows()).toBe('Shows as: Dub · random. On air: Dub · random: Late night');
+    await click('Peak time · 6');
+    expect(shows()).toBe('Pick at least 2 variants to pick from.');
+    expect(button('Add').disabled).toBe(true);
+    await click('Warm-up · 7');
+    await click('Sa');
+    await click('Add');
+    expect(calls.pop()).toMatch(/"target":"random","variant_ids":\[11,12\]/);
+  });
+
+  it('says the random pick in the Now strip', async () => {
+    withVariants();
+    vi.setSystemTime(new Date('2026-12-17T11:30:00Z'));
+    info.now = { ...PLAYING, variant: 'Late night' };
+    await open('/playlists');
+    expect(text(root.querySelector('.now-strip .now'))).toContain('from Dub · random: Late night');
+  });
+});
+
+describe('Track library', () => {
+  const rows = () =>
+    [...root.querySelectorAll('tbody tr')].map((r) => text(r.querySelector('.name')));
+
+  it('deletes a track still in playlists only after naming them', async () => {
+    await open('/track-library', false, 'admin');
+    expect(text(root.querySelector('.count'))).toBe('3 tracks · 1 not used');
+    expect(rows()).toEqual(['Night Bus', 'Slow Tide', 'Old Demo']);
+    await click('Delete Night Bus');
+    expect(text(dialog()!.querySelector('p'))).toBe(
+      "It is still in these playlists: Dub · Late night, Groove. It leaves all of them and their variants, and stops playing there. This can't be undone."
+    );
+    await click('Keep it');
+    expect(calls).toEqual([]);
+    await click('Delete Night Bus');
+    await click('Delete everywhere');
+    expect(calls).toEqual(['DELETE /api/library/tracks/1?force=true']);
+  });
+
+  it('warns when a track came into a playlist meanwhile', async () => {
+    conflicts['DELETE /api/library/tracks/5'] = { error: 'In use.', playlists: ['Dub'] };
+    await open('/track-library', false, 'admin');
+    await click('Delete Old Demo');
+    expect(text(dialog()!.querySelector('p'))).toBe("This can't be undone.");
+    await click('Delete');
+    expect(text(dialog()!.querySelector('p'))).toContain('It is still in these playlists: Dub.');
+    await click('Delete everywhere');
+    expect(calls).toEqual([
+      'DELETE /api/library/tracks/5',
+      'DELETE /api/library/tracks/5?force=true',
+    ]);
+    expect(dialog()).toBeNull();
+  });
+
+  it('filters the tracks no playlist uses and deletes them all', async () => {
+    await open('/track-library', false, 'admin');
+    expect(() => button('Delete all 1')).toThrow();
+    await click('Not used');
+    expect(rows()).toEqual(['Old Demo']);
+    await click('Delete all 1');
+    await click('Delete all');
+    expect(calls).toEqual(['DELETE /api/library/tracks/5']);
+  });
+
+  it('searches title and artist', async () => {
+    await open('/track-library', false, 'admin');
+    await type(root.querySelector('input')!, 'tide');
+    await vi.waitFor(() => expect(rows()).toEqual(['Slow Tide']), 2000);
+  });
+
+  it('is in the Configuration menu of admins only where playlists are set up', async () => {
+    await open('/track-library', true, 'admin');
+    const items = () => [...root.querySelectorAll('a')].map(text);
+    expect(items()).toContain('Track library');
+    useAuthStore().user = { id: 1, username: 'anton', role: 'admin', playlists: false };
+    await settle();
+    expect(items()).not.toContain('Track library');
   });
 });
