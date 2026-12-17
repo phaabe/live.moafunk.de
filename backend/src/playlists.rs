@@ -547,6 +547,10 @@ pub struct LibraryTrack {
     pub song_id: String,
     /// Who uploaded it.
     pub added_by: Option<i64>,
+    /// UTC, `YYYY-MM-DD HH:MM:SS`.
+    pub added_at: String,
+    /// Since then in no playlist; deleted after [`UNUSED_DAYS`].
+    pub unused_since: Option<String>,
     /// AzuraCast's playlists it was last put into, sorted.
     az_playlists: String,
 }
@@ -716,7 +720,8 @@ impl Library {
     pub async fn load(state: &AppState) -> Result<Self> {
         let playlists = all(state).await?;
         let tracks: Vec<LibraryTrack> = sqlx::query_as(
-            "SELECT id, path, title, artist, length, song_id, added_by, az_playlists \
+            "SELECT id, path, title, artist, length, song_id, added_by, added_at, unused_since, \
+             az_playlists \
              FROM library_tracks",
         )
         .fetch_all(&state.db)
@@ -983,7 +988,7 @@ async fn az_targets(state: &AppState) -> Result<Vec<AzTarget>> {
 }
 
 /// The library track with these bytes.
-async fn by_sha(state: &AppState, sha256: &str) -> Result<Option<i64>> {
+pub async fn by_sha(state: &AppState, sha256: &str) -> Result<Option<i64>> {
     Ok(
         sqlx::query_scalar("SELECT id FROM library_tracks WHERE sha256 = ?")
             .bind(sha256)
@@ -1189,7 +1194,8 @@ async fn drop_unused(state: &AppState) -> Result<()> {
         sqlx::query(step).execute(&state.db).await?;
     }
     let old: Vec<LibraryTrack> = sqlx::query_as(
-        "SELECT id, path, title, artist, length, song_id, added_by, az_playlists \
+        "SELECT id, path, title, artist, length, song_id, added_by, added_at, unused_since, \
+             az_playlists \
          FROM library_tracks WHERE unused_since < datetime('now', ?)",
     )
     .bind(format!("-{UNUSED_DAYS} days"))
@@ -1674,6 +1680,8 @@ pub struct OnStream {
     pub playlist: String,
     /// The variants that play, for admins; listeners see only the playlist.
     pub variant: Option<String>,
+    /// The variant was picked at random for this time, see [`random_on_air`].
+    pub random: bool,
     /// AzuraCast's name of the playlist that gave the track.
     #[serde(skip)]
     pub source: String,
@@ -1741,6 +1749,7 @@ fn on_stream(seen: &Seen, now: i64) -> Option<OnStream> {
             song_id: play.song.id.clone(),
             playlist,
             variant,
+            random: false,
             source,
             elapsed: (now - from).clamp(0, play.duration as i64),
             duration: play.duration as i64,
@@ -1855,6 +1864,7 @@ pub fn public(state: &AppState, live: bool) -> (Option<PublicPlaylist>, Option<N
     // Listeners see the playlist, not its variants.
     let now = state.playlists.on_stream(Utc::now()).map(|now| OnStream {
         variant: None,
+        random: false,
         ..now
     });
     let next = state.playlists.next_show();
@@ -1873,6 +1883,15 @@ pub fn running(slots: &[Slot], now: NaiveDateTime) -> Option<(&Slot, NaiveDateTi
     slots
         .iter()
         .find_map(|s| s.running_since(now).map(|since| (s, since)))
+}
+
+/// The running entry is random and its pick gives `source`, AzuraCast's name
+/// of the playlist that plays.
+pub fn random_on_air(lib: &Library, slots: &[Slot], now: NaiveDateTime, source: &str) -> bool {
+    running(slots, now).is_some_and(|(slot, since)| {
+        let target = slot.target(since.date());
+        slot.target == Mode::Random && target.and_then(|t| lib.name(&t)).as_deref() == Some(source)
+    })
 }
 
 /// What plays at `now` (Berlin time): the target of the running occurrence,

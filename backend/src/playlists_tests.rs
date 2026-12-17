@@ -1383,11 +1383,13 @@ async fn a_linked_variant_follows_live_and_what_is_used_stays() {
         (status, &used["used_by"]),
         (StatusCode::CONFLICT, &json!(["Mix"]))
     );
+    assert_eq!(used["uses"], json!([{"kind": "link", "name": "Mix"}]));
     let (status, used) = reply(api::delete(State(state.clone()), h.clone(), Path(dub)).await).await;
     assert_eq!(
         (status, &used["used_by"]),
         (StatusCode::CONFLICT, &json!(["Mix"]))
     );
+    assert_eq!(used["uses"], json!([{"kind": "link", "name": "Mix"}]));
     let link_id = listed(&state, &h).await["playlists"][2]["links"][0]["id"]
         .as_i64()
         .unwrap();
@@ -2089,6 +2091,7 @@ async fn entries_with_the_same_variants_share_one_target_with_their_union() {
         used["used_by"],
         json!(["Week plan Mo 18:00–20:00", "Week plan Di 18:00–20:00"])
     );
+    assert_eq!(used["uses"][0]["kind"], "time");
     let gone = api::delete(State(state.clone()), h.clone(), Path(dub)).await;
     assert_eq!(reply(gone).await.0, StatusCode::NO_CONTENT);
     assert!(named(&fake, &name).is_none());
@@ -2215,6 +2218,7 @@ async fn a_random_entry_plays_one_picked_variant_per_occurrence() {
             &json!(["Week plan Mo, Di, Mi, Do, Fr, Sa, So 22:00–02:00"])
         )
     );
+    assert_eq!(used["uses"][0]["kind"], "random");
 }
 
 #[tokio::test]
@@ -2272,6 +2276,24 @@ async fn the_standard_can_be_a_set_of_its_variants() {
         (status, &used["used_by"]),
         (StatusCode::CONFLICT, &json!(["Standard"]))
     );
+    assert_eq!(
+        used["uses"],
+        json!([{"kind": "standard", "name": "Standard"}])
+    );
+    // Hosts see the standard's variants too, to warn before a delete.
+    assert_eq!(
+        listed(&state, &h).await["standard_variants"],
+        json!([soft.min(late), soft.max(late)])
+    );
+    let (status, used) =
+        reply(api::delete(State(state.clone()), h.clone(), Path(house)).await).await;
+    assert_eq!(
+        (status, &used["uses"]),
+        (
+            StatusCode::CONFLICT,
+            &json!([{"kind": "standard", "name": "Standard"}])
+        )
+    );
 
     // Deleting the playlist takes the standard along: off air. The standard
     // goes only as the last playlist.
@@ -2314,6 +2336,11 @@ async fn admins_see_the_variant_on_air_and_listeners_only_the_playlist() {
     let (_, status) = reply(Ok(stream_status_handler(State(state.clone())).await)).await;
     assert_eq!(status["playlist"]["playlist"], "Dub");
     assert_eq!(status["playlist"]["variant"], Value::Null);
+    assert_eq!(
+        listed(&state, &h).await["now"]["random"],
+        false,
+        "a set, not a pick"
+    );
     assert!(flushes(&fake).is_empty(), "the planned target plays");
 }
 
@@ -2353,4 +2380,60 @@ async fn a_random_entry_on_time_skips_until_its_pick_plays() {
         playlists::poll(&state, round as u64, &mut done).await;
         assert_eq!(flushes(&fake).len(), skips, "round {round}");
     }
+    let shown = listed(&state, &h).await["now"].clone();
+    assert_eq!(
+        (&shown["variant"], &shown["random"]),
+        (&json!(if picked == a { "A" } else { "B" }), &json!(true))
+    );
+}
+
+#[tokio::test]
+async fn library_rows_say_where_and_since_when_and_the_bytes_are_found_before_upload() {
+    let (state, _fake, _temp) = setup().await;
+    let (h, ids) = with_playlists(&state, &["House", "Dub"]).await;
+    let dub = ids[1];
+    let t = uploads(&state, &h, dub, &["a.mp3", "b.mp3"]).await;
+    upload(&state, &h, &ids[0].to_string(), "a.mp3").await;
+    variant(&state, &h, dub, "Late night", &[t[0]]).await;
+    let gone = Path((dub.to_string(), t[1]));
+    api::delete_track(State(state.clone()), h.clone(), gone, force(false))
+        .await
+        .unwrap();
+    poll(&state, 0).await;
+    let q = Query(serde_json::from_value(json!({})).unwrap());
+    let rows = reply(api::library(State(state.clone()), h.clone(), q).await)
+        .await
+        .1["tracks"]
+        .clone();
+    let (b, a) = (&rows[0], &rows[1]);
+    assert_eq!(a["playlists"], json!(["House", "Dub"]));
+    assert_eq!(
+        a["used_in"],
+        json!([
+            {"playlist_id": ids[0], "playlist": "House", "variants": []},
+            {"playlist_id": dub, "playlist": "Dub", "variants": ["Late night"]},
+        ])
+    );
+    let added = a["added_at"].as_str().unwrap();
+    assert!(
+        chrono::NaiveDateTime::parse_from_str(added, "%Y-%m-%d %H:%M:%S").is_ok(),
+        "{added}"
+    );
+    assert_eq!(a["unused_since"], Value::Null);
+    assert_eq!(b["used_in"], json!([]));
+    assert!(b["unused_since"].is_string(), "deleted 30 days after this");
+
+    let check = |sha: String| api::library_by_sha256(State(state.clone()), h.clone(), Path(sha));
+    let (status, found) = reply(check(sha256(b"a.mp3").to_uppercase()).await).await;
+    assert_eq!(
+        (status, &found["track"]["id"]),
+        (StatusCode::OK, &json!(t[0]))
+    );
+    assert_eq!(found["track"]["playlists"], json!(["House", "Dub"]));
+    let (status, found) = reply(check(sha256(b"new.mp3")).await).await;
+    assert_eq!((status, &found), (StatusCode::OK, &json!({"track": null})));
+    assert_eq!(
+        reply(check("abc".into()).await).await.0,
+        StatusCode::BAD_REQUEST
+    );
 }

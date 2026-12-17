@@ -93,6 +93,18 @@ fn conflict(error: String, key: &str, names: Vec<String>) -> Response {
         .into_response()
 }
 
+/// A 409 for something in use: `used_by` names the users, `uses` adds what
+/// kind of use each is (`link`, `time`, `random` or `standard`).
+fn used_conflict(error: String, uses: Vec<(&str, String)>) -> Response {
+    let names: Vec<&String> = uses.iter().map(|(_, name)| name).collect();
+    let kinds: Vec<Value> = uses
+        .iter()
+        .map(|(kind, name)| json!({ "kind": kind, "name": name }))
+        .collect();
+    let body = json!({ "error": error, "used_by": names, "uses": kinds });
+    (StatusCode::CONFLICT, Json(body)).into_response()
+}
+
 /// A variant as the list shows it.
 #[derive(Serialize)]
 struct VariantItem {
@@ -214,13 +226,21 @@ pub async fn list(
     let jingles = playlists::jingles(&state).await?;
     let (count, seconds) = jingles.id.map_or((0, 0.0), |id| state.playlists.size(id));
     let live = state.stream_state.lock().await.get_status().active;
+    let slots = playlists::slots(&state).await?;
+    let mut now = state.playlists.on_stream(Utc::now());
+    if let Some(now) = now.as_mut() {
+        let at = playlists::berlin(Utc::now());
+        now.random = playlists::random_on_air(&lib, &slots, at, &now.source);
+    }
     Ok(Json(json!({
         "state": state.playlists.health(),
-        "now": state.playlists.on_stream(Utc::now()),
+        "now": now,
         "live": if live { Some(json!({ "name": live_name(&state).await? })) } else { None },
         "next_show": state.playlists.next_show(),
         "playlists": items,
-        "slots": playlists::slots(&state).await?,
+        "slots": slots,
+        // Hosts see what the standard plays, to warn before a variant is deleted.
+        "standard_variants": lib.standard_variants,
         "jingles": { "tracks": count, "seconds": seconds },
     })))
 }
@@ -352,8 +372,10 @@ pub async fn delete(
         ));
     }
     if playlist.is_standard && playlists::all(&state).await?.len() > 1 {
-        return Err(AppError::Conflict(
-            "An admin must make another playlist the standard first".to_string(),
+        let error = "An admin must make another playlist the standard first".to_string();
+        return Ok(used_conflict(
+            error,
+            vec![("standard", "Standard".to_string())],
         ));
     }
     let lib = Library::load(&state).await?;
@@ -367,7 +389,8 @@ pub async fn delete(
             "{} include this playlist. Remove the links first.",
             by.join(", ")
         );
-        return Ok(conflict(error, "used_by", by));
+        let uses = by.into_iter().map(|name| ("link", name)).collect();
+        return Ok(used_conflict(error, uses));
     }
     // Its tracks stay in the library. The sync deletes its AzuraCast playlist.
     let mut tx = state.db.begin().await?;
@@ -861,19 +884,69 @@ pub async fn library(
         .iter()
         .skip((page - 1) * PAGE)
         .take(PAGE)
-        .map(|(t, users)| {
-            json!({
-                "id": t.id, "song_id": t.song_id, "title": t.title, "artist": t.artist,
-                "length": t.length, "file": t.path.rsplit('/').next(),
-                "added_by": t.added_by.and_then(|id| names.get(&id)),
-                "playlists": users, "plays": plays.get(&t.song_id).unwrap_or(&0),
-                "can_delete": is_admin(&user) || t.added_by == Some(user.id),
-            })
-        })
+        .map(|(t, _)| library_row(&lib, &names, &plays, &user, t))
         .collect();
     Ok(Json(json!({
         "tracks": tracks, "page": page, "pages": pages, "total": found.len(),
     })))
+}
+
+/// One track of the library as the app shows it. `playlists` names the
+/// playlists that have it; `used_in` adds, per playlist, the variants with it.
+fn library_row(
+    lib: &Library,
+    names: &HashMap<i64, String>,
+    plays: &HashMap<String, i64>,
+    user: &User,
+    t: &playlists::LibraryTrack,
+) -> Value {
+    let used_in: Vec<Value> = lib
+        .playlists
+        .iter()
+        .filter(|p| lib.all_tracks(p.id).contains(&t.id))
+        .map(|p| {
+            let variants = lib.variants_with(p.id, t.id);
+            let variants: Vec<&str> = variants
+                .iter()
+                .filter_map(|v| Some(lib.variant(*v)?.name.as_str()))
+                .collect();
+            json!({ "playlist_id": p.id, "playlist": p.name, "variants": variants })
+        })
+        .collect();
+    json!({
+        "id": t.id, "song_id": t.song_id, "title": t.title, "artist": t.artist,
+        "length": t.length, "file": t.path.rsplit('/').next(),
+        "added_by": t.added_by.and_then(|id| names.get(&id)),
+        "added_at": t.added_at, "unused_since": t.unused_since,
+        "playlists": lib.users(t.id), "used_in": used_in,
+        "plays": plays.get(&t.song_id).unwrap_or(&0),
+        "can_delete": is_admin(user) || t.added_by == Some(user.id),
+    })
+}
+
+/// GET /api/library/tracks/by-sha256/:sha: is a file with these bytes in the
+/// library already? Lets the app skip the upload. `{track: null}` if not.
+pub async fn library_by_sha256(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path(sha): Path<String>,
+) -> Result<impl IntoResponse> {
+    let user = host(&state, &headers).await?;
+    let sha = sha.to_lowercase();
+    if sha.len() != 64 || !sha.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(AppError::BadRequest("Not a sha256 in hex".to_string()));
+    }
+    let Some(id) = playlists::by_sha(&state, &sha).await? else {
+        return Ok(Json(json!({ "track": null })));
+    };
+    let lib = Library::load(&state).await?;
+    let names = usernames(&state).await?;
+    let plays = playlists::plays(&state).await?;
+    let track = lib
+        .tracks
+        .get(&id)
+        .map(|t| library_row(&lib, &names, &plays, &user, t));
+    Ok(Json(json!({ "track": track })))
 }
 
 #[derive(Deserialize)]
@@ -1216,28 +1289,31 @@ pub async fn variant_tracks(
 }
 
 /// Who uses a variant: the playlists that link it, week plan entries and the standard.
-fn variant_users(lib: &Library, slots: &[Slot], variant: i64) -> Vec<String> {
+/// (kind, name) per use: `link`, `time` (a variant set entry), `random` (in the
+/// pool of a random entry) or `standard`.
+fn variant_users(lib: &Library, slots: &[Slot], variant: i64) -> Vec<(&'static str, String)> {
     let links = lib
         .links
         .iter()
         .filter(|l| l.source_variant_id == Some(variant));
-    let mut names: Vec<String> = links
-        .filter_map(|l| lib.playlist(l.playlist_id).map(|p| p.name.clone()))
+    let mut uses: Vec<(&str, String)> = links
+        .filter_map(|l| Some(("link", lib.playlist(l.playlist_id)?.name.clone())))
         .collect();
-    // A random pick does not count: it is picked again.
+    // A pick alone does not count: it is picked again.
     for slot in slots.iter().filter(|s| s.variant_ids.contains(&variant)) {
         let days: Vec<&str> = slot.days.iter().map(|d| DAYS[*d as usize - 1]).collect();
-        names.push(format!(
-            "Week plan {} {}–{}",
-            days.join(", "),
-            slot.start,
-            slot.end
-        ));
+        let kind = if slot.target == Mode::Random {
+            "random"
+        } else {
+            "time"
+        };
+        let name = format!("Week plan {} {}–{}", days.join(", "), slot.start, slot.end);
+        uses.push((kind, name));
     }
     if lib.standard_variants.contains(&variant) {
-        names.push("Standard".to_string());
+        uses.push(("standard", "Standard".to_string()));
     }
-    names
+    uses
 }
 
 /// DELETE /api/playlist-variants/:id: refused while something uses it; the
@@ -1253,8 +1329,9 @@ pub async fn delete_variant(
     may_edit_variant(&user, &playlist, &variant)?;
     let users = variant_users(&lib, &playlists::slots(&state).await?, id);
     if !users.is_empty() {
-        let error = format!("{} use this variant. It stays.", users.join(", "));
-        return Ok(conflict(error, "used_by", users));
+        let names: Vec<&str> = users.iter().map(|(_, name)| name.as_str()).collect();
+        let error = format!("{} use this variant. It stays.", names.join(", "));
+        return Ok(used_conflict(error, users));
     }
     sqlx::query("DELETE FROM playlist_variants WHERE id = ?")
         .bind(id)

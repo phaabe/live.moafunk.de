@@ -1040,6 +1040,10 @@ async fn main() -> anyhow::Result<()> {
         )
         .route("/api/library/tracks", get(handlers::playlists::library))
         .route(
+            "/api/library/tracks/by-sha256/:sha",
+            get(handlers::playlists::library_by_sha256),
+        )
+        .route(
             "/api/library/tracks/:id",
             axum::routing::delete(handlers::playlists::delete_library_track),
         )
