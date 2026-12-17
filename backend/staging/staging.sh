@@ -5,17 +5,19 @@
 # reach production data or real accounts.
 #
 #   staging.sh setup                one time (safe to repeat): packages, Icecast image, icecast.xml, nginx, TLS
-#   staging.sh install-env          read STAGING_*=value lines on stdin, write .env and stream.env
-#   staging.sh check-env [env] [stream-env]
+#   staging.sh install-env          read STAGING_*=value lines on stdin, write .env, stream.env and azuracast.env
+#   staging.sh check-env [env] [stream-env] [azuracast-env]
 #                                   refuse settings that reach production or real accounts
 #   staging.sh check-r2             the R2 token reaches the staging buckets and no production bucket
 #   staging.sh up sha-<commit> [sha256:<digest>]
-#                                   check, then pull and start that image with the stream chain
+#                                   check, then pull and start that image with the stream chain and
+#                                   AzuraCast (the playlists; its station is created once)
 #   staging.sh hold <reason>        pause CI deploys (for release checks); staging.sh unhold resumes them.
 #                                   During a hold, up and down refuse, and hold and unhold refuse a test run's
 #                                   hold; STAGING_IGNORE_HOLD=1 overrides
 #   staging.sh ci-deploy            forced command of the CI key: "status" or "deploy sha-<commit> sha256:<digest>"
-#                                   (and for the chaos test show: e2e-hold, e2e-unhold, e2e-restart-liquidsoap,
+#                                   (and for the chaos test show: e2e-hold and e2e-unhold, which also stop and
+#                                   start AzuraCast, e2e-restart-liquidsoap,
 #                                   e2e-restart-api, e2e-restart-icecast, e2e-cut, e2e-recordings, e2e-cleanup,
 #                                   e2e-free-slot; for the Instagram test: e2e-instagram on <HH:MM>|off)
 #   staging.sh install-ci-key       let the CI key (ci-deploy.pub) run only ci-deploy (part of setup)
@@ -45,7 +47,8 @@ SECRET_NAMES="STAGING_SECRET_KEY STAGING_SUPERADMIN_PASSWORD STAGING_HOST_PASSWO
 STAGING_R2_ACCESS_KEY_ID STAGING_R2_SECRET_ACCESS_KEY STAGING_HARBOR_TEST_PASSWORD STAGING_HARBOR_LIVE_PASSWORD
 STAGING_ICECAST_SOURCE_PASSWORD STAGING_ICECAST_ADMIN_PASSWORD STAGING_ICECAST_RELAY_PASSWORD
 STAGING_SOUNDCLOUD_CLIENT_ID STAGING_SOUNDCLOUD_CLIENT_SECRET
-STAGING_INSTAGRAM_ACCESS_TOKEN_DEV STAGING_INSTAGRAM_BUSINESS_ACCOUNT_ID_DEV STAGING_TELEGRAM_BOT_TOKEN"
+STAGING_INSTAGRAM_ACCESS_TOKEN_DEV STAGING_INSTAGRAM_BUSINESS_ACCOUNT_ID_DEV STAGING_TELEGRAM_BOT_TOKEN
+STAGING_AZURACAST_API_KEY STAGING_AZURACAST_DB_PASSWORD STAGING_AZURACAST_ADMIN_PASSWORD"
 
 # The Telegram test bot @moafunktestbot (the number before ':' in its token) and
 # the staging test group. Two servers cannot poll one bot, and the production
@@ -61,6 +64,13 @@ PROD_SOUNDCLOUD_CALLBACK=https://admin.live.moafunk.de/api/soundcloud/callback
 
 # Login passwords: stored only as argon2 hashes, so any characters are fine.
 LOGIN_PASSWORDS="STAGING_SUPERADMIN_PASSWORD STAGING_HOST_PASSWORD STAGING_E2E_HOST_PASSWORD"
+
+# AzuraCast on this box (compose service azuracast): the API reaches it by
+# name, Liquidsoap and this script on localhost. Never another host.
+AZURACAST_URL=http://azuracast
+AZURACAST_WEB=http://127.0.0.1:8180
+AZURACAST_STATION=moafunk_playlist
+PLAYLIST_URL=http://127.0.0.1:8100/radio
 
 STREAM_PASSWORD_KEYS="HARBOR_TEST_PASSWORD HARBOR_LIVE_PASSWORD ICECAST_SOURCE_PASSWORD
 ICECAST_ADMIN_PASSWORD ICECAST_RELAY_PASSWORD"
@@ -172,7 +182,8 @@ check_env() {
     "TELEGRAM_ANNOUNCE_CHAT_ID=$STAGING_TELEGRAM_CHAT_ID" INSTAGRAM_ACCOUNT=dev \
     STAGING_E2E_HOST_USERNAME=e2e-host \
     R2_BUCKET_NAME=unheard-artists-staging R2_SHOWS_BUCKET_NAME=moafunk-staging \
-    "ICECAST_STATUS_URL=http://host.docker.internal:$ICECAST_PORT/status-json.xsl"; do
+    "ICECAST_STATUS_URL=http://host.docker.internal:$ICECAST_PORT/status-json.xsl" \
+    "AZURACAST_URL=$AZURACAST_URL"; do
     key="${pair%%=*}"
     want="${pair#*=}"
     value="$(env_value "$key" "$file")"
@@ -205,6 +216,10 @@ check_env() {
   [[ "$value" != "$STATION_SOUNDCLOUD_ACCOUNT" ]] ||
     problem "SOUNDCLOUD_ACCOUNT must not be the station account $STATION_SOUNDCLOUD_ACCOUNT"
 
+  # AzuraCast keys are <16 hex>:<32 hex> (push-secrets.sh makes them).
+  [[ "$(env_value AZURACAST_API_KEY "$file")" =~ ^[0-9a-f]{16}:[0-9a-f]{32}$ ]] ||
+    problem "AZURACAST_API_KEY must be <16 hex>:<32 hex>"
+
   [[ "$(env_value TELEGRAM_BOT_TOKEN "$file")" =~ ^$STAGING_TELEGRAM_BOT_ID:[A-Za-z0-9_-]+$ ]] ||
     problem "TELEGRAM_BOT_TOKEN must be the test bot's token ($STAGING_TELEGRAM_BOT_ID:…)"
 
@@ -224,6 +239,21 @@ check_stream_env() {
     # The harbor passwords sit unescaped in ICECAST_URL, so letters and digits only.
     [[ "$value" =~ ^[A-Za-z0-9]{20,}$ ]] || problem "$key must be at least 20 letters and digits"
   done
+  [[ "$(env_value PLAYLIST_URL "$file")" == "$PLAYLIST_URL" ]] || problem "PLAYLIST_URL must be $PLAYLIST_URL"
+  # A test run stops AzuraCast and must then hear silence, not a backup file.
+  ! grep -qE "^PLAYLIST_BACKUP=" "$file" || problem "PLAYLIST_BACKUP must not be set in staging"
+}
+
+# AzuraCast's own passwords, and the API key it loads for its admin (the one in .env).
+check_azuracast_env() {
+  local file="${1:-$STAGING_DIR/azuracast.env}" env="${2:-$STAGING_DIR/.env}" key
+  [[ -f "$file" ]] || die "missing $file"
+  check_env_file_syntax "$file"
+  for key in MYSQL_PASSWORD INIT_ADMIN_PASSWORD; do
+    [[ "$(env_value "$key" "$file")" =~ ^[A-Za-z0-9]{20,}$ ]] || problem "$key must be at least 20 letters and digits"
+  done
+  [[ -f "$env" && "$(env_value INIT_ADMIN_API_KEY "$file")" == "$(env_value AZURACAST_API_KEY "$env")" ]] ||
+    problem "INIT_ADMIN_API_KEY must be AZURACAST_API_KEY from .env"
 }
 
 # The API pushes with the harbor passwords from stream.env (values never printed).
@@ -241,6 +271,7 @@ check_env_pair() {
 check_all_env() {
   check_env "${1:-}"
   check_stream_env "${2:-}"
+  check_azuracast_env "${3:-}" "${1:-}"
   check_env_pair "${1:-}" "${2:-}"
   finish_checks
 }
@@ -276,7 +307,7 @@ check_r2() {
 cmd_install_env() {
   local tmp name line value
   command -v argon2 >/dev/null || die "argon2 missing: run staging.sh setup first"
-  for name in staging.env.example stream.env.example; do
+  for name in staging.env.example stream.env.example azuracast.env.example; do
     [[ -f "$STAGING_DIR/$name" ]] || die "missing $STAGING_DIR/$name"
   done
   umask 077
@@ -308,11 +339,12 @@ cmd_install_env() {
     [[ "$(cat "$tmp/${name}_HASH")" == '$argon2id$'* ]] || die "argon2 did not return a hash for $name"
   done
 
-  python3 - "$tmp" "$STAGING_DIR/staging.env.example" "$tmp/.env" "$STAGING_DIR/stream.env.example" "$tmp/stream.env" <<'PY'
+  python3 - "$tmp" "$STAGING_DIR/staging.env.example" "$tmp/.env" "$STAGING_DIR/stream.env.example" "$tmp/stream.env" \
+    "$STAGING_DIR/azuracast.env.example" "$tmp/azuracast.env" <<'PY'
 import os, re, sys
 
 secrets = sys.argv[1]
-for src, dst in ((sys.argv[2], sys.argv[3]), (sys.argv[4], sys.argv[5])):
+for src, dst in zip(sys.argv[2::2], sys.argv[3::2]):
     def fill(match):
         path = os.path.join(secrets, match.group(1))
         if not os.path.exists(path):
@@ -322,10 +354,11 @@ for src, dst in ((sys.argv[2], sys.argv[3]), (sys.argv[4], sys.argv[5])):
     with open(dst, "w") as out:
         out.write(text)
 PY
-  check_all_env "$tmp/.env" "$tmp/stream.env"
+  check_all_env "$tmp/.env" "$tmp/stream.env" "$tmp/azuracast.env"
   mv "$tmp/.env" "$STAGING_DIR/.env"
   mv "$tmp/stream.env" "$STAGING_DIR/stream.env"
-  echo "wrote $STAGING_DIR/.env and stream.env (mode 600). Next: staging.sh setup"
+  mv "$tmp/azuracast.env" "$STAGING_DIR/azuracast.env"
+  echo "wrote $STAGING_DIR/.env, stream.env and azuracast.env (mode 600). Next: staging.sh setup"
 }
 
 staging_running() {
@@ -457,11 +490,99 @@ install_vhost() {
   systemctl reload nginx
 }
 
+# Wait for AzuraCast, then create its station once (safe to repeat): the INIT_*
+# admin and API key, the station with one FLAC mount /radio for our Liquidsoap,
+# and a silent fallback file: with an empty queue AzuraCast plays it, so the
+# empty hours of "Nothing: off air" are silent (its own file is loud music). After a new station, php-nowplaying must restart, or
+# the queue stays empty. The API key goes only through the environment and stdin.
+setup_azuracast() {
+  local key i state fallback="$STAGING_DIR/azuracast-fallback.flac"
+  key="$(env_value AZURACAST_API_KEY "$STAGING_DIR/.env")"
+  for ((i = 0; i < 120; i++)); do
+    curl -fsS --max-time 5 "$AZURACAST_WEB/api/status" 2>/dev/null | grep -q '"online": *true' && break
+    sleep 5
+  done
+  ((i < 120)) || die "AzuraCast did not answer within 10 minutes (staging.sh status)"
+  if [[ "$(AZURACAST_KEY="$key" azuracast_station admin)" == no ]]; then
+    compose exec -T azuracast azuracast_cli azuracast:setup:fixtures -n >/dev/null
+  fi
+  state="$(AZURACAST_KEY="$key" azuracast_station create)"
+  [[ "$state" == created ]] || return 0
+  compose exec -T azuracast ffmpeg -hide_banner -loglevel error -f lavfi -i "anullsrc=r=44100:cl=stereo" \
+    -t 30 -f flac - >"$fallback"
+  printf 'X-API-Key: %s\n' "$key" |
+    curl -fsS -o /dev/null -H @- -F "file=@$fallback" "$AZURACAST_WEB/api/station/$AZURACAST_STATION/fallback"
+  printf 'X-API-Key: %s\n' "$key" |
+    curl -fsS -o /dev/null -X POST -H @- "$AZURACAST_WEB/api/station/$AZURACAST_STATION/restart"
+  compose exec -T azuracast supervisorctl restart php-nowplaying >/dev/null
+  echo "AzuraCast: station $AZURACAST_STATION created"
+}
+
+# "admin": yes when the API key works. "create": the station, unless it exists.
+azuracast_station() {
+  python3 - "$AZURACAST_WEB/api" "$AZURACAST_STATION" "$1" <<'PY'
+import json, os, sys, urllib.error, urllib.request
+
+api, station, mode = sys.argv[1:4]
+
+
+def call(method, path, body=None):
+    request = urllib.request.Request(
+        api + path,
+        method=method,
+        data=None if body is None else json.dumps(body).encode(),
+        headers={"X-API-Key": os.environ["AZURACAST_KEY"], "Content-Type": "application/json"},
+    )
+    with urllib.request.urlopen(request, timeout=30) as response:
+        raw = response.read()
+    return json.loads(raw) if raw else None
+
+
+if mode == "admin":
+    try:
+        call("GET", "/admin/stations")
+        print("yes")
+    except urllib.error.HTTPError:
+        print("no")
+    sys.exit()
+
+stations = call("GET", "/admin/stations")
+if any(s["short_name"] == station for s in stations):
+    print("exists")
+    sys.exit()
+for s in stations:  # the demo station of the fixtures
+    call("DELETE", f"/admin/station/{s['id']}")
+call(
+    "POST",
+    "/admin/stations",
+    {
+        "name": "Moafunk Playlist",
+        "short_name": station,
+        "timezone": "Europe/Berlin",
+        "frontend_type": "icecast",
+        "backend_type": "liquidsoap",
+        "frontend_config": {"port": 8000},
+        "backend_config": {"dj_port": 8005, "crossfade_type": "none"},
+        "enable_requests": False,
+        "enable_streamers": False,
+    },
+)
+base = f"/station/{station}"
+for p in call("GET", f"{base}/playlists"):  # the empty default playlist
+    call("DELETE", f"{base}/playlist/{p['id']}")
+for m in call("GET", f"{base}/mounts"):
+    call("DELETE", f"{base}/mount/{m['id']}")
+# FLAC between the two Liquidsoaps, so the music is encoded only once.
+call("POST", f"{base}/mounts", {"name": "/radio", "is_default": True, "enable_autodj": True, "autodj_format": "flac"})
+print("created")
+PY
+}
+
 cmd_setup() {
   local file
   for file in docker-compose.staging.yml icecast.staging.xml nginx-staging.conf moafunk.liq \
     icecast-kh.Dockerfile icecast-web/status-json.xsl icecast-web/xml2json.xslt \
-    staging.env.example stream.env.example ci-deploy.pub; do
+    staging.env.example stream.env.example azuracast.env.example ci-deploy.pub; do
     [[ -f "$STAGING_DIR/$file" ]] || die "missing $STAGING_DIR/$file (copy the files first, see README)"
   done
   chmod 700 "$STAGING_DIR"
@@ -469,12 +590,12 @@ cmd_setup() {
   cmd_install_ci_key
   install_packages
   build_icecast
-  if [[ ! -f "$STAGING_DIR/.env" || ! -f "$STAGING_DIR/stream.env" ]]; then
+  if [[ ! -f "$STAGING_DIR/.env" || ! -f "$STAGING_DIR/stream.env" || ! -f "$STAGING_DIR/azuracast.env" ]]; then
     echo "packages and Icecast image are ready. Now run push-secrets.sh on your Mac, then staging.sh setup again."
     return 0
   fi
   check_all_env
-  chmod 600 "$STAGING_DIR/.env" "$STAGING_DIR/stream.env"
+  chmod 600 "$STAGING_DIR/.env" "$STAGING_DIR/stream.env" "$STAGING_DIR/azuracast.env"
   check_r2
   mkdir -p "$STAGING_DIR/data"
   render_icecast
@@ -504,6 +625,7 @@ cmd_up() {
   wait_healthy
   staging_users "$STAGING_DIR/data/unheard.db"
   wait_mounts
+  setup_azuracast
   echo "staging runs $tag: https://$DOMAIN"
 }
 
@@ -564,6 +686,9 @@ ci_e2e() {
       cmd_hold "e2e run $run" >/dev/null
       echo "held for e2e run $run"
     fi
+    # The tests hear their tone come back by loudness, so between show parts
+    # /live.mp3 must be silent, not a playlist.
+    compose stop azuracast >/dev/null
   elif [[ "$request" =~ ^e2e-unhold\ ([0-9]{1,20})$ ]]; then
     run="${BASH_REMATCH[1]}"
     if [[ "$(cat "$STAGING_DIR/hold" 2>/dev/null)" == *" | e2e run $run" ]]; then
@@ -572,6 +697,7 @@ ci_e2e() {
     else
       echo "not held by e2e run $run: hold left as it is"
     fi
+    compose start azuracast >/dev/null
   elif [[ "$request" == e2e-restart-liquidsoap ]]; then
     compose restart liquidsoap
   # The API and Icecast restarts return once they serve again, so the test
@@ -1041,7 +1167,7 @@ main() {
     setup) cmd_setup ;;
     install-env) cmd_install_env ;;
     check-env)
-      check_all_env "${1:-}" "${2:-}"
+      check_all_env "${1:-}" "${2:-}" "${3:-}"
       echo "env ok"
       ;;
     check-r2) check_r2 ;;

@@ -26,7 +26,8 @@ services:
       retries: 3
       start_period: 10s
 
-  # Production's moafunk.liq, unchanged: harbor 8005 -> Icecast 8010.
+  # Production's moafunk.liq: harbor 8005 -> Icecast 8010. PLAYLIST_URL in
+  # stream.env turns on its playlist chain (AzuraCast below).
   liquidsoap:
     image: savonet/liquidsoap:v2.4.4
     pull_policy: missing
@@ -47,3 +48,35 @@ services:
     network_mode: host
     volumes:
       - ./icecast.xml:/etc/moafunk/icecast.xml:ro
+
+  # Playlists when no show is live. Only the API (http://azuracast) and
+  # Liquidsoap (127.0.0.1:8100/radio) reach it; nginx does not serve it. Its web
+  # UI is on 127.0.0.1:8180 of the box (ssh -L 8180:127.0.0.1:8180). staging.sh
+  # stops it while a test run holds staging, so tests hear silence between show
+  # parts. Secrets in azuracast.env (install-env writes it).
+  azuracast:
+    image: ghcr.io/azuracast/azuracast:0.24.1
+    container_name: moafunk-azuracast-staging
+    restart: unless-stopped
+    env_file: ./azuracast.env
+    environment:
+      - APPLICATION_ENV=production
+      - ENABLE_WEB_UPDATER=false
+      - MYSQL_RANDOM_ROOT_PASSWORD=yes
+      - INIT_BASE_URL=http://localhost:8180
+      - INIT_INSTANCE_NAME=Moafunk staging
+      - INIT_ADMIN_EMAIL=admin@staging.live.moafunk.de
+    ports:
+      - "127.0.0.1:8180:80"
+      - "127.0.0.1:8100:8000"
+    volumes:
+      - azuracast_stations:/var/azuracast/stations
+      - azuracast_db:/var/lib/mysql
+    ulimits:
+      nofile: { soft: 65536, hard: 65536 }
+    # It used 750 MB in the trial; the box has 4 GB and no swap.
+    mem_limit: 1536m
+
+volumes:
+  azuracast_stations: {}
+  azuracast_db: {}
