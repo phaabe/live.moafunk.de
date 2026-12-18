@@ -369,7 +369,7 @@ export const TOURS: Record<string, Tour> = {
       {
         target: at('pl-card'),
         title: 'A playlist',
-        text: 'Click its name to add tracks and change Shuffle and Jingles. The labels show what is on.',
+        text: 'Tracks adds tracks and changes Shuffle and Jingles; When it plays shows its times. The labels show what is on.',
         side: 'right',
       },
       {

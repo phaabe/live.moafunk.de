@@ -634,6 +634,20 @@ describe('Playlists', () => {
     expect([...root.querySelectorAll('.marks span')].map(text)).toEqual(['00', '18', '22', '24']);
   });
 
+  it('starts with the tabs and opens a playlist on either tab from its card', async () => {
+    await open('/playlists');
+    expect(root.querySelector('h1')!.className).toBe('sr-only');
+    expect(text(root)).not.toContain('One playlist plays at a time');
+    await click('When it plays', root.querySelector('section[aria-label="House"]')!);
+    expect(router.currentRoute.value.name).toBe('playlist-when');
+    expect(router.currentRoute.value.params.id).toBe(String(info.playlists[1].id));
+    await router.push('/playlists');
+    await settle();
+    await click('Tracks', root.querySelector('section[aria-label="Dub"]')!);
+    expect(router.currentRoute.value.name).toBe('playlist');
+    expect(router.currentRoute.value.params.id).toBe(String(info.playlists[0].id));
+  });
+
   it('shows Shuffle and Jingles on a card only when they are on', async () => {
     info.playlists[0].shuffle = false;
     info.playlists[1].jingles = false;

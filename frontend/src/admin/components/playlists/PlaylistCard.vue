@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
+import { BaseButton } from '@shared/components';
 import type { Playlist, PlaylistSlot } from '../../api';
 import BoardIcon from '../BoardIcon.vue';
 import PatternCover from './PatternCover.vue';
@@ -7,6 +8,7 @@ import { playsLine, sizeText } from './weekPlan';
 
 // One playlist on Playlists: cover, name, size, Shuffle and Jingles as labels
 // (only what is on) and when it plays. They are changed on the playlist.
+// Rev 127: two buttons open the playlist's tabs, Tracks and When it plays.
 const props = defineProps<{
   playlist: Playlist;
   slots: PlaylistSlot[];
@@ -55,6 +57,18 @@ const meta = computed(() =>
           <dd>{{ plays }}</dd>
         </div>
       </dl>
+      <div class="go">
+        <BaseButton
+          variant="secondary"
+          @click="$router.push({ name: 'playlist', params: { id: playlist.id } })"
+          ><BoardIcon name="music" :size="16" />Tracks</BaseButton
+        >
+        <BaseButton
+          variant="secondary"
+          @click="$router.push({ name: 'playlist-when', params: { id: playlist.id } })"
+          ><BoardIcon name="clock" :size="16" />When it plays</BaseButton
+        >
+      </div>
     </div>
   </section>
 </template>
@@ -176,5 +190,16 @@ dl.fact > div {
 
 .idle .fact dd {
   color: #a8a8bc;
+}
+
+.go {
+  display: flex;
+  gap: 10px;
+  padding: 4px 0 12px;
+}
+
+.go :deep(.base-button) {
+  flex: 1 1 0;
+  white-space: nowrap;
 }
 </style>

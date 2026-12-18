@@ -1,6 +1,6 @@
 <script setup lang="ts">
-// The top of the Playlists pages: the title, what the page is for and the tabs.
-defineProps<{ text: string }>();
+// The top of the Playlists pages (rev 127): the tabs. The heading is for
+// screen readers only, as on the Schedule.
 
 const TABS = [
   { name: 'playlists', label: 'Playlists' },
@@ -10,10 +10,7 @@ const TABS = [
 
 <template>
   <header class="pl-head">
-    <div>
-      <h1 class="page-title">Playlists</h1>
-      <p class="pl-text">{{ text }}</p>
-    </div>
+    <h1 class="sr-only">Playlists</h1>
     <nav class="pl-tabs" aria-label="Parts of Playlists" data-tour="pl-tabs">
       <router-link v-for="t in TABS" :key="t.name" :to="{ name: t.name }">{{
         t.label
@@ -25,14 +22,16 @@ const TABS = [
 <style scoped>
 .pl-head {
   display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 14px 24px;
+  justify-content: flex-end;
 }
 
-.pl-head .pl-text {
-  margin-top: 6px;
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
 }
 
 .pl-tabs {

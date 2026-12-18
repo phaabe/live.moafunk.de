@@ -2,7 +2,7 @@
   "format": "flow-contract",
   "version": 1,
   "flow": "moafunk",
-  "rev": 126,
+  "rev": 127,
   "screens": [
     {
       "id": "dashboard",
@@ -450,16 +450,12 @@
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/playlists",
-      "hash": "d1a3fc9d",
-      "notesHash": "05a35cda",
+      "hash": "9100ed50",
+      "notesHash": "30cf9269",
       "elements": [
         {
           "k": "h1",
           "text": "Playlists"
-        },
-        {
-          "k": "text",
-          "text": "One playlist plays at a time, when no show is live."
         },
         {
           "k": "nav",
@@ -559,6 +555,18 @@
         },
         {
           "k": "button",
+          "text": "Tracks",
+          "to": "playlist",
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "When it plays",
+          "to": "playlist-when",
+          "primary": false
+        },
+        {
+          "k": "button",
           "text": "House",
           "to": "playlist",
           "primary": false
@@ -581,6 +589,18 @@
         {
           "k": "text",
           "text": "Shuffle · Jingles"
+        },
+        {
+          "k": "button",
+          "text": "Tracks",
+          "to": "playlist",
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "When it plays",
+          "to": "playlist-when",
+          "primary": false
         },
         {
           "k": "nav",
@@ -1931,16 +1951,12 @@
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/playlists/jingles",
-      "hash": "6e1ff19d",
-      "notesHash": "f5d19a17",
+      "hash": "285ed96b",
+      "notesHash": "a7462f6b",
       "elements": [
         {
           "k": "h1",
           "text": "Playlists"
-        },
-        {
-          "k": "text",
-          "text": "Short clips between the tracks: station name, show trailers. Never during a live show."
         },
         {
           "k": "nav",
