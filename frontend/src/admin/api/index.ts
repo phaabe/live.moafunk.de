@@ -1813,7 +1813,9 @@ export interface PlaylistSlot {
   start: string;
   /** Before or at `start`: ends on the next day. */
   end: string;
-  /** Monday of the one week it plays in, null = every week. */
+  /** 0 = once (in `week`), 1 = every week, 2 or 4 = every 2 or 4 weeks from `week`. */
+  every: 0 | 1 | 2 | 4;
+  /** Monday of the week it plays once, or of the first week of every 2 or 4; null = every week. */
   week: string | null;
   /** Starts on time and cuts the current track. */
   cut: boolean;
@@ -1852,6 +1854,14 @@ export interface TrackItem {
   source?: { own: true; added_by: string | null; can_remove: boolean } | TrackLinkSource;
   /** Playlist tracks only: the ids of its variants that have it. */
   variants?: number[];
+  /** Playlist tracks only: UTC, "YYYY-MM-DD HH:MM:SS"; null for old tracks. */
+  added_at?: string | null;
+  /** Playlist tracks only: the other playlists that have it. */
+  also_in?: { id: number; name: string }[];
+  /** Playlist tracks only: RFC 3339, null = never played. */
+  last_played_at?: string | null;
+  /** Playlist tracks only: where it played last. */
+  last_playlist?: { id: number; name: string } | null;
 }
 
 export interface TrackLinkSource {
@@ -1996,6 +2006,14 @@ export const playlistsApi = {
       ? api.put<{ id: number }>(`/api/playlist-slots/${id}`, slot)
       : api.post<{ id: number }>('/api/playlist-slots', slot),
   removeSlot: (id: number) => api.delete<void>(`/api/playlist-slots/${id}`),
+  /** Share another playlist's time on `day`: it gets `every` from its next date, `playlist_id` the weeks between. */
+  shareSlot: (
+    id: number,
+    share: Pick<PlaylistSlot, 'playlist_id' | 'target' | 'variant_ids' | 'cut'> & {
+      day: number;
+      every: 2 | 4;
+    }
+  ) => api.post<{ id: number }>(`/api/playlist-slots/${id}/share`, share),
 };
 
 // Recording API

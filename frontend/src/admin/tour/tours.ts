@@ -398,6 +398,12 @@ export const TOURS: Record<string, Tour> = {
         side: 'bottom',
       },
       {
+        target: at('pl-tabs'),
+        title: 'Two tabs',
+        text: 'Tracks has the music, When it plays the week. The line beside them says when it plays next.',
+        side: 'bottom',
+      },
+      {
         target: at('pl-tracks'),
         title: 'Tracks',
         text: 'All tracks of this playlist. A variant is a part of them: pick a tab to see or change it. Linked tracks come from another playlist. ▶ plays one here, only for you. × removes a track.',
@@ -409,11 +415,24 @@ export const TOURS: Record<string, Tour> = {
         text: 'Upload files or whole folders, add tracks from the track library, or link another playlist.',
         side: 'bottom',
       },
+      HELP,
+    ],
+  },
+  'playlist-when': {
+    page: 'Playlist',
+    steps: [
+      intro('When this playlist plays. Grey is the rest of the station.'),
       {
-        target: at('pl-when'),
-        title: 'When it plays',
-        text: 'Its times in the week plan. When nothing is planned, the standard playlist plays.',
-        side: 'left',
+        target: at('pl-when-week'),
+        title: 'Click a time',
+        text: 'Its own time to change it, a free hour to book it, a grey block to share it or find the next free time.',
+        side: 'top',
+      },
+      {
+        target: at('pl-when-add'),
+        title: 'Add time',
+        text: 'Pick what plays, how often, the days and the time.',
+        side: 'bottom',
       },
       HELP,
     ],

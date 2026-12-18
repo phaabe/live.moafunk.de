@@ -34,6 +34,13 @@ export const variantsOf = (p: Playlist | undefined, ids: number[]): PlaylistVari
 
 const names = (p: Playlist | undefined, ids: number[]) => variantsOf(p, ids).map((v) => v.name);
 
+/** Variants needs one pick, random two; null = ready. */
+export function pickError(target: PlaylistSlot['target'], picked: number): string | null {
+  if (target === 'variants' && !picked) return 'Pick a variant.';
+  if (target === 'random' && picked < 2) return 'Pick at least 2 variants to pick from.';
+  return null;
+}
+
 /** A week plan entry in the playlist's list: "Whole playlist", "Late night + Peak time", "Random: Late night or Warm-up". */
 export function targetText(slot: PlaylistSlot, p: Playlist | undefined): string {
   if (slot.target === 'variants') return names(p, slot.variant_ids).join(' + ');

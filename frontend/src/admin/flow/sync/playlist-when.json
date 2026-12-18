@@ -1,0 +1,15 @@
+{
+  "screen": "playlist-when",
+  "hash": "9ac453c7",
+  "status": "drift",
+  "leftOut": [
+    {
+      "item": "nav: Pool",
+      "release": "UNHEARD"
+    }
+  ],
+  "missing": [
+    "nav: Schedule"
+  ],
+  "extra": []
+}

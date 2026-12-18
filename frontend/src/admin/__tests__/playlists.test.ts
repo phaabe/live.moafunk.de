@@ -4,6 +4,7 @@ import { createPinia } from 'pinia';
 import { createMemoryHistory, createRouter, RouterView, type Router } from 'vue-router';
 import NavBar from '@shared/components/NavBar.vue';
 import type {
+  BookedTime,
   LibraryTrack,
   Playlist,
   PlaylistSettings,
@@ -81,6 +82,8 @@ let conflicts: Record<string, object>;
 let library: LibraryTrack[];
 /** What GET /api/library/tracks/by-sha256/:sha finds. */
 let bySha: Record<string, LibraryTrack>;
+/** What GET /api/booked-times answers. */
+let booked: BookedTime[];
 
 let uploaded = 40;
 let app: App | undefined;
@@ -94,6 +97,7 @@ beforeEach(() => {
     days,
     start,
     end,
+    every: 1 as const,
     week: null,
     cut: false,
     target: 'all' as const,
@@ -163,12 +167,19 @@ beforeEach(() => {
   conflicts = {};
   uploaded = 40;
   bySha = {};
+  booked = [{ id: 70, date: '2026-12-20', start_time: '10:00', end_time: '12:00', name: 'WLB' }];
   library = [
     libraryTrack(1, 'Night Bus', ['Dub · Late night', 'Groove']),
     libraryTrack(2, 'Slow Tide', ['Dub']),
     libraryTrack(5, 'Old Demo', []),
   ];
   useFlash().clear();
+  // Node's own localStorage hides jsdom's: give the page a fresh one.
+  const items = new Map<string, string>();
+  vi.stubGlobal('localStorage', {
+    getItem: (k: string) => items.get(k) ?? null,
+    setItem: (k: string, v: string) => void items.set(k, v),
+  });
   root = document.createElement('div');
   document.body.appendChild(root);
   vi.useFakeTimers({ toFake: ['Date'] });
@@ -199,6 +210,8 @@ beforeEach(() => {
         return Response.json({ id: 30 }, { status: 201 });
       if (method === 'POST' && path === '/api/playlists')
         return Response.json({ id: 7 }, { status: 201 });
+      if (method === 'POST' && path.endsWith('/share'))
+        return Response.json({ id: 31 }, { status: 201 });
       if (method !== 'GET') return new Response(null, { status: 204 });
       if (path === '/api/playlists') return Response.json(info);
       if (path === '/api/playlists/settings') return Response.json(settings);
@@ -214,12 +227,7 @@ beforeEach(() => {
         );
         return Response.json({ tracks: found, page: 1, pages: 1, total: found.length });
       }
-      if (path === '/api/booked-times')
-        return Response.json({
-          times: [
-            { id: 70, date: '2026-12-20', start_time: '10:00', end_time: '12:00', name: 'WLB' },
-          ],
-        });
+      if (path === '/api/booked-times') return Response.json({ times: booked });
       const owner = path.match(/^\/api\/playlists\/(\w+)\/tracks$/)?.[1];
       if (owner) return Response.json({ tracks: tracks[owner] ?? [] });
       throw new Error(`Unexpected API request: ${url}`);
@@ -250,12 +258,14 @@ async function open(path: string, nav = false, role: 'host' | 'admin' = 'host') 
       { path: '/playlists/week', name: 'playlist-week', component: PlaylistWeekPage },
       { path: '/playlists/jingles', name: 'playlist-jingles', component: PlaylistJinglesPage },
       { path: '/playlists/:id(\\d+)', name: 'playlist', component: PlaylistPage },
+      { path: '/playlists/:id(\\d+)/when', name: 'playlist-when', component: PlaylistPage },
       {
         path: '/playlist-settings',
         name: 'admin-playlist-settings',
         component: PlaylistSettingsPage,
       },
       { path: '/track-library', name: 'admin-track-library', component: TrackLibraryPage },
+      { path: '/shows/:id(\\d+)', name: 'show-detail', component: { render: () => h('div') } },
       { path: '/:rest(.*)', component: { render: () => h('div') } },
     ],
   });
@@ -294,6 +304,12 @@ async function click(name: string, within?: ParentNode) {
 async function type(el: HTMLInputElement | HTMLSelectElement, value: string, event = 'input') {
   el.value = value;
   el.dispatchEvent(new Event(event));
+  await settle();
+}
+/** Turns a spinner of the popup: "Hour", "Minutes", "AM or PM" or "Length". */
+async function spin(label: string, key: 'ArrowUp' | 'ArrowDown', times = 1) {
+  const el = dialog()!.querySelector(`[role="spinbutton"][aria-label="${label}"]`)!;
+  for (let i = 0; i < times; i++) el.dispatchEvent(new KeyboardEvent('keydown', { key }));
   await settle();
 }
 /** Clicks the radio of a label in the popup. */
@@ -386,6 +402,22 @@ function withVariants() {
     }),
   ];
 }
+/** Jazz plays Mo 12:00–15:00 every week; the live show UNHEARD cuts into Dub on Mi 19:00–21:00. */
+function withJazz() {
+  const house = info.playlists[1];
+  info.playlists.push({ ...house, id: 4, name: 'Jazz', standard: false, variants: [], links: [] });
+  info.slots.push({
+    ...info.slots[0],
+    id: 9,
+    playlist_id: 4,
+    days: [1],
+    start: '12:00',
+    end: '15:00',
+  });
+  booked = [
+    { id: 71, date: '2026-12-16', start_time: '19:00', end_time: '21:00', name: 'UNHEARD' },
+  ];
+}
 /** No one uses a variant of Dub, and no one links Dub. */
 function unused() {
   info.slots = [info.slots[0]];
@@ -416,6 +448,27 @@ describe('flow screens', () => {
     const page = root.cloneNode(true) as Element;
     page.querySelector('[data-tour="pl-tracks"]')!.append(line);
     await expectFlow('playlist', page);
+  });
+
+  it('shows When it plays with the rest of the station in grey', async () => {
+    withVariants();
+    withJazz();
+    await open('/playlists/1/when', true);
+    const page = root.cloneNode(true) as Element;
+    // The flow names one free hour; every free hour is the same button.
+    page.querySelectorAll('button[aria-label^="+ "]').forEach((b) => {
+      if (b.getAttribute('aria-label') !== '+ Mo 10:00') b.remove();
+    });
+    await expectFlow('playlist-when', page);
+  });
+
+  it('shows Taken by for a playlist', async () => {
+    withVariants();
+    withJazz();
+    await open('/playlists/1/when');
+    await click('Jazz');
+    const popup = dialog()!;
+    await expectFlow('playlist-taken', popup);
   });
 
   it('shows the week plan with variants and a random variant', async () => {
@@ -508,6 +561,8 @@ describe('flow screens', () => {
     popup = dialog()!;
     await expectFlow('playlist-delete', popup);
     await click('Cancel');
+    app!.unmount();
+    await open('/playlists/1/when');
     await click('Add time');
     for (const name of ['Late night · 9', 'Peak time · 6']) {
       if (name === 'Late night · 9') await choose('Variants');
@@ -756,7 +811,7 @@ describe('one playlist', () => {
     expect(dialog()).toBeNull();
   });
 
-  it('plays a track only here, with Played in the table', async () => {
+  it('plays a track only here, with Plays in the table', async () => {
     const played: string[] = [];
     vi.stubGlobal(
       'Audio',
@@ -774,10 +829,14 @@ describe('one playlist', () => {
     );
     await open('/playlists/1');
     expect([...root.querySelectorAll('thead th')].map(text)).toEqual([
-      'Track',
+      'Listen',
+      'Title',
+      'Artist',
       'In variants',
-      'Added by',
-      'Played',
+      'Also in',
+      'Plays',
+      'Last played',
+      'Added',
       'Length',
       'Remove',
     ]);
@@ -833,27 +892,47 @@ describe('week plan', () => {
     await open('/playlists/week');
     await click('Standard: House, Mi 22:00–00:00');
     await click('Plan this time');
-    const [from, to] = dialog()!.querySelectorAll<HTMLInputElement>('input[type="time"]');
-    expect([from.value, to.value]).toEqual(['22:00', '00:00']);
+    expect(text(dialog())).toContain('Ends at 12:00 AM, the next day.');
     expect(button('Mi').getAttribute('aria-pressed')).toBe('true');
-    await type(from, '21:00');
+    expect(button('Every week').getAttribute('aria-pressed')).toBe('true');
+    await spin('Hour', 'ArrowDown');
     expect(text(dialog())).toContain(
       'Mi 18:00–22:00 is taken by Dub. Only one playlist can play at a time.'
     );
     expect(button('Add').disabled).toBe(true);
-    await type(from, '22:00');
+    // A rarer time is no clash: it goes first.
+    await click('No fixed rhythm');
+    expect(dialog()!.querySelector('.clash')).toBeNull();
+    expect(text(dialog())).toContain('Plays once: Mi 16 Dec.');
+    expect(dialog()!.querySelector('[aria-label="Day"]')).toBeNull();
+    await spin('Hour', 'ArrowUp');
     await type(dialog()!.querySelector('select')!, '2', 'change');
-    const once = [...dialog()!.querySelectorAll('label')]
-      .find((l) => text(l) === 'Only once')!
-      .querySelector('input')!;
-    once.checked = true;
-    once.dispatchEvent(new Event('change'));
-    await settle();
     await click('Add');
     expect(calls).toEqual([
-      'POST /api/playlist-slots {"playlist_id":2,"days":[3],"start":"22:00","end":"00:00","cut":false,"target":"all","variant_ids":[],"week":"2026-12-14"}',
+      'POST /api/playlist-slots {"playlist_id":2,"days":[3],"start":"22:00","end":"00:00","every":0,"week":"2026-12-14","cut":false,"target":"all","variant_ids":[]}',
     ]);
     expect(dialog()).toBeNull();
+  });
+
+  it('plans a time every 2 weeks from the clicked date on, 24 h long', async () => {
+    await open('/playlists/week');
+    await click('Standard: House, Sa 00:00–00:00');
+    await click('Plan this time');
+    expect(text(dialog()!.querySelector('[aria-label="Length"]'))).toContain('24 h');
+    expect(text(dialog())).toContain('Ends at 12:00 AM, the next day.');
+    await click('Every 2 weeks');
+    expect(text(dialog()!.querySelector('.plays'))).toBe(
+      'Plays Sa 19 Dec, Sa 2 Jan, Sa 16 Jan and on.'
+    );
+    await click('So');
+    expect(text(dialog()!.querySelector('.plays'))).toBe(
+      'Plays in the weeks of 14 Dec, 28 Dec, 11 Jan and on.'
+    );
+    await click('So');
+    await click('Add');
+    expect(calls).toEqual([
+      'POST /api/playlist-slots {"playlist_id":1,"days":[6],"start":"00:00","end":"00:00","every":2,"week":"2026-12-14","cut":false,"target":"all","variant_ids":[]}',
+    ]);
   });
 
   it('marks the days when Add is clicked without one', async () => {
@@ -875,7 +954,7 @@ describe('week plan', () => {
     await click('Do');
     await click('Save');
     expect(calls.pop()).toBe(
-      'PUT /api/playlist-slots/1 {"playlist_id":1,"days":[3,4],"start":"18:00","end":"22:00","cut":false,"target":"all","variant_ids":[],"week":null}'
+      'PUT /api/playlist-slots/1 {"playlist_id":1,"days":[3,4],"start":"18:00","end":"22:00","every":1,"week":null,"cut":false,"target":"all","variant_ids":[]}'
     );
     await click('Remove');
     expect(calls).toEqual(['DELETE /api/playlist-slots/1']);
@@ -1195,12 +1274,17 @@ describe('variants and links', () => {
 
   it('shows the times with what they play', async () => {
     withVariants();
-    await open('/playlists/1');
-    expect([...root.querySelectorAll('[data-tour="pl-when"] li')].map(text)).toEqual([
-      expect.stringContaining('Whole playlist'),
-      expect.stringContaining('Late night + Peak time'),
-      expect.stringContaining('Random: Late night or Warm-up'),
+    await open('/playlists/1/when');
+    const own = [...root.querySelectorAll('.grid .block.own')];
+    expect(own.map((b) => b.getAttribute('aria-label'))).toEqual([
+      'Mi 18:00–22:00 Whole playlist',
+      'Do 12:00–16:00 Random: Late night or Warm-up',
+      'Fr 20:00–00:00 Late night + Peak time',
     ]);
+    expect(text(root.querySelector('.legend'))).toBe(
+      'Whole playlist1× · 4 hLate night + Peak time1× · 4 hRandom variant1× · 4 h' +
+        'Live show cuts inOther playlistsOther shows'
+    );
   });
 });
 
@@ -1291,7 +1375,7 @@ describe('week plan with variants', () => {
 
   it('plays the whole playlist, some variants or a random one', async () => {
     withVariants();
-    await open('/playlists/1');
+    await open('/playlists/1/when');
     await click('Add time');
     const shows = () => text(dialog()!.querySelector('.shows-as'));
     expect(shows()).toBe('Shows as: Dub');
@@ -1386,5 +1470,204 @@ describe('Track library', () => {
     useAuthStore().user = { id: 1, username: 'anton', role: 'admin', playlists: false };
     await settle();
     expect(items()).not.toContain('Track library');
+  });
+});
+
+describe('playlist tabs', () => {
+  const cells = (name: string) => [...root.querySelectorAll(`tbody td.${name}`)].map(text);
+
+  it('has two tabs and says when it plays next', async () => {
+    await open('/playlists/1');
+    expect(text(root.querySelector('.pl-top p'))).toBe('25 tracks · 2 h 05 min');
+    expect([...root.querySelectorAll('.pl-tabs a')].map(text)).toEqual([
+      'Tracks · 25',
+      'When it plays · 2× a week',
+    ]);
+    expect(text(root.querySelector('.next'))).toBe('Next on air: Fr 20:00–00:00 · Whole playlist');
+    root.querySelectorAll<HTMLElement>('.pl-tabs a')[1].click();
+    await settle();
+    expect(router.currentRoute.value.name).toBe('playlist-when');
+    expect(root.querySelector('[data-tour="pl-when-week"]')).not.toBeNull();
+    expect(root.querySelector('[data-tour="pl-tracks"]')).toBeNull();
+  });
+
+  it('says Not planned without times', async () => {
+    info.slots = [];
+    await open('/playlists/1/when');
+    expect(text(root.querySelector('.next'))).toBe('Not planned');
+    expect(text(root.querySelector('.pl-tabs a:last-child'))).toBe('When it plays');
+    expect(text(root.querySelector('.foot'))).toContain(
+      'Dub is not planned yet. Click a free spot or Add time.'
+    );
+  });
+
+  it('sorts by plays, searches, hides columns and says when each track played', async () => {
+    tracks[1] = [
+      track(1, 'Night Bus', 'Artist A', {
+        plays: 3,
+        added_at: '2026-12-14 09:00:00',
+        last_played_at: '2026-12-16T07:12:00Z',
+        last_playlist: { id: 3, name: 'Groove' },
+        also_in: [{ id: 3, name: 'Groove' }],
+      }),
+      track(2, 'Slow Tide', 'Artist B', {
+        plays: 9,
+        added_at: '2026-12-14 09:00:00',
+        last_played_at: '2026-11-20T20:00:00Z',
+        last_playlist: { id: 1, name: 'Dub' },
+      }),
+      track(3, 'Klar', 'Artist C', {
+        plays: 0,
+        added_at: '2026-12-15 10:00:00',
+        last_played_at: null,
+        last_playlist: null,
+      }),
+    ];
+    await open('/playlists/1');
+    expect(rowsText()).toEqual(['Slow Tide', 'Night Bus', 'Klar']);
+    expect(cells('played')).toEqual([
+      '3 weeks agoin Dub',
+      'Today, 08:12in Groove',
+      'Neveradded yesterday, 11:00',
+    ]);
+    expect(cells('also')).toEqual(['—', 'Groove', '—']);
+    expect(cells('added')).toEqual(['jens14 Dec', 'jens14 Dec', 'jens15 Dec']);
+    expect(text(root.querySelector('.plays-line'))).toBe('9× · last Fr 20 Nov');
+    expect(text(root.querySelector('.counts'))).toBe(
+      '3 tracks · 1 never played · 1 not played for 3 weeks'
+    );
+
+    await click('Title');
+    expect(rowsText()).toEqual(['Klar', 'Night Bus', 'Slow Tide']);
+    await type(root.querySelector<HTMLInputElement>('input[type="search"]')!, 'tide');
+    expect(rowsText()).toEqual(['Slow Tide']);
+    expect(text(root.querySelector('.counts'))).toBe('1 of 3 tracks · 1 not played for 3 weeks');
+    await type(root.querySelector<HTMLInputElement>('input[type="search"]')!, '');
+
+    await click('Columns');
+    const box = (name: string) =>
+      [...root.querySelectorAll('.columns label')]
+        .find((l) => text(l) === name)!
+        .querySelector('input')!;
+    expect(box('Title').disabled).toBe(true);
+    box('Artist').click();
+    await settle();
+    expect([...root.querySelectorAll('thead th')].map(text)).not.toContain('Artist');
+    expect(localStorage.getItem('playlist-columns')).toBe('["artist"]');
+    app!.unmount();
+    await open('/playlists/1');
+    expect([...root.querySelectorAll('thead th')].map(text)).not.toContain('Artist');
+  });
+});
+
+describe('When it plays', () => {
+  const head = () => text(root.querySelector('.head-text'));
+
+  it('counts the week, names the live show that cuts in and hides the others', async () => {
+    withVariants();
+    withJazz();
+    await open('/playlists/1/when');
+    expect(head()).toBe('3 times · 4 windows · 10 h this week');
+    expect(text(root.querySelector('.grid .show.hot'))).toBe('UNHEARD');
+    expect(text(root.querySelector('.cut-line'))).toBe(
+      'Mi 16 Dec, 19:00–21:00: the live show UNHEARD plays instead.'
+    );
+    root.querySelector<HTMLInputElement>('.others input')!.click();
+    await settle();
+    expect(() => button('Jazz')).toThrow();
+    expect(text(root.querySelector('.grid .show.hot'))).toBe('UNHEARD');
+    expect(text(root.querySelector('.legend'))).not.toContain('Other playlists');
+    await click('Next week');
+    expect(head()).toBe('3 times · 3 windows · 12 h in the week of 21 Dec');
+  });
+
+  it('books a free hour, changes and deletes its own time', async () => {
+    await open('/playlists/1/when');
+    await click('+ Mo 10:00');
+    expect(text(dialog()!.querySelector('h2'))).toBe('Book Dub here?');
+    expect(text(dialog())).toContain('Mo 14 Dec · free all day');
+    expect(text(dialog())).toContain('Ends at 12:00 PM.');
+    await click('Book');
+    expect(calls).toEqual([
+      'POST /api/playlist-slots {"playlist_id":1,"days":[1],"start":"10:00","end":"12:00","every":1,"week":null,"cut":false,"target":"all","variant_ids":[]}',
+    ]);
+    expect(dialog()).toBeNull();
+    await click('Fr 20:00–00:00 Whole playlist');
+    expect(text(dialog()!.querySelector('h2'))).toBe('Change this Dub time');
+    expect(text(dialog())).toContain('Fr · 20:00–00:00 · every week');
+    await click('Delete');
+    expect(calls.pop()).toBe('DELETE /api/playlist-slots/2');
+  });
+
+  it('shares a time with a playlist that plays every week', async () => {
+    withJazz();
+    await open('/playlists/1/when');
+    await click('Jazz');
+    expect(text(dialog()!.querySelector('h2'))).toBe('Taken by Jazz');
+    expect(text(dialog())).toContain('Playlist Jazz · Mo 12:00–15:00 · every week');
+    expect(text(dialog())).toContain('No free Monday 12:00–15:00 in the next 8 weeks.');
+    const weeks = () => [...dialog()!.querySelectorAll('.weeks li')].map(text);
+    expect(weeks()).toEqual([
+      'Mo 21 DecJazz',
+      'Mo 28 DecDub',
+      'Mo 4 JanJazz',
+      'Mo 11 JanDub',
+      'Mo 18 JanJazz',
+      'Mo 25 JanDub',
+    ]);
+    await click('Every 4 weeks');
+    expect(weeks().map((w) => (w.endsWith('Jazz') ? 'Jazz' : 'Dub'))).toEqual([
+      'Jazz',
+      'Dub',
+      'Dub',
+      'Dub',
+      'Jazz',
+      'Dub',
+    ]);
+    await click('Share time');
+    expect(calls).toEqual([
+      'POST /api/playlist-slots/9/share {"day":1,"every":4,"playlist_id":1,"cut":false,"target":"all","variant_ids":[]}',
+    ]);
+    expect(dialog()).toBeNull();
+  });
+
+  it('books the next free date when the other time has a rhythm', async () => {
+    withJazz();
+    info.slots[info.slots.length - 1] = {
+      ...info.slots[info.slots.length - 1],
+      every: 2,
+      week: '2026-12-14',
+    };
+    await open('/playlists/1/when');
+    await click('Jazz');
+    // Only Book the next free time: no Share.
+    expect(dialog()!.querySelector('input[name="way"]')).toBeNull();
+    expect(text(dialog())).toContain('Mo 21 Dec, 12:00–15:00 is free.');
+    await click('Book');
+    expect(calls.pop()).toBe(
+      'POST /api/playlist-slots {"playlist_id":1,"days":[1],"start":"12:00","end":"15:00","every":0,"week":"2026-12-21","cut":false,"target":"all","variant_ids":[]}'
+    );
+    await click('Jazz');
+    const later = [...dialog()!.querySelectorAll('label')].find(
+      (l) => text(l) === 'Also book the later free weeks'
+    )!;
+    later.querySelector('input')!.click();
+    await settle();
+    await click('Book');
+    expect(calls.pop()).toMatch(/"every":1,"week":null/);
+  });
+
+  it('offers only the next free time for a show', async () => {
+    withJazz();
+    await open('/playlists/1/when');
+    await click('UNHEARD');
+    expect(text(dialog()!.querySelector('h2'))).toBe('Taken by the show UNHEARD');
+    expect(text(dialog())).toContain('Show UNHEARD · booked for Mi 16 Dec · 19:00–21:00');
+    expect(text(dialog())).toContain(
+      'A show keeps its time: its hosts book it. So there is no rhythm option here.'
+    );
+    expect(text(dialog())).toContain('Every week. A booked show still cuts in.');
+    expect(() => button('Every 2 weeks')).toThrow();
+    expect(dialog()!.querySelector('a')!.getAttribute('href')).toBe('/shows/71');
   });
 });

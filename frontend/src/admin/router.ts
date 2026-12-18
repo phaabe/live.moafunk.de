@@ -312,6 +312,13 @@ const router = createRouter({
       meta: { requiresAuth: true, roles: ['admin', 'superadmin', 'host'] },
     },
     {
+      // The second tab of a playlist.
+      path: '/playlists/:id(\\d+)/when',
+      name: 'playlist-when',
+      component: () => import('./pages/PlaylistPage.vue'),
+      meta: { requiresAuth: true, roles: ['admin', 'superadmin', 'host'] },
+    },
+    {
       path: '/stream',
       component: FlowLayout,
       meta: { requiresAuth: true },
