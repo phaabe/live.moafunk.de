@@ -10,6 +10,9 @@ import TourOverlay from '../tour/TourOverlay.vue';
 import { place, STEP_TOURS, stepKey, tourFor, TOURS } from '../tour/tours';
 import type { TourTexts, User, WelcomeText } from '../api';
 
+/** The welcome box in the seen list. */
+const START = 'start-message';
+
 describe('place', () => {
   const view = { width: 1200, height: 800 };
   const pop = { width: 360, height: 200 };
@@ -109,6 +112,15 @@ describe('page help tour', () => {
   let texts: TourTexts;
   /** What GET /api/settings/welcome answers. */
   let welcome: WelcomeText;
+  /** The seen list on the server, by user id; POST /api/tours/seen adds to it. */
+  let serverSeen: Record<number, string[]>;
+  /** The signed-in user, for the seen list. */
+  let who: number;
+  let seenDown: boolean;
+  /** lena never opened a tour. */
+  const noToursSeen = () => (serverSeen[1] = serverSeen[1].filter((k) => k.startsWith(START)));
+  /** lena never got the welcome box. */
+  const notWelcomed = () => (serverSeen[1] = serverSeen[1].filter((k) => !k.startsWith(START)));
 
   /** A dashboard with only some of its tour targets: the rest are skipped. */
   const Page = {
@@ -126,17 +138,27 @@ describe('page help tour', () => {
       getItem: (k: string) => items.get(k) ?? null,
       setItem: (k: string, v: string) => void items.set(k, v),
     });
-    // lena had her welcome box already; the welcome tests clear this.
-    items.set('welcome_seen', JSON.stringify(['1']));
-    // The tours were opened before; the first-visit tests clear this.
-    items.set('tour_seen', JSON.stringify(Object.keys(TOURS)));
+    // lena opened every tour and had her welcome box; the first-visit tests clear this.
+    serverSeen = { 1: [START, ...Object.keys(TOURS)] };
+    who = 1;
+    seenDown = false;
     texts = {};
     welcome = {};
     vi.stubGlobal(
       'fetch',
-      vi.fn(async (url: string) => {
+      vi.fn(async (url: string, init?: RequestInit) => {
         if (url === '/api/settings/tours') return Response.json(texts);
         if (url === '/api/settings/welcome') return Response.json(welcome);
+        if (url === '/api/tours/seen' && init?.method === 'POST') {
+          const keys: string[] = JSON.parse(init.body as string);
+          const had = serverSeen[who] ?? [];
+          serverSeen[who] = [...had, ...keys.filter((k) => !had.includes(k))];
+          return new Response(null, { status: 204 });
+        }
+        if (url === '/api/tours/seen')
+          return seenDown
+            ? Response.json({ error: 'down' }, { status: 500 })
+            : Response.json(serverSeen[who] ?? []);
         throw new Error(`Unexpected API request: ${url}`);
       })
     );
@@ -170,6 +192,7 @@ describe('page help tour', () => {
     const pinia = createPinia();
     app = createApp({ render: () => [h(NavBar), h(RouterView), h(TourOverlay)] });
     app.use(pinia).use(router);
+    who = id;
     useAuthStore(pinia).user = { id, username: 'lena', role };
     await router.push('/');
     await router.isReady();
@@ -290,7 +313,7 @@ describe('page help tour', () => {
           ]);
       },
     };
-    localStorage.setItem('tour_seen', '[]');
+    noToursSeen();
     await mount('host', 'show-detail', Listen);
     expect(text(dialog())).toContain('Another host’s finished episode');
     await click(button('Skip tour'));
@@ -302,7 +325,7 @@ describe('page help tour', () => {
       'Help any time',
     ]);
     // Seen per tour: the own Episode tour keeps its dot.
-    expect(JSON.parse(localStorage.getItem('tour_seen')!)).toEqual(['1:show-detail:listen']);
+    expect(serverSeen[1]).toEqual([START, 'show-detail:listen']);
   });
 
   it('walks through the steps on the page, then ends on the ? button', async () => {
@@ -377,7 +400,7 @@ describe('page help tour', () => {
   });
 
   it('opens by itself on a user’s first visit to a page, and only then', async () => {
-    localStorage.setItem('tour_seen', '[]');
+    noToursSeen();
     const Any = {
       render: () => [
         h('section', { 'data-tour': 'my-shows' }),
@@ -388,7 +411,7 @@ describe('page help tour', () => {
     expect(text(dialog())).toContain('Shows · step 1');
     await click(button('Skip tour'));
     expect(help()!.classList.contains('fresh')).toBe(false);
-    expect(JSON.parse(localStorage.getItem('tour_seen')!)).toEqual(['1:shows']);
+    expect(serverSeen[1]).toEqual([START, 'shows']);
 
     app!.unmount();
     root.innerHTML = '';
@@ -408,7 +431,7 @@ describe('page help tour', () => {
   });
 
   it('waits on a first visit until the page has loaded and no dialog is open', async () => {
-    localStorage.setItem('tour_seen', '[]');
+    noToursSeen();
     const loaded = ref(false);
     const asking = ref(true);
     const more = ref(false);
@@ -442,16 +465,53 @@ describe('page help tour', () => {
   });
 
   it('does not open on the next page when the user left before the page had loaded', async () => {
-    localStorage.setItem('tour_seen', '[]');
+    noToursSeen();
     const router = await mount('host', 'shows', { render: () => h('p', 'Loading') });
     await router.push('/other');
     await new Promise((done) => setTimeout(done, 250));
     expect(dialog()).toBeNull();
-    expect(localStorage.getItem('tour_seen')).toBe('[]');
+    expect(serverSeen[1]).toEqual([START]);
+  });
+
+  it('keeps the seen list on the server: a new browser or a new login opens nothing again', async () => {
+    noToursSeen();
+    const Any = { render: () => h('section', { 'data-tour': 'my-shows' }) };
+    await mount('host', 'shows', Any);
+    await click(button('Skip tour'));
+
+    // Another browser: its storage is empty, the server still knows.
+    app!.unmount();
+    root.innerHTML = '';
+    localStorage.setItem('tour_seen', '[]');
+    await mount('host', 'shows', Any);
+    expect(dialog()).toBeNull();
+  });
+
+  it('moves the old per-browser seen lists to the server once, keeping other users’ entries', async () => {
+    serverSeen[1] = [];
+    // Bare keys are from before user ids (and the e2e seed); "1" is lena's welcome box.
+    localStorage.setItem('tour_seen', JSON.stringify(['shows', '1:profile', '2:dashboard']));
+    localStorage.setItem('welcome_seen', JSON.stringify(['1', '1:2', '2']));
+    await mount('host', 'shows', { render: () => h('section', { 'data-tour': 'my-shows' }) });
+    expect(dialog()).toBeNull();
+    expect(serverSeen[1]).toEqual(['shows', 'profile', START, `${START}:2`]);
+    expect(JSON.parse(localStorage.getItem('tour_seen')!)).toEqual(['2:dashboard']);
+    expect(JSON.parse(localStorage.getItem('welcome_seen')!)).toEqual(['2']);
+  });
+
+  it('opens nothing by itself when the seen list does not load; the ? still works', async () => {
+    noToursSeen();
+    notWelcomed();
+    seenDown = true;
+    await mount('host');
+    await new Promise((done) => setTimeout(done, 250));
+    expect(dialog()).toBeNull();
+    await click(help());
+    expect(text(dialog())).toContain('Dashboard · step 1');
   });
 
   it('drops the waiting tour when the page turns out to be a variant whose tour is off', async () => {
-    localStorage.setItem('tour_seen', '[]');
+    noToursSeen();
     texts = { 'show-detail:view': { off: true } };
     const loaded = ref(false);
     await mount('host', 'show-detail', {
@@ -474,14 +534,14 @@ describe('page help tour', () => {
   });
 
   it('welcomes a host on their first visit, then shows the tour on request', async () => {
-    localStorage.setItem('welcome_seen', '[]');
+    notWelcomed();
     await mount('host');
 
     expect(text(dialog()!.querySelector('h2'))).toBe('Hi lena!');
     expect(text(dialog())).toContain('Welcome to Moafunk');
     expect(dialog()!.classList.contains('center')).toBe(true);
     expect(dialog()!.querySelector('.dots')).toBeNull();
-    expect(JSON.parse(localStorage.getItem('welcome_seen')!)).toEqual(['1']);
+    expect(serverSeen[1]).toContain(START);
 
     await click(button('Show me around →'));
     expect(text(dialog()!.querySelector('h2'))).toBe('What this page is for');
@@ -489,8 +549,8 @@ describe('page help tour', () => {
   });
 
   it('closes the welcome box with Not now; the next visit opens the tour instead', async () => {
-    localStorage.setItem('welcome_seen', '[]');
-    localStorage.setItem('tour_seen', '[]');
+    notWelcomed();
+    noToursSeen();
     await mount('host');
     await click(button('Not now'));
     expect(dialog()).toBeNull();
@@ -514,7 +574,7 @@ describe('page help tour', () => {
     expect(text(dialog()!.querySelector('h2'))).toBe('News, lena!');
     expect(text(dialog()!.querySelector('.badge'))).toBe('📣');
     expect(text(dialog())).toContain('New studio.');
-    expect(JSON.parse(localStorage.getItem('welcome_seen')!)).toEqual(['1', '1:1']);
+    expect(serverSeen[1].filter((k) => k.startsWith(START))).toEqual([START, `${START}:1`]);
     await click(button('Not now'));
 
     app!.unmount();
@@ -524,7 +584,7 @@ describe('page help tour', () => {
   });
 
   it('welcomes on the Dashboard only, and not guests', async () => {
-    localStorage.setItem('welcome_seen', '[]');
+    notWelcomed();
     await mount('host', 'shows');
     expect(dialog()).toBeNull();
 
@@ -552,8 +612,8 @@ describe('page help tour', () => {
   });
 
   it('has no ?, no welcome box and no tour when the admin turned the tour off', async () => {
-    localStorage.setItem('welcome_seen', '[]');
-    localStorage.setItem('tour_seen', '[]');
+    notWelcomed();
+    noToursSeen();
     texts = { dashboard: { off: true } };
     await mount('host');
     expect(help()).toBeNull();

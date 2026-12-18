@@ -4,7 +4,7 @@ import { BaseButton } from '@shared/components';
 import { settingsApi, type StepText, type TourTexts, type WelcomeText } from '../api';
 import { useFlash } from '../composables/useFlash';
 import { useTourStore } from '../stores/tour';
-import { stepKey, TOURS, WELCOME, type TourStep } from '../tour/tours';
+import { STEP_TOURS, stepKey, TOURS, WELCOME, type TourStep } from '../tour/tours';
 
 /**
  * Configuration › Help tours (admins): the start message, the text of every help
@@ -38,6 +38,11 @@ const saving = ref(false);
 const saved = ref('');
 const welcome = ref({ ...WELCOME, version: 0, again: false });
 const savedWelcome = ref('');
+/** The tour whose "Show again" is running. */
+const resetting = ref('');
+
+/** A step's tour starts only from its own ?, so it never opens by itself. */
+const opensByItself = (key: string) => !(STEP_TOURS as readonly string[]).includes(key);
 
 function build(texts: TourTexts): TourRow[] {
   return Object.entries(TOURS).map(([key, tour]) => ({
@@ -167,6 +172,21 @@ async function save() {
   }
 }
 
+/** Every user gets the tour once more on their next visit, e.g. after its page changed. */
+async function showAgain(tour: TourRow) {
+  resetting.value = tour.key;
+  try {
+    const { reset } = await settingsApi.resetTourSeen(tour.key);
+    tourStore.seen = tourStore.seen.filter((k) => k !== tour.key);
+    const had = reset === 1 ? '1 user had' : `${reset} users had`;
+    flash.success(`${tour.page} tour opens again on the next visit (${had} seen it)`);
+  } catch (e) {
+    flash.error(`Not reset: ${(e as Error).message}`);
+  } finally {
+    resetting.value = '';
+  }
+}
+
 onMounted(load);
 </script>
 
@@ -238,6 +258,17 @@ onMounted(load);
           <input v-model="tour.on" type="checkbox" />
           Tour active
         </label>
+        <div v-if="opensByItself(tour.key)" class="tour-again">
+          <BaseButton
+            variant="secondary"
+            size="sm"
+            :loading="resetting === tour.key"
+            @click="showAgain(tour)"
+          >
+            Show again to everyone
+          </BaseButton>
+          <span class="text-muted">Opens once more on each user's next visit to the page.</span>
+        </div>
 
         <ol class="steps" :class="{ off: !tour.on }">
           <li v-for="(s, i) in tour.steps" :key="s.key" class="step" :class="{ off: !s.on }">
@@ -320,6 +351,14 @@ summary {
 
 .tour-on {
   padding: var(--spacing-md) var(--spacing-lg) 0;
+}
+
+.tour-again {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+  padding: var(--spacing-sm) var(--spacing-lg) 0;
+  font-size: var(--font-size-sm);
 }
 
 .steps {

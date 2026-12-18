@@ -15,7 +15,7 @@ const TOURS_SEEN = [
   'admin-track-library',
 ];
 
-/** A browser where every help tour was seen: a key without a user id counts for all users. */
+/** A browser where every help tour was seen: keys without a user id move to the signed-in user's seen list. */
 export const toursSeen = (url: string) => ({
   cookies: [],
   origins: [

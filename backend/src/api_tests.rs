@@ -1845,6 +1845,65 @@ async fn tour_texts_read_by_all_set_by_admins() {
     );
 }
 
+/// Seen help tours: each user keeps their own list, and only admins reset a
+/// tour, for every user at once.
+#[tokio::test]
+async fn tours_seen_per_user_reset_by_admins() {
+    use handlers::settings::{get_tours_seen, mark_tours_seen, reset_tour_seen};
+    let (state, _temp) = state().await;
+    let p = people(&state).await;
+    let get = |user| {
+        let state = state.clone();
+        async move { reply(get_tours_seen(State(state.clone()), login(&state, user).await).await).await }
+    };
+    let mark = |user, body: Value| {
+        let state = state.clone();
+        async move {
+            reply(mark_tours_seen(State(state.clone()), login(&state, user).await, req(body)).await)
+                .await
+                .0
+        }
+    };
+    let reset = |user, key: &str| {
+        let state = state.clone();
+        let key = key.to_string();
+        async move {
+            reply(reset_tour_seen(State(state.clone()), Path(key), login(&state, user).await).await)
+                .await
+        }
+    };
+
+    assert_eq!(get(None).await.0, NOBODY);
+    assert_eq!(mark(None, json!(["dashboard"])).await, NOBODY);
+    assert_eq!(get(Some(p.host)).await, (OK, json!([])));
+
+    // A key sent twice is stored once.
+    let done = StatusCode::NO_CONTENT;
+    assert_eq!(
+        mark(Some(p.host), json!(["shows", "dashboard"])).await,
+        done
+    );
+    assert_eq!(mark(Some(p.host), json!(["dashboard"])).await, done);
+    assert_eq!(mark(Some(p.other_host), json!(["dashboard"])).await, done);
+    assert_eq!(get(Some(p.host)).await, (OK, json!(["dashboard", "shows"])));
+    assert_eq!(get(Some(p.guest)).await, (OK, json!([])));
+
+    let bad = StatusCode::BAD_REQUEST;
+    assert_eq!(mark(Some(p.host), json!([""])).await, bad);
+    assert_eq!(mark(Some(p.host), json!(["x".repeat(101)])).await, bad);
+    let many: Vec<String> = (0..101).map(|i| format!("t{i}")).collect();
+    assert_eq!(mark(Some(p.host), json!(many)).await, bad);
+
+    assert_eq!(reset(None, "dashboard").await.0, NOBODY);
+    assert_eq!(reset(Some(p.host), "dashboard").await.0, DENIED);
+    assert_eq!(
+        reset(Some(p.admin), "dashboard").await,
+        (OK, json!({ "reset": 2 }))
+    );
+    assert_eq!(get(Some(p.host)).await, (OK, json!(["shows"])));
+    assert_eq!(get(Some(p.other_host)).await, (OK, json!([])));
+}
+
 /// Start message: everyone signed in reads it, only admins change it, and
 /// over-long fields are refused.
 #[tokio::test]

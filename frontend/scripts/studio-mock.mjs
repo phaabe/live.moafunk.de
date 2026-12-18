@@ -85,6 +85,8 @@ const botSwitches = { enabled: true, live_chat: true, onair_message: true };
 let tourTexts = {};
 /** Admin edit of the start message (PUT /api/settings/welcome replaces it). */
 let welcomeText = {};
+/** The mock user's seen help tours (POST /api/tours/seen adds to them). */
+let toursSeen = [];
 /** What the host's browser saved for the episode. */
 let studioLog = {};
 
@@ -252,6 +254,7 @@ const routes = {
   'GET /api/settings/services': () => ({ soundcloud: true, instagram: true }),
   'GET /api/settings/tours': () => tourTexts,
   'GET /api/settings/welcome': () => welcomeText,
+  'GET /api/tours/seen': () => toursSeen,
   // Add to calendar (flow rev 112–115): the private feed link and the after-Book question.
   'GET /api/calendar': () => calendar,
   'POST /api/calendar/reset': () => {
@@ -702,6 +705,20 @@ const server = createServer((req, res) => {
       tourTexts = body;
       res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(body));
     });
+    return;
+  }
+  if (req.method === 'POST' && path === '/api/tours/seen') {
+    readJson(req, (keys) => {
+      toursSeen = [...new Set([...toursSeen, ...keys])];
+      res.writeHead(204).end();
+    });
+    return;
+  }
+  if (req.method === 'DELETE' && path.startsWith('/api/settings/tours/seen/')) {
+    const key = decodeURIComponent(path.slice('/api/settings/tours/seen/'.length));
+    const reset = toursSeen.includes(key) ? 1 : 0;
+    toursSeen = toursSeen.filter((k) => k !== key);
+    res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ reset }));
     return;
   }
   if (req.method === 'PUT' && path === '/api/settings/welcome') {
