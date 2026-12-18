@@ -14,7 +14,7 @@ use axum::{
 use chrono::{Datelike, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use super::api::{require_admin, require_show_creator};
@@ -474,10 +474,48 @@ pub async fn tracks(
         Owner::Playlist(playlist) => {
             let lib = Library::load(&state).await?;
             let own = lib.own(playlist.id);
+            let last = playlists::last_played(&state).await?;
+            // When each own track and each link came into this playlist.
+            let own_added: HashMap<i64, String> = sqlx::query_as(
+                "SELECT track_id, added_at FROM playlist_tracks WHERE playlist_id = ?",
+            )
+            .bind(playlist.id)
+            .fetch_all(&state.db)
+            .await?
+            .into_iter()
+            .collect();
+            let link_added: HashMap<i64, String> =
+                sqlx::query_as("SELECT id, added_at FROM playlist_links WHERE playlist_id = ?")
+                    .bind(playlist.id)
+                    .fetch_all(&state.db)
+                    .await?
+                    .into_iter()
+                    .collect();
+            let mut others: Vec<(&Playlist, HashSet<i64>)> = lib
+                .playlists
+                .iter()
+                .filter(|p| p.id != playlist.id)
+                .map(|p| (p, lib.all_tracks(p.id).into_iter().collect()))
+                .collect();
+            others.sort_by_key(|(p, _)| p.name.to_lowercase());
+            let named = |p: &Playlist| json!({ "id": p.id, "name": p.name });
             lib.sourced(playlist.id)
                 .into_iter()
                 .filter_map(|(id, link)| Some((lib.tracks.get(&id)?, link)))
                 .map(|(t, link)| {
+                    let added_at = match link {
+                        None => own_added.get(&t.id),
+                        Some(link) => link_added.get(&link),
+                    };
+                    let also_in: Vec<Value> = others
+                        .iter()
+                        .filter(|(_, has)| has.contains(&t.id))
+                        .map(|(p, _)| named(p))
+                        .collect();
+                    let (last_at, last_playlist) = match last.get(&t.song_id) {
+                        Some((at, p)) => (Some(at), p.and_then(|p| lib.playlist(p)).map(named)),
+                        None => (None, None),
+                    };
                     let (by, can_remove, source) = match link {
                         None => {
                             let by = own.iter().find(|(o, _)| *o == t.id).and_then(|o| o.1);
@@ -498,6 +536,8 @@ pub async fn tracks(
                         "length": t.length, "added_by": name(by), "plays": plays(&t.song_id),
                         "can_remove": can_remove, "source": source,
                         "variants": lib.variants_with(playlist.id, t.id),
+                        "added_at": added_at, "also_in": also_in,
+                        "last_played_at": last_at, "last_playlist": last_playlist,
                     })
                 })
                 .collect()

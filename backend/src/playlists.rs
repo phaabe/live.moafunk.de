@@ -467,6 +467,18 @@ pub async fn migrate(pool: &sqlx::SqlitePool) -> std::result::Result<(), sqlx::E
         }
         tx.commit().await?;
     }
+    if !has_column(pool, "track_plays", "last_played_at").await? {
+        let mut tx = pool.begin().await?;
+        for step in [
+            // RFC 3339, UTC.
+            "ALTER TABLE track_plays ADD COLUMN last_played_at TEXT",
+            // Our playlist; for a variant target the variant's playlist.
+            "ALTER TABLE track_plays ADD COLUMN last_playlist_id INTEGER",
+        ] {
+            sqlx::query(step).execute(&mut *tx).await?;
+        }
+        tx.commit().await?;
+    }
     reset_old(pool).await
 }
 
@@ -582,6 +594,18 @@ pub async fn plays(state: &AppState) -> Result<HashMap<String, i64>> {
         .fetch_all(&state.db)
         .await?;
     Ok(rows.into_iter().collect())
+}
+
+/// When each song last played (RFC 3339, UTC) and in which of our playlists,
+/// see [`count_plays`]. Songs that never played since then are missing.
+pub async fn last_played(state: &AppState) -> Result<HashMap<String, (String, Option<i64>)>> {
+    let rows: Vec<(String, String, Option<i64>)> = sqlx::query_as(
+        "SELECT song_id, last_played_at, last_playlist_id FROM track_plays \
+         WHERE last_played_at IS NOT NULL",
+    )
+    .fetch_all(&state.db)
+    .await?;
+    Ok(rows.into_iter().map(|(s, at, p)| (s, (at, p))).collect())
 }
 
 // ── Track library ───────────────────────────────────────────────────────────
@@ -2565,7 +2589,8 @@ struct HistoryRow {
     play: Play,
 }
 
-/// Counts the starts since the last call per song, in all playlists together.
+/// Counts the starts since the last call per song, in all playlists together,
+/// and keeps when and in which playlist each song played last.
 /// The very first call counts nothing: numbers begin when this goes live.
 async fn count_plays(state: &AppState, now: DateTime<Utc>) -> Result<()> {
     const KEY: &str = "playlist_history";
@@ -2602,17 +2627,32 @@ async fn count_plays(state: &AppState, now: DateTime<Utc>) -> Result<()> {
     let Some(newest) = newest.filter(|newest| *newest > seen) else {
         return Ok(());
     };
+    // Our playlist by AzuraCast's name of a target; jingles have none.
+    let lib = Library::load(state).await?;
+    let ours: HashMap<String, i64> = az_targets(state)
+        .await?
+        .into_iter()
+        .filter_map(|t| Some((t.name, lib.owner(&Target::parse(&t.key)?)?.id)))
+        .collect();
+    // Oldest first: the last one played is saved last.
+    let mut new: Vec<(&(i64, i64), &Play)> = rows.iter().filter(|(row, _)| **row > seen).collect();
+    new.sort_by_key(|(row, _)| **row);
     let mut tx = state.db.begin().await?;
-    for (_, play) in rows.iter().filter(|(row, _)| **row > seen) {
+    for (_, play) in new {
         // A row without a playlist is AzuraCast's own filler.
-        if play.playlist.as_deref().unwrap_or_default().is_empty() {
+        let Some(name) = play.playlist.as_deref().filter(|n| !n.is_empty()) else {
             continue;
-        }
+        };
+        let at = DateTime::from_timestamp(play.played_at, 0)
+            .map(|t| t.to_rfc3339_opts(chrono::SecondsFormat::Secs, true));
         sqlx::query(
-            "INSERT INTO track_plays (song_id, plays) VALUES (?, 1) \
-             ON CONFLICT (song_id) DO UPDATE SET plays = plays + 1",
+            "INSERT INTO track_plays (song_id, plays, last_played_at, last_playlist_id) \
+             VALUES (?, 1, ?, ?) ON CONFLICT (song_id) DO UPDATE SET plays = plays + 1, \
+             last_played_at = excluded.last_played_at, last_playlist_id = excluded.last_playlist_id",
         )
         .bind(&play.song.id)
+        .bind(at)
+        .bind(ours.get(name))
         .execute(&mut *tx)
         .await?;
     }

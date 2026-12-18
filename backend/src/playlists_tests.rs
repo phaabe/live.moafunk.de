@@ -2984,10 +2984,106 @@ async fn a_time_has_a_rhythm_and_azuracast_gets_the_rarer_times_cut_out() {
 }
 
 #[tokio::test]
-async fn old_entries_get_their_rhythm() {
+async fn the_track_list_says_since_when_where_else_and_when_it_last_played() {
+    let (state, fake, _temp) = setup().await;
+    let (h, ids) = with_playlists(&state, &["House", "Dub", "Ambient", "Mix", "Soul"]).await;
+    let (dub, ambient, mix, soul) = (ids[1], ids[2], ids[3], ids[4]);
+    let a = uploads(&state, &h, dub, &["a.mp3"]).await[0];
+    let b = uploads(&state, &h, mix, &["b.mp3"]).await[0];
+    let add = body(json!({ "track_ids": [a] }));
+    let added = api::add_from_library(State(state.clone()), h.clone(), Path(ambient), add);
+    assert_eq!(reply(added.await).await.0, StatusCode::OK);
+    let linked = link(&state, &h, mix, json!({"source_playlist_id": dub})).await;
+    assert_eq!(linked.0, StatusCode::CREATED);
+    let night = variant(&state, &h, dub, "Night", &[a]).await.1["id"]
+        .as_i64()
+        .unwrap();
+    for sql in [
+        "UPDATE playlist_tracks SET added_at = '2026-12-01 10:00:00' WHERE playlist_id = ?",
+        "UPDATE playlist_links SET added_at = '2026-12-02 11:00:00' WHERE playlist_id = ?",
+    ] {
+        sqlx::query(sql).bind(mix).execute(&state.db).await.unwrap();
+    }
+    // AzuraCast's names of the targets tell which playlist played.
+    for entry in [
+        json!({"playlist_id": dub, "days": [1], "start": "10:00", "end": "12:00",
+               "target": "variants", "variant_ids": [night]}),
+        json!({"playlist_id": soul, "days": [2], "start": "10:00", "end": "12:00"}),
+    ] {
+        assert_eq!(plan(&state, &h, entry).await.0, StatusCode::OK);
+    }
+    let tracks = || async {
+        let list = track_list(&state, &h, &mix.to_string()).await;
+        let of = |id: i64| {
+            list.as_array()
+                .unwrap()
+                .iter()
+                .find(|t| t["id"] == id)
+                .unwrap()
+                .clone()
+        };
+        (of(a), of(b))
+    };
+    let (ta, tb) = tracks().await;
+    assert_eq!(tb["added_at"], "2026-12-01 10:00:00");
+    assert_eq!(tb["also_in"], json!([]));
+    assert_eq!(ta["added_at"], "2026-12-02 11:00:00", "since the link");
+    assert_eq!(
+        ta["also_in"],
+        json!([{"id": ambient, "name": "Ambient"}, {"id": dub, "name": "Dub"}])
+    );
+    assert_eq!(
+        (&ta["last_played_at"], &ta["last_playlist"]),
+        (&Value::Null, &Value::Null)
+    );
+
+    let now = Utc::now().timestamp();
+    let started = |id: i64, playlist: &str, song: &Value, at: i64| {
+        let mut row = play("x", playlist, at, 5);
+        row["sh_id"] = json!(id);
+        row["song"]["id"] = song.clone();
+        fake.lock().unwrap().history.push(row);
+    };
+    started(1, "Soul", &ta["song_id"], now - 100);
+    poll(&state, 0).await;
+    // Newest first in AzuraCast's answer: the newest still wins.
+    started(3, &format!("Dub · v{night}"), &ta["song_id"], now - 50);
+    started(2, "Soul", &ta["song_id"], now - 60);
+    started(4, "Soul", &tb["song_id"], now - 40);
+    poll(&state, 6).await;
+    let rfc = |t: i64| {
+        let t = chrono::DateTime::from_timestamp(t, 0).unwrap();
+        json!(t.to_rfc3339_opts(chrono::SecondsFormat::Secs, true))
+    };
+    let (ta, tb) = tracks().await;
+    assert_eq!(ta["plays"], 2);
+    assert_eq!(ta["last_played_at"], rfc(now - 50));
+    assert_eq!(
+        ta["last_playlist"],
+        json!({"id": dub, "name": "Dub"}),
+        "a variant counts for its playlist"
+    );
+    assert_eq!(tb["last_playlist"], json!({"id": soul, "name": "Soul"}));
+
+    // The playlist is gone, the time stays.
+    let gone = api::delete(State(state.clone()), h.clone(), Path(soul)).await;
+    assert_eq!(reply(gone).await.0, StatusCode::NO_CONTENT);
+    let (_, tb) = tracks().await;
+    assert_eq!(
+        (&tb["last_played_at"], &tb["last_playlist"]),
+        (&rfc(now - 40), &Value::Null)
+    );
+}
+
+#[tokio::test]
+async fn old_entries_get_their_rhythm_and_plays_room_for_the_last_time() {
     let (state, _fake, _temp) = setup().await;
     let (_, ids) = with_playlists(&state, &["House"]).await;
-    for step in ["ALTER TABLE playlist_slots DROP COLUMN every"] {
+    for step in [
+        "ALTER TABLE playlist_slots DROP COLUMN every",
+        "ALTER TABLE track_plays DROP COLUMN last_played_at",
+        "ALTER TABLE track_plays DROP COLUMN last_playlist_id",
+    ] {
         sqlx::query(step).execute(&state.db).await.unwrap();
     }
     sqlx::query(
@@ -3007,4 +3103,8 @@ async fn old_entries_get_their_rhythm() {
             .await
             .unwrap();
     assert_eq!(rows, [(None, 1), (Some("2026-12-14".to_string()), 0)]);
+    sqlx::query("SELECT last_played_at, last_playlist_id FROM track_plays")
+        .fetch_all(&state.db)
+        .await
+        .unwrap();
 }
