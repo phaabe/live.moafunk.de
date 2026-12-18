@@ -30,6 +30,8 @@ struct Remote {
     down: bool,
     /// Lines the player answers to a command.
     telnet: Vec<String>,
+    /// Request ids that wait in the player's request queue.
+    queued: Vec<String>,
 }
 
 type Fake = Arc<Mutex<Remote>>;
@@ -169,9 +171,15 @@ async fn fake_azuracast(
             f.playlists.retain(|p| p["id"] != id);
             json!({"success": true})
         }
-        (&Method::PUT, "/admin/debug/station/moafunk_playlist/telnet") => json!({
-            "logs": [{"message": "Telnet Command Response", "context": {"response": f.telnet}}],
-        }),
+        (&Method::PUT, "/admin/debug/station/moafunk_playlist/telnet") => {
+            let command = body["command"].as_str().unwrap_or_default();
+            let response = match command {
+                "requests.queue" => vec![f.queued.join(" ")],
+                c if c.starts_with("requests.push ") => vec!["7".to_string()],
+                _ => f.telnet.clone(),
+            };
+            json!({"logs": [{"message": "Telnet Command Response", "context": {"response": response}}]})
+        }
         (&Method::DELETE, p) if p.starts_with("/queue/") => {
             f.queue.clear();
             json!({"success": true})
@@ -1715,6 +1723,7 @@ async fn poll(state: &Arc<AppState>, round: u64) {
 #[tokio::test]
 async fn now_playing_bridges_the_gap_until_azuracast_reports_the_next_track() {
     let (state, fake, _temp) = setup().await;
+    with_playlists(&state, &["Dub"]).await;
     let start = Utc::now().timestamp() - 90;
     let mut jingle = play("ID 1", playlists::JINGLES_ON_AIR, start + 103, 10);
     jingle["links"] = json!({"self": "http://x/queue/7"});
@@ -1894,10 +1903,28 @@ async fn an_entry_on_time_skips_the_old_track_and_one_loaded_ahead() {
 /// Calls that skip the track and drop the ones AzuraCast's player loaded ahead.
 fn flushes(fake: &Fake) -> Vec<Value> {
     let flushes = calls(fake, "PUT /admin/debug/station/moafunk_playlist/telnet");
-    for body in &flushes {
-        assert_eq!(body["command"], "next_song.flush_and_skip");
-    }
+    let flushes = flushes.into_iter();
     flushes
+        .filter(|b| b["command"] == "next_song.flush_and_skip")
+        .collect()
+}
+
+/// Files put into the player's request queue.
+fn requests(fake: &Fake) -> Vec<String> {
+    let calls = calls(fake, "PUT /admin/debug/station/moafunk_playlist/telnet");
+    let calls = calls.iter().filter_map(|b| b["command"].as_str());
+    calls
+        .filter_map(|c| c.strip_prefix("requests.push "))
+        .map(String::from)
+        .collect()
+}
+
+/// The poller notices a change of the plan in one round: a track the player
+/// starts 2 seconds later came after it.
+async fn after_change(state: &Arc<AppState>, round: u64) -> i64 {
+    poll(state, round).await;
+    tokio::time::sleep(std::time::Duration::from_millis(2100)).await;
+    Utc::now().timestamp()
 }
 
 #[tokio::test]
@@ -1920,12 +1947,20 @@ async fn tracks_loaded_ahead_from_the_old_playlist_are_dropped() {
         assert_eq!(flushes(&fake).len(), flushed, "round {round}");
     }
 
+    // A skipped track is over: it is not shown until AzuraCast reports the next.
+    fake.lock().unwrap().now["now_playing"] = play("Loaded", "Dub", now - 5, 300);
+    poll(&state, 6).await;
+    let later = Utc::now() + chrono::Duration::seconds(10);
+    assert!(state.playlists.on_stream(later).is_none());
+
     // Off air: every track that starts now is left over, AzuraCast's filler not.
     save_settings(&state, json!({"standard": null})).await;
+    fake.lock().unwrap().now["now_playing"] = play("Silence", "", now - 3, 30);
+    let now = after_change(&state, 6).await;
     for (round, playing, flushed) in [
         (7, play("Next", "House", now - 1, 300), 2),
-        (8, play("ID 2", playlists::JINGLES_ON_AIR, now - 2, 10), 3),
-        (9, play("Silence", "", now - 3, 30), 3),
+        (8, play("ID 2", playlists::JINGLES_ON_AIR, now, 10), 3),
+        (9, play("Silence", "", now, 30), 3),
     ] {
         fake.lock().unwrap().now =
             json!({"is_online": true, "now_playing": playing, "playing_next": null});
@@ -1939,9 +1974,83 @@ async fn tracks_loaded_ahead_from_the_old_playlist_are_dropped() {
     let minute = soon.format("%H:%M").to_string();
     let slot = json!({"playlist_id": ids[1], "days": [chrono::Datelike::weekday(&soon).number_from_monday()], "start": minute, "end": minute, "week": null});
     assert_eq!(plan(&state, &h, slot).await.0, StatusCode::OK);
-    fake.lock().unwrap().now["now_playing"] = play("Early", "Dub", now - 4, 300);
+    fake.lock().unwrap().now["now_playing"] = play("Early", "Dub", now + 1, 300);
     poll(&state, 10).await;
     assert_eq!(flushes(&fake).len(), 3);
+}
+
+#[tokio::test]
+async fn after_the_last_track_a_jingle_plays_then_the_loaded_tracks_go() {
+    let (state, fake, _temp) = setup().await;
+    let (h, ids) = with_playlists(&state, &["House"]).await;
+    upload(&state, &h, &ids[0].to_string(), "a.mp3").await;
+    upload(&state, &h, "jingles", "id1.mp3").await;
+    let now = Utc::now().timestamp();
+    // The switch comes 10 seconds into the track: it still may end.
+    let last = play("Last", "House", now - 10, 300);
+    let next = play("Loaded", "House", now + 290, 300);
+    fake.lock().unwrap().now =
+        json!({"is_online": true, "now_playing": last, "playing_next": next});
+    poll(&state, 1).await;
+
+    save_settings(&state, json!({"standard": null})).await;
+    fake.lock().unwrap().queued = vec!["7".into()];
+    poll(&state, 2).await;
+    let pushed = requests(&fake);
+    assert_eq!(pushed.len(), 1);
+    assert!(
+        pushed[0].starts_with(
+            "annotate:jingle_mode=\"true\":/var/azuracast/stations/moafunk_playlist/media/"
+        ),
+        "{}",
+        pushed[0]
+    );
+    assert!(pushed[0].ends_with("id1.mp3"), "{}", pushed[0]);
+    assert_eq!(flushes(&fake).len(), 0, "the last track plays to its end");
+    let shown = listed(&state, &h).await["now"].clone();
+    assert_eq!(
+        (&shown["title"], &shown["next"]),
+        (&json!("Last"), &Value::Null)
+    );
+
+    // The jingle waits in the queue, then plays: the loaded tracks go once.
+    poll(&state, 3).await;
+    assert_eq!(flushes(&fake).len(), 0);
+    fake.lock().unwrap().queued.clear();
+    poll(&state, 4).await;
+    poll(&state, 5).await;
+    assert_eq!((flushes(&fake).len(), requests(&fake).len()), (1, 1));
+}
+
+#[tokio::test]
+async fn off_air_without_jingles_the_filler_closes() {
+    let (state, fake, _temp) = setup().await;
+    let (h, ids) = with_playlists(&state, &["House", "Dub"]).await;
+    for (id, file) in [(ids[0], "a.mp3"), (ids[1], "b.mp3")] {
+        upload(&state, &h, &id.to_string(), file).await;
+    }
+    let now = Utc::now().timestamp();
+    let last = |name: &str| play("Last", name, now - 100, 300);
+    fake.lock().unwrap().now =
+        json!({"is_online": true, "now_playing": last("House"), "playing_next": null});
+    poll(&state, 1).await;
+
+    // To another playlist: it follows the last track, nothing in between.
+    save_settings(&state, json!({"standard": ids[1]})).await;
+    poll(&state, 2).await;
+    assert_eq!(requests(&fake).len(), 0);
+
+    // Off air: the silent filler, so the loaded tracks can go before they start.
+    fake.lock().unwrap().now["now_playing"] = play("Last", "Dub", now - 90, 300);
+    save_settings(&state, json!({"standard": null})).await;
+    poll(&state, 3).await;
+    let pushed = requests(&fake);
+    assert_eq!(pushed.len(), 1);
+    assert!(
+        pushed[0].ends_with("/moafunk_playlist/config/fallback.flac"),
+        "{}",
+        pushed[0]
+    );
 }
 
 #[tokio::test]

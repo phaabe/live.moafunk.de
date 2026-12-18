@@ -1388,21 +1388,50 @@ impl Station<'_> {
     /// ahead. [`Self::skip`] keeps those: after a change of the plan they are
     /// from the old playlist. Needs an API key with all rights.
     pub async fn flush(&self) -> Result<()> {
+        self.telnet("next_song.flush_and_skip").await.map(drop)
+    }
+
+    /// Puts a file into the player's request queue: it plays when the track
+    /// that plays now ends. Returns its request id.
+    pub async fn request(&self, file: &str) -> Result<String> {
+        // Jingle mode keeps the metadata of the track before: no new now playing.
+        // shortcut: AzuraCast's default station folder; read it from the
+        // station's storage if a station ever uses another one.
+        let uri = format!(
+            "annotate:jingle_mode=\"true\":/var/azuracast/stations/{}/{file}",
+            self.name
+        );
+        let lines = self.telnet(&format!("requests.push {uri}")).await?;
+        let rid = lines.first().filter(|l| l.trim().parse::<u64>().is_ok());
+        rid.map(|l| l.trim().to_string())
+            .ok_or_else(|| AppError::External(format!("Playlist player: push: {lines:?}")))
+    }
+
+    /// Whether the request still waits in the queue; a playing one does not.
+    pub async fn is_queued(&self, rid: &str) -> Result<bool> {
+        let lines = self.telnet("requests.queue").await?;
+        Ok(lines
+            .iter()
+            .flat_map(|l| l.split_whitespace())
+            .any(|r| r == rid))
+    }
+
+    /// A command to AzuraCast's player. Needs an API key with all rights.
+    async fn telnet(&self, command: &str) -> Result<Vec<String>> {
         let path = format!("/admin/debug/station/{}/telnet", self.name);
-        let body = json!({"command": "next_song.flush_and_skip"});
+        let body = json!({"command": command});
         let reply = self.api.call(Method::PUT, &path, Some(&body)).await?;
-        // AzuraCast answers 200 also when the player does not know the command.
         let lines = reply["logs"].as_array().into_iter().flatten();
-        let lines = lines
+        let lines: Vec<String> = lines
             .filter_map(|l| l["context"]["response"].as_array())
-            .flatten();
-        if let Some(error) = lines
-            .filter_map(Value::as_str)
-            .find(|l| l.starts_with("ERROR"))
-        {
+            .flatten()
+            .filter_map(|l| l.as_str().map(String::from))
+            .collect();
+        // AzuraCast answers 200 also when the player does not know the command.
+        if let Some(error) = lines.iter().find(|l| l.starts_with("ERROR")) {
             return Err(AppError::External(format!("Playlist player: {error}")));
         }
-        Ok(())
+        Ok(lines)
     }
 
     pub async fn tracks(&self, playlist: i64) -> Result<Vec<Track>> {
@@ -1729,6 +1758,22 @@ struct Seen {
     next_show: Option<NextShow>,
     /// AzuraCast's names of our targets: playlist and variants as shown.
     shown: HashMap<String, (String, Option<String>)>,
+    /// AzuraCast's names of what is on now and soon, see [`follow_plan`].
+    fits: Option<[Option<String>; 2]>,
+    /// Since when they are on, 0 = since before the first poll.
+    since: i64,
+    closing: Option<Closing>,
+}
+
+/// The last track of a playlist after a change of the plan, see [`follow_plan`].
+#[derive(Clone)]
+struct Closing {
+    /// `played_at` of the last track.
+    of: i64,
+    /// The request that plays after it, `None` = nothing.
+    rid: Option<String>,
+    /// The tracks the player loaded ahead are dropped.
+    flushed: bool,
 }
 
 #[derive(Default)]
@@ -1775,12 +1820,19 @@ fn on_stream(seen: &Seen, now: i64) -> Option<OnStream> {
     };
     // AzuraCast can keep reporting a next track that started already: it is
     // only the next one if it was planned after this one started.
+    // After the last track of a playlist, the next one was loaded before the
+    // plan changed: it never plays.
+    let last = seen
+        .closing
+        .as_ref()
+        .is_some_and(|c| c.of == play.played_at);
     let next = np
         .playing_next
         .as_ref()
-        .filter(|n| n.played_at > play.played_at);
+        .filter(|n| n.played_at > play.played_at && !last);
     let mut end = play.played_at + play.duration as i64;
-    if let Some((_, at)) = seen.skipped.filter(|(of, _)| *of == play.played_at) {
+    let skipped = seen.skipped.filter(|(of, _)| *of == play.played_at);
+    if let Some((_, at)) = skipped {
         end = end.min(at + SKIP_SECS);
     }
     if now < end || play.duration <= 0.0 {
@@ -1804,7 +1856,10 @@ fn on_stream(seen: &Seen, now: i64) -> Option<OnStream> {
         Some(next) if now < end + next.duration as i64 + REPORT_SECS => {
             Some(show(next, end, None, None))
         }
-        None if now < end + REPORT_SECS => Some(show(play, play.played_at, None, None)),
+        // A skipped track is over: it is not shown while nothing new is reported.
+        None if now < end + REPORT_SECS && skipped.is_none() => {
+            Some(show(play, play.played_at, None, None))
+        }
         _ => None,
     }
 }
@@ -2523,9 +2578,14 @@ async fn cut_on_time(state: &AppState, now: DateTime<Utc>, done: &mut Cut) -> Re
 
 /// A track that AzuraCast's player loaded before the plan changed: it is from
 /// another playlist than the ones in `on`, or plays while off air, and it has
-/// only just started. A track that played already before the change may end.
+/// only just started.
 fn is_left_over(play: &Play, on: [Option<&str>; 2], now: i64) -> bool {
-    // A track of no playlist is AzuraCast's own filler.
+    is_old(play, on) && (0..=REPORT_SECS).contains(&(now - play.played_at))
+}
+
+/// A track of a playlist that is not on, see [`is_left_over`]. A track of no
+/// playlist is AzuraCast's own filler.
+fn is_old(play: &Play, on: [Option<&str>; 2]) -> bool {
     let Some(name) = play.playlist.as_deref().filter(|n| !n.is_empty()) else {
         return false;
     };
@@ -2533,34 +2593,142 @@ fn is_left_over(play: &Play, on: [Option<&str>; 2], now: i64) -> bool {
         .iter()
         .flatten()
         .any(|on| name == *on || name == JINGLES_ON_AIR);
-    !fits && (0..=REPORT_SECS).contains(&(now - play.played_at))
+    !fits
 }
 
-/// Drops the old playlist's tracks that AzuraCast's player loaded ahead, so a
-/// change of the plan works once the track that plays now ends.
-async fn drop_left_over(state: &AppState, now: DateTime<Utc>) -> Result<()> {
+/// After a change of the plan, the track that plays now is the last one of
+/// its playlist. A closing item plays right after it, see [`close`]. When it
+/// starts, the tracks the player loaded ahead are dropped. A track that the
+/// player started after the change is dropped at once.
+async fn follow_plan(state: &AppState, now: DateTime<Utc>) -> Result<()> {
     let (lib, slots) = (Library::load(state).await?, slots(state).await?);
     let on = on_now(&lib, &slots, berlin(now));
+    // AzuraCast plays the standard in the times of an empty playlist.
+    if on.as_ref().is_some_and(|t| lib.tracks(t).is_empty()) {
+        return Ok(());
+    }
     // AzuraCast starts a playlist a little early: it plans by the time a track
     // will start. So the one that is on soon fits too.
-    let soon = Duration::seconds(REPORT_SECS);
-    let soon = on_now(&lib, &slots, berlin(now + soon));
-    // AzuraCast plays the standard in the times of an empty playlist.
-    if on.as_ref().is_some_and(|t| lib.tracks(t).is_empty()) || state.playlists.is_skipping() {
-        return Ok(());
-    }
-    let play = {
-        let seen = state.playlists.seen.read().unwrap();
-        seen.now.as_ref().and_then(|n| n.now_playing.clone())
+    let soon = on_now(&lib, &slots, berlin(now + Duration::seconds(REPORT_SECS)));
+    let fits = [on, soon].map(|t| t.and_then(|t| lib.name(&t)));
+    let (play, since, closing) = {
+        let mut seen = state.playlists.seen.write().unwrap();
+        if seen.fits.as_ref() != Some(&fits) {
+            // Before the first poll nothing changed: what plays may end.
+            seen.since = if seen.fits.is_some() {
+                now.timestamp()
+            } else {
+                0
+            };
+            seen.fits = Some(fits.clone());
+        }
+        let play = seen.now.as_ref().and_then(|n| n.now_playing.clone());
+        (play, seen.since, seen.closing.clone())
     };
-    let [on, soon] = [on, soon].map(|t| t.and_then(|t| lib.name(&t)));
-    let on = [on.as_deref(), soon.as_deref()];
-    if !play.is_some_and(|p| is_left_over(&p, on, now.timestamp())) || is_live(state).await {
+    if is_live(state).await {
         return Ok(());
     }
-    station(state)?.flush().await?;
-    state.playlists.mark_skipped(now);
+    let station = station(state)?;
+    if let Some(Closing {
+        rid: Some(rid),
+        flushed: false,
+        ..
+    }) = &closing
+    {
+        if !station.is_queued(rid).await? {
+            station.flush().await?;
+            state.playlists.mark_skipped(Utc::now());
+            let mut seen = state.playlists.seen.write().unwrap();
+            if let Some(c) = seen.closing.as_mut() {
+                c.flushed = true;
+            }
+        }
+        return Ok(());
+    }
+    let Some(play) = play.filter(|_| !state.playlists.is_skipping()) else {
+        return Ok(());
+    };
+    let on = [fits[0].as_deref(), fits[1].as_deref()];
+    // AzuraCast reports a start some seconds late: a track that started just
+    // before the change may count as one after it.
+    if play.played_at > since && is_left_over(&play, on, now.timestamp()) {
+        station.flush().await?;
+        state.playlists.mark_skipped(now);
+        return Ok(());
+    }
+    // A reported track whose time is over is not the one that plays.
+    let plays = play.played_at as f64 + play.duration > now.timestamp() as f64;
+    let closed = closing.is_some_and(|c| c.of == play.played_at);
+    if !is_old(&play, on) || !plays || closed {
+        return Ok(());
+    }
+    let off = fits.iter().all(Option::is_none);
+    let closer = close(state, &station, &lib, &play, off).await?;
+    let mut seen = state.playlists.seen.write().unwrap();
+    if let Some((_, jingle)) = &closer {
+        let end = play.played_at + play.duration as i64;
+        let jingle = Play {
+            played_at: end,
+            ..jingle.clone()
+        };
+        seen.jingles.insert(format!("closing {end}"), jingle);
+    }
+    seen.closing = Some(Closing {
+        of: play.played_at,
+        rid: closer.map(|(rid, _)| rid),
+        flushed: false,
+    });
     Ok(())
+}
+
+/// Puts what plays after the last track of a playlist into the player's
+/// request queue: one of the playlist's jingles, if it plays jingles. Off air
+/// without one, AzuraCast's silent filler, so the loaded tracks can go before
+/// they start. `None` = nothing: the next playlist follows its last track.
+async fn close(
+    state: &AppState,
+    station: &Station<'_>,
+    lib: &Library,
+    play: &Play,
+    off: bool,
+) -> Result<Option<(String, Play)>> {
+    use rand::seq::SliceRandom;
+    // A variant's name is "<playlist> · v<ids>".
+    let name = play.playlist.as_deref().unwrap_or_default();
+    let name = name.split(" · ").next().unwrap_or(name);
+    let ending = lib.playlists.iter().find(|p| p.name == name && p.jingles);
+    let mut jingle = None;
+    if let (Some(ending), Some(all)) = (ending, jingles(state).await?.id) {
+        let picks = ending.picks();
+        let tracks = station.tracks(all).await?;
+        let wanted: Vec<&Track> = tracks
+            .iter()
+            .filter(|t| picks.as_ref().is_none_or(|p| p.contains(&t.id)))
+            .collect();
+        jingle = wanted.choose(&mut rand::thread_rng()).map(|t| (*t).clone());
+    }
+    let file = match &jingle {
+        Some(t) => format!("media/{}", t.path),
+        None if off => "config/fallback.flac".to_string(),
+        None => return Ok(None),
+    };
+    let rid = station.request(&file).await?;
+    Ok(Some((
+        rid,
+        Play {
+            played_at: 0,
+            duration: jingle.as_ref().map_or(0.0, |t| t.length),
+            playlist: Some(JINGLES_ON_AIR.to_string()),
+            song: Song {
+                id: jingle
+                    .as_ref()
+                    .map(|t| t.song_id.clone())
+                    .unwrap_or_default(),
+                title: jingle.and_then(|t| t.title),
+                artist: None,
+            },
+        },
+    )))
 }
 
 /// One round of the poller. `round` counts up from 0.
@@ -2602,7 +2770,7 @@ pub(crate) async fn poll(state: &AppState, round: u64, cut_done: &mut Cut) {
         sync(state, &mut pushed).await?;
         drop(pushed);
         cut_on_time(state, now, cut_done).await?;
-        drop_left_over(state, now).await
+        follow_plan(state, now).await
     };
     if let Err(e) = rest.await {
         tracing::warn!("Playlists: {e}");
