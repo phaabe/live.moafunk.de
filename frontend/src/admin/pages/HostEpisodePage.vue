@@ -5,6 +5,7 @@ import { BaseButton, BaseModal } from '@shared/components';
 import {
   announcementsApi,
   calendarApi,
+  rerunsApi,
   seriesApi,
   showsApi,
   streamApi,
@@ -12,6 +13,7 @@ import {
   type Announcement,
   type AnnouncementSlot,
   type AnnouncementStatus,
+  type EpisodeReruns,
   type ServiceSettings,
   type ShowDetail,
   type TelegramOnAir,
@@ -38,6 +40,8 @@ import ShowTimeCard from '../components/episode/ShowTimeCard.vue';
 import SoundcheckCard from '../components/episode/SoundcheckCard.vue';
 import StudioView from '../components/episode/StudioView.vue';
 import EpisodeIcon from '../components/episode/EpisodeIcon.vue';
+import RerunsCard from '../components/episode/RerunsCard.vue';
+import { briefsOf, rerunText } from '../reruns';
 import { episodeTimes, TAB } from '../components/episode/phase';
 import {
   EPISODE_TABS,
@@ -194,6 +198,19 @@ async function load(reset: boolean) {
   schedulePoll();
 }
 
+/** When the app plays the episode again (flow rev 124); null when the server cannot say. */
+const reruns = ref<EpisodeReruns | null>(null);
+async function loadReruns() {
+  try {
+    reruns.value = await rerunsApi.episode(id.value);
+  } catch (e) {
+    console.error('Failed to load the reruns:', e);
+    reruns.value = null;
+  }
+}
+watch(id, loadReruns, { immediate: true });
+const rerunsLine = computed(() => reruns.value && rerunText(briefsOf(reruns.value.reruns)));
+
 /** Another host's episode: where each slot is; no text, image or error. */
 async function loadSlots() {
   telegram.value = undefined;
@@ -322,6 +339,7 @@ const showContinue = computed(
 /** Instagram is open: the step bar hides and the main card shows only Instagram. */
 const igOpen = computed(() => tab.value === TAB.instagram);
 function openInstagram() {
+  rerunsOpen.value = false;
   if (igOpen.value) return;
   igReturn.value = picked.value;
   picked.value = TAB.instagram;
@@ -332,6 +350,12 @@ function closeInstagram() {
   igReturn.value = null;
 }
 const toggleInstagram = () => (igOpen.value ? closeInstagram() : openInstagram());
+/** Reruns is open like Instagram: no step bar, the main card shows only Reruns. */
+const rerunsOpen = ref(false);
+function toggleReruns() {
+  if (igOpen.value) closeInstagram();
+  rerunsOpen.value = !rerunsOpen.value;
+}
 /** The live panel is the On air page while this browser tab is live. */
 const onAirHere = computed(() => liveHere.value && hostFlow.showId.value === show.value?.id);
 
@@ -518,6 +542,17 @@ function replaceFile() {
       </template>
       <template v-if="!listening" #side>
         <EpisodeTabs instagram v-bind="tabsProps" @select="toggleInstagram" />
+        <button
+          v-if="rerunsLine"
+          type="button"
+          :class="['ep-reruns-box', { sel: rerunsOpen }]"
+          aria-label="Reruns"
+          :aria-expanded="rerunsOpen"
+          @click="toggleReruns"
+        >
+          <span class="tn"><BoardIcon name="repeat" :size="16" />Reruns</span>
+          <span class="tb">{{ rerunsLine }}</span>
+        </button>
       </template>
     </EpisodeHeading>
     <p v-if="error" class="field-error" role="alert">{{ error }}</p>
@@ -527,16 +562,24 @@ function replaceFile() {
       :phase="phase"
       :recording="recording"
       :announcements="announcements"
+      :reruns="rerunsLine"
     />
     <EpisodeTabs
-      v-else-if="!igOpen"
+      v-else-if="!igOpen && !rerunsOpen"
       v-bind="tabsProps"
       :help="stepHelp.map(Boolean)"
       @select="picked = $event"
       @help="openStepHelp"
     />
+    <div v-if="rerunsOpen && reruns" class="ep-reruns">
+      <RerunsCard :show-id="show.id" :data="reruns" @changed="reruns = $event" />
+      <div class="ep-continue">
+        <BaseButton @click="rerunsOpen = false">Done</BaseButton>
+      </div>
+    </div>
     <div
       v-if="!listening"
+      v-show="!rerunsOpen"
       :id="panelId"
       class="ep-main"
       :role="igOpen ? 'region' : 'tabpanel'"
@@ -718,6 +761,53 @@ function replaceFile() {
 .ep-main {
   display: flex;
   flex-direction: column;
+}
+
+/* The Reruns box under the Instagram box: the same look. */
+.ep-reruns-box {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin: 0;
+  padding: 10px 14px 12px;
+  border: 1.5px solid #34344c;
+  border-radius: var(--radius-xl);
+  background: #16162e;
+  color: #ddd;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ep-reruns-box:hover {
+  background: #1d1d3a;
+}
+
+.ep-reruns-box.sel {
+  border-color: #8e8ea4;
+  background: #2a2a4c;
+}
+
+.ep-reruns-box:focus-visible {
+  outline: 3px solid #fff;
+  outline-offset: 3px;
+}
+
+.ep-reruns-box .tn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font: 700 12px var(--font-family);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.ep-reruns-box .tn svg {
+  color: #8e8ea4;
+}
+
+.ep-reruns-box .tb {
+  font-size: 14px;
 }
 
 .ep-continue {

@@ -398,6 +398,26 @@ describe('Dashboard episodes', () => {
     expect(host.getAttribute('title')).toBe('phil, robi, richard, anton, cara');
   });
 
+  it('puts the rerun line under the hosts, a missed rerun in orange (flow rev 124)', async () => {
+    past = [
+      {
+        ...PAST[0],
+        reruns: [
+          { date: '2026-10-21', start_time: '13:00', state: 'aired', reason: null },
+          { date: '2026-10-23', start_time: '00:00', state: 'missed', reason: 'late' },
+        ],
+      },
+      PAST[1] ?? PAST[0],
+    ];
+    await mount();
+    await vi.waitFor(() => expect(rows().length).toBeGreaterThan(0));
+    const line = card('.episodes .row-reruns');
+    expect(text(line)).toBe('· Aired again Mi 21.10. 13:00 · Fr 23.10. 00:00 missed');
+    expect(text(line.querySelector('.missed'))).toBe('Fr 23.10. 00:00 missed');
+    // No line for an episode without reruns.
+    expect(root.querySelectorAll('.episodes .row-reruns')).toHaveLength(1);
+  });
+
   it('pages through the episodes with the arrows; a tab starts on its first page', async () => {
     past = Array.from({ length: 7 }, (_, i) => ({ ...PAST[0], id: 100 + i }));
     await mount();

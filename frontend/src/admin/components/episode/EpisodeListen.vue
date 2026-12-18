@@ -20,6 +20,8 @@ const props = defineProps<{
   phase: EpisodePhase;
   recording: RecordingPill;
   announcements: SlotReading[];
+  /** When the app plays it again ("None planned"); no row when the server cannot say. */
+  reruns?: string | null;
 }>();
 
 const s = computed(() => props.show);
@@ -121,6 +123,10 @@ const instagram = computed(
     <div>
       <dt>On air</dt>
       <dd>{{ onAir }}</dd>
+    </div>
+    <div v-if="reruns">
+      <dt>Reruns</dt>
+      <dd>{{ reruns }}</dd>
     </div>
     <div>
       <dt>SoundCloud</dt>
