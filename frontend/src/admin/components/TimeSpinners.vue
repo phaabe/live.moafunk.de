@@ -12,6 +12,8 @@ const props = defineProps<{
   length: number;
   /** Start above Length, left-aligned (Book Slot's Calendar), not side by side. */
   stacked?: boolean;
+  /** Length goes on to 12 h and 24 h (playlists). */
+  long?: boolean;
 }>();
 const emit = defineEmits<{ change: [start: number, length: number] }>();
 
@@ -24,6 +26,9 @@ const LENGTHS: readonly [number, string][] = [
   [240, '4 h'],
   [480, '8 h'],
 ];
+const lengths = computed(() =>
+  props.long ? [...LENGTHS, [720, '12 h'] as const, [1440, '24 h'] as const] : LENGTHS
+);
 const DAY = 24 * 60;
 const pad = (n: number) => String(n).padStart(2, '0');
 
@@ -55,7 +60,8 @@ function turnMinute(next: (minute: number) => number) {
 }
 function stepLength(longer: boolean) {
   const l = cur.length;
-  const to = longer ? LENGTHS.find(([m]) => m > l) : [...LENGTHS].reverse().find(([m]) => m < l);
+  const list = lengths.value;
+  const to = longer ? list.find(([m]) => m > l) : [...list].reverse().find(([m]) => m < l);
   if (to) set(cur.start, to[0]);
 }
 
@@ -91,14 +97,15 @@ const startParts = computed<SpinPart[]>(() => {
 
 const lengthPart = computed<SpinPart>(() => {
   const l = props.length;
+  const list = lengths.value;
   return {
     label: 'Length',
-    text: LENGTHS.find(([m]) => m === l)?.[1] ?? lengthText(l),
+    text: list.find(([m]) => m === l)?.[1] ?? lengthText(l),
     now: l,
     up: () => stepLength(true),
     down: () => stepLength(false),
-    canUp: l < LENGTHS[LENGTHS.length - 1][0],
-    canDown: l > LENGTHS[0][0],
+    canUp: l < list[list.length - 1][0],
+    canDown: l > list[0][0],
   };
 });
 

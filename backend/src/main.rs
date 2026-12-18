@@ -1092,6 +1092,10 @@ async fn main() -> anyhow::Result<()> {
             "/api/playlist-slots/:id",
             put(handlers::playlists::update_slot).delete(handlers::playlists::delete_slot),
         )
+        .route(
+            "/api/playlist-slots/:id/share",
+            post(handlers::playlists::share),
+        )
         .route("/metrics", get(metrics_handler))
         .route("/api/stream/stop", post(stream_stop_handler))
         // Recording API for show recording with timecoded track markers

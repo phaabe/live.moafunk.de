@@ -83,8 +83,11 @@ pub struct Slot {
     pub start: String,
     /// Before or at `start`: ends on the next day.
     pub end: String,
-    /// Monday of the one week it plays in, `None` = every week.
+    /// Monday of the one week it plays in, or of the first week for every 2
+    /// or 4 weeks. `None` = every week.
     pub week: Option<NaiveDate>,
+    /// 0 = once, else every 1, 2 or 4 weeks. The rarer entry plays first.
+    pub every: u32,
     /// Starts on time and cuts the current track.
     pub cut: bool,
     pub target: Mode,
@@ -105,17 +108,22 @@ struct SlotRow {
     week: Option<String>,
     cut: bool,
     target: String,
+    /// `None` in rows from before the rhythm: once with a week, else every week.
+    every: Option<i64>,
 }
 
 impl From<SlotRow> for Slot {
     fn from(r: SlotRow) -> Self {
+        let week: Option<NaiveDate> = r.week.and_then(|w| w.parse().ok());
+        let every = r.every.map_or(u32::from(week.is_none()), |e| e as u32);
         Slot {
             id: r.id,
             playlist_id: r.playlist_id,
             days: r.days.split(',').filter_map(|d| d.parse().ok()).collect(),
             start: r.start_time,
             end: r.end_time,
-            week: r.week.and_then(|w| w.parse().ok()),
+            week: week.filter(|_| every != 1),
+            every,
             cut: r.cut,
             target: match r.target.as_str() {
                 "variants" => Mode::Variants,
@@ -146,8 +154,23 @@ impl Slot {
         }
     }
 
-    /// (day, start, end) per day in minutes: [`absolute`] for "only once",
-    /// else of the week.
+    /// Minutes until it plays again, `None` = only once.
+    fn cycle(&self) -> Option<i64> {
+        (self.every > 0).then(|| i64::from(self.every) * WEEK)
+    }
+
+    /// Of two entries at the same time, the higher one plays: once, then every
+    /// 4, 2 and 1 weeks.
+    pub fn rarity(&self) -> u32 {
+        if self.every == 0 {
+            u32::MAX
+        } else {
+            self.every
+        }
+    }
+
+    /// (day, start, end) per day of its first week in [`absolute`] minutes;
+    /// every week counts from the week of 0001-01-01.
     fn windows(&self) -> impl Iterator<Item = (u32, i64, i64)> + '_ {
         let length = self.length();
         let week = self.week.map_or(0, |w| absolute(w.into()));
@@ -158,16 +181,20 @@ impl Slot {
     }
 
     /// The day of this entry that `other` overlaps, `None` = no overlap.
+    /// Only entries with the same rhythm can: else the rarer one plays.
     pub fn taken_by(&self, other: &Slot) -> Option<u32> {
-        let once = self.week.is_some() && other.week.is_some();
+        if self.every != other.every {
+            return None;
+        }
         for (_, start, end) in self.windows() {
             for (day, o_start, o_end) in other.windows() {
-                let hit = if once {
-                    start < o_end && o_start < end
-                } else {
-                    let (s, o) = (start.rem_euclid(WEEK), o_start.rem_euclid(WEEK));
-                    let (e, o_e) = (s + end - start, o + o_end - o_start);
-                    [-WEEK, 0, WEEK].iter().any(|w| s < o_e + w && o + w < e)
+                let hit = match self.cycle() {
+                    None => start < o_end && o_start < end,
+                    Some(c) => {
+                        let (s, o) = (start.rem_euclid(c), o_start.rem_euclid(c));
+                        let (e, o_e) = (s + end - start, o + o_end - o_start);
+                        [-c, 0, c].iter().any(|w| s < o_e + w && o + w < e)
+                    }
                 };
                 if hit {
                     return Some(day);
@@ -178,13 +205,14 @@ impl Slot {
     }
 
     /// When the running window began, `None` = it does not play at `now`.
+    /// Rarer entries are not looked at here, see [`running`].
     pub fn running_since(&self, now: NaiveDateTime) -> Option<NaiveDateTime> {
         let at = absolute(now);
         let since = self.windows().find_map(|(_, start, end)| {
-            let since = if self.week.is_some() {
-                at - start
-            } else {
-                (at - start).rem_euclid(WEEK)
+            // Before its first week it does not play.
+            let since = match self.cycle() {
+                Some(c) if at >= start => (at - start).rem_euclid(c),
+                _ => at - start,
             };
             (0..end - start).contains(&since).then_some(since)
         })?;
@@ -195,7 +223,7 @@ impl Slot {
     /// Only once, and the last window is over.
     fn is_over(&self, now: NaiveDateTime) -> bool {
         let at = absolute(now);
-        self.week.is_some() && self.windows().all(|(_, _, end)| end <= at)
+        self.every == 0 && self.windows().all(|(_, _, end)| end <= at)
     }
 
     /// AzuraCast's form of this entry. Times are in the station's time zone.
@@ -429,7 +457,41 @@ pub async fn migrate(pool: &sqlx::SqlitePool) -> std::result::Result<(), sqlx::E
         .execute(pool)
         .await?;
     }
+    if !has_column(pool, "playlist_slots", "every").await? {
+        let mut tx = pool.begin().await?;
+        for step in [
+            "ALTER TABLE playlist_slots ADD COLUMN every INTEGER CHECK (every IN (0, 1, 2, 4))",
+            "UPDATE playlist_slots SET every = CASE WHEN week IS NULL THEN 1 ELSE 0 END",
+        ] {
+            sqlx::query(step).execute(&mut *tx).await?;
+        }
+        tx.commit().await?;
+    }
+    if !has_column(pool, "track_plays", "last_played_at").await? {
+        let mut tx = pool.begin().await?;
+        for step in [
+            // RFC 3339, UTC.
+            "ALTER TABLE track_plays ADD COLUMN last_played_at TEXT",
+            // Our playlist; for a variant target the variant's playlist.
+            "ALTER TABLE track_plays ADD COLUMN last_playlist_id INTEGER",
+        ] {
+            sqlx::query(step).execute(&mut *tx).await?;
+        }
+        tx.commit().await?;
+    }
     reset_old(pool).await
+}
+
+async fn has_column(
+    pool: &sqlx::SqlitePool,
+    table: &str,
+    column: &str,
+) -> std::result::Result<bool, sqlx::Error> {
+    sqlx::query_scalar("SELECT COUNT(*) > 0 FROM pragma_table_info(?) WHERE name = ?")
+        .bind(table)
+        .bind(column)
+        .fetch_one(pool)
+        .await
 }
 
 /// Before the track library, our playlist ids were AzuraCast's and each
@@ -534,6 +596,18 @@ pub async fn plays(state: &AppState) -> Result<HashMap<String, i64>> {
     Ok(rows.into_iter().collect())
 }
 
+/// When each song last played (RFC 3339, UTC) and in which of our playlists,
+/// see [`count_plays`]. Songs that never played since then are missing.
+pub async fn last_played(state: &AppState) -> Result<HashMap<String, (String, Option<i64>)>> {
+    let rows: Vec<(String, String, Option<i64>)> = sqlx::query_as(
+        "SELECT song_id, last_played_at, last_playlist_id FROM track_plays \
+         WHERE last_played_at IS NOT NULL",
+    )
+    .fetch_all(&state.db)
+    .await?;
+    Ok(rows.into_iter().map(|(s, at, p)| (s, (at, p))).collect())
+}
+
 // ── Track library ───────────────────────────────────────────────────────────
 
 /// One audio file on the station.
@@ -623,14 +697,19 @@ impl Slot {
         let mut dates = Vec::new();
         let mut day = from.date() - Duration::days(1);
         while day <= to.date() {
-            let in_week = self
-                .week
-                .is_none_or(|w| (w..w + Duration::days(7)).contains(&day));
+            let in_week = match self.week.filter(|_| self.every != 1) {
+                None => true,
+                Some(w) => {
+                    let weeks = (day - w).num_days().div_euclid(7);
+                    match self.every {
+                        0 => weeks == 0,
+                        n => weeks >= 0 && weeks % i64::from(n) == 0,
+                    }
+                }
+            };
             let weekday = day.weekday().number_from_monday();
             if in_week && self.days.contains(&weekday) {
-                let start =
-                    day.and_time(chrono::NaiveTime::MIN) + Duration::minutes(minutes(&self.start));
-                let end = start + Duration::minutes(self.length());
+                let (start, end) = self.window_on(day);
                 if end > from && start < to {
                     dates.push(day);
                 }
@@ -638,6 +717,45 @@ impl Slot {
             day += Duration::days(1);
         }
         dates
+    }
+
+    /// Start and end of the window that starts on `date`.
+    fn window_on(&self, date: NaiveDate) -> (NaiveDateTime, NaiveDateTime) {
+        let start = date.and_time(chrono::NaiveTime::MIN) + Duration::minutes(minutes(&self.start));
+        (start, start + Duration::minutes(self.length()))
+    }
+
+    /// The parts of the window that starts on `date` that no rarer entry of
+    /// `plan` takes: it plays before and after them.
+    pub fn pieces(&self, date: NaiveDate, plan: &[Slot]) -> Vec<(NaiveDateTime, NaiveDateTime)> {
+        let (start, end) = self.window_on(date);
+        let mut pieces = vec![(start, end)];
+        for rarer in plan.iter().filter(|s| s.rarity() > self.rarity()) {
+            for on in rarer.occurrences(start, end) {
+                let (cut_start, cut_end) = rarer.window_on(on);
+                pieces = pieces
+                    .into_iter()
+                    .flat_map(|(s, e)| [(s, e.min(cut_start)), (s.max(cut_end), e)])
+                    .filter(|(s, e)| s < e)
+                    .collect();
+            }
+        }
+        pieces
+    }
+
+    /// AzuraCast's items for the window that starts on `date`, without what
+    /// rarer entries of `plan` take.
+    pub fn cut_items(&self, date: NaiveDate, plan: &[Slot]) -> Vec<Value> {
+        let hhmm = |t: NaiveDateTime| t.format("%H:%M").to_string();
+        let pieces = self.pieces(date, plan).into_iter().map(|(start, end)| {
+            let piece = Slot {
+                start: hhmm(start),
+                end: hhmm(end),
+                ..self.clone()
+            };
+            piece.dated_items(start.date())
+        });
+        pieces.flatten().collect()
     }
 
     /// AzuraCast's items for the one occurrence that starts on `date`. AzuraCast
@@ -1962,11 +2080,14 @@ pub fn public(state: &AppState, live: bool) -> (Option<PublicPlaylist>, Option<N
 
 // ── Keeping AzuraCast in step ───────────────────────────────────────────────
 
-/// The entry that plays at `now` (Berlin time) and since when.
+/// The entry that plays at `now` (Berlin time) and since when its window
+/// runs: of the entries that run, the rarest. Entries with the same rhythm
+/// never overlap.
 pub fn running(slots: &[Slot], now: NaiveDateTime) -> Option<(&Slot, NaiveDateTime)> {
     slots
         .iter()
-        .find_map(|s| s.running_since(now).map(|since| (s, since)))
+        .filter_map(|s| s.running_since(now).map(|since| (s, since)))
+        .max_by_key(|(s, _)| s.rarity())
 }
 
 /// The running entry is random and its pick gives `source`, AzuraCast's name
@@ -2067,31 +2188,47 @@ fn order(shuffle: bool) -> &'static str {
 
 /// What AzuraCast should have for the targets the plan uses. The others are
 /// off. The jingles: [`sync_jingles`].
-fn wanted(lib: &Library, slots: &[Slot]) -> BTreeMap<Target, Value> {
+///
+/// AzuraCast has no "every 2 weeks" and no order between items. So entries
+/// with a rhythm, and every-week entries that a rarer entry cuts into, get
+/// dated items for the next [`PICK_DAYS`], without the rarer times. Once and
+/// every week without a cut keep plain items, which go on without this server.
+fn wanted(lib: &Library, slots: &[Slot], now: NaiveDateTime) -> BTreeMap<Target, Value> {
     let standard = lib.standard();
     let mut items: BTreeMap<Target, Vec<Value>> = BTreeMap::new();
     items.extend(standard.clone().map(|t| (t, Vec::new())));
     let mut add = |target: Target, new: Vec<Value>| {
-        let list = items.entry(target.clone()).or_default();
         // The standard fills every gap, so its own times need no schedule
-        // items: it must stay without any to play when nothing is due.
-        if Some(&target) != standard.as_ref() {
-            list.extend(new);
+        // items: it must stay without any to play when nothing is due. Any
+        // other playlist without items would play then too: it stays off.
+        if Some(&target) != standard.as_ref() && !new.is_empty() {
+            items.entry(target).or_default().extend(new);
         }
     };
     for slot in slots {
-        match slot.target {
-            Mode::All => add(Target::Playlist(slot.playlist_id), slot.schedule_items()),
-            Mode::Variants => add(
-                Target::variants(slot.variant_ids.clone()),
-                slot.schedule_items(),
-            ),
+        let dates = slot.occurrences(now, now + Duration::days(PICK_DAYS));
+        let target = match slot.target {
+            Mode::All => Target::Playlist(slot.playlist_id),
+            Mode::Variants => Target::variants(slot.variant_ids.clone()),
             Mode::Random => {
-                for (on, variant) in &slot.picks {
-                    add(Target::Variants(vec![*variant]), slot.dated_items(*on));
+                // Only picks of occurrences: an edit can leave others behind.
+                for on in dates {
+                    if let Some(target) = slot.target(on) {
+                        add(target, slot.cut_items(on, slots));
+                    }
                 }
+                continue;
             }
-        }
+        };
+        let uncut = |on: &NaiveDate| slot.pieces(*on, slots) == [slot.window_on(*on)];
+        let plain = slot.every == 0 || (slot.every == 1 && dates.iter().all(uncut));
+        let items = if plain {
+            slot.schedule_items()
+        } else {
+            let items = dates.iter().map(|on| slot.cut_items(*on, slots));
+            items.flatten().collect()
+        };
+        add(target, items);
     }
     items
         .into_iter()
@@ -2230,8 +2367,9 @@ async fn sync_members(
 pub async fn sync(state: &AppState, pushed: &mut HashMap<i64, Value>) -> Result<()> {
     let station = station(state)?;
     let (lib, mut slots) = (Library::load(state).await?, slots(state).await?);
-    fill_picks(state, &lib, &mut slots, berlin(Utc::now())).await?;
-    let want = wanted(&lib, &slots);
+    let now = berlin(Utc::now());
+    fill_picks(state, &lib, &mut slots, now).await?;
+    let want = wanted(&lib, &slots, now);
     let targets = keep_targets(state, &station, &lib, &want, pushed).await?;
     let shown = targets
         .iter()
@@ -2451,7 +2589,8 @@ struct HistoryRow {
     play: Play,
 }
 
-/// Counts the starts since the last call per song, in all playlists together.
+/// Counts the starts since the last call per song, in all playlists together,
+/// and keeps when and in which playlist each song played last.
 /// The very first call counts nothing: numbers begin when this goes live.
 async fn count_plays(state: &AppState, now: DateTime<Utc>) -> Result<()> {
     const KEY: &str = "playlist_history";
@@ -2488,17 +2627,32 @@ async fn count_plays(state: &AppState, now: DateTime<Utc>) -> Result<()> {
     let Some(newest) = newest.filter(|newest| *newest > seen) else {
         return Ok(());
     };
+    // Our playlist by AzuraCast's name of a target; jingles have none.
+    let lib = Library::load(state).await?;
+    let ours: HashMap<String, i64> = az_targets(state)
+        .await?
+        .into_iter()
+        .filter_map(|t| Some((t.name, lib.owner(&Target::parse(&t.key)?)?.id)))
+        .collect();
+    // Oldest first: the last one played is saved last.
+    let mut new: Vec<(&(i64, i64), &Play)> = rows.iter().filter(|(row, _)| **row > seen).collect();
+    new.sort_by_key(|(row, _)| **row);
     let mut tx = state.db.begin().await?;
-    for (_, play) in rows.iter().filter(|(row, _)| **row > seen) {
+    for (_, play) in new {
         // A row without a playlist is AzuraCast's own filler.
-        if play.playlist.as_deref().unwrap_or_default().is_empty() {
+        let Some(name) = play.playlist.as_deref().filter(|n| !n.is_empty()) else {
             continue;
-        }
+        };
+        let at = DateTime::from_timestamp(play.played_at, 0)
+            .map(|t| t.to_rfc3339_opts(chrono::SecondsFormat::Secs, true));
         sqlx::query(
-            "INSERT INTO track_plays (song_id, plays) VALUES (?, 1) \
-             ON CONFLICT (song_id) DO UPDATE SET plays = plays + 1",
+            "INSERT INTO track_plays (song_id, plays, last_played_at, last_playlist_id) \
+             VALUES (?, 1, ?, ?) ON CONFLICT (song_id) DO UPDATE SET plays = plays + 1, \
+             last_played_at = excluded.last_played_at, last_playlist_id = excluded.last_playlist_id",
         )
         .bind(&play.song.id)
+        .bind(at)
+        .bind(ours.get(name))
         .execute(&mut *tx)
         .await?;
     }

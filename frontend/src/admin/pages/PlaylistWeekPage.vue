@@ -7,6 +7,7 @@ import { usePlaylists } from '../composables/usePlaylists';
 import BoardIcon from '../components/BoardIcon.vue';
 import PlaylistsHead from '../components/playlists/PlaylistsHead.vue';
 import SlotDialog, { type SlotDraft } from '../components/playlists/SlotDialog.vue';
+import WeekGrid from '../components/playlists/WeekGrid.vue';
 import {
   blockStart,
   listText,
@@ -27,12 +28,12 @@ import {
   type Block,
 } from '../components/playlists/weekPlan';
 
-// Flow screen `playlist-week` (rev 122): seven days with 24 hours. Planned
+// Flow screen `playlist-week` (rev 123): seven days with 24 hours. Planned
 // playlists violet (variants blue, random striped), empty hours dashed
 // (standard playlist), booked shows red. Blocks name what they play, a random
-// one its pick. A click on a block shows it on the right. On phones one day as a list.
+// one its pick. A time every 2 or 4 weeks shows only in its weeks; a rarer
+// time goes first. A click on a block shows it on the right. On phones one day as a list.
 
-const HOUR = 28;
 const { info, error, change, berlin, canChange } = usePlaylists();
 
 const thisWeek = computed(() => mondayOf(berlin.value.date));
@@ -64,7 +65,7 @@ watch(
 const days = computed(() =>
   weekBlocks(monday.value, info.value?.slots ?? [], shows.value).map((blocks, i) => {
     const date = addDays(monday.value, i);
-    return { name: DAYS[i], date: episodeDay(date).slice(3), blocks };
+    return { name: DAYS[i], date: episodeDay(date).slice(3), items: blocks };
   })
 );
 const standard = computed(() => info.value?.playlists.find((p) => p.standard));
@@ -87,11 +88,11 @@ const labelOf = (b: Block) =>
 // ---------- selection ----------
 const pickedKey = ref<string | null>(null);
 const day = ref(0);
-const all = computed(() => days.value.flatMap((d) => d.blocks));
+const all = computed(() => days.value.flatMap((d) => d.items));
 const picked = computed(() => all.value.find((b) => blockKey(b) === pickedKey.value) ?? null);
 const blockNow = () => {
   const minute = berlin.value.minute % 1440;
-  return days.value[today.value]?.blocks.find((b) => b.from <= minute && minute < b.to);
+  return days.value[today.value]?.items.find((b) => b.from <= minute && minute < b.to);
 };
 /** This week starts with what plays now, another week with nothing. */
 function selectStart() {
@@ -152,7 +153,12 @@ async function remove(id: number) {
 }
 /** "Plan this time": an empty hour of the week becomes a new time. */
 function planTime(b: Block) {
-  draft.value = { days: [b.day + 1], start: clock(b.from), end: clock(b.to) };
+  draft.value = {
+    days: [b.day + 1],
+    start: clock(b.from),
+    end: clock(b.to),
+    date: addDays(monday.value, b.day),
+  };
 }
 </script>
 
@@ -178,32 +184,19 @@ function planTime(b: Block) {
         </div>
         <p v-if="showsError" class="field-error shows-error">Could not load the booked shows.</p>
 
-        <!-- Desktop: the week as a grid. -->
-        <div class="grid">
-          <span></span>
-          <span v-for="(d, i) in days" :key="d.name" :class="['day-head', { today: i === today }]"
-            ><b>{{ d.name }}</b> {{ d.date }}</span
-          >
-          <div class="hours" aria-hidden="true">
-            <span v-for="h in 11" :key="h" :style="{ top: `${h * 2 * HOUR - 9}px` }">{{
-              String(h * 2).padStart(2, '0')
-            }}</span>
-          </div>
-          <div
-            v-for="(d, i) in days"
-            :key="`c${d.name}`"
-            class="day-col"
-            :style="{ height: `${24 * HOUR}px` }"
-          >
+        <WeekGrid
+          :days="days"
+          :today="today"
+          :now="berlin.minute % 1440"
+          :day="day"
+          :item-key="blockKey"
+          @day="openDay"
+        >
+          <template #default="{ item: b, style }">
             <button
-              v-for="b in d.blocks"
-              :key="blockKey(b)"
               type="button"
               :class="['block', b.kind, b.slot?.target, { tight: b.to - b.from < 120 }]"
-              :style="{
-                top: `${(b.from / 60) * HOUR + 1}px`,
-                height: `${((b.to - b.from) / 60) * HOUR - 2}px`,
-              }"
+              :style="style"
               :aria-label="labelOf(b)"
               :aria-pressed="blockKey(b) === pickedKey"
               @click="pickedKey = blockKey(b)"
@@ -211,44 +204,21 @@ function planTime(b: Block) {
               <span>{{ nameOf(b) }}</span
               ><small v-if="b.to - b.from >= 90">{{ blockTime(b) }}</small>
             </button>
-            <span
-              v-if="i === today"
-              class="now-line"
-              :style="{ top: `${((berlin.minute % 1440) / 60) * HOUR}px` }"
-              aria-hidden="true"
-            ></span>
-          </div>
-        </div>
-
-        <!-- Phones: one day as a list. -->
-        <div class="one-day">
-          <div class="chips" role="group" aria-label="Day">
+          </template>
+          <template #line="{ item: b }">
             <button
-              v-for="(d, i) in days"
-              :key="d.name"
               type="button"
-              :class="['chip', { on: i === day }]"
-              :aria-pressed="i === day"
-              :aria-label="`${d.name} ${d.date}`"
-              @click="openDay(i)"
+              :class="['line', b.kind, b.slot?.target]"
+              :aria-label="labelOf(b)"
+              :aria-pressed="blockKey(b) === pickedKey"
+              @click="pickedKey = blockKey(b)"
             >
-              {{ d.name }}<small>{{ d.date.slice(0, 2) }}</small>
+              <span class="line-time">{{ blockTime(b) }}</span
+              ><b>{{ nameOf(b) }}</b
+              ><small>{{ KIND[b.kind] }}</small>
             </button>
-          </div>
-          <button
-            v-for="b in days[day].blocks"
-            :key="blockKey(b)"
-            type="button"
-            :class="['line', b.kind, b.slot?.target]"
-            :aria-label="labelOf(b)"
-            :aria-pressed="blockKey(b) === pickedKey"
-            @click="pickedKey = blockKey(b)"
-          >
-            <span class="line-time">{{ blockTime(b) }}</span
-            ><b>{{ nameOf(b) }}</b
-            ><small>{{ KIND[b.kind] }}</small>
-          </button>
-        </div>
+          </template>
+        </WeekGrid>
 
         <div class="legend">
           <span><i class="plan"></i>Whole playlist</span>
@@ -357,6 +327,7 @@ function planTime(b: Block) {
       :playlists="info.playlists"
       :slots="info.slots"
       :week="monday"
+      :now="berlin"
       :busy="busy"
       @close="draft = null"
       @save="save"
@@ -407,44 +378,6 @@ function planTime(b: Block) {
 
 .shows-error {
   padding: 12px 16px 0;
-}
-
-.grid {
-  display: grid;
-  grid-template-columns: 40px repeat(7, minmax(0, 1fr));
-}
-
-.day-head {
-  padding: 10px 4px;
-  border-bottom: 1px solid #2a2a42;
-  border-left: 1px solid #1e1e34;
-  color: #c8c8d4;
-  font: 13px var(--font-family);
-  text-align: center;
-}
-
-.grid > span:first-child {
-  border-bottom: 1px solid #2a2a42;
-}
-
-.day-head.today {
-  color: var(--color-primary);
-}
-
-.hours,
-.day-col {
-  position: relative;
-}
-
-.hours span {
-  position: absolute;
-  right: 8px;
-  color: #a0a0b4;
-  font: 700 12px/18px var(--font-family);
-}
-
-.day-col {
-  border-left: 1px solid #1e1e34;
 }
 
 .block {
@@ -510,55 +443,6 @@ function planTime(b: Block) {
 .line[aria-pressed='true'] {
   outline: 2px solid #fff;
   outline-offset: -1px;
-}
-
-.now-line {
-  position: absolute;
-  right: 0;
-  left: 0;
-  height: 2px;
-  background: var(--color-primary);
-  pointer-events: none;
-}
-
-.one-day {
-  display: none;
-  flex-direction: column;
-  gap: 12px;
-  padding: 12px 16px 16px;
-}
-
-.chips {
-  display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: 5px;
-}
-
-.chip {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 2px;
-  min-width: 0;
-  min-height: 52px;
-  padding: 0;
-  border: 1px solid #34344c;
-  border-radius: var(--radius-lg);
-  background: #06060f;
-  color: #c8c8d4;
-  font: 700 14px var(--font-ui);
-  cursor: pointer;
-}
-
-.chip.on {
-  border-color: var(--color-primary);
-  background: rgba(255, 236, 68, 0.1);
-  color: var(--color-primary);
-}
-
-.chip small {
-  font: 700 11px var(--font-family);
 }
 
 .line {
@@ -632,15 +516,5 @@ function planTime(b: Block) {
 
 .host-page .two .base-button {
   padding: 0 8px;
-}
-
-@media (max-width: 760px) {
-  .grid {
-    display: none;
-  }
-
-  .one-day {
-    display: flex;
-  }
 }
 </style>

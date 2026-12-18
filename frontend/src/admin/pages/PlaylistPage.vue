@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { BaseButton } from '@shared/components';
-import { conflictUses, playlistsApi, type PlaylistSlot, type Use } from '../api';
+import { conflictUses, playlistsApi, seriesApi, type BookedTime, type Use } from '../api';
 import { usePlaylists } from '../composables/usePlaylists';
 import BoardIcon from '../components/BoardIcon.vue';
 import ConfirmDialog from '../components/playlists/ConfirmDialog.vue';
@@ -13,23 +13,31 @@ import PlaylistDialog from '../components/playlists/PlaylistDialog.vue';
 import PlaySetting from '../components/playlists/PlaySetting.vue';
 import SlotDialog, { type SlotDraft } from '../components/playlists/SlotDialog.vue';
 import PlaylistTracks from '../components/playlists/PlaylistTracks.vue';
+import PlaylistWhen from '../components/playlists/PlaylistWhen.vue';
+import TakenDialog from '../components/playlists/TakenDialog.vue';
 import { linksInto, listText, targetText } from '../components/playlists/variants';
 import {
+  DAYS,
+  addDays,
+  clock,
   countText,
+  dateText,
   jingleText,
   mondayOf,
-  playsTimes,
-  slotDays,
-  slotRepeats,
+  nextOnAir,
+  sizeText,
+  timesIn,
+  type Block,
 } from '../components/playlists/weekPlan';
 
-// Flow screen `playlist` (rev 122): one playlist. The info card on top has
-// Shuffle and Jingles; the tracks with their variants and links on the left,
-// when it plays and who links it on the right.
+// Flow screens `playlist` and `playlist-when` (rev 123): one playlist. The
+// info card on top has Shuffle and Jingles. Under it two tabs: Tracks with
+// the variants, links and who links it, and When it plays with its week.
 
 const route = useRoute();
 const router = useRouter();
 const id = Number(route.params.id);
+const when = route.name === 'playlist-when';
 const { info, error, change, berlin, plan, canChange } = usePlaylists();
 
 const playlist = computed(() => info.value?.playlists.find((p) => p.id === id));
@@ -47,15 +55,92 @@ const until = computed(() =>
   plan.value.playlist?.id === id && plan.value.next ? ` · until ${plan.value.next.from}` : ''
 );
 
-const open = ref<'edit' | 'delete' | 'jingles' | SlotDraft | null>(null);
+const open = ref<'edit' | 'delete' | 'jingles' | null>(null);
+/** Add to the week, Book Dub here? or Change this Dub time. */
+const slotOpen = ref<{
+  draft: SlotDraft;
+  mode?: 'book' | 'change';
+  free?: { from: string; to: string };
+} | null>(null);
+/** Taken by: a grey block of the week was clicked. */
+const taken = ref<{ block: Block; date: string } | null>(null);
 const busy = ref(false);
 
 async function run(what: () => Promise<unknown>) {
   busy.value = true;
   const ok = await change(what);
   busy.value = false;
-  if (ok) open.value = null;
+  if (ok) open.value = slotOpen.value = taken.value = null;
   return ok;
+}
+
+// ---------- the week ----------
+const thisWeek = computed(() => mondayOf(berlin.value.date));
+const weeks = ref(0);
+const monday = computed(() => addDays(thisWeek.value, weeks.value * 7));
+/** Booked shows: of the next 9 weeks (Next on air) and of the shown week and 8 more (the next free date). */
+const shows = ref<BookedTime[]>([]);
+const showsError = ref(false);
+/** The API answers at most 62 days and adds the day before `from` (a show can end after midnight). */
+const SHOW_DAYS = 62;
+watch(
+  () => `${thisWeek.value} ${monday.value}`,
+  async (range) => {
+    const starts = weeks.value === 0 ? [thisWeek.value] : [thisWeek.value, monday.value];
+    try {
+      const parts = await Promise.all(
+        starts.map((from) => seriesApi.bookedTimes(from, addDays(from, SHOW_DAYS)))
+      );
+      if (range !== `${thisWeek.value} ${monday.value}`) return;
+      const seen = new Set<string>();
+      shows.value = parts
+        .flatMap((p) => p.times)
+        .filter((t) => {
+          const key = `${t.id} ${t.date} ${t.start_time}`;
+          return !seen.has(key) && !!seen.add(key);
+        });
+      showsError.value = false;
+    } catch (e) {
+      console.error('Failed to load the booked shows:', e);
+      showsError.value = true;
+    }
+  },
+  { immediate: true }
+);
+function moveWeek(by: number | null) {
+  weeks.value = by === null ? 0 : weeks.value + by;
+}
+
+/** "Fr 20:00–00:00 · Late night + Peak time", or with the date when it is a week or more ahead. */
+const nextText = computed(() => {
+  const next = info.value && nextOnAir(id, berlin.value, info.value.slots, shows.value);
+  if (!next || !playlist.value) return 'Not planned';
+  const s = next.block.slot!;
+  const soon = next.date < addDays(berlin.value.date, 7);
+  const day = soon ? `${DAYS[next.block.day]} ` : `${dateText(next.date)}, `;
+  return `Next on air: ${day}${s.start}–${s.end} · ${targetText(s, playlist.value)}`;
+});
+const timesNow = computed(() => (info.value ? timesIn(thisWeek.value, info.value.slots, id) : 0));
+/** "29 tracks · 2 h 25 min · 3 variants" */
+const sizeLine = computed(() => {
+  const p = playlist.value!;
+  const size = sizeText(p.tracks, p.seconds);
+  return p.variants.length ? `${size} · ${countText(p.variants.length, 'variant')}` : size;
+});
+
+const weekday = (date: string) => (Date.parse(date) - Date.parse(mondayOf(date))) / 86_400_000 + 1;
+function addTime() {
+  slotOpen.value = { draft: { playlist_id: id } };
+}
+function changeTime(slot: SlotDraft, date: string) {
+  slotOpen.value = { draft: { ...slot, date }, mode: 'change' };
+}
+function bookHere(date: string, from: number, to: number, free: { from: number; to: number }) {
+  slotOpen.value = {
+    draft: { playlist_id: id, days: [weekday(date)], start: clock(from), end: clock(to), date },
+    mode: 'book',
+    free: { from: clock(free.from), to: clock(free.to) },
+  };
 }
 
 function toggle(key: 'shuffle' | 'jingles') {
@@ -129,8 +214,6 @@ const deleteText = computed(() => {
     .join(' ');
 });
 
-const times = (s: PlaylistSlot) => `${s.start}–${s.end}`;
-
 const shuffleText = computed(() => {
   const { shuffle, jingles } = playlist.value!;
   const what = jingles ? 'Tracks and jingles' : 'Tracks';
@@ -153,11 +236,7 @@ const shuffleText = computed(() => {
           <PatternCover :name="playlist.name" class="cover" />
           <div class="pl-top-text">
             <h1 class="page-title">{{ playlist.name }}</h1>
-            <p>
-              <template v-for="(t, i) in playsTimes(playlist, info.slots)" :key="t"
-                ><template v-if="i"> · </template><span>{{ t }}</span></template
-              >
-            </p>
+            <p>{{ sizeLine }}</p>
             <span v-if="playing" class="pl-tag playing"
               ><BoardIcon name="music" :size="12" />Playing now{{ until }}</span
             >
@@ -192,9 +271,37 @@ const shuffleText = computed(() => {
         </div>
       </section>
 
-      <div class="cols">
+      <div class="pl-tabs-row">
+        <nav class="pl-tabs" aria-label="Tracks and times" data-tour="pl-tabs">
+          <router-link :to="{ name: 'playlist', params: { id } }" :class="{ on: !when }"
+            >Tracks · {{ playlist.tracks }}</router-link
+          >
+          <router-link :to="{ name: 'playlist-when', params: { id } }" :class="{ on: when }"
+            >When it plays{{ timesNow ? ` · ${timesNow}× a week` : '' }}</router-link
+          >
+        </nav>
+        <p class="next">{{ nextText }}</p>
+      </div>
+
+      <PlaylistWhen
+        v-if="when"
+        :playlist="playlist"
+        :playlists="info.playlists"
+        :slots="info.slots"
+        :shows="shows"
+        :shows-error="showsError"
+        :monday="monday"
+        :this-week="thisWeek"
+        :berlin="berlin"
+        :can-change="canChange"
+        @week="moveWeek"
+        @add="addTime"
+        @change="changeTime"
+        @book="bookHere"
+        @taken="(block, date) => (taken = { block, date })"
+      />
+      <template v-else>
         <PlaylistTracks
-          class="main"
           :playlist="playlist"
           :playlists="info.playlists"
           :slots="info.slots"
@@ -210,54 +317,16 @@ const shuffleText = computed(() => {
             ></template
           >
         </PlaylistTracks>
-
-        <div class="side">
-          <section class="board-card" data-tour="pl-when">
-            <div class="board-card-head">
-              <h2 class="board-card-title"><BoardIcon name="clock" :size="16" />When it plays</h2>
-              <router-link :to="{ name: 'playlist-week' }" class="pl-link"
-                ><span>Week plan</span><BoardIcon name="chevron" :size="14"
-              /></router-link>
-            </div>
-            <div class="pl-col">
-              <ul v-if="slots.length" class="slots">
-                <li v-for="s in slots" :key="s.id" :class="s.target">
-                  <div>
-                    <span class="slot-time">{{ slotDays(s) }} · {{ times(s) }}</span
-                    ><span class="slot-repeat"
-                      >{{ targetText(s, playlist) }}{{ s.week ? ` · ${slotRepeats(s)}` : '' }}</span
-                    >
-                  </div>
-                  <button
-                    type="button"
-                    class="pl-icon-button"
-                    :aria-label="`Edit ${slotDays(s)} ${times(s)}`"
-                    :disabled="!canChange"
-                    @click="open = s"
-                  >
-                    <BoardIcon name="pencil" />
-                  </button>
-                </li>
-              </ul>
-              <BaseButton
-                variant="secondary"
-                :disabled="!canChange"
-                @click="open = { playlist_id: id }"
-                ><BoardIcon name="plus" :size="16" />Add time</BaseButton
-              >
-            </div>
-          </section>
-          <section v-if="linkedInto.length" class="board-card">
-            <div class="board-card-head">
-              <h2 class="board-card-title"><BoardIcon name="link" :size="16" />Linked into</h2>
-            </div>
-            <p class="pl-col pl-text">
-              {{ linkedInto.map(({ by, link }) => `${by.name} links ${link.name}.`).join(' ') }}
-              Changes here show up there.
-            </p>
-          </section>
-        </div>
-      </div>
+        <section v-if="linkedInto.length" class="board-card">
+          <div class="board-card-head">
+            <h2 class="board-card-title"><BoardIcon name="link" :size="16" />Linked into</h2>
+          </div>
+          <p class="pl-col pl-text">
+            {{ linkedInto.map(({ by, link }) => `${by.name} links ${link.name}.`).join(' ') }}
+            Changes here show up there.
+          </p>
+        </section>
+      </template>
 
       <NameDialog
         v-if="open === 'edit'"
@@ -295,14 +364,32 @@ const shuffleText = computed(() => {
         >{{ deleteText }}</ConfirmDialog
       >
       <SlotDialog
-        v-else-if="open"
-        :draft="open"
+        v-else-if="slotOpen"
+        :draft="slotOpen.draft"
+        :mode="slotOpen.mode"
+        :free="slotOpen.free"
         :playlists="info.playlists"
         :slots="info.slots"
-        :week="mondayOf(berlin.date)"
+        :week="monday"
+        :now="berlin"
         :busy="busy"
-        @close="open = null"
+        @close="slotOpen = null"
         @save="(slot) => run(() => playlistsApi.saveSlot(slot))"
+        @remove="(slotId) => run(() => playlistsApi.removeSlot(slotId))"
+      />
+      <TakenDialog
+        v-else-if="taken"
+        :block="taken.block"
+        :date="taken.date"
+        :playlist="playlist"
+        :playlists="info.playlists"
+        :slots="info.slots"
+        :shows="shows"
+        :now="berlin"
+        :busy="busy"
+        @close="taken = null"
+        @share="(slotId, share) => run(() => playlistsApi.shareSlot(slotId, share))"
+        @book="(slot) => run(() => playlistsApi.saveSlot(slot))"
       />
     </template>
   </div>
@@ -387,69 +474,43 @@ const shuffleText = computed(() => {
   white-space: nowrap;
 }
 
-.side {
+.pl-tabs-row {
   display: flex;
-  flex-direction: column;
-  gap: var(--spacing-lg);
-}
-
-.side .board-card-title svg {
-  color: #8e8ea4;
-}
-
-.slots {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.slots li {
-  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
-  padding: 8px 4px 8px 12px;
-  border: 1px solid #2a2a42;
-  border-radius: var(--radius-lg);
-  background: #06060f;
+  gap: 8px 20px;
 }
 
-.slots li::before {
-  flex: none;
-  width: 6px;
-  height: 32px;
-  border-radius: 3px;
-  background: #5b3fc4;
-  content: '';
+.pl-tabs {
+  display: flex;
+  gap: 4px;
+  border-bottom: 1px solid #2a2a42;
 }
 
-.slots li.variants::before {
-  background: #7ea2ff;
+.pl-tabs a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 16px;
+  border-bottom: 3px solid transparent;
+  color: #c8c8d4;
+  font: 700 15px var(--font-ui);
+  text-decoration: none;
+  white-space: nowrap;
 }
 
-.slots li.random::before {
-  background: repeating-linear-gradient(180deg, #7ea2ff 0 6px, #ffb35c 6px 12px);
-}
-
-.slots li > div {
-  flex: 1;
-  min-width: 0;
-}
-
-.slot-time,
-.slot-repeat {
-  display: block;
-}
-
-.slot-time {
+.pl-tabs a:hover {
   color: #fff;
-  font-weight: 700;
 }
 
-.slot-repeat {
-  color: #a0a0b4;
-  font-size: 13px;
+.pl-tabs a.on {
+  border-bottom-color: var(--color-primary);
+  color: #fff;
+}
+
+.next {
+  margin: 0;
+  color: #c8c8d4;
+  font-size: 14px;
 }
 </style>

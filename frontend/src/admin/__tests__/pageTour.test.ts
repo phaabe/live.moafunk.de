@@ -632,6 +632,7 @@ describe('page help tour', () => {
       'Shows',
       'Playlists',
       'Playlist',
+      'Playlist',
       'Week plan',
       'Jingles',
       'Playlist settings',

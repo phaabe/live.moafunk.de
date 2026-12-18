@@ -2,7 +2,7 @@
   "format": "flow-contract",
   "version": 1,
   "flow": "moafunk",
-  "rev": 122,
+  "rev": 123,
   "screens": [
     {
       "id": "dashboard",
@@ -736,8 +736,8 @@
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/playlists/1",
-      "hash": "cb8fb5a5",
-      "notesHash": "eced9c92",
+      "hash": "8ab7b3ef",
+      "notesHash": "7a8d7847",
       "elements": [
         {
           "k": "back",
@@ -750,7 +750,7 @@
         },
         {
           "k": "text",
-          "text": "Mi 18:00–22:00 · Fr 20:00–00:00"
+          "text": "29 tracks · 2 h 25 min · 3 variants"
         },
         {
           "k": "pill",
@@ -788,6 +788,20 @@
           "text": "Change",
           "to": "playlist-jingle-set",
           "primary": false
+        },
+        {
+          "k": "nav",
+          "text": "Tracks · 29",
+          "to": "playlist"
+        },
+        {
+          "k": "nav",
+          "text": "When it plays · 3× a week",
+          "to": "playlist-when"
+        },
+        {
+          "k": "text",
+          "text": "Next on air: Fr 20:00–00:00 · Late night + Peak time"
         },
         {
           "k": "h2",
@@ -834,6 +848,17 @@
           "primary": false
         },
         {
+          "k": "field",
+          "text": "Search tracks",
+          "value": ""
+        },
+        {
+          "k": "button",
+          "text": "Columns",
+          "to": null,
+          "primary": false
+        },
+        {
           "k": "button",
           "text": "Remove Night Bus",
           "to": "playlist-remove-track",
@@ -867,7 +892,136 @@
         },
         {
           "k": "h2",
+          "text": "Linked into"
+        },
+        {
+          "k": "text",
+          "text": "Groove links Dub · Late night. Changes here show up there."
+        },
+        {
+          "k": "nav",
+          "text": "Admin",
+          "to": "dashboard"
+        },
+        {
+          "k": "nav",
+          "text": "Dashboard",
+          "to": "dashboard"
+        },
+        {
+          "k": "nav",
+          "text": "Schedule",
+          "to": "schedule"
+        },
+        {
+          "k": "nav",
+          "text": "Shows",
+          "to": "my-shows"
+        },
+        {
+          "k": "nav",
+          "text": "Playlists",
+          "to": "playlists"
+        },
+        {
+          "k": "nav",
+          "text": "Pool",
+          "to": "unheard-pool"
+        },
+        {
+          "k": "nav",
+          "text": "Help for this page",
+          "to": null
+        },
+        {
+          "k": "nav",
+          "text": "lena",
+          "to": null
+        },
+        {
+          "k": "nav",
+          "text": "Profile",
+          "to": "profile"
+        },
+        {
+          "k": "nav",
+          "text": "Change Password",
+          "to": "set-password"
+        },
+        {
+          "k": "nav",
+          "text": "Logout",
+          "to": "login"
+        }
+      ]
+    },
+    {
+      "id": "playlist-when",
+      "title": "Playlist · When it plays",
+      "who": "host",
+      "lane": "plan",
+      "path": "admin.live.moafunk.de/#/playlists/1/when",
+      "hash": "9ac453c7",
+      "notesHash": "66004742",
+      "elements": [
+        {
+          "k": "back",
+          "text": "Playlists",
+          "to": "playlists"
+        },
+        {
+          "k": "h1",
+          "text": "Dub"
+        },
+        {
+          "k": "text",
+          "text": "29 tracks · 2 h 25 min · 3 variants"
+        },
+        {
+          "k": "nav",
+          "text": "Tracks · 29",
+          "to": "playlist"
+        },
+        {
+          "k": "nav",
+          "text": "When it plays · 3× a week",
+          "to": "playlist-when"
+        },
+        {
+          "k": "text",
+          "text": "Next on air: Fr 20:00–00:00 · Late night + Peak time"
+        },
+        {
+          "k": "h2",
           "text": "When it plays"
+        },
+        {
+          "k": "text",
+          "text": "3 times · 4 windows · 12 h this week"
+        },
+        {
+          "k": "button",
+          "text": "Previous week",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "This week · 14–20 Dec",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Next week",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "check",
+          "text": "Other playlists and shows",
+          "meta": "",
+          "on": true
         },
         {
           "k": "button",
@@ -876,54 +1030,62 @@
           "primary": false
         },
         {
-          "k": "row",
-          "text": "Mi · 18:00–22:00",
-          "meta": "Whole playlist",
-          "to": null
-        },
-        {
-          "k": "button",
-          "text": "Edit Mi 18:00–22:00",
-          "to": "playlist-slot",
-          "primary": false
-        },
-        {
-          "k": "row",
-          "text": "Fr · 20:00–00:00",
-          "meta": "Late night + Peak time",
-          "to": null
-        },
-        {
-          "k": "button",
-          "text": "Edit Fr 20:00–00:00",
-          "to": "playlist-slot",
-          "primary": false
-        },
-        {
-          "k": "row",
-          "text": "Do · 12:00–16:00",
-          "meta": "Random: Late night or Warm-up",
-          "to": null
-        },
-        {
-          "k": "button",
-          "text": "Edit Do 12:00–16:00",
-          "to": "playlist-slot",
-          "primary": false
-        },
-        {
           "k": "button",
           "text": "Add time",
           "to": "playlist-slot",
+          "primary": true
+        },
+        {
+          "k": "button",
+          "text": "Fr 20:00–00:00 Late night + Peak time",
+          "to": "playlist-slot",
           "primary": false
         },
         {
-          "k": "h2",
-          "text": "Linked into"
+          "k": "button",
+          "text": "+ Mo 10:00",
+          "to": "playlist-slot",
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Jazz",
+          "to": "playlist-taken",
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "UNHEARD",
+          "to": "playlist-taken",
+          "primary": false
         },
         {
           "k": "text",
-          "text": "Groove links Dub · Late night. Changes here show up there."
+          "text": "Whole playlist 1× · 4 h"
+        },
+        {
+          "k": "text",
+          "text": "Late night + Peak time 1× · 4 h"
+        },
+        {
+          "k": "text",
+          "text": "Random variant 1× · 4 h"
+        },
+        {
+          "k": "text",
+          "text": "Live show cuts in"
+        },
+        {
+          "k": "text",
+          "text": "Other playlists"
+        },
+        {
+          "k": "text",
+          "text": "Other shows"
+        },
+        {
+          "k": "text",
+          "text": "Click a Dub time to change it, a free spot to book one, a grey block to see your options."
         },
         {
           "k": "nav",
@@ -1324,7 +1486,7 @@
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/playlists/week",
       "hash": "10eade30",
-      "notesHash": "9b12fc16",
+      "notesHash": "80a09765",
       "elements": [
         {
           "k": "h1",
@@ -1510,8 +1672,8 @@
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/playlists/week",
-      "hash": "606a406a",
-      "notesHash": "0e1a7eb2",
+      "hash": "f5773040",
+      "notesHash": "2011ffcd",
       "elements": [
         {
           "k": "h2",
@@ -1567,6 +1729,38 @@
           "text": "Shows as: Dub · Late night + Peak time · 12 tracks"
         },
         {
+          "k": "text",
+          "text": "Rhythm"
+        },
+        {
+          "k": "button",
+          "text": "No fixed rhythm",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Every 4 weeks",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Every 2 weeks",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Every week",
+          "to": null,
+          "primary": true
+        },
+        {
+          "k": "text",
+          "text": "Day"
+        },
+        {
           "k": "button",
           "text": "Mo",
           "to": null,
@@ -1609,30 +1803,22 @@
           "primary": false
         },
         {
-          "k": "field",
-          "text": "From",
-          "value": "18:00"
+          "k": "text",
+          "text": "Time"
         },
         {
           "k": "field",
-          "text": "To",
-          "value": "21:00"
+          "text": "Start",
+          "value": "06:00 PM"
+        },
+        {
+          "k": "field",
+          "text": "Length",
+          "value": "4 h"
         },
         {
           "k": "text",
-          "text": "Repeat"
-        },
-        {
-          "k": "choice",
-          "text": "Every week",
-          "to": null,
-          "on": true
-        },
-        {
-          "k": "choice",
-          "text": "Only once",
-          "to": null,
-          "on": false
+          "text": "Ends at 10:00 PM."
         },
         {
           "k": "text",
@@ -1660,6 +1846,137 @@
           "k": "button",
           "text": "Add",
           "to": "playlist-week",
+          "primary": true
+        }
+      ]
+    },
+    {
+      "id": "playlist-taken",
+      "title": "Taken by",
+      "who": "host",
+      "lane": "plan",
+      "path": "admin.live.moafunk.de/#/playlists/1/when",
+      "hash": "d95089ac",
+      "notesHash": "9c73bf0a",
+      "elements": [
+        {
+          "k": "h2",
+          "text": "Taken by Jazz"
+        },
+        {
+          "k": "text",
+          "text": "Playlist Jazz · Mo 12:00–15:00 · every week"
+        },
+        {
+          "k": "text",
+          "text": "What should happen?"
+        },
+        {
+          "k": "choice",
+          "text": "Share this time with Jazz",
+          "to": null,
+          "on": true
+        },
+        {
+          "k": "choice",
+          "text": "Book the next free time",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "text",
+          "text": "New rhythm for Jazz"
+        },
+        {
+          "k": "button",
+          "text": "Every 2 weeks",
+          "to": null,
+          "primary": true
+        },
+        {
+          "k": "button",
+          "text": "Every 4 weeks",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "text",
+          "text": "Next 6 weeks"
+        },
+        {
+          "k": "row",
+          "text": "Mo 21 Dec",
+          "meta": "Jazz",
+          "to": null
+        },
+        {
+          "k": "row",
+          "text": "Mo 28 Dec",
+          "meta": "Dub",
+          "to": null
+        },
+        {
+          "k": "row",
+          "text": "Mo 4 Jan",
+          "meta": "Jazz",
+          "to": null
+        },
+        {
+          "k": "row",
+          "text": "Mo 11 Jan",
+          "meta": "Dub",
+          "to": null
+        },
+        {
+          "k": "row",
+          "text": "Mo 18 Jan",
+          "meta": "Jazz",
+          "to": null
+        },
+        {
+          "k": "row",
+          "text": "Mo 25 Jan",
+          "meta": "Dub",
+          "to": null
+        },
+        {
+          "k": "text",
+          "text": "What plays"
+        },
+        {
+          "k": "choice",
+          "text": "Whole playlist",
+          "to": null,
+          "on": true
+        },
+        {
+          "k": "choice",
+          "text": "Variants",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "choice",
+          "text": "One random variant",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "button",
+          "text": "Open the playlist Jazz",
+          "to": "playlist",
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Cancel",
+          "to": "playlist-when",
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Share time",
+          "to": "playlist-when",
           "primary": true
         }
       ]

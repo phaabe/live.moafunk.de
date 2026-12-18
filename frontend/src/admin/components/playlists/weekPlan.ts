@@ -30,12 +30,38 @@ export const addDays = (date: string, days: number) =>
 /** The Monday of the week of `date`. 1970-01-01 was a Thursday. */
 export const mondayOf = (date: string) => addDays(date, -((dayNumber(date) + 3) % 7));
 
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** "Mo 21 Dec" */
+export const dateText = (date: string) =>
+  `${DAYS[(dayNumber(date) + 3) % 7]} ${Number(date.slice(8))} ${MONTHS[Number(date.slice(5, 7)) - 1]}`;
+
 /** The clock in Berlin: the date, and the minutes from Monday 00:00. */
 export function berlinNow(ms: number): { date: string; minute: number } {
   const [date, time] = new Date(ms)
     .toLocaleString('sv-SE', { timeZone: 'Europe/Berlin' })
     .split(' ');
   return { date, minute: (dayNumber(date) - dayNumber(mondayOf(date))) * DAY + minutes(time) };
+}
+
+/** The Berlin date and clock of a UTC time: RFC 3339, or SQLite's "2026-12-15 23:30:00". */
+export function berlinAt(at: string): { date: string; time: string } {
+  const ms = Date.parse(at.includes('T') ? at : `${at.replace(' ', 'T')}Z`);
+  const [date, time] = new Date(ms)
+    .toLocaleString('sv-SE', { timeZone: 'Europe/Berlin' })
+    .split(' ');
+  return { date, time: time.slice(0, 5) };
+}
+
+/** "Today, 08:12", "Yesterday, 21:40", "5 days ago", "3 weeks ago", "2 months ago". */
+export function agoText(at: string, now: number): string {
+  const { date, time } = berlinAt(at);
+  const days = dayNumber(berlinNow(now).date) - dayNumber(date);
+  if (days < 1) return `Today, ${time}`;
+  if (days === 1) return `Yesterday, ${time}`;
+  if (days < 14) return `${days} days ago`;
+  if (days < 61) return `${Math.floor(days / 7)} weeks ago`;
+  return `${Math.floor(days / 30)} months ago`;
 }
 
 interface Window {
@@ -45,7 +71,26 @@ interface Window {
   end: number;
 }
 
-const lengthOf = (start: string, end: string) => (minutes(end) - minutes(start) + DAY) % DAY || DAY;
+// ---------- how often a time plays ----------
+
+/** A rarer time goes first: once, then every 4 weeks, every 2 weeks, every week. */
+const RANK: Record<PlaylistSlot['every'], number> = { 0: 0, 4: 1, 2: 2, 1: 3 };
+
+/** Does `slot` play in the week of `monday`? */
+export function playsInWeek(slot: Pick<PlaylistSlot, 'every' | 'week'>, monday: string): boolean {
+  if (slot.every === 1) return true;
+  if (!slot.week) return false;
+  const weeks = (dayNumber(monday) - dayNumber(slot.week)) / 7;
+  return slot.every === 0 ? weeks === 0 : weeks >= 0 && weeks % slot.every === 0;
+}
+
+/** Where windows meet, the rarer time plays, then the one that started first. */
+const first = (a: Window, b: Window) =>
+  RANK[a.slot.every] - RANK[b.slot.every] || a.start - b.start || a.slot.id - b.slot.id;
+
+/** Minutes from `start` to `end`; an end at or before the start is on the next day. */
+export const lengthOf = (start: string, end: string) =>
+  (minutes(end) - minutes(start) + DAY) % DAY || DAY;
 
 function windowsOf(slot: PlaylistSlot): Window[] {
   return slot.days.map((day) => {
@@ -57,12 +102,13 @@ function windowsOf(slot: PlaylistSlot): Window[] {
 /** The windows that touch the week of `monday`, also one that began the Sunday before. */
 function windowsIn(monday: string, slots: PlaylistSlot[]): Window[] {
   return slots
-    .flatMap((slot) => {
-      const weeks = slot.week === null ? [0, -1] : [(dayNumber(slot.week) - dayNumber(monday)) / 7];
-      return weeks.flatMap((w) =>
-        windowsOf(slot).map((x) => ({ ...x, start: x.start + w * WEEK, end: x.end + w * WEEK }))
-      );
-    })
+    .flatMap((slot) =>
+      [0, -1].flatMap((w) =>
+        playsInWeek(slot, addDays(monday, w * 7))
+          ? windowsOf(slot).map((x) => ({ ...x, start: x.start + w * WEEK, end: x.end + w * WEEK }))
+          : []
+      )
+    )
     .filter((w) => w.end > 0 && w.start < WEEK)
     .sort((a, b) => a.start - b.start);
 }
@@ -83,7 +129,8 @@ export const blockTime = (b: Block) => `${clock(b.from)}–${clock(b.to)}`;
 
 /**
  * Every day of the week without gaps. A booked show goes first, so it cuts
- * the planned playlist; the standard playlist fills the rest.
+ * the planned playlist; where two times meet the rarer one plays; the
+ * standard playlist fills the rest.
  */
 export function weekBlocks(monday: string, slots: PlaylistSlot[], shows: BookedTime[]): Block[][] {
   const aired = shows
@@ -101,18 +148,25 @@ export function weekBlocks(monday: string, slots: PlaylistSlot[], shows: BookedT
   return DAYS.map((_, day) => {
     const base = day * DAY;
     const blocks: Block[] = [];
-    /** Fill `from` to `to` with the planned playlists and the standard one between them. */
+    /** Fill `from` to `to`: each part gets the time that goes first, else the standard playlist. */
     const fill = (from: number, to: number) => {
-      let at = from;
-      for (const w of planned) {
-        const start = Math.max(w.start - base, at);
-        const end = Math.min(w.end - base, to);
-        if (end <= start) continue;
-        if (start > at) blocks.push({ kind: 'standard', day, from: at, to: start });
-        blocks.push({ kind: 'plan', day, from: start, to: end, slot: w.slot });
-        at = end;
+      const here = planned.filter((w) => w.start - base < to && w.end - base > from);
+      const cuts = [...new Set([from, to, ...here.flatMap((w) => [w.start - base, w.end - base])])]
+        .filter((m) => m >= from && m <= to)
+        .sort((a, b) => a - b);
+      let last: Window | undefined;
+      for (let i = 1; i < cuts.length; i++) {
+        const [a, b] = [cuts[i - 1], cuts[i]];
+        const w = here.filter((x) => x.start - base <= a && b <= x.end - base).sort(first)[0];
+        if (i > 1 && w === last) blocks[blocks.length - 1].to = b;
+        else
+          blocks.push(
+            w
+              ? { kind: 'plan', day, from: a, to: b, slot: w.slot }
+              : { kind: 'standard', day, from: a, to: b }
+          );
+        last = w;
       }
-      if (at < to) blocks.push({ kind: 'standard', day, from: at, to });
     };
     let at = 0;
     for (const s of aired) {
@@ -154,6 +208,7 @@ export function planAt(
   const at = (minute: number) => {
     const running = windows
       .filter((w) => w.start <= minute && minute < w.end)
+      .sort(first)
       .map((w) => full.find((p) => p.id === w.slot.playlist_id))
       .find(Boolean);
     return running ?? full.find((p) => p.standard) ?? null;
@@ -171,23 +226,108 @@ export function planAt(
   };
 }
 
-/** "Mi 18:00–22:00", the time in the plan that `draft` would overlap; null = free. */
+type Rhythm = Pick<PlaylistSlot, 'every' | 'week'>;
+
+/** The weeks `b` is moved by against `a` where both play. Only the same rhythm counts: a rarer time goes first. */
+function sameWeeks(a: Rhythm, b: Rhythm): number[] {
+  if (a.every !== b.every) return [];
+  if (a.every === 1) return [-1, 0, 1];
+  const d = (dayNumber(b.week!) - dayNumber(a.week!)) / 7;
+  const e = a.every;
+  return [-1, 0, 1].filter((s) => (e === 0 ? s === d : (((s - d) % e) + e) % e === 0));
+}
+
+/** "Mi 18:00–22:00", the time with the same rhythm that `draft` would overlap on a date; null = free. */
 export function takenBy(
   draft: Omit<PlaylistSlot, 'id'> & { id?: number },
   slots: PlaylistSlot[]
 ): { slot: PlaylistSlot; when: string } | null {
   for (const slot of slots) {
     if (slot.id === draft.id) continue;
-    const shift =
-      draft.week !== null && slot.week !== null
-        ? [((dayNumber(slot.week) - dayNumber(draft.week)) / 7) * WEEK]
-        : [-WEEK, 0, WEEK];
+    const weeks = sameWeeks(draft, slot);
     for (const a of windowsOf({ ...draft, id: 0 })) {
       for (const b of windowsOf(slot)) {
-        if (shift.some((s) => a.start < b.end + s && b.start + s < a.end)) {
+        if (weeks.some((w) => a.start < b.end + w * WEEK && b.start + w * WEEK < a.end)) {
           return { slot, when: `${DAYS[b.day - 1]} ${slot.start}–${slot.end}` };
         }
       }
+    }
+  }
+  return null;
+}
+
+/** How many times `id` starts in the week of `monday`: once per day of each of its times. */
+export const timesIn = (monday: string, slots: PlaylistSlot[], id: number) =>
+  slots
+    .filter((s) => s.playlist_id === id && playsInWeek(s, monday))
+    .reduce((n, s) => n + s.days.length, 0);
+
+type Now = { date: string; minute: number };
+
+/** The next date on `day` (1 = Monday) whose `start` (minutes of the day) is not before `now`. */
+export function nextDate(day: number, start: number, now: Now): string {
+  const ahead = (day - 1 - ((dayNumber(now.date) + 3) % 7) + 7) % 7;
+  const date = addDays(now.date, ahead);
+  return ahead === 0 && start < now.minute % DAY ? addDays(date, 7) : date;
+}
+
+/** Is `date` from `start` for `length` minutes free: no playlist time (its own too) and no show then? */
+export function isFree(
+  date: string,
+  start: number,
+  length: number,
+  slots: PlaylistSlot[],
+  shows: BookedTime[]
+): boolean {
+  const monday = mondayOf(date);
+  const from = (dayNumber(date) - dayNumber(monday)) * DAY + start;
+  const to = from + length;
+  // A time past Sunday midnight goes on in the next week.
+  return [0, 1].every(
+    (w) =>
+      w * WEEK >= to ||
+      weekBlocks(addDays(monday, w * 7), slots, shows)
+        .flat()
+        .every((b) => {
+          const at = w * WEEK + b.day * DAY;
+          return at + b.to <= from || at + b.from >= to || b.kind === 'standard';
+        })
+  );
+}
+
+/** The first of the next 8 dates on `day` from now on where the time is free for `id`; null = none. */
+export function nextFree(
+  day: number,
+  start: number,
+  length: number,
+  slots: PlaylistSlot[],
+  shows: BookedTime[],
+  now: Now
+): string | null {
+  const date = nextDate(day, start, now);
+  for (let w = 0; w < 8; w++) {
+    const d = addDays(date, w * 7);
+    if (isFree(d, start, length, slots, shows)) return d;
+  }
+  return null;
+}
+
+/** The next block of `id` that starts after now, within 9 weeks: its date and block. */
+export function nextOnAir(
+  id: number,
+  now: Now,
+  slots: PlaylistSlot[],
+  shows: BookedTime[]
+): { date: string; block: Block } | null {
+  const monday = mondayOf(now.date);
+  for (let w = 0; w < 9; w++) {
+    const week = addDays(monday, w * 7);
+    for (const b of weekBlocks(week, slots, shows).flat()) {
+      if (b.slot?.playlist_id !== id || (!w && b.day * DAY + b.from <= now.minute)) continue;
+      // The part after midnight of a time that began the day before is no new start.
+      const { start, end } = b.slot;
+      if (b.from === 0 && minutes(end) <= minutes(start) && minutes(start) > 0) continue;
+      return { date: addDays(week, b.day), block: b };
     }
   }
   return null;
@@ -198,8 +338,10 @@ export function takenBy(
 export const slotDays = (slot: Pick<PlaylistSlot, 'days'>) =>
   slot.days.length === 7 ? 'Every day' : slot.days.map((d) => DAYS[d - 1]).join(', ');
 
-export function slotRepeats(slot: PlaylistSlot): string {
-  return slot.week ? `Only once, week of ${episodeDay(slot.week)}` : 'Every week';
+const RHYTHM = { 1: 'Every week', 2: 'Every 2 weeks', 4: 'Every 4 weeks' } as const;
+
+export function slotRepeats(slot: Rhythm): string {
+  return slot.every === 0 ? `Only once, week of ${episodeDay(slot.week!)}` : RHYTHM[slot.every];
 }
 
 const ownSlots = (p: Playlist, slots: PlaylistSlot[]) =>

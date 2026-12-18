@@ -1,45 +1,69 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue';
 import { BaseButton } from '@shared/components';
-import { playlistsApi, type Playlist, type PlaylistSlot, type TrackItem } from '../../api';
+import type { Playlist, PlaylistSlot } from '../../api';
 import BoardIcon from '../BoardIcon.vue';
+import RhythmTiles from '../RhythmTiles.vue';
+import TimeSpinners from '../TimeSpinners.vue';
 import PlaylistDialog from './PlaylistDialog.vue';
-import { variantColor } from './variants';
-import { DAYS, countText, takenBy } from './weekPlan';
+import WhatPlays from './WhatPlays.vue';
+import { listText, pickError, variantsOf } from './variants';
+import {
+  DAYS,
+  addDays,
+  clock,
+  dateText,
+  lengthOf,
+  minutes,
+  mondayOf,
+  nextDate,
+  slotDays,
+  slotRepeats,
+  takenBy,
+} from './weekPlan';
 
-/** What the popup starts with; `id` = change this time. */
-export type SlotDraft = Partial<PlaylistSlot>;
+/** What the popup starts with; `id` = change this time, `date` = the date that was clicked. */
+export type SlotDraft = Partial<PlaylistSlot> & { date?: string };
+export type SlotSave = Omit<PlaylistSlot, 'id' | 'picks'> & { id?: number };
 
-// Flow screen `playlist-slot` (rev 122): add a time to the week plan or change
+// Flow screen `playlist-slot` (rev 123): add a time to the week plan or change
 // one. What plays: the whole playlist, variants together, or one random
-// variant each time. Two times can never overlap: Add stays grey and the
-// line says who has it.
+// variant each time. Rhythm, Day and the Start and Length spinners are those
+// of the show form. Two times with the same rhythm can never overlap on a
+// date: Add stays grey and the line says who has it. A rarer time is no clash.
 const props = defineProps<{
   draft: SlotDraft;
   playlists: Playlist[];
   slots: PlaylistSlot[];
-  /** Monday of the week "Only once" means. */
+  /** Monday of the week that is shown: No fixed rhythm plays in it without a clicked date. */
   week: string;
+  /** Berlin now, for the first date of every 2 or 4 weeks. */
+  now: { date: string; minute: number };
   busy: boolean;
+  /** On a playlist: a free hour ("Book Dub here?") or its own time ("Change this Dub time"). */
+  mode?: 'book' | 'change';
+  /** For "book": the free hours around the click, "10:00" to "12:00". */
+  free?: { from: string; to: string };
 }>();
 const emit = defineEmits<{
   close: [];
-  save: [slot: Omit<PlaylistSlot, 'id' | 'picks'> & { id?: number }];
+  save: [slot: SlotSave];
+  remove: [id: number];
 }>();
 
+const start = props.draft.start ?? '18:00';
 const form = reactive({
   playlist_id: props.draft.playlist_id ?? props.playlists[0]?.id,
   days: [...(props.draft.days ?? [])],
-  start: props.draft.start ?? '18:00',
-  end: props.draft.end ?? '22:00',
+  every: props.draft.every ?? 1,
+  start: minutes(start),
+  length: lengthOf(start, props.draft.end ?? '22:00'),
   cut: props.draft.cut ?? false,
   target: props.draft.target ?? 'all',
   variant_ids: [...(props.draft.variant_ids ?? [])],
 });
-const once = ref(!!props.draft.week);
 
 const playlist = computed(() => props.playlists.find((p) => p.id === form.playlist_id));
-const variants = computed(() => playlist.value?.variants ?? []);
 // Another playlist has other variants: start again with the whole playlist.
 watch(
   () => form.playlist_id,
@@ -48,70 +72,107 @@ watch(
     form.variant_ids = [];
   }
 );
-function pick(target: PlaylistSlot['target']) {
-  form.target = target;
-  if (target === 'all') form.variant_ids = [];
-}
-function toggleVariant(v: number) {
-  const ids = form.variant_ids;
-  form.variant_ids = ids.includes(v) ? ids.filter((x) => x !== v) : [...ids, v];
-}
+const pickWrong = computed(() =>
+  pickError(form.target, variantsOf(playlist.value, form.variant_ids).length)
+);
 
-/** The tracks of the playlist, for the count of variants together (a track in two counts once). */
-const tracks = ref<TrackItem[] | null>(null);
-watch(
-  () => (form.target === 'variants' ? form.playlist_id : null),
-  async (id) => {
-    tracks.value = null;
-    if (id === null || id === undefined) return;
-    try {
-      const list = await playlistsApi.tracks(id);
-      if (form.playlist_id === id) tracks.value = list;
-    } catch (e) {
-      console.error('Failed to load the tracks:', e);
-    }
-  },
-  { immediate: true }
+const own = computed(() => props.playlists.find((p) => p.id === props.draft.playlist_id));
+const title = computed(() =>
+  props.mode === 'book'
+    ? `Book ${own.value?.name} here?`
+    : props.mode === 'change'
+      ? `Change this ${own.value?.name} time`
+      : props.draft.id
+        ? 'Edit time'
+        : 'Add to the week'
 );
-const picked = computed(() => variants.value.filter((v) => form.variant_ids.includes(v.id)));
-const together = computed(() =>
-  tracks.value
-    ? tracks.value.filter((t) => t.variants?.some((v) => form.variant_ids.includes(v))).length
-    : picked.value.reduce((n, v) => n + v.tracks, 0)
-);
-/** Variants needs one pick, random two. */
-const pickError = computed(() =>
-  form.target === 'variants' && !picked.value.length
-    ? 'Pick a variant.'
-    : form.target === 'random' && picked.value.length < 2
-      ? 'Pick at least 2 variants to pick from.'
-      : null
-);
-/** How it shows in the week plan. */
-const showsAs = computed(() => {
-  const name = playlist.value?.name ?? '';
-  if (form.target === 'variants' && picked.value.length)
-    return `${name} · ${picked.value.map((v) => v.name).join(' + ')} · ${countText(together.value, 'track')}`;
-  if (form.target === 'random' && picked.value.length >= 2)
-    return `${name} · random. On air: ${name} · random: ${picked.value[0].name}`;
-  return name;
+const lower = (s: string) => s[0].toLowerCase() + s.slice(1);
+/** Under the title: the clicked date and the free hours, or the time as it is. */
+const context = computed(() => {
+  const d = props.draft;
+  if (props.mode === 'book' && d.date && props.free) {
+    const { from, to } = props.free;
+    return `${dateText(d.date)} · ${from === to ? 'free all day' : `free from ${from} to ${to}`}`;
+  }
+  if (props.mode === 'change' && d.days && d.every !== undefined)
+    return `${slotDays({ days: d.days })} · ${d.start}–${d.end} · ${lower(slotRepeats({ every: d.every, week: d.week ?? null }))}`;
+  return null;
 });
 
-const slot = computed(() => ({
-  ...form,
+/** The clicked date, if it is still ahead: a rhythm starts there, else from now. */
+const from = computed(() =>
+  props.draft.date && props.draft.date > props.now.date
+    ? { date: props.draft.date, minute: 0 }
+    : props.now
+);
+/** The first date of each picked day, in date order. */
+const firsts = computed(() =>
+  form.days.map((d) => nextDate(d, form.start, from.value)).sort((a, b) => a.localeCompare(b))
+);
+/** Monday of the week it plays once, or of its first week with a rhythm. */
+const week = computed(() => {
+  const d = props.draft;
+  if (form.every === 0) return mondayOf(d.date ?? d.week ?? props.week);
+  // A rhythm that is kept keeps its weeks.
+  if (d.id && d.every === form.every && d.week) return d.week;
+  return firsts.value.length ? mondayOf(firsts.value[0]) : props.week;
+});
+/** Under the tiles: when it plays. */
+const plays = computed(() => {
+  if (form.every === 0) {
+    const dates = [...form.days].sort().map((d) => dateText(addDays(week.value, d - 1)));
+    return dates.length ? `Plays once: ${listText(dates)}.` : null;
+  }
+  if (form.every === 1 || !form.days.length) return null;
+  const step = 7 * form.every;
+  const three = (date: string) => [0, 1, 2].map((i) => addDays(date, i * step));
+  if (form.days.length === 1) {
+    // The first date of its weeks that is still ahead.
+    let date = addDays(week.value, form.days[0] - 1);
+    while (date < firsts.value[0]) date = addDays(date, step);
+    return `Plays ${three(date).map(dateText).join(', ')} and on.`;
+  }
+  let monday = week.value;
+  while (monday < mondayOf(firsts.value[0])) monday = addDays(monday, step);
+  return `Plays in the weeks of ${three(monday)
+    .map((d) => dateText(d).slice(3))
+    .join(', ')} and on.`;
+});
+
+const pad = (n: number) => String(n).padStart(2, '0');
+const ampm = (m: number) => {
+  const h = Math.floor(m / 60) % 24;
+  return `${pad(((h + 11) % 12) + 1)}:${pad(m % 60)} ${h < 12 ? 'AM' : 'PM'}`;
+};
+const ends = computed(() => {
+  const end = form.start + form.length;
+  return `Ends at ${ampm(end % 1440)}${end >= 1440 ? ', the next day.' : '.'}`;
+});
+function setTime(s: number, length: number) {
+  form.start = s;
+  form.length = length;
+}
+
+const slot = computed<SlotSave>(() => ({
   id: props.draft.id,
+  playlist_id: form.playlist_id,
   days: [...form.days].sort(),
+  start: clock(form.start),
+  end: clock(form.start + form.length),
+  every: form.every,
+  week: form.every === 1 ? null : week.value,
+  cut: form.cut,
+  target: form.target,
   variant_ids: form.target === 'all' ? [] : [...form.variant_ids].sort((a, b) => a - b),
-  week: once.value ? (props.draft.week ?? props.week) : null,
 }));
-const complete = computed(() => !!form.days.length && !!form.start && !!form.end);
+const complete = computed(() => !!form.days.length);
 const clash = computed(() => {
   const taken = complete.value ? takenBy(slot.value, props.slots) : null;
   if (!taken) return null;
   const name = props.playlists.find((p) => p.id === taken.slot.playlist_id)?.name;
   return `${taken.when} is taken by ${name}. Only one playlist can play at a time.`;
 });
-const ready = computed(() => complete.value && !clash.value && !pickError.value && !props.busy);
+const ready = computed(() => complete.value && !clash.value && !pickWrong.value && !props.busy);
 /** Add was clicked without a day. */
 const marked = ref(false);
 const noDay = computed(() => marked.value && !form.days.length);
@@ -127,7 +188,8 @@ function toggle(day: number) {
 </script>
 
 <template>
-  <PlaylistDialog :title="draft.id ? 'Edit time' : 'Add to the week'" @close="emit('close')">
+  <PlaylistDialog :title="title" @close="emit('close')">
+    <p v-if="context" class="context">{{ context }}</p>
     <form @submit.prevent="save">
       <label class="pl-field"
         ><span class="label">Playlist</span
@@ -135,71 +197,22 @@ function toggle(day: number) {
           <option v-for="p in playlists" :key="p.id" :value="p.id">{{ p.name }}</option>
         </select></label
       >
-      <fieldset>
-        <legend class="pl-label">What plays</legend>
-        <div class="whats">
-          <div :class="['what', { on: form.target === 'all' }]" @click="pick('all')">
-            <label
-              ><input
-                type="radio"
-                name="target"
-                :checked="form.target === 'all'"
-                @change="pick('all')"
-              />Whole playlist</label
-            >
-            <small v-if="form.target === 'all'">{{
-              `All ${countText(playlist?.tracks ?? 0, 'track')}`
-            }}</small>
-          </div>
-          <template v-if="variants.length">
-            <div :class="['what', { on: form.target === 'variants' }]" @click="pick('variants')">
-              <label
-                ><input
-                  type="radio"
-                  name="target"
-                  :checked="form.target === 'variants'"
-                  @change="pick('variants')"
-                />Variants</label
-              >
-              <small v-if="form.target === 'variants'"
-                >All tracks of the ones you pick, mixed together</small
-              >
-            </div>
-            <div :class="['what', { on: form.target === 'random' }]" @click="pick('random')">
-              <label
-                ><input
-                  type="radio"
-                  name="target"
-                  :checked="form.target === 'random'"
-                  @change="pick('random')"
-                />One random variant</label
-              >
-              <small v-if="form.target === 'random'"
-                >Each time this starts, one is picked. All its tracks play.</small
-              >
-            </div>
-          </template>
-        </div>
-        <div v-if="form.target !== 'all'" class="vchips">
-          <button
-            v-for="v in variants"
-            :key="v.id"
-            type="button"
-            :class="['vchip', { on: form.variant_ids.includes(v.id) }]"
-            :style="{ '--c': variantColor(playlist!, v.id) }"
-            :aria-pressed="form.variant_ids.includes(v.id)"
-            @click="toggleVariant(v.id)"
-          >
-            <i aria-hidden="true"></i>{{ v.name }} · {{ v.tracks }}
-          </button>
-        </div>
-        <p :class="['shows-as', { bad: pickError }]">
-          {{ pickError ?? `Shows as: ${showsAs}` }}
+      <WhatPlays
+        v-model:target="form.target"
+        v-model:variants="form.variant_ids"
+        :playlist="playlist"
+      />
+      <div>
+        <p class="pl-label">Rhythm</p>
+        <RhythmTiles v-model="form.every" label="Rhythm" />
+        <p v-if="noDay && form.every === 0" class="field-error" role="alert">
+          Pick a day under Every week first.
         </p>
-      </fieldset>
-      <fieldset>
-        <legend class="pl-label">Days</legend>
-        <div :class="['days', { 'has-error': noDay }]">
+        <p v-else-if="plays" class="plays">{{ plays }}</p>
+      </div>
+      <div v-if="form.every !== 0">
+        <p class="pl-label">Day</p>
+        <div :class="['days', { 'has-error': noDay }]" role="group" aria-label="Day">
           <button
             v-for="(name, i) in DAYS"
             :key="name"
@@ -212,23 +225,15 @@ function toggle(day: number) {
           </button>
         </div>
         <p v-if="noDay" class="field-error" role="alert">Pick a day</p>
-      </fieldset>
-      <div class="pair">
-        <label class="pl-field"
-          ><span class="label">From</span><input v-model="form.start" type="time" required
-        /></label>
-        <label class="pl-field"
-          ><span class="label">To</span><input v-model="form.end" type="time" required
-        /></label>
+      </div>
+      <div>
+        <p class="pl-label">Time</p>
+        <TimeSpinners long :start="form.start" :length="form.length" @change="setTime" />
+        <p class="ends">{{ ends }}</p>
       </div>
       <p v-if="clash" class="clash" role="alert">
         <BoardIcon name="warn" /><span>{{ clash }}</span>
       </p>
-      <fieldset>
-        <legend class="pl-label">Repeat</legend>
-        <label class="radio"><input v-model="once" type="radio" :value="false" />Every week</label>
-        <label class="radio"><input v-model="once" type="radio" :value="true" />Only once</label>
-      </fieldset>
       <fieldset>
         <legend class="pl-label">Start</legend>
         <label class="radio"
@@ -241,12 +246,20 @@ function toggle(day: number) {
         >
       </fieldset>
       <div class="pl-actions">
+        <BaseButton
+          v-if="mode === 'change'"
+          variant="secondary"
+          class="quiet-danger delete"
+          :disabled="busy"
+          @click="emit('remove', draft.id!)"
+          ><BoardIcon name="trash" :size="16" />Delete</BaseButton
+        >
         <BaseButton variant="secondary" @click="emit('close')">Cancel</BaseButton>
         <BaseButton
           type="submit"
-          :disabled="busy || !!clash || !!pickError"
+          :disabled="busy || !!clash || !!pickWrong"
           :aria-disabled="!ready"
-          >{{ draft.id ? 'Save' : 'Add' }}</BaseButton
+          >{{ mode === 'book' ? 'Book' : draft.id ? 'Save' : 'Add' }}</BaseButton
         >
       </div>
     </form>
@@ -265,32 +278,61 @@ legend {
   margin-bottom: 6px;
 }
 
+.pl-label {
+  margin-bottom: 8px;
+}
+
+.context,
+.plays,
+.ends {
+  color: #c8c8d4;
+  font-size: var(--font-size-sm);
+}
+
+.plays {
+  margin-top: 8px;
+}
+
+.ends {
+  margin-top: 8px;
+  text-align: center;
+}
+
+/* The day buttons of the show form: a picked day is taller and yellow. */
 .days {
-  display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: 5px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .day {
-  min-width: 0;
-  height: 44px;
-  padding: 0;
-  border: 1px solid #34344c;
-  border-radius: var(--radius-lg);
-  background: #06060f;
-  color: #c8c8d4;
-  font: 700 14px var(--font-ui);
+  flex: 1 0 auto;
+  min-height: 52px;
+  padding: 0 4px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-alt);
+  color: var(--color-text);
+  font: 700 0.95rem var(--font-family);
+  white-space: nowrap;
   cursor: pointer;
+  transition:
+    flex-grow 0.15s,
+    min-height 0.15s;
+}
+
+.day.on {
+  flex: 3 0 auto;
+  min-height: 68px;
+  padding: 0 12px;
+  border: 2px solid var(--color-primary);
+  background: rgb(255 236 68 / 10%);
+  color: var(--color-primary);
+  font-size: 1.2rem;
 }
 
 .has-error .day {
   border-color: var(--color-error);
-}
-
-.day.on {
-  border-color: var(--color-primary);
-  background: rgba(255, 236, 68, 0.1);
-  color: var(--color-primary);
 }
 
 .radio {
@@ -309,99 +351,6 @@ legend {
   accent-color: var(--color-primary);
 }
 
-.whats {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.what {
-  flex: 1 1 140px;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 10px;
-  min-height: 44px;
-  padding: 10px 12px;
-  border: 1px solid #34344c;
-  border-radius: var(--radius-lg);
-  background: #06060f;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.what.on {
-  border-color: #b7a3ff;
-  background: #17123a;
-}
-
-.what label {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  cursor: pointer;
-}
-
-.what input {
-  width: 20px;
-  height: 20px;
-  margin: 0;
-  accent-color: #b7a3ff;
-}
-
-.what small {
-  flex-basis: 100%;
-  color: #c8c8d4;
-  font-size: 13px;
-  font-weight: 400;
-}
-
-.vchips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 10px;
-}
-
-.vchip {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  height: 36px;
-  padding: 0 12px;
-  border: 1px solid #34344c;
-  border-radius: 18px;
-  background: #06060f;
-  color: #c8c8d4;
-  font: 700 14px var(--font-ui);
-  cursor: pointer;
-}
-
-.vchip i {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: var(--c);
-}
-
-.vchip.on {
-  border-color: var(--c);
-  background: #1d1d36;
-  color: #fff;
-  box-shadow: inset 0 0 0 1px var(--c);
-}
-
-.shows-as {
-  margin: 10px 0 0;
-  color: #d3c5ff;
-  font-size: var(--font-size-sm);
-  font-weight: 600;
-}
-
-.shows-as.bad {
-  color: var(--color-error);
-}
-
 .clash {
   display: flex;
   gap: 10px;
@@ -415,5 +364,21 @@ legend {
 
 .clash svg {
   flex: none;
+}
+
+.delete {
+  margin-right: auto;
+}
+
+@media (max-width: 480px) {
+  .days {
+    gap: 4px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .day {
+    transition: none;
+  }
 }
 </style>

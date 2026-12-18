@@ -17,11 +17,12 @@ import ListenButton from './ListenButton.vue';
 import PlaylistDialog from './PlaylistDialog.vue';
 import { stopListening } from './listen';
 import { linksInto, listText, usesText, variantColor, variantUses } from './variants';
-import { countText, sizeText } from './weekPlan';
+import { agoText, berlinAt, countText, dateText, sizeText } from './weekPlan';
 
-// Flow screen `playlist` (rev 122), the Tracks card: All tracks and one tab
-// per variant, the table with own tracks and one read-only group per link,
-// and the popups playlist-add, playlist-remove-track, playlist-variant-delete.
+// Flow screen `playlist` (rev 123), the Tracks tab: All tracks and one tab
+// per variant, search and a column chooser, the table with own tracks and one
+// read-only group per link, and the popups playlist-add,
+// playlist-remove-track, playlist-variant-delete.
 const props = defineProps<{
   playlist: Playlist;
   playlists: Playlist[];
@@ -164,14 +165,38 @@ async function takeOut(t: TrackItem) {
 
 // ---------- the table ----------
 const inTab = (t: TrackItem) => tab.value === null || !!t.variants?.includes(tab.value);
-type SortKey = 'title' | 'by' | 'plays' | 'length';
-const sort = ref<{ key: SortKey; dir: number } | null>(null);
+const query = ref('');
+/** Search finds a track by title or artist. */
+const matches = (t: TrackItem) => {
+  const q = query.value.trim().toLowerCase();
+  return !q || `${t.title} ${t.artist}`.toLowerCase().includes(q);
+};
+type SortKey = 'title' | 'artist' | 'plays' | 'played' | 'added' | 'length';
+/** Most first for numbers and dates. */
+const DOWN: SortKey[] = ['plays', 'played', 'added'];
+// Shuffle on: by Plays, most first. Shuffle off: in play order, so the handles work.
+const sort = ref<{ key: SortKey; dir: number } | null>(
+  props.sortable ? null : { key: 'plays', dir: -1 }
+);
+// Shuffle off: the play order again, with the handles.
+watch(
+  () => props.sortable,
+  (on) => {
+    if (on) sort.value = null;
+  }
+);
 function sortBy(key: SortKey) {
   const on = sort.value?.key === key;
-  sort.value = { key, dir: on ? -sort.value!.dir : key === 'plays' ? -1 : 1 };
+  sort.value = { key, dir: on ? -sort.value!.dir : DOWN.includes(key) ? -1 : 1 };
 }
-const sortValue = (t: TrackItem, key: SortKey) =>
-  key === 'title' ? t.title : key === 'by' ? (byOf(t) ?? '') : key === 'plays' ? t.plays : t.length;
+const ariaSort = (key: SortKey) =>
+  sort.value?.key === key ? (sort.value.dir > 0 ? 'ascending' : 'descending') : undefined;
+function sortValue(t: TrackItem, key: SortKey): string | number {
+  if (key === 'played') return t.last_played_at ? Date.parse(t.last_played_at) : 0;
+  // SQLite's "2026-12-15 23:30:00" sorts as text.
+  if (key === 'added') return t.added_at ?? '';
+  return t[key];
+}
 function sorted(list: TrackItem[]) {
   const s = sort.value;
   if (!s) return list;
@@ -184,19 +209,92 @@ const sourceName = (link: number | null) => {
   const l = props.playlist.links.find((x) => x.id === link);
   return props.playlists.find((p) => p.id === l?.source_playlist_id)?.name ?? null;
 };
+/** Added: who, or the source playlist of a linked track. */
 const byOf = (t: TrackItem) => (isOwn(t) ? t.added_by : sourceName(linkOf(t)));
 
 const all = ref(false);
-const own = computed(() => sorted((tracks.value ?? []).filter((t) => isOwn(t) && inTab(t))));
+/** The tracks of the open tab. */
+const inView = computed(() => (tracks.value ?? []).filter(inTab));
+const own = computed(() => sorted(inView.value.filter((t) => isOwn(t) && matches(t))));
 const groups = computed(() =>
   props.playlist.links.map((link) => ({
     link,
-    rows: sorted((tracks.value ?? []).filter((t) => linkOf(t) === link.id && inTab(t))),
+    rows: sorted(inView.value.filter((t) => linkOf(t) === link.id && matches(t))),
   }))
 );
-const total = computed(
+const total = computed(() => inView.value.length);
+/** The tracks the search finds. */
+const found = computed(
   () => own.value.length + groups.value.reduce((n, g) => n + g.rows.length, 0)
 );
+const now = Date.now();
+const WEEKS_3 = 21 * 86_400_000;
+/** "10 of 16 tracks · 2 never played · 1 not played for 3 weeks" */
+const countLine = computed(() => {
+  const list = inView.value.filter(matches);
+  const never = list.filter((t) => !t.last_played_at).length;
+  const old = list.filter(
+    (t) => t.last_played_at && now - Date.parse(t.last_played_at) > WEEKS_3
+  ).length;
+  return [
+    query.value.trim()
+      ? `${list.length} of ${countText(total.value, 'track')}`
+      : countText(total.value, 'track'),
+    never && `${never} never played`,
+    old && `${old} not played for 3 weeks`,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+});
+const lower = (s: string) => s[0].toLowerCase() + s.slice(1);
+/** Last played: "Today, 08:12" and "in Reggae Roots", or "Never" and "added 2 days ago". */
+function lastPlayed(t: TrackItem): [string, string] {
+  if (t.last_played_at)
+    return [agoText(t.last_played_at, now), t.last_playlist ? `in ${t.last_playlist.name}` : ''];
+  return ['Never', t.added_at ? `added ${lower(agoText(t.added_at, now))}` : ''];
+}
+/** Under the title on narrow screens: "14× · last Fr 11 Dec". */
+const playsLine = (t: TrackItem) =>
+  t.last_played_at
+    ? `${t.plays}× · last ${dateText(berlinAt(t.last_played_at).date)}`
+    : `${t.plays}×`;
+const addedOn = (t: TrackItem) => (t.added_at ? dateText(berlinAt(t.added_at).date).slice(3) : '');
+
+// ---------- columns ----------
+type Column = 'listen' | 'artist' | 'in' | 'also' | 'plays' | 'played' | 'added' | 'length';
+const COLUMNS: { key: Column; name: string }[] = [
+  { key: 'listen', name: 'Listen' },
+  { key: 'artist', name: 'Artist' },
+  { key: 'in', name: 'In variants' },
+  { key: 'also', name: 'Also in' },
+  { key: 'plays', name: 'Plays' },
+  { key: 'played', name: 'Last played' },
+  { key: 'added', name: 'Added' },
+  { key: 'length', name: 'Length' },
+];
+/** This browser keeps the hidden columns. */
+const COLUMNS_KEY = 'playlist-columns';
+function storedColumns(): Column[] {
+  try {
+    const list: unknown = JSON.parse(localStorage.getItem(COLUMNS_KEY) ?? '[]');
+    return Array.isArray(list) ? COLUMNS.map((c) => c.key).filter((c) => list.includes(c)) : [];
+  } catch {
+    return [];
+  }
+}
+const hidden = ref<Column[]>(storedColumns());
+watch(hidden, (list) => {
+  try {
+    localStorage.setItem(COLUMNS_KEY, JSON.stringify(list));
+  } catch {
+    // No storage (private mode): the choice lasts until the page closes.
+  }
+});
+const shows = (c: Column) => !hidden.value.includes(c);
+function toggleColumn(c: Column) {
+  hidden.value = shows(c) ? [...hidden.value, c] : hidden.value.filter((x) => x !== c);
+}
+const choosing = ref(false);
 /** The first 50 rows, own tracks first. */
 const shownOwn = computed(() => (all.value ? own.value : own.value.slice(0, FIRST)));
 const shownGroups = computed(() => {
@@ -212,7 +310,13 @@ const tags = (t: TrackItem) =>
     .filter((v) => t.variants?.includes(v.id))
     .map((v) => ({ id: v.id, name: v.name, color: variantColor(props.playlist, v.id) }));
 const movable = computed(
-  () => props.sortable && tab.value === null && !sort.value && !picking.value
+  () => props.sortable && tab.value === null && !sort.value && !picking.value && !query.value
+);
+/** The first column: the handle and the listen button. */
+const lead = computed(() => movable.value || shows('listen'));
+/** Title and the last column always show. */
+const width = computed(
+  () => 2 + (lead.value ? 1 : 0) + COLUMNS.filter((c) => c.key !== 'listen' && shows(c.key)).length
 );
 
 // ---------- order of own tracks (shuffle off) ----------
@@ -386,37 +490,58 @@ onUnmounted(() => {
       >
     </div>
 
-    <div class="tabs" role="tablist" aria-label="All tracks and variants">
-      <button
-        type="button"
-        role="tab"
-        :class="['tab', { on: tab === null }]"
-        :aria-selected="tab === null"
-        style="--c: var(--color-primary)"
-        @click="openTab(null)"
-      >
-        All tracks<span class="n"> · {{ playlist.tracks }}</span>
-      </button>
-      <button
-        v-for="v in playlist.variants"
-        :key="v.id"
-        type="button"
-        role="tab"
-        :class="['tab', { on: tab === v.id }]"
-        :aria-selected="tab === v.id"
-        :style="{ '--c': variantColor(playlist, v.id) }"
-        @click="openTab(v.id)"
-      >
-        <i class="dot" aria-hidden="true"></i>{{ v.name }}<span class="n"> · {{ v.tracks }}</span>
-      </button>
-      <button
-        type="button"
-        class="tab new"
-        :disabled="!canChange"
-        @click="newName = newName === null ? '' : null"
-      >
-        <BoardIcon name="plus" :size="14" />New variant
-      </button>
+    <div class="tab-row">
+      <div class="tabs" role="tablist" aria-label="All tracks and variants">
+        <button
+          type="button"
+          role="tab"
+          :class="['tab', { on: tab === null }]"
+          :aria-selected="tab === null"
+          style="--c: var(--color-primary)"
+          @click="openTab(null)"
+        >
+          All tracks<span class="n"> · {{ playlist.tracks }}</span>
+        </button>
+        <button
+          v-for="v in playlist.variants"
+          :key="v.id"
+          type="button"
+          role="tab"
+          :class="['tab', { on: tab === v.id }]"
+          :aria-selected="tab === v.id"
+          :style="{ '--c': variantColor(playlist, v.id) }"
+          @click="openTab(v.id)"
+        >
+          <i class="dot" aria-hidden="true"></i>{{ v.name }}<span class="n"> · {{ v.tracks }}</span>
+        </button>
+        <button
+          type="button"
+          class="tab new"
+          :disabled="!canChange"
+          @click="newName = newName === null ? '' : null"
+        >
+          <BoardIcon name="plus" :size="14" />New variant
+        </button>
+      </div>
+      <div class="tools">
+        <label class="search"
+          ><BoardIcon name="search" :size="16" /><span class="label sr-only">Search tracks</span
+          ><input v-model="query" type="search" placeholder="Search title or artist"
+        /></label>
+        <div class="chooser">
+          <BaseButton variant="secondary" :aria-expanded="choosing" @click="choosing = !choosing"
+            >Columns</BaseButton
+          >
+          <div v-if="choosing" class="columns" role="group" aria-label="Columns">
+            <label><input type="checkbox" checked disabled />Title</label>
+            <label v-for="c in COLUMNS" :key="c.key"
+              ><input type="checkbox" :checked="shows(c.key)" @change="toggleColumn(c.key)" />{{
+                c.name
+              }}</label
+            >
+          </div>
+        </div>
+      </div>
     </div>
 
     <form v-if="newName !== null" class="line-form" @submit.prevent="createVariant">
@@ -483,200 +608,251 @@ onUnmounted(() => {
       <p>No tracks in {{ variant.name }} yet</p>
       <p>Pick tracks from All tracks.</p>
     </div>
-    <table v-else-if="tracks" :class="{ picking }">
-      <thead>
-        <tr>
-          <th scope="col">
-            <button type="button" class="sort" @click="sortBy('title')">
-              Track<span aria-hidden="true">{{
-                sort?.key === 'title' ? (sort.dir > 0 ? '↑' : '↓') : ''
-              }}</span>
-            </button>
-          </th>
-          <th scope="col" class="in">In variants</th>
-          <th scope="col" class="by">
-            <button type="button" class="sort" @click="sortBy('by')">
-              Added by<span aria-hidden="true">{{
-                sort?.key === 'by' ? (sort.dir > 0 ? '↑' : '↓') : ''
-              }}</span>
-            </button>
-          </th>
-          <th scope="col" class="plays">
-            <button type="button" class="sort" @click="sortBy('plays')">
-              Played<span aria-hidden="true">{{
-                sort?.key === 'plays' ? (sort.dir > 0 ? '↑' : '↓') : ''
-              }}</span>
-            </button>
-          </th>
-          <th scope="col" class="length">
-            <button type="button" class="sort" @click="sortBy('length')">
-              Length<span aria-hidden="true">{{
-                sort?.key === 'length' ? (sort.dir > 0 ? '↑' : '↓') : ''
-              }}</span>
-            </button>
-          </th>
-          <th scope="col" class="last">
-            {{ picking ? 'In it' : tab === null ? 'Remove' : 'Take out' }}
-          </th>
-        </tr>
-      </thead>
-      <!-- Pick tracks: every track of the playlist, with a tick. -->
-      <tbody v-if="picking">
-        <tr v-for="t in tracks" :key="t.id">
-          <th scope="row" colspan="5">
-            <label class="tick"
-              ><input type="checkbox" :checked="picking.includes(t.id)" @change="tick(t)" /><span
-                class="track-text"
-                ><span class="track-title">{{ t.title }}</span
-                ><span v-if="t.artist" class="artist">{{ t.artist }}</span></span
-              ></label
+    <div v-else-if="tracks" class="table-box">
+      <table :class="{ picking }">
+        <thead>
+          <tr>
+            <th v-if="lead" scope="col" class="lead"><span class="sr-only">Listen</span></th>
+            <th scope="col" class="title" :aria-sort="ariaSort('title')">
+              <button type="button" class="sort" @click="sortBy('title')">Title</button>
+            </th>
+            <th
+              v-if="shows('artist')"
+              scope="col"
+              class="artist-col"
+              :aria-sort="ariaSort('artist')"
             >
-          </th>
-          <td class="last"></td>
-        </tr>
-      </tbody>
-      <template v-else>
-        <tbody ref="rows">
-          <tr
-            v-for="(t, i) in shownOwn"
-            :key="t.id"
-            :class="{ now: playing && t.song_id === playing, moving: moving === t.id }"
-          >
-            <th scope="row">
-              <div class="track">
-                <template v-if="movable">
-                  <button
-                    type="button"
-                    class="grip"
-                    :aria-label="`Move ${t.title}`"
-                    :disabled="!canChange"
-                    @pointerdown.prevent="grab(t.id)"
-                    @keydown.up.prevent="step($event, t.id, i, -1)"
-                    @keydown.down.prevent="step($event, t.id, i, 1)"
-                  >
-                    <BoardIcon name="grip" />
-                  </button>
-                  <span class="number">{{ i + 1 }}</span>
-                </template>
-                <ListenButton :track="t" class="listen" />
-                <div class="track-text">
-                  <span class="track-title"
-                    >{{ t.title
-                    }}<span v-if="playing && t.song_id === playing" class="pl-tag playing"
-                      >Playing<span class="tag-now"> now</span></span
-                    ></span
-                  >
-                  <span v-if="t.artist" class="artist">{{ t.artist }}</span>
-                  <span class="narrow-tags"
+              <button type="button" class="sort" @click="sortBy('artist')">Artist</button>
+            </th>
+            <th v-if="shows('in')" scope="col" class="in">In variants</th>
+            <th v-if="shows('also')" scope="col" class="also">Also in</th>
+            <th v-if="shows('plays')" scope="col" class="plays" :aria-sort="ariaSort('plays')">
+              <button type="button" class="sort" @click="sortBy('plays')">Plays</button>
+            </th>
+            <th v-if="shows('played')" scope="col" class="played" :aria-sort="ariaSort('played')">
+              <button type="button" class="sort" @click="sortBy('played')">Last played</button>
+            </th>
+            <th v-if="shows('added')" scope="col" class="added" :aria-sort="ariaSort('added')">
+              <button type="button" class="sort" @click="sortBy('added')">Added</button>
+            </th>
+            <th v-if="shows('length')" scope="col" class="length" :aria-sort="ariaSort('length')">
+              <button type="button" class="sort" @click="sortBy('length')">Length</button>
+            </th>
+            <th scope="col" class="last">
+              <span class="sr-only">{{
+                picking ? 'In it' : tab === null ? 'Remove' : 'Take out'
+              }}</span>
+            </th>
+          </tr>
+        </thead>
+        <!-- Pick tracks: every track of the playlist, with a tick. -->
+        <tbody v-if="picking">
+          <tr v-for="t in tracks" :key="t.id">
+            <th scope="row" :colspan="width - 1">
+              <label class="tick"
+                ><input type="checkbox" :checked="picking.includes(t.id)" @change="tick(t)" /><span
+                  class="track-text"
+                  ><span class="track-title">{{ t.title }}</span
+                  ><span v-if="t.artist" class="artist">{{ t.artist }}</span></span
+                ></label
+              >
+            </th>
+            <td class="last"></td>
+          </tr>
+        </tbody>
+        <template v-else>
+          <tbody ref="rows">
+            <tr
+              v-for="(t, i) in shownOwn"
+              :key="t.id"
+              :class="{ now: playing && t.song_id === playing, moving: moving === t.id }"
+            >
+              <td v-if="lead" class="lead">
+                <div class="track">
+                  <template v-if="movable">
+                    <button
+                      type="button"
+                      class="grip"
+                      :aria-label="`Move ${t.title}`"
+                      :disabled="!canChange"
+                      @pointerdown.prevent="grab(t.id)"
+                      @keydown.up.prevent="step($event, t.id, i, -1)"
+                      @keydown.down.prevent="step($event, t.id, i, 1)"
+                    >
+                      <BoardIcon name="grip" />
+                    </button>
+                    <span class="number">{{ i + 1 }}</span>
+                  </template>
+                  <ListenButton v-if="shows('listen')" :track="t" class="listen" />
+                </div>
+              </td>
+              <th scope="row" class="title">
+                <span class="track-title"
+                  >{{ t.title
+                  }}<span v-if="playing && t.song_id === playing" class="pl-tag playing"
+                    >Playing<span class="tag-now"> now</span></span
+                  ></span
+                >
+                <span class="narrow"
+                  ><span v-if="t.artist" class="artist">{{ t.artist }}</span
+                  ><span class="narrow-tags"
                     ><i v-for="g in tags(t)" :key="g.id" class="vtag" :style="{ '--c': g.color }">{{
                       g.name
                     }}</i></span
-                  >
-                  <span class="played">Played {{ t.plays }}×</span>
-                </div>
-              </div>
-            </th>
-            <td class="in">
-              <span v-if="tags(t).length" class="tags"
-                ><i v-for="g in tags(t)" :key="g.id" class="vtag" :style="{ '--c': g.color }">{{
-                  g.name
-                }}</i></span
-              ><span v-else class="only">Only in All tracks</span>
-            </td>
-            <td class="by">{{ t.added_by }}</td>
-            <td class="plays">{{ t.plays }}</td>
-            <td class="length">{{ setLength(t.length) }}</td>
-            <td class="last">
-              <button
-                v-if="variant"
-                type="button"
-                class="pl-icon-button"
-                :aria-label="`Take ${t.title} out of ${variant.name}`"
-                :disabled="!canChange"
-                @click="takeOut(t)"
-              >
-                <BoardIcon name="minus" />
-              </button>
-              <button
-                v-else-if="t.can_remove"
-                type="button"
-                class="pl-icon-button"
-                :aria-label="`Remove ${t.title}`"
-                :disabled="!canChange"
-                @click="askRemove(t)"
-              >
-                <BoardIcon name="close" />
-              </button>
-            </td>
-          </tr>
-        </tbody>
-        <tbody v-for="g in shownGroups" :key="g.link.id" class="linked">
-          <tr v-if="g.rows.length || tab === null" class="link-head">
-            <th scope="rowgroup" colspan="6">
-              <div class="link-line">
-                <BoardIcon name="link" :size="18" />
-                <span class="link-text"
-                  ><b>Linked from {{ g.link.name }}</b
-                  ><span
-                    >{{ countText(g.link.tracks, 'track') }}. Read only. Follows the source: new
-                    tracks there show up here.</span
+                  ><span class="plays-line">{{ playsLine(t) }}</span></span
+                >
+              </th>
+              <td v-if="shows('artist')" class="artist-col">{{ t.artist }}</td>
+              <td v-if="shows('in')" class="in">
+                <span v-if="tags(t).length" class="tags"
+                  ><i v-for="g in tags(t)" :key="g.id" class="vtag" :style="{ '--c': g.color }">{{
+                    g.name
+                  }}</i></span
+                ><span v-else class="only">Only in All tracks</span>
+              </td>
+              <td v-if="shows('also')" class="also">
+                <span v-if="t.also_in?.length" class="tags"
+                  ><router-link
+                    v-for="p in t.also_in"
+                    :key="p.id"
+                    :to="{ name: 'playlist', params: { id: p.id } }"
+                    class="ptag"
+                    >{{ p.name }}</router-link
                   ></span
+                ><span v-else class="only">—</span>
+              </td>
+              <td v-if="shows('plays')" class="plays">{{ t.plays }}</td>
+              <td v-if="shows('played')" class="played">
+                <span :class="{ never: !t.last_played_at }">{{ lastPlayed(t)[0] }}</span
+                ><small>{{ lastPlayed(t)[1] }}</small>
+              </td>
+              <td v-if="shows('added')" class="added">
+                <span>{{ byOf(t) }}</span
+                ><small>{{ addedOn(t) }}</small>
+              </td>
+              <td v-if="shows('length')" class="length">{{ setLength(t.length) }}</td>
+              <td class="last">
+                <button
+                  v-if="variant"
+                  type="button"
+                  class="pl-icon-button"
+                  :aria-label="`Take ${t.title} out of ${variant.name}`"
+                  :disabled="!canChange"
+                  @click="takeOut(t)"
                 >
-                <BaseButton
-                  v-if="tab === null && g.link.can_remove"
-                  variant="secondary"
-                  :disabled="!canChange || busy"
-                  @click="removeLink(g.link.id)"
-                  >Remove link</BaseButton
+                  <BoardIcon name="minus" />
+                </button>
+                <button
+                  v-else-if="t.can_remove"
+                  type="button"
+                  class="pl-icon-button"
+                  :aria-label="`Remove ${t.title}`"
+                  :disabled="!canChange"
+                  @click="askRemove(t)"
                 >
-              </div>
-            </th>
-          </tr>
-          <tr v-for="t in g.rows" :key="t.id" :class="{ now: playing && t.song_id === playing }">
-            <th scope="row">
-              <div class="track">
-                <ListenButton :track="t" class="listen" />
-                <div class="track-text">
-                  <span class="track-title">{{ t.title }}</span>
-                  <span v-if="t.artist" class="artist">{{ t.artist }}</span>
-                  <span class="narrow-tags"
+                  <BoardIcon name="close" />
+                </button>
+              </td>
+            </tr>
+          </tbody>
+          <tbody v-for="g in shownGroups" :key="g.link.id" class="linked">
+            <tr v-if="g.rows.length || tab === null" class="link-head">
+              <th scope="rowgroup" :colspan="width">
+                <div class="link-line">
+                  <BoardIcon name="link" :size="18" />
+                  <span class="link-text"
+                    ><b>Linked from {{ g.link.name }}</b
+                    ><span
+                      >{{ countText(g.link.tracks, 'track') }}. Read only. Follows the source: new
+                      tracks there show up here.</span
+                    ></span
+                  >
+                  <BaseButton
+                    v-if="tab === null && g.link.can_remove"
+                    variant="secondary"
+                    :disabled="!canChange || busy"
+                    @click="removeLink(g.link.id)"
+                    >Remove link</BaseButton
+                  >
+                </div>
+              </th>
+            </tr>
+            <tr v-for="t in g.rows" :key="t.id" :class="{ now: playing && t.song_id === playing }">
+              <td v-if="lead" class="lead">
+                <div class="track">
+                  <ListenButton v-if="shows('listen')" :track="t" class="listen" />
+                </div>
+              </td>
+              <th scope="row" class="title">
+                <span class="track-title">{{ t.title }}</span>
+                <span class="narrow"
+                  ><span v-if="t.artist" class="artist">{{ t.artist }}</span
+                  ><span class="narrow-tags"
                     ><i v-for="x in tags(t)" :key="x.id" class="vtag" :style="{ '--c': x.color }">{{
                       x.name
                     }}</i></span
-                  >
-                  <span class="played">Played {{ t.plays }}×</span>
-                </div>
-              </div>
-            </th>
-            <td class="in">
-              <span v-if="tags(t).length" class="tags"
-                ><i v-for="x in tags(t)" :key="x.id" class="vtag" :style="{ '--c': x.color }">{{
-                  x.name
-                }}</i></span
-              ><span v-else class="only">Only in All tracks</span>
-            </td>
-            <td class="by">{{ sourceName(g.link.id) }}</td>
-            <td class="plays">{{ t.plays }}</td>
-            <td class="length">{{ setLength(t.length) }}</td>
-            <td class="last">
-              <button
-                v-if="variant"
-                type="button"
-                class="pl-icon-button"
-                :aria-label="`Take ${t.title} out of ${variant.name}`"
-                :disabled="!canChange"
-                @click="takeOut(t)"
-              >
-                <BoardIcon name="minus" />
-              </button>
-              <span v-else class="lock" title="Linked tracks go only with the whole link"
-                ><BoardIcon name="lock" :size="16"
-              /></span>
-            </td>
-          </tr>
-        </tbody>
-      </template>
-    </table>
+                  ><span class="plays-line">{{ playsLine(t) }}</span></span
+                >
+              </th>
+              <td v-if="shows('artist')" class="artist-col">{{ t.artist }}</td>
+              <td v-if="shows('in')" class="in">
+                <span v-if="tags(t).length" class="tags"
+                  ><i v-for="x in tags(t)" :key="x.id" class="vtag" :style="{ '--c': x.color }">{{
+                    x.name
+                  }}</i></span
+                ><span v-else class="only">Only in All tracks</span>
+              </td>
+              <td v-if="shows('also')" class="also">
+                <span v-if="t.also_in?.length" class="tags"
+                  ><router-link
+                    v-for="p in t.also_in"
+                    :key="p.id"
+                    :to="{ name: 'playlist', params: { id: p.id } }"
+                    class="ptag"
+                    >{{ p.name }}</router-link
+                  ></span
+                ><span v-else class="only">—</span>
+              </td>
+              <td v-if="shows('plays')" class="plays">{{ t.plays }}</td>
+              <td v-if="shows('played')" class="played">
+                <span :class="{ never: !t.last_played_at }">{{ lastPlayed(t)[0] }}</span
+                ><small>{{ lastPlayed(t)[1] }}</small>
+              </td>
+              <td v-if="shows('added')" class="added">
+                <span>{{ sourceName(g.link.id) }}</span
+                ><small>{{ addedOn(t) }}</small>
+              </td>
+              <td v-if="shows('length')" class="length">{{ setLength(t.length) }}</td>
+              <td class="last">
+                <button
+                  v-if="variant"
+                  type="button"
+                  class="pl-icon-button"
+                  :aria-label="`Take ${t.title} out of ${variant.name}`"
+                  :disabled="!canChange"
+                  @click="takeOut(t)"
+                >
+                  <BoardIcon name="minus" />
+                </button>
+                <span v-else class="lock" title="Linked tracks go only with the whole link"
+                  ><BoardIcon name="lock" :size="16"
+                /></span>
+              </td>
+            </tr>
+          </tbody>
+        </template>
+      </table>
+    </div>
+    <div v-if="tracks?.length && !picking" class="counts">
+      <span>{{ countLine }}</span>
+      <BaseButton
+        v-if="!all && found > FIRST"
+        variant="secondary"
+        class="show-all"
+        @click="all = true"
+        >Show all {{ countText(found, 'track') }}</BaseButton
+      >
+    </div>
     <p v-if="tracks?.length && !picking" class="foot">
       {{
         variant
@@ -684,11 +860,6 @@ onUnmounted(() => {
           : `The cross removes a track from ${playlist.name} and all its variants. The file stays in the track library.`
       }}
     </p>
-    <div v-if="tracks && !all && !picking && total > FIRST" class="more">
-      <BaseButton variant="secondary" class="block" @click="all = true"
-        >Show all {{ countText(total, 'track') }}</BaseButton
-      >
-    </div>
 
     <AddTracksDialog
       v-if="adding"
@@ -769,13 +940,104 @@ onUnmounted(() => {
   margin-left: auto;
 }
 
-.tabs {
+.tab-row {
   display: flex;
-  gap: 6px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
   padding: 12px 16px;
-  overflow-x: auto;
   border-top: 1px solid #2a2a42;
   border-bottom: 1px solid #2a2a42;
+}
+
+.tabs {
+  flex: 1 1 320px;
+  min-width: 0;
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+}
+
+.tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.search {
+  flex: 0 1 220px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  box-sizing: border-box;
+  padding: 0 12px;
+  border: 1px solid #34344c;
+  border-radius: var(--radius-lg);
+  background: #06060f;
+  color: #a8a8bc;
+}
+
+.search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: none;
+  color: #fff;
+  font: 15px var(--font-ui);
+  outline: none;
+}
+
+.search:focus-within {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.chooser {
+  position: relative;
+}
+
+.columns {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  min-width: 200px;
+  padding: 8px;
+  border: 1px solid #34344c;
+  border-radius: var(--radius-lg);
+  background: #0b0b1c;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 50%);
+}
+
+.columns label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 0 8px;
+  color: #e4e4ee;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.columns input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--color-primary);
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
 }
 
 .tab {
@@ -901,6 +1163,10 @@ onUnmounted(() => {
   font: 700 18px var(--font-family);
 }
 
+.table-box {
+  overflow-x: auto;
+}
+
 table {
   width: 100%;
   border-spacing: 0;
@@ -915,7 +1181,8 @@ td {
   text-align: left;
 }
 
-th[scope='row'] {
+th[scope='row']:first-child,
+td.lead {
   padding-left: 16px;
 }
 
@@ -931,6 +1198,18 @@ thead th {
 
 thead th:first-child {
   padding-left: 16px;
+}
+
+th[aria-sort] .sort {
+  color: var(--color-primary);
+}
+
+th[aria-sort='ascending'] .sort::after {
+  content: '↑';
+}
+
+th[aria-sort='descending'] .sort::after {
+  content: '↓';
 }
 
 .sort {
@@ -967,9 +1246,29 @@ tr.moving > * {
   gap: 4px;
 }
 
-.narrow-tags {
+.narrow {
   display: none;
+}
+
+.narrow-tags {
   margin-top: 4px;
+}
+
+.ptag {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 6px;
+  background: #1f1f3a;
+  color: #d8d8e6;
+  font: 700 12px var(--font-ui);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.ptag:hover {
+  color: #fff;
 }
 
 .vtag {
@@ -989,10 +1288,30 @@ tr.moving > * {
   font-size: 13px;
 }
 
-.by {
-  width: 12%;
+.artist-col {
   color: #c8c8d4;
+}
+
+.played,
+.added {
+  color: #fff;
   font-size: 14px;
+}
+
+.played > *,
+.added > * {
+  display: block;
+  white-space: nowrap;
+}
+
+.played small,
+.added small {
+  color: #9a9ab0;
+  font-size: 13px;
+}
+
+.played .never {
+  color: #a8a8bc;
 }
 
 .plays {
@@ -1030,10 +1349,16 @@ thead .last {
   font-size: 0;
 }
 
-.played {
-  display: none;
+.plays-line {
+  display: block;
   color: #a0a0b4;
   font-size: 13px;
+  white-space: nowrap;
+}
+
+.lead {
+  width: 1%;
+  padding-right: 0;
   white-space: nowrap;
 }
 
@@ -1044,7 +1369,7 @@ thead .last {
 }
 
 .listen {
-  margin-left: -12px;
+  margin-left: -8px;
 }
 
 .grip + .number + .listen {
@@ -1172,19 +1497,34 @@ thead .last {
   font-size: var(--font-size-sm);
 }
 
-.more {
+.counts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
   padding: 12px 16px;
-  border-top: 1px solid #1e1e34;
+  border-top: 1px solid #2a2a42;
+  color: #a8a8bc;
+  font-size: 14px;
 }
 
+.show-all {
+  margin-left: auto;
+}
+
+/* Narrow: only Title and Length; artist, tags and plays stand under the title. */
 @media (max-width: 760px) {
-  .by,
+  .artist-col,
+  .in,
+  .also,
   .plays,
-  .in {
+  .played,
+  .added,
+  .listen {
     display: none;
   }
 
-  .played {
+  .narrow {
     display: block;
   }
 
@@ -1195,6 +1535,14 @@ thead .last {
   .number,
   .tag-now {
     display: none;
+  }
+
+  .tools {
+    flex: 1 1 100%;
+  }
+
+  .search {
+    flex: 1 1 auto;
   }
 
   .track {

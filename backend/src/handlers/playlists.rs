@@ -14,7 +14,7 @@ use axum::{
 use chrono::{Datelike, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use super::api::{require_admin, require_show_creator};
@@ -474,10 +474,48 @@ pub async fn tracks(
         Owner::Playlist(playlist) => {
             let lib = Library::load(&state).await?;
             let own = lib.own(playlist.id);
+            let last = playlists::last_played(&state).await?;
+            // When each own track and each link came into this playlist.
+            let own_added: HashMap<i64, String> = sqlx::query_as(
+                "SELECT track_id, added_at FROM playlist_tracks WHERE playlist_id = ?",
+            )
+            .bind(playlist.id)
+            .fetch_all(&state.db)
+            .await?
+            .into_iter()
+            .collect();
+            let link_added: HashMap<i64, String> =
+                sqlx::query_as("SELECT id, added_at FROM playlist_links WHERE playlist_id = ?")
+                    .bind(playlist.id)
+                    .fetch_all(&state.db)
+                    .await?
+                    .into_iter()
+                    .collect();
+            let mut others: Vec<(&Playlist, HashSet<i64>)> = lib
+                .playlists
+                .iter()
+                .filter(|p| p.id != playlist.id)
+                .map(|p| (p, lib.all_tracks(p.id).into_iter().collect()))
+                .collect();
+            others.sort_by_key(|(p, _)| p.name.to_lowercase());
+            let named = |p: &Playlist| json!({ "id": p.id, "name": p.name });
             lib.sourced(playlist.id)
                 .into_iter()
                 .filter_map(|(id, link)| Some((lib.tracks.get(&id)?, link)))
                 .map(|(t, link)| {
+                    let added_at = match link {
+                        None => own_added.get(&t.id),
+                        Some(link) => link_added.get(&link),
+                    };
+                    let also_in: Vec<Value> = others
+                        .iter()
+                        .filter(|(_, has)| has.contains(&t.id))
+                        .map(|(p, _)| named(p))
+                        .collect();
+                    let (last_at, last_playlist) = match last.get(&t.song_id) {
+                        Some((at, p)) => (Some(at), p.and_then(|p| lib.playlist(p)).map(named)),
+                        None => (None, None),
+                    };
                     let (by, can_remove, source) = match link {
                         None => {
                             let by = own.iter().find(|(o, _)| *o == t.id).and_then(|o| o.1);
@@ -498,6 +536,8 @@ pub async fn tracks(
                         "length": t.length, "added_by": name(by), "plays": plays(&t.song_id),
                         "can_remove": can_remove, "source": source,
                         "variants": lib.variants_with(playlist.id, t.id),
+                        "added_at": added_at, "also_in": also_in,
+                        "last_played_at": last_at, "last_playlist": last_playlist,
                     })
                 })
                 .collect()
@@ -1430,8 +1470,12 @@ pub struct SlotInput {
     days: Vec<u32>,
     start: String,
     end: String,
-    /// Any day of the one week it plays in, `None` = every week.
+    /// Any day of the one week it plays in, or of the first week for every 2
+    /// or 4 weeks. `None` = every week.
     week: Option<NaiveDate>,
+    /// 0 = once, 1, 2 or 4 = every so many weeks. Missing: once with a
+    /// `week`, else every week.
+    every: Option<i64>,
     #[serde(default)]
     cut: bool,
     /// `all` (default), `variants` or `random`.
@@ -1444,10 +1488,17 @@ pub struct SlotInput {
 
 const DAYS: [&str; 7] = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
 
-/// Checks the entry against the rest of the plan. `id` 0 = a new one.
-async fn checked(state: &AppState, id: i64, input: SlotInput) -> Result<Slot> {
+/// Checks the entry against the rest of the plan, `plan`. `id` 0 = a new one.
+async fn checked(state: &AppState, id: i64, input: SlotInput, plan: &[Slot]) -> Result<Slot> {
     let bad = |m: &str| Err(AppError::BadRequest(m.to_string()));
     find(state, input.playlist_id).await?;
+    let every = match (input.every, input.week) {
+        (None, week) => u32::from(week.is_none()),
+        (Some(1), _) => 1,
+        (Some(0 | 2 | 4), None) => return bad("Pick the week it plays first"),
+        (Some(e @ (0 | 2 | 4)), Some(_)) => e as u32,
+        _ => return bad("It plays once, or every 1, 2 or 4 weeks"),
+    };
     let mut days = input.days;
     days.sort_unstable();
     days.dedup();
@@ -1482,7 +1533,11 @@ async fn checked(state: &AppState, id: i64, input: SlotInput) -> Result<Slot> {
         days,
         start: input.start,
         end: input.end,
-        week: input.week.map(|d| d.week(chrono::Weekday::Mon).first_day()),
+        week: input
+            .week
+            .filter(|_| every != 1)
+            .map(|d| d.week(chrono::Weekday::Mon).first_day()),
+        every,
         cut: input.cut,
         target: input.target,
         variant_ids,
@@ -1502,11 +1557,11 @@ async fn checked(state: &AppState, id: i64, input: SlotInput) -> Result<Slot> {
             return bad("These days overlap each other");
         }
     }
-    for other in playlists::slots(state).await? {
+    for other in plan {
         if other.id == id {
             continue;
         }
-        if let Some(day) = slot.taken_by(&other) {
+        if let Some(day) = slot.taken_by(other) {
             let name = find(state, other.playlist_id).await?.name;
             return Err(AppError::Conflict(format!(
                 "{} {}–{} is taken by {name}. Only one playlist can play at a time.",
@@ -1516,8 +1571,9 @@ async fn checked(state: &AppState, id: i64, input: SlotInput) -> Result<Slot> {
             )));
         }
     }
+    // A rhythm may have started long ago: only a single week can be over.
     if slot.week.is_some_and(|w| {
-        w + chrono::Duration::days(7) < playlists::berlin(Utc::now()).date()
+        (slot.every == 0 && w + chrono::Duration::days(7) < playlists::berlin(Utc::now()).date())
             || w.year() > Utc::now().year() + 2
     }) {
         return bad("This week is over");
@@ -1533,15 +1589,25 @@ async fn save_slot(
 ) -> Result<impl IntoResponse> {
     editor(&state, &headers).await?;
     let mut pushed = state.playlists.lock().await;
-    let slot = checked(&state, id.unwrap_or(0), input).await?;
-    let days: Vec<String> = slot.days.iter().map(u32::to_string).collect();
+    let plan = playlists::slots(&state).await?;
+    let slot = checked(&state, id.unwrap_or(0), input, &plan).await?;
     let mut tx = state.db.begin().await?;
+    let saved = write_slot(&mut tx, id, &slot).await?;
+    tx.commit().await?;
+    // The sync makes the picks for the next 7 days.
+    playlists::sync_now(&state, &mut pushed).await;
+    Ok(Json(json!({ "id": saved })))
+}
+
+/// Saves an entry with its variants, `id` `None` = a new one. Returns its id.
+async fn write_slot(tx: &mut sqlx::SqliteConnection, id: Option<i64>, slot: &Slot) -> Result<i64> {
+    let days: Vec<String> = slot.days.iter().map(u32::to_string).collect();
     let saved: Option<i64> = sqlx::query_scalar(if id.is_some() {
         "UPDATE playlist_slots SET playlist_id = ?, days = ?, start_time = ?, end_time = ?, \
-         week = ?, cut = ?, target = ? WHERE id = ? RETURNING id"
+         week = ?, cut = ?, target = ?, every = ? WHERE id = ? RETURNING id"
     } else {
-        "INSERT INTO playlist_slots (playlist_id, days, start_time, end_time, week, cut, target) \
-         VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id"
+        "INSERT INTO playlist_slots (playlist_id, days, start_time, end_time, week, cut, target, every) \
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id"
     })
     .bind(slot.playlist_id)
     .bind(days.join(","))
@@ -1550,6 +1616,7 @@ async fn save_slot(
     .bind(slot.week.map(|w| w.to_string()))
     .bind(slot.cut)
     .bind(slot.target.as_str())
+    .bind(slot.every)
     .bind(id)
     .fetch_optional(&mut *tx)
     .await?;
@@ -1568,10 +1635,7 @@ async fn save_slot(
         .execute(&mut *tx)
         .await?;
     }
-    tx.commit().await?;
-    // The sync makes the picks for the next 7 days.
-    playlists::sync_now(&state, &mut pushed).await;
-    Ok(Json(json!({ "id": saved })))
+    Ok(saved)
 }
 
 pub async fn add_slot(
@@ -1604,6 +1668,128 @@ pub async fn delete_slot(
         .await?;
     playlists::sync_now(&state, &mut pushed).await;
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+pub struct ShareInput {
+    /// ISO weekday of the time, 1 = Monday.
+    day: u32,
+    /// 2 or 4: the other playlist plays only every so many weeks.
+    every: i64,
+    /// The playlist that gets the time every week.
+    playlist_id: i64,
+    #[serde(default)]
+    target: Mode,
+    #[serde(default)]
+    variant_ids: Vec<i64>,
+    #[serde(default)]
+    cut: bool,
+}
+
+/// POST /api/playlist-slots/:id/share: entry `id` of another playlist plays
+/// on `day` only every 2 or 4 weeks from its next time on, and `playlist_id`
+/// gets that time every week. The rarer one plays first, so they take turns.
+/// If the entry has more days, `day` becomes its own entry.
+pub async fn share(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+    Json(share): Json<ShareInput>,
+) -> Result<impl IntoResponse> {
+    editor(&state, &headers).await?;
+    let mut pushed = state.playlists.lock().await;
+    let bad = |m: &str| Err(AppError::BadRequest(m.to_string()));
+    let plan = playlists::slots(&state).await?;
+    let gone = || AppError::NotFound("This time is gone".to_string());
+    let old = plan.iter().find(|s| s.id == id).cloned().ok_or_else(gone)?;
+    if ![2, 4].contains(&share.every) {
+        return bad("A time can be shared every 2 or 4 weeks");
+    }
+    if old.every != 1 || !old.days.contains(&share.day) {
+        return bad("Only a time that plays every week on this day can be shared");
+    }
+    if old.playlist_id == share.playlist_id {
+        return bad("This playlist has this time already");
+    }
+    let now = playlists::berlin(Utc::now());
+    let day = Slot {
+        days: vec![share.day],
+        ..old.clone()
+    };
+    let next = day.occurrences(now, now + chrono::Duration::days(7));
+    let next = *next.first().ok_or_else(gone)?;
+    // The plan without that day of the entry.
+    let rest_days: Vec<u32> = old
+        .days
+        .iter()
+        .copied()
+        .filter(|d| *d != share.day)
+        .collect();
+    let mut rest: Vec<Slot> = plan.iter().filter(|s| s.id != id).cloned().collect();
+    if !rest_days.is_empty() {
+        rest.push(Slot {
+            days: rest_days.clone(),
+            ..old.clone()
+        });
+    }
+    let moved = SlotInput {
+        playlist_id: old.playlist_id,
+        days: vec![share.day],
+        start: old.start.clone(),
+        end: old.end.clone(),
+        week: Some(next),
+        every: Some(share.every),
+        cut: old.cut,
+        target: old.target,
+        variant_ids: old.variant_ids.clone(),
+    };
+    let moved = checked(&state, 0, moved, &rest).await?;
+    let new = SlotInput {
+        playlist_id: share.playlist_id,
+        days: vec![share.day],
+        start: old.start.clone(),
+        end: old.end.clone(),
+        week: None,
+        every: Some(1),
+        cut: share.cut,
+        target: share.target,
+        variant_ids: share.variant_ids,
+    };
+    // Every week never clashes with the moved day, which has a rhythm.
+    let new = checked(&state, 0, new, &rest).await?;
+    let mut tx = state.db.begin().await?;
+    let moved_id = if rest_days.is_empty() {
+        write_slot(&mut tx, Some(id), &moved).await?
+    } else {
+        let rest = Slot {
+            days: rest_days,
+            ..old.clone()
+        };
+        write_slot(&mut tx, Some(id), &rest).await?;
+        write_slot(&mut tx, None, &moved).await?
+    };
+    // Random picks of that day go with it, as far as it still plays then.
+    let keep = moved.occurrences(now, now + chrono::Duration::days(8));
+    let of_day = old.picks.keys();
+    for on in of_day.filter(|on| on.weekday().number_from_monday() == share.day) {
+        let query = if keep.contains(on) {
+            sqlx::query(
+                "UPDATE playlist_slot_picks SET slot_id = ? WHERE slot_id = ? AND starts_on = ?",
+            )
+            .bind(moved_id)
+        } else {
+            sqlx::query("DELETE FROM playlist_slot_picks WHERE slot_id = ? AND starts_on = ?")
+        };
+        query
+            .bind(id)
+            .bind(on.to_string())
+            .execute(&mut *tx)
+            .await?;
+    }
+    let made = write_slot(&mut tx, None, &new).await?;
+    tx.commit().await?;
+    playlists::sync_now(&state, &mut pushed).await;
+    Ok((StatusCode::CREATED, Json(json!({ "id": made }))))
 }
 
 #[cfg(test)]

@@ -83,6 +83,11 @@
       "items": ["nav: Pool"]
     },
     {
+      "screen": "playlist-when",
+      "release": "UNHEARD",
+      "items": ["nav: Pool"]
+    },
+    {
       "screen": "playlist-week",
       "release": "UNHEARD",
       "items": ["nav: Pool"]
@@ -217,6 +222,37 @@
       "why": "The flow note says the nav folds into a menu on phones."
     },
     {
+      "screen": "playlist-when",
+      "items": ["button: Toggle menu", "button: Close menu"],
+      "why": "The flow note says the nav folds into a menu on phones."
+    },
+    {
+      "screen": "playlist-when",
+      "items": [
+        "button: Mo 14.12.",
+        "button: Di 15.12.",
+        "button: Mi 16.12.",
+        "button: Do 17.12.",
+        "button: Fr 18.12.",
+        "button: Sa 19.12.",
+        "button: So 20.12."
+      ],
+      "why": "The flow note says phones have a row of day buttons, as on Week plan."
+    },
+    {
+      "screen": "playlist-when",
+      "items": ["button: Edit", "button: Shuffle", "button: Jingles", "button: Change"],
+      "why": "The flow note says the info card is the same as on the Tracks tab."
+    },
+    {
+      "screen": "playlist-when",
+      "items": [
+        "button: Mi 18:00–22:00 Whole playlist",
+        "button: Do 12:00–16:00 Random: Late night or Warm-up"
+      ],
+      "why": "The flow note says every block is a button; the flow names one Dub time."
+    },
+    {
       "screen": "playlist-week",
       "items": ["button: Toggle menu", "button: Close menu"],
       "why": "The flow note says the nav folds into a menu on phones."
@@ -285,6 +321,11 @@
       "why": "Every popup of the app has a × in its corner."
     },
     {
+      "screen": "playlist-taken",
+      "items": ["button: Close"],
+      "why": "Every popup of the app has a × in its corner."
+    },
+    {
       "screen": "playlist",
       "items": [
         "button: Listen to Night Bus",
@@ -332,7 +373,14 @@
     },
     {
       "screen": "playlist",
-      "items": ["button: Track", "button: Added by", "button: Played", "button: Length"],
+      "items": [
+        "button: Title",
+        "button: Artist",
+        "button: Plays",
+        "button: Last played",
+        "button: Added",
+        "button: Length"
+      ],
       "why": "The flow note says a click on a column head sorts by it."
     },
     {
@@ -707,6 +755,11 @@
     },
     {
       "screen": "playlist",
+      "items": ["nav: Schedule"],
+      "why": "Redesign #1050 (approved in the issue): Schedule is gone from the host nav. Update the flow in Flow Lab, then pin the new rev."
+    },
+    {
+      "screen": "playlist-when",
       "items": ["nav: Schedule"],
       "why": "Redesign #1050 (approved in the issue): Schedule is gone from the host nav. Update the flow in Flow Lab, then pin the new rev."
     },
