@@ -3076,6 +3076,158 @@ async fn the_track_list_says_since_when_where_else_and_when_it_last_played() {
 }
 
 #[tokio::test]
+async fn sharing_a_time_makes_the_other_one_rarer_and_they_take_turns() {
+    let (state, fake, _temp) = setup().await;
+    let (h, ids) = with_playlists(&state, &["House", "Dub", "Jazz", "Soul"]).await;
+    let (dub, jazz, soul) = (ids[1], ids[2], ids[3]);
+    let days = chrono::Duration::days;
+    let today = playlists::berlin(Utc::now()).date();
+    let (in2, in4) = (today + days(2), today + days(4));
+    let (d2, d4) = (weekday(in2), weekday(in4));
+    let weekly = json!({"playlist_id": dub, "days": [d2, d4], "start": "18:00", "end": "22:00", "cut": true});
+    let (_, made) = plan(&state, &h, weekly).await;
+    let id = made["id"].as_i64().unwrap();
+    let soul_two = json!({"playlist_id": soul, "days": [d2], "start": "20:00", "end": "21:00",
+                          "every": 2, "week": in2});
+    assert_eq!(plan(&state, &h, soul_two).await.0, StatusCode::OK);
+    let share =
+        |id: i64, input: Value| api::share(State(state.clone()), h.clone(), Path(id), body(input));
+
+    // What cannot be shared: nothing changes then.
+    let before = listed(&state, &h).await["slots"].clone();
+    for (on, bad, want) in [
+        (
+            id,
+            json!({"day": d2, "every": 3, "playlist_id": jazz}),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            id,
+            json!({"day": weekday(today + days(1)), "every": 2, "playlist_id": jazz}),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            id,
+            json!({"day": d2, "every": 2, "playlist_id": dub}),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            id,
+            json!({"day": d2, "every": 4, "playlist_id": jazz, "target": "variants"}),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            id,
+            json!({"day": d2, "every": 4, "playlist_id": 999}),
+            StatusCode::NOT_FOUND,
+        ),
+        (
+            id + 100,
+            json!({"day": d2, "every": 2, "playlist_id": jazz}),
+            StatusCode::NOT_FOUND,
+        ),
+        // Every 2 weeks from in2 is Soul's time already.
+        (
+            id,
+            json!({"day": d2, "every": 2, "playlist_id": jazz}),
+            StatusCode::CONFLICT,
+        ),
+    ] {
+        let (status, error) = reply(share(on, bad.clone()).await).await;
+        assert_eq!(status, want, "{bad} {error}");
+    }
+    assert_eq!(listed(&state, &h).await["slots"], before);
+
+    // The day becomes its own entry every 4 weeks from its next time; the
+    // new playlist gets it every week.
+    let (status, made) =
+        reply(share(id, json!({"day": d2, "every": 4, "playlist_id": jazz})).await).await;
+    assert_eq!(status, StatusCode::CREATED, "{made}");
+    let new = made["id"].as_i64().unwrap();
+    let slots = listed(&state, &h).await["slots"].clone();
+    assert_eq!(slots.as_array().unwrap().len(), 4);
+    let rest = entry_of(&slots, id);
+    assert_eq!(
+        (&rest["days"], &rest["every"], &rest["week"], &rest["cut"]),
+        (&json!([d4]), &json!(1), &Value::Null, &json!(true))
+    );
+    let moved = slots
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["playlist_id"] == dub && s["id"] != id);
+    let moved = moved.unwrap();
+    assert_eq!(
+        (
+            &moved["days"],
+            &moved["every"],
+            &moved["week"],
+            &moved["cut"],
+            &moved["start"],
+            &moved["end"]
+        ),
+        (
+            &json!([d2]),
+            &json!(4),
+            &json!(monday(in2)),
+            &json!(true),
+            &json!("18:00"),
+            &json!("22:00")
+        )
+    );
+    let shared = entry_of(&slots, new);
+    assert_eq!(
+        (
+            &shared["playlist_id"],
+            &shared["days"],
+            &shared["every"],
+            &shared["week"],
+            &shared["cut"]
+        ),
+        (
+            &json!(jazz),
+            &json!([d2]),
+            &json!(1),
+            &Value::Null,
+            &json!(false)
+        )
+    );
+    assert_eq!(
+        (&shared["start"], &shared["end"]),
+        (&json!("18:00"), &json!("22:00"))
+    );
+
+    // Dub keeps in2; Jazz and Soul's every 2 weeks are cut out of it, and
+    // Jazz plays first in a week, beyond what AzuraCast gets.
+    assert_eq!(items_on(&fake, "Dub", in2), [(1800, 2200)]);
+    assert!(off(&fake, "Jazz"));
+    assert!(off(&fake, "Soul"));
+
+    // An entry with one day keeps its id.
+    let (status, made) = reply(
+        share(
+            id,
+            json!({"day": d4, "every": 2, "playlist_id": soul, "cut": true}),
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{made}");
+    let slots = listed(&state, &h).await["slots"].clone();
+    assert_eq!(slots.as_array().unwrap().len(), 5);
+    let rest = entry_of(&slots, id);
+    assert_eq!(
+        (&rest["days"], &rest["every"], &rest["week"]),
+        (&json!([d4]), &json!(2), &json!(monday(in4)))
+    );
+    let shared = entry_of(&slots, made["id"].as_i64().unwrap());
+    assert_eq!(
+        (&shared["playlist_id"], &shared["every"], &shared["cut"]),
+        (&json!(soul), &json!(1), &json!(true))
+    );
+}
+
+#[tokio::test]
 async fn old_entries_get_their_rhythm_and_plays_room_for_the_last_time() {
     let (state, _fake, _temp) = setup().await;
     let (_, ids) = with_playlists(&state, &["House"]).await;

@@ -1670,6 +1670,128 @@ pub async fn delete_slot(
     Ok(StatusCode::NO_CONTENT)
 }
 
+#[derive(Deserialize)]
+pub struct ShareInput {
+    /// ISO weekday of the time, 1 = Monday.
+    day: u32,
+    /// 2 or 4: the other playlist plays only every so many weeks.
+    every: i64,
+    /// The playlist that gets the time every week.
+    playlist_id: i64,
+    #[serde(default)]
+    target: Mode,
+    #[serde(default)]
+    variant_ids: Vec<i64>,
+    #[serde(default)]
+    cut: bool,
+}
+
+/// POST /api/playlist-slots/:id/share: entry `id` of another playlist plays
+/// on `day` only every 2 or 4 weeks from its next time on, and `playlist_id`
+/// gets that time every week. The rarer one plays first, so they take turns.
+/// If the entry has more days, `day` becomes its own entry.
+pub async fn share(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+    Json(share): Json<ShareInput>,
+) -> Result<impl IntoResponse> {
+    editor(&state, &headers).await?;
+    let mut pushed = state.playlists.lock().await;
+    let bad = |m: &str| Err(AppError::BadRequest(m.to_string()));
+    let plan = playlists::slots(&state).await?;
+    let gone = || AppError::NotFound("This time is gone".to_string());
+    let old = plan.iter().find(|s| s.id == id).cloned().ok_or_else(gone)?;
+    if ![2, 4].contains(&share.every) {
+        return bad("A time can be shared every 2 or 4 weeks");
+    }
+    if old.every != 1 || !old.days.contains(&share.day) {
+        return bad("Only a time that plays every week on this day can be shared");
+    }
+    if old.playlist_id == share.playlist_id {
+        return bad("This playlist has this time already");
+    }
+    let now = playlists::berlin(Utc::now());
+    let day = Slot {
+        days: vec![share.day],
+        ..old.clone()
+    };
+    let next = day.occurrences(now, now + chrono::Duration::days(7));
+    let next = *next.first().ok_or_else(gone)?;
+    // The plan without that day of the entry.
+    let rest_days: Vec<u32> = old
+        .days
+        .iter()
+        .copied()
+        .filter(|d| *d != share.day)
+        .collect();
+    let mut rest: Vec<Slot> = plan.iter().filter(|s| s.id != id).cloned().collect();
+    if !rest_days.is_empty() {
+        rest.push(Slot {
+            days: rest_days.clone(),
+            ..old.clone()
+        });
+    }
+    let moved = SlotInput {
+        playlist_id: old.playlist_id,
+        days: vec![share.day],
+        start: old.start.clone(),
+        end: old.end.clone(),
+        week: Some(next),
+        every: Some(share.every),
+        cut: old.cut,
+        target: old.target,
+        variant_ids: old.variant_ids.clone(),
+    };
+    let moved = checked(&state, 0, moved, &rest).await?;
+    let new = SlotInput {
+        playlist_id: share.playlist_id,
+        days: vec![share.day],
+        start: old.start.clone(),
+        end: old.end.clone(),
+        week: None,
+        every: Some(1),
+        cut: share.cut,
+        target: share.target,
+        variant_ids: share.variant_ids,
+    };
+    // Every week never clashes with the moved day, which has a rhythm.
+    let new = checked(&state, 0, new, &rest).await?;
+    let mut tx = state.db.begin().await?;
+    let moved_id = if rest_days.is_empty() {
+        write_slot(&mut tx, Some(id), &moved).await?
+    } else {
+        let rest = Slot {
+            days: rest_days,
+            ..old.clone()
+        };
+        write_slot(&mut tx, Some(id), &rest).await?;
+        write_slot(&mut tx, None, &moved).await?
+    };
+    // Random picks of that day go with it, as far as it still plays then.
+    let keep = moved.occurrences(now, now + chrono::Duration::days(8));
+    let of_day = old.picks.keys();
+    for on in of_day.filter(|on| on.weekday().number_from_monday() == share.day) {
+        let query = if keep.contains(on) {
+            sqlx::query(
+                "UPDATE playlist_slot_picks SET slot_id = ? WHERE slot_id = ? AND starts_on = ?",
+            )
+            .bind(moved_id)
+        } else {
+            sqlx::query("DELETE FROM playlist_slot_picks WHERE slot_id = ? AND starts_on = ?")
+        };
+        query
+            .bind(id)
+            .bind(on.to_string())
+            .execute(&mut *tx)
+            .await?;
+    }
+    let made = write_slot(&mut tx, None, &new).await?;
+    tx.commit().await?;
+    playlists::sync_now(&state, &mut pushed).await;
+    Ok((StatusCode::CREATED, Json(json!({ "id": made }))))
+}
+
 #[cfg(test)]
 mod tests {
     use super::clean_filename;
