@@ -1620,6 +1620,21 @@ impl Station<'_> {
     async fn queue(&self) -> Result<Vec<QueueRow>> {
         parse_queue(self.call(Method::GET, "/queue", None).await?)
     }
+
+    /// Whether the station's player (Liquidsoap) and its Icecast run.
+    async fn running(&self) -> Result<bool> {
+        let status = self.call(Method::GET, "/status", None).await?;
+        let status: Services = serde_json::from_value(status)
+            .map_err(|e| AppError::External(format!("Station status: {e}")))?;
+        Ok(status.backend_running && status.frontend_running)
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Services {
+    backend_running: bool,
+    frontend_running: bool,
 }
 
 /// One part of a file on its way to AzuraCast.
@@ -1664,8 +1679,6 @@ struct NowPlaying {
     is_online: bool,
     now_playing: Option<Play>,
     playing_next: Option<Play>,
-    #[serde(default)]
-    song_history: Vec<Value>,
 }
 
 #[derive(Debug, Clone)]
@@ -2407,9 +2420,9 @@ async fn poll_now_playing(state: &AppState) -> Result<()> {
     let now = station.api.call(Method::GET, &path, None).await?;
     let now: NowPlaying =
         serde_json::from_value(now).map_err(|e| AppError::External(format!("Now playing: {e}")))?;
-    // A new station that never played a track says offline, too: then nothing
-    // plays yet, and hosts must still be able to make the first playlist.
-    if !now.is_online && !now.song_history.is_empty() {
+    // AzuraCast says offline whenever nothing played since its player started:
+    // a new station, or off air after a restart. Only a stopped player is down.
+    if !now.is_online && !station.running().await? {
         return Err(AppError::External("The playlist player is off".to_string()));
     }
     let queue = station.queue().await?;

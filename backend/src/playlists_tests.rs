@@ -28,6 +28,8 @@ struct Remote {
     sound: Value,
     next_id: i64,
     down: bool,
+    /// The station's player is stopped; AzuraCast itself still answers.
+    player_off: bool,
     /// Lines the player answers to a command.
     telnet: Vec<String>,
     /// Request ids that wait in the player's request queue.
@@ -73,6 +75,9 @@ async fn fake_azuracast(
     ) {
         (&Method::GET, "/nowplaying/moafunk_playlist") => f.now.clone(),
         (&Method::GET, "/queue") => json!(f.queue),
+        (&Method::GET, "/status") => {
+            json!({"backendRunning": !f.player_off, "frontendRunning": true})
+        }
         (&Method::GET, "/playlists") => json!(f.playlists),
         (&Method::POST, "/playlists") => {
             f.next_id += 1;
@@ -1824,14 +1829,15 @@ async fn two_failed_polls_mean_down_and_changes_are_refused() {
 }
 
 #[tokio::test]
-async fn a_new_station_that_never_played_is_not_down() {
+async fn offline_with_its_player_running_is_not_down() {
     let (state, fake, _temp) = setup().await;
     let (h, _) = with_playlists(&state, &["House"]).await;
-    let offline = |history: Value| {
-        json!({"is_online": false, "now_playing": play("Station Offline", "", 0, 0),
-               "playing_next": null, "song_history": history})
-    };
-    fake.lock().unwrap().now = offline(json!([]));
+    // AzuraCast says offline when nothing played since its start: a new
+    // station, or off air after a restart (it has played before).
+    fake.lock().unwrap().now = json!({
+        "is_online": false, "now_playing": play("Station Offline", "", 0, 0),
+        "playing_next": null, "song_history": [play("Night Bus", "House", 0, 100)],
+    });
     for round in 0..3 {
         poll(&state, round).await;
     }
@@ -1841,8 +1847,8 @@ async fn a_new_station_that_never_played_is_not_down() {
     let made = api::create(State(state.clone()), h.clone(), new).await;
     assert_eq!(reply(made).await.0, StatusCode::CREATED);
 
-    // Once it played something, offline means its player is off.
-    fake.lock().unwrap().now = offline(json!([play("Night Bus", "House", 0, 100)]));
+    // Its player stopped: that is down.
+    fake.lock().unwrap().player_off = true;
     for round in 3..5 {
         poll(&state, round).await;
     }
