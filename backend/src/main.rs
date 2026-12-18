@@ -984,6 +984,14 @@ async fn main() -> anyhow::Result<()> {
             get(handlers::settings::get_tour_texts).put(handlers::settings::set_tour_texts),
         )
         .route(
+            "/api/settings/tours/seen/:key",
+            axum::routing::delete(handlers::settings::reset_tour_seen),
+        )
+        .route(
+            "/api/tours/seen",
+            get(handlers::settings::get_tours_seen).post(handlers::settings::mark_tours_seen),
+        )
+        .route(
             "/api/settings/welcome",
             get(handlers::settings::get_welcome_text).put(handlers::settings::set_welcome_text),
         ) // Download routes (needed by SPA)

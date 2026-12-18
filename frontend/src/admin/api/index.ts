@@ -1624,6 +1624,16 @@ export const settingsApi = {
 
   /** Admins only; replaces the edit. */
   setWelcome: (welcome: WelcomeText) => api.put<WelcomeText>('/api/settings/welcome', welcome),
+
+  /** The help tours the signed-in user opened once. */
+  getToursSeen: () => api.get<string[]>('/api/tours/seen'),
+
+  /** Adds to the signed-in user's seen list. */
+  markToursSeen: (keys: string[]) => api.post<void>('/api/tours/seen', keys),
+
+  /** Admins only: every user gets the tour again on their next visit; answers how many had seen it. */
+  resetTourSeen: (key: string) =>
+    api.delete<{ reset: number }>(`/api/settings/tours/seen/${encodeURIComponent(key)}`),
 };
 
 // Users API

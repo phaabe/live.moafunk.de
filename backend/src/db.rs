@@ -911,6 +911,20 @@ pub async fn run_migrations(pool: &SqlitePool) -> Result<(), sqlx::Error> {
         add_column_if_missing(pool, "user_profiles", column, "TEXT").await?;
     }
 
+    // Help tours a user opened once, keyed like the app keys them (route name
+    // or `<route>:<variant>`): a tour opens by itself only on the first visit,
+    // in any browser. An admin deletes a tour's rows to show it again.
+    sqlx::query(
+        "CREATE TABLE IF NOT EXISTS tour_seen (
+            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            tour_key TEXT NOT NULL,
+            seen_at TEXT NOT NULL DEFAULT (datetime('now')),
+            PRIMARY KEY (user_id, tour_key)
+        )",
+    )
+    .execute(pool)
+    .await?;
+
     // Recording editor: one edit per show and file (`source`: 'show' or 'own').
     // `edited_key` is the last good render (default bucket); it stays while a
     // new render runs or fails. `source_key` is the file it was made from, so a

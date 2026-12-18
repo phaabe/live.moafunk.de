@@ -164,11 +164,11 @@ watch(
   () => tour.stop()
 );
 
-// Hosts and admins get the tours: load the admin's text edits once per user.
+// Hosts and admins get the tours: load the admin's text edits and the user's seen list once per user.
 watch(
   () => auth.user?.id,
   () => {
-    if (auth.user && auth.user.role !== 'guest') void tour.loadTexts();
+    if (auth.user && auth.user.role !== 'guest') void tour.loadTexts(auth.user.id);
   },
   { immediate: true }
 );
@@ -185,7 +185,7 @@ watch(
     const key = tour.keyFor(route.name);
     const page = tourFor(key, user.role, tour.texts);
     if (!page) return;
-    if (key === 'dashboard') tour.welcome(user.id, user.username, key, page);
+    if (key === 'dashboard') tour.welcome(user.username, key, page);
     void tour.startOnFirstVisit(key, page);
   },
   { immediate: true }
