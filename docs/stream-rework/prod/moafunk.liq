@@ -61,6 +61,8 @@ radio =
     fallback(id="radio", track_sensitive=false, list.append([live_in, playlist_in], backup))
   end
 
+public_src = mksafe(radio)
+
 output.icecast(
   enc,
   host=ice_host, port=ice_port, password=ice_source_pw,
@@ -69,8 +71,24 @@ output.icecast(
   description="Moafunk live radio",
   genre="radio",
   public=true,
-  mksafe(radio)
+  public_src
 )
+
+# --- HLS for iPhones and iPads: same source, only where HLS_DIR is set --------
+# iOS sometimes stops a long MP3 download; native HLS does not. AAC 128 kbps in
+# MPEG-TS, 6 s segments (about 20 s delay). nginx serves HLS_DIR as /hls/.
+# persist_at keeps the segment numbers across a restart, so players go on.
+hls_dir = environment.get("HLS_DIR")
+if hls_dir != "" then
+  output.file.hls(
+    hls_dir,
+    [("live", %ffmpeg(format="mpegts", %audio(codec="aac", b="128k", channels=2, samplerate=44100)))],
+    playlist="index.m3u8",
+    segment_duration=6.,
+    persist_at=hls_dir ^ "/state.json",
+    public_src
+  )
+end
 
 # --- preview chain: harbor "test" → Icecast /test.mp3 -------------------------
 # Started only after the live input has its harbor mount. Each chain runs in

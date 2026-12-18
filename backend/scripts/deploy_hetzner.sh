@@ -451,6 +451,23 @@ server {
     proxy_hide_header Access-Control-Allow-Origin;
     add_header Access-Control-Allow-Origin "*" always;
   }
+  # HLS for iPhones and iPads, written by Liquidsoap when HLS_DIR is set in
+  # /etc/moafunk/stream.env. Only playlists and segments: the folder also holds
+  # Liquidsoap's temp and state files.
+  location /hls/ {
+    alias /var/lib/moafunk-hls/;
+    location ~ \.m3u8\$ {
+      types { application/vnd.apple.mpegurl m3u8; }
+      add_header Cache-Control "no-cache" always;
+      add_header Access-Control-Allow-Origin "*" always;
+    }
+    location ~ \.ts\$ {
+      types { video/mp2t ts; }
+      add_header Cache-Control "max-age=60" always;
+      add_header Access-Control-Allow-Origin "*" always;
+    }
+    return 404;
+  }
   location = /status-json.xsl {
     proxy_pass http://127.0.0.1:8010/status-json.xsl;
     proxy_http_version 1.1;

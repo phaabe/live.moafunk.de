@@ -27,7 +27,9 @@ services:
       start_period: 10s
 
   # Production's moafunk.liq: harbor 8005 -> Icecast 8010. PLAYLIST_URL in
-  # stream.env turns on its playlist chain (AzuraCast below).
+  # stream.env turns on its playlist chain (AzuraCast below). HLS_DIR turns on
+  # HLS for iPhones; nginx serves /var/lib/moafunk-hls as /hls/ (staging.sh up
+  # creates the folder for the container user, uid 100).
   liquidsoap:
     image: savonet/liquidsoap:v2.4.4
     pull_policy: missing
@@ -35,8 +37,11 @@ services:
     restart: unless-stopped
     network_mode: host
     env_file: ./stream.env
+    environment:
+      - HLS_DIR=/hls
     volumes:
       - ./moafunk.liq:/moafunk.liq:ro
+      - /var/lib/moafunk-hls:/hls
     command: ["liquidsoap", "/moafunk.liq"]
 
   # The production Icecast-KH image, built on the box by staging.sh setup.

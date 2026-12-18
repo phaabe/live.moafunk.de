@@ -16,6 +16,7 @@ const { cfg, device, flv } = vi.hoisted(() => {
         hls: 'https://stream.test/live/index.m3u8',
         flv: 'https://stream.test/live.flv',
         icecast: '',
+        hlsLive: '',
         icecastTestUrl: '',
         statusUrl: '',
       },
@@ -44,6 +45,7 @@ const status = () => document.getElementById('status') as HTMLElement;
 
 beforeEach(async () => {
   cfg.stream.icecast = ICECAST;
+  cfg.stream.hlsLive = '';
   cfg.stream.statusUrl = '';
   device.ios = false;
   flv.supported = false;
@@ -170,6 +172,67 @@ describe('start and stop (Icecast)', () => {
     audio().dispatchEvent(new Event('stalled'));
     await vi.advanceTimersByTimeAsync(10_000);
     expect(HTMLMediaElement.prototype.play).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('HLS on iPhones and iPads (Icecast)', () => {
+  const HLS = 'https://icecast.test/hls/index.m3u8';
+  let canHls: CanPlayTypeResult;
+
+  beforeEach(() => {
+    cfg.stream.hlsLive = HLS;
+    device.ios = true;
+    canHls = 'maybe';
+    vi.spyOn(HTMLMediaElement.prototype, 'canPlayType').mockImplementation(() => canHls);
+    player.updateLiveStatus({ active: true });
+  });
+
+  it('loads HLS on iOS', () => {
+    player.initializePlayer();
+    expect(audio().src).toBe(HLS);
+  });
+
+  it('keeps MP3 on other platforms', () => {
+    device.ios = false;
+    player.initializePlayer();
+    expect(audio().src).toBe(ICECAST);
+  });
+
+  it('keeps MP3 when the browser cannot play HLS', () => {
+    canHls = '';
+    player.initializePlayer();
+    expect(audio().src).toBe(ICECAST);
+  });
+
+  it('keeps MP3 when no HLS URL is set', () => {
+    cfg.stream.hlsLive = '';
+    player.initializePlayer();
+    expect(audio().src).toBe(ICECAST);
+  });
+
+  it('switches to MP3 on an HLS error and keeps playing', () => {
+    player.initializePlayer();
+    player.play();
+    audio().dispatchEvent(new Event('error'));
+    expect(audio().src).toBe(ICECAST);
+    expect(HTMLMediaElement.prototype.play).toHaveBeenCalledTimes(2);
+    expect(button().className).toBe('btn btn-pause');
+  });
+
+  it('does not start the audio on an HLS error while paused', () => {
+    player.initializePlayer();
+    audio().dispatchEvent(new Event('error'));
+    expect(audio().src).toBe(ICECAST);
+    expect(HTMLMediaElement.prototype.play).not.toHaveBeenCalled();
+  });
+
+  it('stays on MP3 for the next show after an HLS error', () => {
+    player.initializePlayer();
+    audio().dispatchEvent(new Event('error'));
+    player.restartPlayer();
+    expect(audio().src).toBe(ICECAST);
+    audio().dispatchEvent(new Event('error'));
+    expect(audio().src).toBe(ICECAST);
   });
 });
 
