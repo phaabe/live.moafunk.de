@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { checkStreamStatus, fetchStreamStatus } from '../streamDetector';
+import { checkStreamStatus, fetchStreamStatus, isIOSDevice } from '../streamDetector';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -8,6 +8,28 @@ afterEach(() => {
 function mockFetch(impl: () => Promise<Partial<Response>> | Partial<Response>) {
   vi.stubGlobal('fetch', vi.fn(impl as unknown as typeof fetch));
 }
+
+describe('isIOSDevice', () => {
+  function device(platform: string, maxTouchPoints: number) {
+    vi.spyOn(navigator, 'platform', 'get').mockReturnValue(platform);
+    Object.defineProperty(navigator, 'maxTouchPoints', {
+      value: maxTouchPoints,
+      configurable: true,
+    });
+  }
+
+  it.each([
+    ['iPhone', 5, true],
+    ['iPad', 5, true],
+    ['MacIntel', 5, true], // iPadOS Safari
+    ['MacIntel', 0, false], // a Mac
+    ['Win32', 10, false],
+    ['Linux armv8l', 5, false],
+  ])('%s with %i touch points is iOS: %s', (platform, touch, ios) => {
+    device(platform, touch);
+    expect(isIOSDevice()).toBe(ios);
+  });
+});
 
 describe('checkStreamStatus (legacy NMS HEAD poll)', () => {
   it('is live on HTTP 200', async () => {

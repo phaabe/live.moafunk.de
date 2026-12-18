@@ -6,7 +6,10 @@ export function isIOSDevice(): boolean {
     (navigator as Navigator & { userAgentData?: { platform: string } }).userAgentData?.platform ||
     navigator?.platform ||
     'unknown';
-  return /iPhone|iPod|iPad/.test(platform);
+  // iPadOS Safari says "MacIntel" like a Mac; only the iPad has a touch screen.
+  return (
+    /iPhone|iPod|iPad/.test(platform) || (platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+  );
 }
 
 /**

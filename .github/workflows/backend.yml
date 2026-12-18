@@ -89,11 +89,13 @@ jobs:
           # staging and production run the same image, and each must play its
           # own stream (issue https://github.com/phaabe/live.moafunk.de/issues/1114).
           # The status URL is read only by the public page (/listen.html), so it
-          # also stays on the same host.
+          # also stays on the same host. HLS is for iPhones on /listen.html; where
+          # nginx has no /hls/ yet, they fall back to /live.mp3.
           build-args: |
             VITE_STREAM_ICECAST_LIVE_URL=/live.mp3
             VITE_STREAM_ICECAST_TEST_URL=/test.mp3
             VITE_STREAM_STATUS_URL=/api/stream/status
+            VITE_STREAM_HLS_LIVE_URL=/hls/index.m3u8
             GIT_SHA=${{ github.sha }}
           # Always push — workflow only runs on main or manual dispatch
           push: true

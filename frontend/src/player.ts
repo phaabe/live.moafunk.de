@@ -8,22 +8,39 @@ let btn: HTMLElement | null = null;
 /** Something plays: a show or the playlist. */
 let isOn = false;
 let flvPlayer: ReturnType<typeof flvjs.createPlayer> | null = null;
+/** HLS failed once: use MP3 until the page is loaded again. */
+let hlsFailed = false;
 
 /**
  * Initializes the appropriate video player based on platform
  */
 export function initializePlayer(): void {
   if (config.stream.icecast) {
-    // Icecast mode (#176): one MP3 mount via native <audio>, works on every
-    // platform (iOS + desktop), so no flv.js / HLS branch is needed.
-    console.log('Icecast mode - using native <audio> MP3 player');
-    video = document.getElementById('player') as HTMLMediaElement;
-    if (video) {
-      video.addEventListener('error', () => {
+    // Icecast mode (#176): one MP3 mount via native <audio> on every platform.
+    // iPhones and iPads get HLS instead when it is set: iOS sometimes stops a
+    // long MP3 download. On an HLS error they switch to MP3 for this session.
+    const audio = document.getElementById('player') as HTMLMediaElement | null;
+    video = audio;
+    if (!audio) return;
+    const hls =
+      !hlsFailed &&
+      !!config.stream.hlsLive &&
+      isIOSDevice() &&
+      audio.canPlayType('application/vnd.apple.mpegurl') !== '';
+    console.log(`Icecast mode - using native <audio> ${hls ? 'HLS' : 'MP3'} player`);
+    audio.onerror = () => {
+      if (!hls || hlsFailed) {
         console.log('Icecast stream error - stream may be offline');
-      });
-      video.src = config.stream.icecast;
-    }
+        return;
+      }
+      console.log('HLS stream error - switching to MP3');
+      hlsFailed = true;
+      // The play button, not audio.paused: an error does not pause the element.
+      const wasPlaying = !!document.getElementById('btn-play')?.className.includes('btn-pause');
+      audio.src = config.stream.icecast;
+      if (wasPlaying) void audio.play();
+    };
+    audio.src = hls ? config.stream.hlsLive : config.stream.icecast;
     return;
   }
 
