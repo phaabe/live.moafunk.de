@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue';
 import { BaseButton } from '@shared/components';
-import type { Playlist, PlaylistSlot } from '../../api';
+import type { Playlist, PlaylistSlot, RerunTime } from '../../api';
 import BoardIcon from '../BoardIcon.vue';
 import RhythmTiles from '../RhythmTiles.vue';
 import TimeSpinners from '../TimeSpinners.vue';
@@ -25,12 +25,15 @@ import {
 /** What the popup starts with; `id` = change this time, `date` = the date that was clicked. */
 export type SlotDraft = Partial<PlaylistSlot> & { date?: string };
 export type SlotSave = Omit<PlaylistSlot, 'id' | 'picks'> & { id?: number };
+export type TimeSave = Pick<RerunTime, 'days' | 'start' | 'end'> & { id?: number };
 
 // Flow screen `playlist-slot` (rev 123): add a time to the week plan or change
 // one. What plays: the whole playlist, variants together, or one random
 // variant each time. Rhythm, Day and the Start and Length spinners are those
 // of the show form. Two times with the same rhythm can never overlap on a
 // date: Add stays grey and the line says who has it. A rarer time is no clash.
+// Rev 124: on the Schedule admins choose first, Playlist or Rerun time. A
+// rerun time is the same every week: only Day, Start and Length.
 const props = defineProps<{
   draft: SlotDraft;
   playlists: Playlist[];
@@ -44,12 +47,23 @@ const props = defineProps<{
   mode?: 'book' | 'change';
   /** For "book": the free hours around the click, "10:00" to "12:00". */
   free?: { from: string; to: string };
+  /** Admins on the Schedule: Playlist or Rerun time. */
+  rerunTime?: boolean;
+  /** The rerun time to change. */
+  time?: RerunTime | null;
 }>();
 const emit = defineEmits<{
   close: [];
   save: [slot: SlotSave];
   remove: [id: number];
+  saveTime: [time: TimeSave];
+  removeTime: [id: number];
 }>();
+
+const kind = ref<'playlist' | 'rerun'>(
+  props.time || !props.playlists.length ? 'rerun' : 'playlist'
+);
+const rerun = computed(() => kind.value === 'rerun');
 
 const start = props.draft.start ?? '18:00';
 const form = reactive({
@@ -78,13 +92,15 @@ const pickWrong = computed(() =>
 
 const own = computed(() => props.playlists.find((p) => p.id === props.draft.playlist_id));
 const title = computed(() =>
-  props.mode === 'book'
-    ? `Book ${own.value?.name} here?`
-    : props.mode === 'change'
-      ? `Change this ${own.value?.name} time`
-      : props.draft.id
-        ? 'Edit time'
-        : 'Add to the week'
+  props.time
+    ? 'Edit rerun time'
+    : props.mode === 'book'
+      ? `Book ${own.value?.name} here?`
+      : props.mode === 'change'
+        ? `Change this ${own.value?.name} time`
+        : props.draft.id
+          ? 'Edit time'
+          : 'Add to the week'
 );
 const lower = (s: string) => s[0].toLowerCase() + s.slice(1);
 /** Under the title: the clicked date and the free hours, or the time as it is. */
@@ -167,19 +183,25 @@ const slot = computed<SlotSave>(() => ({
 }));
 const complete = computed(() => !!form.days.length);
 const clash = computed(() => {
-  const taken = complete.value ? takenBy(slot.value, props.slots) : null;
+  const taken = complete.value && !rerun.value ? takenBy(slot.value, props.slots) : null;
   if (!taken) return null;
   const name = props.playlists.find((p) => p.id === taken.slot.playlist_id)?.name;
   return `${taken.when} is taken by ${name}. Only one playlist can play at a time.`;
 });
-const ready = computed(() => complete.value && !clash.value && !pickWrong.value && !props.busy);
+const ready = computed(
+  () => complete.value && (rerun.value || (!clash.value && !pickWrong.value)) && !props.busy
+);
 /** Add was clicked without a day. */
 const marked = ref(false);
 const noDay = computed(() => marked.value && !form.days.length);
 
 function save() {
-  if (ready.value) emit('save', slot.value);
-  else marked.value = true;
+  if (!ready.value) marked.value = true;
+  else if (!rerun.value) emit('save', slot.value);
+  else {
+    const { days, start, end } = slot.value;
+    emit('saveTime', { id: props.time?.id, days, start, end });
+  }
 }
 
 function toggle(day: number) {
@@ -191,18 +213,30 @@ function toggle(day: number) {
   <PlaylistDialog :title="title" @close="emit('close')">
     <p v-if="context" class="context">{{ context }}</p>
     <form @submit.prevent="save">
-      <label class="pl-field"
+      <div v-if="rerunTime && !time && !draft.id" class="kind" role="radiogroup" aria-label="Add">
+        <label class="radio"
+          ><input
+            v-model="kind"
+            type="radio"
+            value="playlist"
+            :disabled="!playlists.length"
+          />Playlist</label
+        >
+        <label class="radio"><input v-model="kind" type="radio" value="rerun" />Rerun time</label>
+      </div>
+      <label v-if="!rerun" class="pl-field"
         ><span class="label">Playlist</span
         ><select v-model="form.playlist_id" data-focus>
           <option v-for="p in playlists" :key="p.id" :value="p.id">{{ p.name }}</option>
         </select></label
       >
       <WhatPlays
+        v-if="!rerun"
         v-model:target="form.target"
         v-model:variants="form.variant_ids"
         :playlist="playlist"
       />
-      <div>
+      <div v-if="!rerun">
         <p class="pl-label">Rhythm</p>
         <RhythmTiles v-model="form.every" label="Rhythm" />
         <p v-if="noDay && form.every === 0" class="field-error" role="alert">
@@ -210,7 +244,7 @@ function toggle(day: number) {
         </p>
         <p v-else-if="plays" class="plays">{{ plays }}</p>
       </div>
-      <div v-if="form.every !== 0">
+      <div v-if="rerun || form.every !== 0">
         <p class="pl-label">Day</p>
         <div :class="['days', { 'has-error': noDay }]" role="group" aria-label="Day">
           <button
@@ -234,7 +268,7 @@ function toggle(day: number) {
       <p v-if="clash" class="clash" role="alert">
         <BoardIcon name="warn" /><span>{{ clash }}</span>
       </p>
-      <fieldset>
+      <fieldset v-if="!rerun">
         <legend class="pl-label">Start</legend>
         <label class="radio"
           ><input v-model="form.cut" type="radio" :value="false" />When the current track
@@ -247,19 +281,19 @@ function toggle(day: number) {
       </fieldset>
       <div class="pl-actions">
         <BaseButton
-          v-if="mode === 'change'"
+          v-if="mode === 'change' || time"
           variant="secondary"
           class="quiet-danger delete"
           :disabled="busy"
-          @click="emit('remove', draft.id!)"
+          @click="time ? emit('removeTime', time.id) : emit('remove', draft.id!)"
           ><BoardIcon name="trash" :size="16" />Delete</BaseButton
         >
         <BaseButton variant="secondary" @click="emit('close')">Cancel</BaseButton>
         <BaseButton
           type="submit"
-          :disabled="busy || !!clash || !!pickWrong"
+          :disabled="busy || (!rerun && (!!clash || !!pickWrong))"
           :aria-disabled="!ready"
-          >{{ mode === 'book' ? 'Book' : draft.id ? 'Save' : 'Add' }}</BaseButton
+          >{{ mode === 'book' ? 'Book' : draft.id || time ? 'Save' : 'Add' }}</BaseButton
         >
       </div>
     </form>
@@ -280,6 +314,11 @@ legend {
 
 .pl-label {
   margin-bottom: 8px;
+}
+
+.kind {
+  display: flex;
+  gap: 22px;
 }
 
 .context,

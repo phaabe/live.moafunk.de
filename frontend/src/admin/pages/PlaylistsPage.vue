@@ -62,7 +62,7 @@ async function create(name: string) {
             <div>
               <h2>All playlists</h2>
               <p class="pl-text">
-                The week plan says which one plays. The standard playlist fills the empty hours.
+                The Schedule says which one plays. The standard playlist fills the empty hours.
               </p>
             </div>
             <BaseButton :disabled="!canChange" data-tour="pl-new" @click="naming = true"

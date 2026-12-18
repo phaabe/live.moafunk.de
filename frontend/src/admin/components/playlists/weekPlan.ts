@@ -1,4 +1,4 @@
-import type { BookedTime, Playlist, PlaylistSlot } from '../../api';
+import type { BookedTime, Playlist, PlaylistSlot, RerunTime, WeekRerun } from '../../api';
 import { episodeDay } from '../../episodeRow';
 
 /**
@@ -113,8 +113,23 @@ function windowsIn(monday: string, slots: PlaylistSlot[]): Window[] {
     .sort((a, b) => a.start - b.start);
 }
 
+/** The rerun times that touch the week, also one that began the Sunday before. */
+function rerunWindows(times: RerunTime[]) {
+  return times
+    .flatMap((time) =>
+      [0, -1].flatMap((w) =>
+        time.days.map((day) => {
+          const start = (day - 1) * DAY + minutes(time.start) + w * WEEK;
+          return { time, start, end: start + lengthOf(time.start, time.end) };
+        })
+      )
+    )
+    .filter((w) => w.end > 0 && w.start < WEEK);
+}
+
 export interface Block {
-  kind: 'plan' | 'standard' | 'show';
+  /** show: a premiere (an episode's first play). rerunTime: a rerun time with no playlist planned. */
+  kind: 'plan' | 'standard' | 'show' | 'rerun' | 'rerunTime';
   /** 0 = Monday. */
   day: number;
   /** Minutes of its day, 0 to 1440. */
@@ -122,62 +137,94 @@ export interface Block {
   to: number;
   slot?: PlaylistSlot;
   show?: BookedTime;
+  rerun?: WeekRerun;
+  time?: RerunTime;
 }
 
 export const blockKey = (b: Block) => `${b.day}-${b.from}-${b.kind}`;
 export const blockTime = (b: Block) => `${clock(b.from)}–${clock(b.to)}`;
 
 /**
- * Every day of the week without gaps. A booked show goes first, so it cuts
- * the planned playlist; where two times meet the rarer one plays; the
- * standard playlist fills the rest.
+ * Every day of the week without gaps. A booked show or a rerun goes first, so
+ * it cuts the planned playlist; where two times meet the rarer one plays; a
+ * rerun time shows where no playlist is planned; the standard playlist fills
+ * the rest.
  */
-export function weekBlocks(monday: string, slots: PlaylistSlot[], shows: BookedTime[]): Block[][] {
-  const aired = shows
-    .map((show) => {
-      const start = (dayNumber(show.date) - dayNumber(monday)) * DAY + minutes(show.start_time);
+export function weekBlocks(
+  monday: string,
+  slots: PlaylistSlot[],
+  shows: BookedTime[],
+  reruns: WeekRerun[] = [],
+  times: RerunTime[] = []
+): Block[][] {
+  const at = (date: string, time: string) =>
+    (dayNumber(date) - dayNumber(monday)) * DAY + minutes(time);
+  const aired = [
+    ...shows.map((show) => {
+      const start = at(show.date, show.start_time);
+      const end = start + (show.end_time ? lengthOf(show.start_time, show.end_time) : 60);
+      return { show, rerun: undefined, start, end };
+    }),
+    ...reruns.map((rerun) => {
+      const start = at(rerun.date, rerun.start_time);
       return {
-        show,
+        show: undefined,
+        rerun,
         start,
-        end: start + (show.end_time ? lengthOf(show.start_time, show.end_time) : 60),
+        end: start + lengthOf(rerun.start_time, rerun.end_time),
       };
-    })
-    .sort((a, b) => a.start - b.start);
+    }),
+  ].sort((a, b) => a.start - b.start);
   const planned = windowsIn(monday, slots);
+  const bands = rerunWindows(times);
 
   return DAYS.map((_, day) => {
     const base = day * DAY;
     const blocks: Block[] = [];
     /** Fill `from` to `to`: each part gets the time that goes first, else the standard playlist. */
     const fill = (from: number, to: number) => {
-      const here = planned.filter((w) => w.start - base < to && w.end - base > from);
-      const cuts = [...new Set([from, to, ...here.flatMap((w) => [w.start - base, w.end - base])])]
+      const touches = (w: { start: number; end: number }) =>
+        w.start - base < to && w.end - base > from;
+      const here = planned.filter(touches);
+      const rerunHere = bands.filter(touches);
+      const edges = [...here, ...rerunHere].flatMap((w) => [w.start - base, w.end - base]);
+      const cuts = [...new Set([from, to, ...edges])]
         .filter((m) => m >= from && m <= to)
         .sort((a, b) => a - b);
-      let last: Window | undefined;
+      let last: unknown;
       for (let i = 1; i < cuts.length; i++) {
         const [a, b] = [cuts[i - 1], cuts[i]];
-        const w = here.filter((x) => x.start - base <= a && b <= x.end - base).sort(first)[0];
-        if (i > 1 && w === last) blocks[blocks.length - 1].to = b;
+        const covers = (x: { start: number; end: number }) =>
+          x.start - base <= a && b <= x.end - base;
+        const w = here.filter(covers).sort(first)[0];
+        const band = w ? undefined : rerunHere.find(covers);
+        const owner = w ?? band ?? 'standard';
+        if (i > 1 && owner === last) blocks[blocks.length - 1].to = b;
         else
           blocks.push(
             w
               ? { kind: 'plan', day, from: a, to: b, slot: w.slot }
-              : { kind: 'standard', day, from: a, to: b }
+              : band
+                ? { kind: 'rerunTime', day, from: a, to: b, time: band.time }
+                : { kind: 'standard', day, from: a, to: b }
           );
-        last = w;
+        last = owner;
       }
     };
-    let at = 0;
+    let done = 0;
     for (const s of aired) {
-      const start = Math.max(s.start - base, at);
+      const start = Math.max(s.start - base, done);
       const end = Math.min(s.end - base, DAY);
       if (end <= start) continue;
-      fill(at, start);
-      blocks.push({ kind: 'show', day, from: start, to: end, show: s.show });
-      at = end;
+      fill(done, start);
+      blocks.push(
+        s.rerun
+          ? { kind: 'rerun', day, from: start, to: end, rerun: s.rerun }
+          : { kind: 'show', day, from: start, to: end, show: s.show }
+      );
+      done = end;
     }
-    fill(at, DAY);
+    fill(done, DAY);
     return blocks;
   });
 }

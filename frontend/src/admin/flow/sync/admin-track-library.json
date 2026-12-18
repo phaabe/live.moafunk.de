@@ -1,15 +1,13 @@
 {
   "screen": "admin-track-library",
   "hash": "f64be1eb",
-  "status": "drift",
+  "status": "ok",
   "leftOut": [
     {
       "item": "nav: Pool",
       "release": "UNHEARD"
     }
   ],
-  "missing": [
-    "nav: Schedule"
-  ],
+  "missing": [],
   "extra": []
 }

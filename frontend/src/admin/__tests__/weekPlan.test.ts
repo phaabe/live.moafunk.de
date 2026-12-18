@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Playlist, PlaylistSlot } from '../api';
+import type { Playlist, PlaylistSlot, RerunTime, WeekRerun } from '../api';
 import {
   agoText,
   berlinNow,
@@ -80,6 +80,29 @@ describe('weekPlan', () => {
       'standard 01:00–00:00',
     ]);
     expect(day(weekBlocks('2026-12-21', [once], []), 6)).toEqual(['standard 00:00–00:00']);
+  });
+
+  it('puts a rerun before a playlist, and a rerun time where no playlist is planned', () => {
+    const rerun = { date: '2026-12-15', start_time: '14:00', end_time: '16:00' } as WeekRerun;
+    const times = [
+      { id: 1, days: [1, 2, 3, 4, 5, 6, 7], start: '13:00', end: '17:00', kind: 'day' },
+      { id: 2, days: [7], start: '23:00', end: '02:00', kind: 'night' },
+    ] as RerunTime[];
+    const week = weekBlocks(MONDAY, [slot(1, 1, [2], '12:00', '15:00')], [], [rerun], times);
+    expect(day(week, 1)).toEqual([
+      'standard 00:00–12:00',
+      'plan 12:00–14:00',
+      'rerun 14:00–16:00',
+      'rerunTime 16:00–17:00',
+      'standard 17:00–00:00',
+    ]);
+    // Sunday's night rerun time goes on in the first hours of Monday.
+    expect(day(week, 0)).toEqual([
+      'rerunTime 00:00–02:00',
+      'standard 02:00–13:00',
+      'rerunTime 13:00–17:00',
+      'standard 17:00–00:00',
+    ]);
   });
 
   it('puts a booked show first: the playlist goes on after it', () => {

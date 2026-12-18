@@ -237,10 +237,11 @@ const links = (selector: string) =>
   ]);
 
 describe('nav', () => {
-  it('gives hosts exactly Dashboard and Shows, on desktop and mobile', async () => {
+  it('gives hosts exactly Dashboard, Schedule and Shows, on desktop and mobile', async () => {
     await mount(NavBar, 'host');
     const expected = [
       ['Dashboard', '/dashboard'],
+      ['Schedule', '/schedule'],
       ['Shows', '/shows'],
     ];
     expect(links('.nav-links')).toEqual(expected);
@@ -261,6 +262,7 @@ describe('nav', () => {
       await mount(NavBar, role);
       const expected = [
         ['Dashboard', '/dashboard'],
+        ['Schedule', '/schedule'],
         ['Shows', '/shows'],
         ['Users', '/users'],
         ['Config', '/config'],

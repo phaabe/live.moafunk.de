@@ -11,8 +11,7 @@
   "missing": [
     "h2: Chalkboard",
     "field: Note for all hosts",
-    "button: Post",
-    "nav: Schedule"
+    "button: Post"
   ],
   "extra": [
     "h2: Hosts"

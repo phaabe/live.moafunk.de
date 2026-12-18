@@ -1,12 +1,21 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { BaseButton } from '@shared/components';
-import { playlistsApi, seriesApi, type BookedTime } from '../api';
+import {
+  playlistsApi,
+  rerunsApi,
+  seriesApi,
+  type BookedTime,
+  type RerunTime,
+  type WeekRerun,
+} from '../api';
 import { episodeDay } from '../episodeRow';
+import { kindText } from '../reruns';
+import { useAuthStore } from '../stores/auth';
+import { useFlash } from '../composables/useFlash';
 import { usePlaylists } from '../composables/usePlaylists';
 import BoardIcon from '../components/BoardIcon.vue';
-import PlaylistsHead from '../components/playlists/PlaylistsHead.vue';
-import SlotDialog, { type SlotDraft } from '../components/playlists/SlotDialog.vue';
+import SlotDialog, { type SlotDraft, type TimeSave } from '../components/playlists/SlotDialog.vue';
 import WeekGrid from '../components/playlists/WeekGrid.vue';
 import {
   blockStart,
@@ -28,26 +37,69 @@ import {
   type Block,
 } from '../components/playlists/weekPlan';
 
-// Flow screen `playlist-week` (rev 123): seven days with 24 hours. Planned
-// playlists violet (variants blue, random striped), empty hours dashed
-// (standard playlist), booked shows red. Blocks name what they play, a random
-// one its pick. A time every 2 or 4 weeks shows only in its weeks; a rarer
-// time goes first. A click on a block shows it on the right. On phones one day as a list.
+// Flow screen `schedule` (rev 124): everything on air in seven days with 24
+// hours. Premieres light, reruns dashed, rerun times as dashed bands where no
+// playlist is planned, planned playlists violet (variants blue, random
+// striped), the standard playlist's empty hours dashed. The host's own
+// premieres and reruns have a yellow outline. Four switches say what the week
+// shows. A click on a block shows it on the right. On phones one day as a list.
 
-const { info, error, change, berlin, canChange } = usePlaylists();
+const auth = useAuthStore();
+const admin = computed(() => ['admin', 'superadmin'].includes(auth.user?.role ?? ''));
+/** Without playlists on the server: no Playlist times switch, no playlist in the week. */
+const withPlaylists = !!auth.user?.playlists;
+const { info, error, change, berlin, canChange } = usePlaylists({ enabled: withPlaylists });
+const flash = useFlash();
+
+// ---------- what the week shows ----------
+const FILTERS_KEY = 'schedule_filters';
+interface Filters {
+  premieres: boolean;
+  reruns: boolean;
+  playlists: boolean;
+  mine: boolean;
+}
+function savedFilters(): Filters {
+  const all = { premieres: true, reruns: true, playlists: true, mine: false };
+  try {
+    return { ...all, ...JSON.parse(localStorage.getItem(FILTERS_KEY) ?? '{}') };
+  } catch {
+    return all;
+  }
+}
+const filters = ref(savedFilters());
+watch(filters, (f) => localStorage.setItem(FILTERS_KEY, JSON.stringify(f)), { deep: true });
+const playlistsShown = computed(() => withPlaylists && filters.value.playlists);
 
 const thisWeek = computed(() => mondayOf(berlin.value.date));
 const weeks = ref(0);
 const monday = computed(() => addDays(thisWeek.value, weeks.value * 7));
 const today = computed(() => (weeks.value ? -1 : Math.floor(berlin.value.minute / 1440)));
 
-// The booked shows of the week; without them the plan still shows.
+// The premieres and reruns of the week; without them the playlists still show.
 const shows = ref<BookedTime[]>([]);
+const reruns = ref<WeekRerun[]>([]);
+const rerunTimes = ref<RerunTime[]>([]);
 const showsError = ref(false);
+const rerunsError = ref(false);
+async function loadReruns(from: string) {
+  try {
+    const week = await rerunsApi.week(addDays(from, -1), addDays(from, 6));
+    if (from !== monday.value) return;
+    reruns.value = week.reruns;
+    rerunTimes.value = week.times;
+    rerunsError.value = false;
+  } catch (e) {
+    console.error('Failed to load the reruns:', e);
+    rerunsError.value = true;
+  }
+}
 watch(
   monday,
   async (from) => {
     shows.value = [];
+    reruns.value = [];
+    void loadReruns(from);
     try {
       // One day more in front: a show can end after midnight.
       const { times } = await seriesApi.bookedTimes(addDays(from, -1), addDays(from, 6));
@@ -62,28 +114,49 @@ watch(
   { immediate: true }
 );
 
-const days = computed(() =>
-  weekBlocks(monday.value, info.value?.slots ?? [], shows.value).map((blocks, i) => {
+const days = computed(() => {
+  const f = filters.value;
+  const ours = <T extends { mine?: boolean }>(list: T[]) =>
+    f.mine ? list.filter((x) => x.mine) : list;
+  const blocks = weekBlocks(
+    monday.value,
+    playlistsShown.value ? (info.value?.slots ?? []) : [],
+    f.premieres ? ours(shows.value) : [],
+    f.reruns ? ours(reruns.value) : [],
+    f.reruns ? rerunTimes.value : []
+  );
+  return blocks.map((items, i) => {
     const date = addDays(monday.value, i);
-    return { name: DAYS[i], date: episodeDay(date).slice(3), items: blocks };
-  })
-);
+    return {
+      name: DAYS[i],
+      date: episodeDay(date).slice(3),
+      items: playlistsShown.value ? items : items.filter((b) => b.kind !== 'standard'),
+    };
+  });
+});
 const standard = computed(() => info.value?.playlists.find((p) => p.standard));
 const playlistOf = (b: Block) =>
   b.slot ? info.value?.playlists.find((p) => p.id === b.slot!.playlist_id) : standard.value;
 const nameOf = (b: Block) =>
   b.show
     ? (b.show.name ?? 'Show')
-    : b.slot
-      ? slotLabel(b.slot, playlistOf(b), blockStart(b, monday.value))
-      : (standard.value?.name ?? '');
+    : b.rerun
+      ? b.rerun.name
+      : b.time
+        ? 'Rerun time'
+        : b.slot
+          ? slotLabel(b.slot, playlistOf(b), blockStart(b, monday.value))
+          : (standard.value?.name ?? '');
 const KIND = computed(() => ({
   plan: 'Planned',
   standard: standard.value ? 'Standard' : 'Off air',
-  show: 'Show',
+  show: 'Premiere',
+  rerun: 'Rerun',
+  rerunTime: 'Rerun time',
 }));
 const labelOf = (b: Block) =>
-  `${KIND.value[b.kind]}: ${nameOf(b) || 'nothing plays'}, ${DAYS[b.day]} ${blockTime(b)}`;
+  `${KIND.value[b.kind]}${b.time ? '' : `: ${nameOf(b) || 'nothing plays'}`}, ${DAYS[b.day]} ${blockTime(b)}`;
+const mine = (b: Block) => !!(b.show?.mine || b.rerun?.mine);
 
 // ---------- selection ----------
 const pickedKey = ref<string | null>(null);
@@ -112,7 +185,9 @@ const head = computed(
     ({
       plan: 'Planned playlist',
       standard: standard.value ? 'Standard playlist' : 'Off air',
-      show: 'Booked show',
+      show: 'Premiere',
+      rerun: 'Rerun',
+      rerunTime: 'Rerun time',
     })[picked.value?.kind ?? 'plan']
 );
 /** Random: the pool, and the pick for the picked block's time. */
@@ -132,18 +207,39 @@ const pool = computed(() => {
 const plays = computed(() => {
   const b = picked.value;
   if (!b) return '';
-  return b.slot
-    ? `${slotDays(b.slot)} · ${b.slot.start}–${b.slot.end}`
+  const time = b.slot ?? b.time;
+  return time
+    ? `${slotDays(time)} · ${time.start}–${time.end}`
     : `${DAYS[b.day]} · ${blockTime(b)}`;
 });
+/** The name on the right: the episode for a premiere and a rerun. */
+const pickedName = computed(() => {
+  const b = picked.value;
+  if (!b) return '';
+  if (b.show) return b.show.title ?? nameOf(b);
+  if (b.rerun) return b.rerun.title;
+  if (b.time) return `${kindText(b.time.kind)} rerun time`;
+  return (b.slot ? slotLabel(b.slot, playlistOf(b)) : nameOf(b)) || 'Nothing plays';
+});
+const firstAired = (r: WeekRerun) =>
+  [episodeDay(r.first.date), r.first.start_time && `${r.first.start_time}–${r.first.end_time}`]
+    .filter(Boolean)
+    .join(' · ');
+const episodeOf = (b: Block) => b.show?.id ?? b.rerun?.show_id;
 
 // ---------- changes ----------
 const draft = ref<SlotDraft | null>(null);
+/** The rerun time the popup changes. */
+const editing = ref<RerunTime | null>(null);
 const busy = ref(false);
 
+function close() {
+  draft.value = null;
+  editing.value = null;
+}
 async function save(slot: Parameters<typeof playlistsApi.saveSlot>[0]) {
   busy.value = true;
-  if (await change(() => playlistsApi.saveSlot(slot))) draft.value = null;
+  if (await change(() => playlistsApi.saveSlot(slot))) close();
   busy.value = false;
 }
 async function remove(id: number) {
@@ -151,6 +247,29 @@ async function remove(id: number) {
   await change(() => playlistsApi.removeSlot(id));
   busy.value = false;
 }
+/** Admins: a rerun time is added, changed or removed; planned reruns stay. */
+async function timeChange(run: () => Promise<{ times: RerunTime[] }>) {
+  busy.value = true;
+  try {
+    rerunTimes.value = (await run()).times;
+    close();
+  } catch (e) {
+    flash.error(e instanceof Error ? e.message : 'That did not work.', 8000);
+  } finally {
+    busy.value = false;
+  }
+}
+const saveTime = ({ id, ...time }: TimeSave) =>
+  timeChange(() => (id ? rerunsApi.changeTime(id, time) : rerunsApi.addTime(time)));
+const removeTime = (id: number) => timeChange(() => rerunsApi.removeTime(id));
+function editTime(time: RerunTime) {
+  editing.value = time;
+  draft.value = { days: time.days, start: time.start, end: time.end };
+}
+/** Add to the week: a playlist time, or for admins also a rerun time. */
+const canAdd = computed(
+  () => admin.value || (withPlaylists && canChange.value && !!info.value?.playlists.length)
+);
 /** "Plan this time": an empty hour of the week becomes a new time. */
 function planTime(b: Block) {
   draft.value = {
@@ -164,9 +283,22 @@ function planTime(b: Block) {
 
 <template>
   <div class="host-page">
-    <PlaylistsHead text="Says which playlist plays when. A live show always goes first." />
+    <header class="sched-head">
+      <h1 class="page-title">Schedule</h1>
+      <p class="pl-text">
+        Everything on air: premieres, reruns and playlist times. A live show always goes first.
+      </p>
+      <div class="filters" role="group" aria-label="What the week shows" data-tour="schedule-shows">
+        <label class="check"><input v-model="filters.premieres" type="checkbox" />Premieres</label>
+        <label class="check"><input v-model="filters.reruns" type="checkbox" />Reruns</label>
+        <label v-if="withPlaylists" class="check"
+          ><input v-model="filters.playlists" type="checkbox" />Playlist times</label
+        >
+        <label class="check"><input v-model="filters.mine" type="checkbox" />Only mine</label>
+      </div>
+    </header>
     <p v-if="error" class="field-error" role="alert">{{ error }}</p>
-    <div v-if="info" class="cols">
+    <div v-if="info || !withPlaylists" class="cols">
       <section class="board-card week" data-tour="pl-week">
         <div class="board-card-head week-head">
           <h2 class="board-card-title">
@@ -183,6 +315,7 @@ function planTime(b: Block) {
           </div>
         </div>
         <p v-if="showsError" class="field-error shows-error">Could not load the booked shows.</p>
+        <p v-if="rerunsError" class="field-error shows-error">Could not load the reruns.</p>
 
         <WeekGrid
           :days="days"
@@ -195,7 +328,12 @@ function planTime(b: Block) {
           <template #default="{ item: b, style }">
             <button
               type="button"
-              :class="['block', b.kind, b.slot?.target, { tight: b.to - b.from < 120 }]"
+              :class="[
+                'block',
+                b.kind,
+                b.slot?.target,
+                { tight: b.to - b.from < 120, mine: mine(b) },
+              ]"
               :style="style"
               :aria-label="labelOf(b)"
               :aria-pressed="blockKey(b) === pickedKey"
@@ -208,7 +346,7 @@ function planTime(b: Block) {
           <template #line="{ item: b }">
             <button
               type="button"
-              :class="['line', b.kind, b.slot?.target]"
+              :class="['line', b.kind, b.slot?.target, { mine: mine(b) }]"
               :aria-label="labelOf(b)"
               :aria-pressed="blockKey(b) === pickedKey"
               @click="pickedKey = blockKey(b)"
@@ -221,43 +359,70 @@ function planTime(b: Block) {
         </WeekGrid>
 
         <div class="legend">
-          <span><i class="plan"></i>Whole playlist</span>
-          <span><i class="plan variants"></i>Variants</span>
-          <span><i class="plan random"></i>Random variant</span>
-          <span
-            ><i class="standard"></i>Empty hours:
-            {{ standard ? 'standard playlist' : 'off air' }}</span
-          >
-          <span><i class="show"></i>Booked show</span>
+          <span><i class="show"></i>Premiere</span>
+          <span><i class="rerun"></i>Rerun</span>
+          <span><i class="rerunTime"></i>Rerun time</span>
+          <template v-if="withPlaylists">
+            <span><i class="plan"></i>Whole playlist</span>
+            <span><i class="plan variants"></i>Variants</span>
+            <span><i class="plan random"></i>Random variant</span>
+            <span
+              ><i class="standard"></i>Empty hours:
+              {{ standard ? 'standard playlist' : 'off air' }}</span
+            >
+          </template>
+          <span><i class="yours"></i>Yours</span>
         </div>
       </section>
 
       <div class="side">
         <BaseButton
+          v-if="canAdd"
           data-tour="pl-add"
-          :disabled="!canChange || !info.playlists.length"
           @click="draft = { days: today < 0 ? [] : [today + 1] }"
           ><BoardIcon name="plus" :size="16" />Add to the week</BaseButton
         >
         <section class="board-card" aria-live="polite">
-          <div class="board-card-head">
+          <div v-if="picked" class="board-card-head">
             <h2 class="board-card-title">{{ head }}</h2>
           </div>
           <div class="pl-col">
             <p v-if="!picked" class="pl-text">Pick a block to see it here.</p>
             <template v-else>
-              <p class="picked-name">
-                {{
-                  (picked.slot ? slotLabel(picked.slot, playlistOf(picked)) : nameOf(picked)) ||
-                  'Nothing plays'
-                }}
-              </p>
+              <p class="picked-name">{{ pickedName }}</p>
               <dl class="pl-facts">
                 <div>
                   <dt>Plays</dt>
                   <dd>{{ plays }}</dd>
                 </div>
-                <template v-if="picked.slot">
+                <template v-if="picked.show">
+                  <div v-if="picked.show.mode_label">
+                    <dt>Mode</dt>
+                    <dd>{{ picked.show.mode_label }}</dd>
+                  </div>
+                  <div v-if="picked.show.hosts?.length">
+                    <dt>Hosts</dt>
+                    <dd>{{ picked.show.hosts.join(', ') }}</dd>
+                  </div>
+                </template>
+                <template v-else-if="picked.rerun">
+                  <div>
+                    <dt>Rerun</dt>
+                    <dd>
+                      {{ picked.rerun.number }} of {{ picked.rerun.total }} ·
+                      {{ picked.rerun.set_by_host ? 'set by a host' : 'planned by the app' }}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>First aired</dt>
+                    <dd>{{ firstAired(picked.rerun) }}</dd>
+                  </div>
+                </template>
+                <div v-else-if="picked.time">
+                  <dt>Kind</dt>
+                  <dd>{{ kindText(picked.time.kind) }}</dd>
+                </div>
+                <template v-else-if="picked.slot">
                   <template v-if="pool">
                     <div>
                       <dt>Picks from</dt>
@@ -295,6 +460,22 @@ function planTime(b: Block) {
                   ><BoardIcon name="close" :size="16" />Remove</BaseButton
                 >
               </div>
+              <template v-else-if="picked.time">
+                <p class="pl-text">
+                  A rerun plays here when one is planned. Else the playlist plays.
+                </p>
+                <div v-if="admin" class="two">
+                  <BaseButton variant="secondary" @click="editTime(picked.time)"
+                    ><BoardIcon name="pencil" :size="16" />Edit</BaseButton
+                  >
+                  <BaseButton
+                    variant="secondary"
+                    :disabled="busy"
+                    @click="removeTime(picked.time.id)"
+                    ><BoardIcon name="close" :size="16" />Remove</BaseButton
+                  >
+                </div>
+              </template>
               <template v-else-if="picked.kind === 'standard'">
                 <p class="pl-text">
                   {{
@@ -305,37 +486,67 @@ function planTime(b: Block) {
                 </p>
                 <BaseButton
                   variant="secondary"
-                  :disabled="!canChange || !info.playlists.length"
+                  :disabled="!canChange || !info?.playlists.length"
                   @click="planTime(picked)"
                   ><BoardIcon name="plus" :size="16" />Plan this time</BaseButton
                 >
               </template>
-              <BaseButton
-                v-else-if="picked.show?.id"
-                variant="secondary"
-                @click="$router.push(`/shows/${picked.show.id}`)"
-                ><BoardIcon name="eye" :size="16" />Open episode</BaseButton
-              >
+              <template v-else-if="episodeOf(picked)">
+                <BaseButton variant="secondary" @click="$router.push(`/shows/${episodeOf(picked)}`)"
+                  ><BoardIcon name="eye" :size="16" />Open episode</BaseButton
+                >
+                <p v-if="picked.rerun" class="pl-text">Reruns change on their episode page.</p>
+              </template>
             </template>
           </div>
         </section>
       </div>
     </div>
     <SlotDialog
-      v-if="draft && info"
+      v-if="draft"
       :draft="draft"
-      :playlists="info.playlists"
-      :slots="info.slots"
+      :playlists="info?.playlists ?? []"
+      :slots="info?.slots ?? []"
       :week="monday"
       :now="berlin"
       :busy="busy"
-      @close="draft = null"
+      :rerun-time="admin"
+      :time="editing"
+      @close="close"
       @save="save"
+      @save-time="saveTime"
+      @remove-time="removeTime"
     />
   </div>
 </template>
 
 <style scoped>
+.sched-head .pl-text {
+  margin-top: 6px;
+}
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 22px;
+  margin-top: 14px;
+}
+
+.filters .check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: #ddd;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.filters input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--color-primary);
+}
+
 .cols > .week {
   flex: 999 1 600px;
   min-width: 0;
@@ -433,10 +644,35 @@ function planTime(b: Block) {
   color: #d0d0dc;
 }
 
+/* A premiere is light: the first play of an episode. */
 .show {
-  border: 1px solid var(--color-error);
-  background: #3a1418;
+  border: 1px solid #e8e8f4;
+  background: #e8e8f4;
+  color: #10101e;
+}
+
+.rerun {
+  border: 1.5px dashed #7ea2ff;
+  background: #121a36;
   color: #fff;
+}
+
+/* A rerun time: a dashed band; a rerun plays there when one is planned. */
+.rerunTime {
+  border: 1px dashed #7ea2ff;
+  background: repeating-linear-gradient(135deg, #111124 0 6px, #141a30 6px 12px);
+  color: #b8c8f0;
+}
+
+/* The host's own premieres and reruns. */
+.mine,
+.legend i.yours {
+  outline: 2px solid var(--color-primary);
+  outline-offset: -2px;
+}
+
+.legend i.yours {
+  background: none;
 }
 
 .block[aria-pressed='true'],

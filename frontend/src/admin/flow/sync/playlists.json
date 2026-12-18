@@ -1,15 +1,13 @@
 {
   "screen": "playlists",
-  "hash": "ebdc7749",
-  "status": "drift",
+  "hash": "d1a3fc9d",
+  "status": "ok",
   "leftOut": [
     {
       "item": "nav: Pool",
       "release": "UNHEARD"
     }
   ],
-  "missing": [
-    "nav: Schedule"
-  ],
+  "missing": [],
   "extra": []
 }

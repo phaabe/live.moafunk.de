@@ -1,10 +1,9 @@
 <script setup lang="ts">
-// The top of the three Playlists pages: the title, what the page is for and the tabs.
+// The top of the Playlists pages: the title, what the page is for and the tabs.
 defineProps<{ text: string }>();
 
 const TABS = [
   { name: 'playlists', label: 'Playlists' },
-  { name: 'playlist-week', label: 'Week plan' },
   { name: 'playlist-jingles', label: 'Jingles' },
 ];
 </script>
