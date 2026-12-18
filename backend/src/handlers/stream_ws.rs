@@ -102,7 +102,9 @@ pub async fn stream_ws_handler(
         let stream = stream_state.lock().await;
         if stream.is_active() {
             if let Some(ref current_user) = stream.current_user {
+                // A rerun gives way to a live show.
                 if current_user != &username
+                    && current_user != crate::stream_bridge::RERUN_USER
                     && (!query.force || !crate::auth::can_control_stream(&user, Some(current_user)))
                 {
                     return Ok((

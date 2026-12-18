@@ -862,6 +862,10 @@ fn spawn_recorder(seg_dir: &Path, start_number: usize) -> Result<Recorder, Strea
     Ok((tx, writer, child))
 }
 
+/// The producer name of a rerun (`crate::reruns`). A live show or a premiere
+/// stops a rerun instead of being refused.
+pub const RERUN_USER: &str = "rerun";
+
 /// Shared stream state wrapped in a Mutex for concurrent access.
 pub type SharedStreamState = std::sync::Arc<Mutex<StreamState>>;
 
@@ -888,11 +892,16 @@ pub async fn start_prerecorded_stream(
     let generation = {
         let mut state = stream_state.lock().await;
 
-        // Never silently replace the active producer (B1.1.6).
+        // Never silently replace the active producer (B1.1.6), except a
+        // rerun: a premiere goes first.
         if state.is_active() {
-            return Err(StreamError::ProducerBusy(
-                state.current_user.clone().unwrap_or_default(),
-            ));
+            let rerun = state.current_user.as_deref() == Some(RERUN_USER);
+            if !rerun || user == RERUN_USER {
+                return Err(StreamError::ProducerBusy(
+                    state.current_user.clone().unwrap_or_default(),
+                ));
+            }
+            state.stop_stream().await?;
         }
 
         tracing::info!(
@@ -1249,6 +1258,42 @@ mod tests {
         let state = shared.lock().await;
         assert_eq!(state.current_user.as_deref(), Some("live-host"));
         assert!(state.is_active(), "the live producer must keep running");
+    }
+
+    /// A premiere goes first: a pre-recorded start stops a rerun. A second
+    /// rerun is refused like any other start.
+    #[tokio::test]
+    async fn prerecorded_start_stops_a_rerun() {
+        let shared = new_shared_state();
+        let target = PushTarget::Rtmp {
+            destination: "rtmp://127.0.0.1:1/live/test".to_string(),
+        };
+        {
+            let mut state = shared.lock().await;
+            let child = Command::new("sleep")
+                .arg("30")
+                .kill_on_drop(true)
+                .spawn()
+                .expect("spawn sleep");
+            state.current_user = Some(RERUN_USER.to_string());
+            state.ffmpeg_handle = Some(child);
+        }
+        let again =
+            start_prerecorded_stream(&shared, RERUN_USER.to_string(), "http://x/a.mp3", &target)
+                .await;
+        assert!(matches!(again, Err(StreamError::ProducerBusy(ref u)) if u == RERUN_USER));
+
+        let result = start_prerecorded_stream(
+            &shared,
+            "prerec-host".to_string(),
+            "http://x/a.mp3",
+            &target,
+        )
+        .await;
+        // Without ffmpeg on this machine the start fails after the stop.
+        assert!(matches!(result, Ok(()) | Err(StreamError::FfmpegSpawn(_))));
+        let state = shared.lock().await;
+        assert_ne!(state.current_user.as_deref(), Some(RERUN_USER));
     }
 
     #[test]

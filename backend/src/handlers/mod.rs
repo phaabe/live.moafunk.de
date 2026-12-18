@@ -11,6 +11,7 @@ pub mod playlists;
 pub mod profile;
 pub mod recording;
 pub mod recovery;
+pub mod reruns;
 pub mod series;
 pub mod settings;
 pub mod stream_ws;

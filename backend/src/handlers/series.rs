@@ -493,6 +493,9 @@ pub struct EpisodeItem {
     soundcloud: Option<&'static str>,
     /// Where its Instagram posts are (no drafts), pre → onair → post.
     instagram: Vec<PostReading>,
+    /// Its reruns, not removed ones, by number. Left out when it has none.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    reruns: Vec<crate::reruns::Brief>,
 }
 
 /// One Instagram post of an episode, without text, image or error: what every
@@ -559,6 +562,7 @@ pub async fn api_get_series(
 
     let on_air = on_air_show_id(&state).await;
     let now = Utc::now();
+    let mut reruns = crate::reruns::briefs(&state.db, now).await?;
     let episodes = rows
         .into_iter()
         .map(|e| {
@@ -588,6 +592,7 @@ pub async fn api_get_series(
                 has_file: e.has_file,
                 soundcloud: soundcloud_state(e.on_soundcloud, e.soundcloud_public),
                 instagram: posts.remove(&e.id).unwrap_or_default(),
+                reruns: reruns.remove(&e.id).unwrap_or_default(),
             }
         })
         .collect();
@@ -656,6 +661,7 @@ impl UpcomingRow {
             host_username: self.host_username,
             mode,
             mode_label,
+            reruns: Vec::new(),
         }
     }
 }
@@ -694,6 +700,9 @@ pub struct UpcomingEpisode {
     mode: &'static str,
     /// "Live" | "Pre-recorded"
     mode_label: &'static str,
+    /// Its reruns, not removed ones, by number. Left out when it has none.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    reruns: Vec<crate::reruns::Brief>,
 }
 
 /// GET /api/upcoming-episodes — the upcoming episodes of all hosts' series,
@@ -714,10 +723,16 @@ pub async fn api_upcoming_episodes(
     let on_air = on_air_show_id(&state).await;
     let now = Utc::now();
     let names = HostNames::load(&state.db).await?;
+    let mut reruns = crate::reruns::briefs(&state.db, now).await?;
     let episodes: Vec<UpcomingEpisode> = rows
         .into_iter()
         .filter(|e| e.status(on_air, now) == EpisodeStatus::Upcoming)
-        .map(|e| e.into_item(&names))
+        .map(|e| {
+            let id = e.id;
+            let mut item = e.into_item(&names);
+            item.reruns = reruns.remove(&id).unwrap_or_default();
+            item
+        })
         .collect();
 
     Ok(Json(serde_json::json!({ "episodes": episodes })))
@@ -771,16 +786,24 @@ pub async fn api_past_episodes(
 ) -> Result<impl IntoResponse> {
     require_show_creator(&state, &headers).await?;
     let names = HostNames::load(&state.db).await?;
+    let mut reruns = crate::reruns::briefs(&state.db, Utc::now()).await?;
     let episodes: Vec<PastEpisode> = past_host_episodes(&state)
         .await?
         .into_iter()
         .take(PAST_EPISODES_LIMIT)
-        .map(|(mut e, status)| PastEpisode {
-            soundcloud: soundcloud_state(e.soundcloud_url.is_some(), e.soundcloud_public),
-            soundcloud_url: e.soundcloud_url.take(),
-            episode: e.into_item(&names),
-            status,
-            status_label: status.label(),
+        .map(|(mut e, status)| {
+            let id = e.id;
+            let soundcloud = soundcloud_state(e.soundcloud_url.is_some(), e.soundcloud_public);
+            let soundcloud_url = e.soundcloud_url.take();
+            let mut episode = e.into_item(&names);
+            episode.reruns = reruns.remove(&id).unwrap_or_default();
+            PastEpisode {
+                soundcloud,
+                soundcloud_url,
+                episode,
+                status,
+                status_label: status.label(),
+            }
         })
         .collect();
     Ok(Json(serde_json::json!({ "episodes": episodes })))
