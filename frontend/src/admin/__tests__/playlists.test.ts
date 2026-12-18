@@ -227,7 +227,13 @@ beforeEach(() => {
         );
         return Response.json({ tracks: found, page: 1, pages: 1, total: found.length });
       }
-      if (path === '/api/booked-times') return Response.json({ times: booked });
+      if (path === '/api/booked-times') {
+        // Like the API: at most 62 days.
+        const q = new URL(url, 'http://x').searchParams;
+        const days = (Date.parse(q.get('to')!) - Date.parse(q.get('from')!)) / 86_400_000;
+        if (!(days >= 0 && days <= 62)) return new Response(null, { status: 400 });
+        return Response.json({ times: booked });
+      }
       const owner = path.match(/^\/api\/playlists\/(\w+)\/tracks$/)?.[1];
       if (owner) return Response.json({ tracks: tracks[owner] ?? [] });
       throw new Error(`Unexpected API request: ${url}`);
@@ -460,6 +466,16 @@ describe('flow screens', () => {
       if (b.getAttribute('aria-label') !== '+ Mo 10:00') b.remove();
     });
     await expectFlow('playlist-when', page);
+  });
+
+  it('loads the booked shows in every week', async () => {
+    withJazz();
+    await open('/playlists/1/when');
+    for (let i = 0; i < 12; i++) {
+      expect(text(root)).not.toContain('Could not load the booked shows');
+      await click('Next week');
+    }
+    expect(text(root)).not.toContain('Could not load the booked shows');
   });
 
   it('shows Taken by for a playlist', async () => {
@@ -1659,15 +1675,29 @@ describe('When it plays', () => {
 
   it('offers only the next free time for a show', async () => {
     withJazz();
+    // Do: Dub does not play then.
+    booked = [{ ...booked[0], date: '2026-12-17' }];
     await open('/playlists/1/when');
     await click('UNHEARD');
     expect(text(dialog()!.querySelector('h2'))).toBe('Taken by the show UNHEARD');
-    expect(text(dialog())).toContain('Show UNHEARD · booked for Mi 16 Dec · 19:00–21:00');
+    expect(text(dialog())).toContain('Show UNHEARD · booked for Do 17 Dec · 19:00–21:00');
+    expect(text(dialog())).toContain('Do 24 Dec, 19:00–21:00 is free.');
     expect(text(dialog())).toContain(
       'A show keeps its time: its hosts book it. So there is no rhythm option here.'
     );
     expect(text(dialog())).toContain('Every week. A booked show still cuts in.');
     expect(() => button('Every 2 weeks')).toThrow();
     expect(dialog()!.querySelector('a')!.getAttribute('href')).toBe('/shows/71');
+  });
+
+  it('offers no date the playlist plays already', async () => {
+    withJazz();
+    await open('/playlists/1/when');
+    // UNHEARD cuts into Dub's Mi 18:00–22:00; Dub has the other Wednesdays.
+    await click('UNHEARD');
+    expect(text(dialog())).toContain('No free Wednesday 19:00–21:00 in the next 8 weeks.');
+    expect(button('Book').disabled || button('Book').getAttribute('aria-disabled') === 'true').toBe(
+      true
+    );
   });
 });

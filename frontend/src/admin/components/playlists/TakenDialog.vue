@@ -74,15 +74,7 @@ const link = show
     };
 
 const free = computed(() =>
-  nextFree(
-    day,
-    minutes(start),
-    lengthOf(start, end),
-    props.playlist.id,
-    props.slots,
-    props.shows,
-    props.now
-  )
+  nextFree(day, minutes(start), lengthOf(start, end), props.slots, props.shows, props.now)
 );
 const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const freeText = computed(() =>

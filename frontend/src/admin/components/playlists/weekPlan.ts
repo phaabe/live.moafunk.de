@@ -271,12 +271,11 @@ export function nextDate(day: number, start: number, now: Now): string {
   return ahead === 0 && start < now.minute % DAY ? addDays(date, 7) : date;
 }
 
-/** Is `date` from `start` for `length` minutes free for playlist `id`: no other playlist and no show then? */
+/** Is `date` from `start` for `length` minutes free: no playlist time (its own too) and no show then? */
 export function isFree(
   date: string,
   start: number,
   length: number,
-  id: number,
   slots: PlaylistSlot[],
   shows: BookedTime[]
 ): boolean {
@@ -291,12 +290,7 @@ export function isFree(
         .flat()
         .every((b) => {
           const at = w * WEEK + b.day * DAY;
-          return (
-            at + b.to <= from ||
-            at + b.from >= to ||
-            b.kind === 'standard' ||
-            b.slot?.playlist_id === id
-          );
+          return at + b.to <= from || at + b.from >= to || b.kind === 'standard';
         })
   );
 }
@@ -306,7 +300,6 @@ export function nextFree(
   day: number,
   start: number,
   length: number,
-  id: number,
   slots: PlaylistSlot[],
   shows: BookedTime[],
   now: Now
@@ -314,7 +307,7 @@ export function nextFree(
   const date = nextDate(day, start, now);
   for (let w = 0; w < 8; w++) {
     const d = addDays(date, w * 7);
-    if (isFree(d, start, length, id, slots, shows)) return d;
+    if (isFree(d, start, length, slots, shows)) return d;
   }
   return null;
 }

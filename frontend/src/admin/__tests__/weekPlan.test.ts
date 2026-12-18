@@ -206,14 +206,14 @@ describe('weekPlan', () => {
     const jazz = every(slot(1, 2, [1], '12:00', '15:00'), 2, '2026-12-21');
     const shows = [{ date: '2026-12-28', start_time: '14:00', end_time: '16:00', name: 'Show' }];
     // 21 Dec Jazz, 28 Dec a show, 4 Jan Jazz, 11 Jan free.
-    expect(nextFree(1, 12 * 60, 180, 1, [jazz], shows, now)).toBe('2027-01-11');
-    // Its own time does not count.
-    expect(isFree('2026-12-21', 12 * 60, 180, 2, [jazz], [])).toBe(true);
+    expect(nextFree(1, 12 * 60, 180, [jazz], shows, now)).toBe('2027-01-11');
+    // Its own time is not free: it plays there already.
+    expect(isFree('2026-12-21', 12 * 60, 180, [jazz], [])).toBe(false);
     // Every week: nothing free in the next 8 weeks.
-    expect(nextFree(1, 12 * 60, 180, 1, [{ ...jazz, every: 1, week: null }], [], now)).toBeNull();
+    expect(nextFree(1, 12 * 60, 180, [{ ...jazz, every: 1, week: null }], [], now)).toBeNull();
     // A time past midnight on Sunday looks into Monday.
     const monday = slot(2, 2, [1], '00:00', '01:00');
-    expect(isFree('2026-12-20', 23 * 60, 120, 1, [monday], [])).toBe(false);
+    expect(isFree('2026-12-20', 23 * 60, 120, [monday], [])).toBe(false);
   });
 
   it('says when a playlist plays next, not the part after midnight', () => {

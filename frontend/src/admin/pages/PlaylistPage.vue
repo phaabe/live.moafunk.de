@@ -78,19 +78,27 @@ async function run(what: () => Promise<unknown>) {
 const thisWeek = computed(() => mondayOf(berlin.value.date));
 const weeks = ref(0);
 const monday = computed(() => addDays(thisWeek.value, weeks.value * 7));
-/** Booked shows: of the shown week and of the next 9 weeks, for Next on air and the next free date. */
+/** Booked shows: of the next 9 weeks (Next on air) and of the shown week and 8 more (the next free date). */
 const shows = ref<BookedTime[]>([]);
 const showsError = ref(false);
+/** The API answers at most 62 days and adds the day before `from` (a show can end after midnight). */
+const SHOW_DAYS = 62;
 watch(
   () => `${thisWeek.value} ${monday.value}`,
   async (range) => {
-    // One day more in front: a show can end after midnight.
-    const from = addDays(weeks.value < 0 ? monday.value : thisWeek.value, -1);
-    const to = addDays(thisWeek.value, Math.max(weeks.value, 9) * 7 + 6);
+    const starts = weeks.value === 0 ? [thisWeek.value] : [thisWeek.value, monday.value];
     try {
-      const { times } = await seriesApi.bookedTimes(from, to);
+      const parts = await Promise.all(
+        starts.map((from) => seriesApi.bookedTimes(from, addDays(from, SHOW_DAYS)))
+      );
       if (range !== `${thisWeek.value} ${monday.value}`) return;
-      shows.value = times;
+      const seen = new Set<string>();
+      shows.value = parts
+        .flatMap((p) => p.times)
+        .filter((t) => {
+          const key = `${t.id} ${t.date} ${t.start_time}`;
+          return !seen.has(key) && !!seen.add(key);
+        });
       showsError.value = false;
     } catch (e) {
       console.error('Failed to load the booked shows:', e);
