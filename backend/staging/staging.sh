@@ -29,6 +29,7 @@
 set -euo pipefail
 
 STAGING_DIR="${STAGING_DIR:-/opt/unheard-staging}"
+HLS_DIR="${HLS_DIR:-/var/lib/moafunk-hls}"
 PROD_DB="${PROD_DB:-/opt/unheard-backend/data/unheard.db}"
 DOMAIN=staging.live.moafunk.de
 PROJECT=unheard-staging
@@ -614,6 +615,8 @@ cmd_up() {
   flock -w 900 9 || die "another deploy is still running"
   check_all_env
   check_r2
+  # HLS segments from Liquidsoap (container user 100:101), read by nginx.
+  install -d -o 100 -g 101 -m 755 "$HLS_DIR"
   STAGING_TAG="$tag"
   compose pull api
   if [[ -n "$digest" ]]; then

@@ -68,6 +68,19 @@ curl -s http://127.0.0.1:8010/status-json.xsl | jq '.icestats.source'           
 ```
 The backend's `/api/stream/metrics` (#177) surfaces the same numbers to the admin UI.
 
+## HLS for iPhones and iPads
+
+iOS sometimes stops a long MP3 download. With `HLS_DIR=/hls` in `stream.env`,
+Liquidsoap also writes HLS (AAC 128 kbps, 6 s segments, about 20 s delay) to
+`/var/lib/moafunk-hls`, and nginx serves it as `/hls/index.m3u8`. The public
+player uses it only on iPhones and iPads, and falls back to `/live.mp3` on an
+error. Ticket: https://github.com/phaabe/live.moafunk.de/issues/372
+
+To turn it on: copy the new `liquidsoap.service` and `moafunk.liq`, set
+`HLS_DIR=/hls`, `systemctl daemon-reload && systemctl restart liquidsoap`, then
+check `curl -s https://<domain>/hls/live.m3u8`. Set the public page's
+`VITE_STREAM_HLS_LIVE_URL` only after the iPhone tests pass.
+
 ## test → live ("go live")
 
 The broadcaster previews on `/test.mp3` (the #175 preview player), then "goes live"
