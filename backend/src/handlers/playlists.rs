@@ -1430,8 +1430,12 @@ pub struct SlotInput {
     days: Vec<u32>,
     start: String,
     end: String,
-    /// Any day of the one week it plays in, `None` = every week.
+    /// Any day of the one week it plays in, or of the first week for every 2
+    /// or 4 weeks. `None` = every week.
     week: Option<NaiveDate>,
+    /// 0 = once, 1, 2 or 4 = every so many weeks. Missing: once with a
+    /// `week`, else every week.
+    every: Option<i64>,
     #[serde(default)]
     cut: bool,
     /// `all` (default), `variants` or `random`.
@@ -1444,10 +1448,17 @@ pub struct SlotInput {
 
 const DAYS: [&str; 7] = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
 
-/// Checks the entry against the rest of the plan. `id` 0 = a new one.
-async fn checked(state: &AppState, id: i64, input: SlotInput) -> Result<Slot> {
+/// Checks the entry against the rest of the plan, `plan`. `id` 0 = a new one.
+async fn checked(state: &AppState, id: i64, input: SlotInput, plan: &[Slot]) -> Result<Slot> {
     let bad = |m: &str| Err(AppError::BadRequest(m.to_string()));
     find(state, input.playlist_id).await?;
+    let every = match (input.every, input.week) {
+        (None, week) => u32::from(week.is_none()),
+        (Some(1), _) => 1,
+        (Some(0 | 2 | 4), None) => return bad("Pick the week it plays first"),
+        (Some(e @ (0 | 2 | 4)), Some(_)) => e as u32,
+        _ => return bad("It plays once, or every 1, 2 or 4 weeks"),
+    };
     let mut days = input.days;
     days.sort_unstable();
     days.dedup();
@@ -1482,7 +1493,11 @@ async fn checked(state: &AppState, id: i64, input: SlotInput) -> Result<Slot> {
         days,
         start: input.start,
         end: input.end,
-        week: input.week.map(|d| d.week(chrono::Weekday::Mon).first_day()),
+        week: input
+            .week
+            .filter(|_| every != 1)
+            .map(|d| d.week(chrono::Weekday::Mon).first_day()),
+        every,
         cut: input.cut,
         target: input.target,
         variant_ids,
@@ -1502,11 +1517,11 @@ async fn checked(state: &AppState, id: i64, input: SlotInput) -> Result<Slot> {
             return bad("These days overlap each other");
         }
     }
-    for other in playlists::slots(state).await? {
+    for other in plan {
         if other.id == id {
             continue;
         }
-        if let Some(day) = slot.taken_by(&other) {
+        if let Some(day) = slot.taken_by(other) {
             let name = find(state, other.playlist_id).await?.name;
             return Err(AppError::Conflict(format!(
                 "{} {}–{} is taken by {name}. Only one playlist can play at a time.",
@@ -1516,8 +1531,9 @@ async fn checked(state: &AppState, id: i64, input: SlotInput) -> Result<Slot> {
             )));
         }
     }
+    // A rhythm may have started long ago: only a single week can be over.
     if slot.week.is_some_and(|w| {
-        w + chrono::Duration::days(7) < playlists::berlin(Utc::now()).date()
+        (slot.every == 0 && w + chrono::Duration::days(7) < playlists::berlin(Utc::now()).date())
             || w.year() > Utc::now().year() + 2
     }) {
         return bad("This week is over");
@@ -1533,15 +1549,25 @@ async fn save_slot(
 ) -> Result<impl IntoResponse> {
     editor(&state, &headers).await?;
     let mut pushed = state.playlists.lock().await;
-    let slot = checked(&state, id.unwrap_or(0), input).await?;
-    let days: Vec<String> = slot.days.iter().map(u32::to_string).collect();
+    let plan = playlists::slots(&state).await?;
+    let slot = checked(&state, id.unwrap_or(0), input, &plan).await?;
     let mut tx = state.db.begin().await?;
+    let saved = write_slot(&mut tx, id, &slot).await?;
+    tx.commit().await?;
+    // The sync makes the picks for the next 7 days.
+    playlists::sync_now(&state, &mut pushed).await;
+    Ok(Json(json!({ "id": saved })))
+}
+
+/// Saves an entry with its variants, `id` `None` = a new one. Returns its id.
+async fn write_slot(tx: &mut sqlx::SqliteConnection, id: Option<i64>, slot: &Slot) -> Result<i64> {
+    let days: Vec<String> = slot.days.iter().map(u32::to_string).collect();
     let saved: Option<i64> = sqlx::query_scalar(if id.is_some() {
         "UPDATE playlist_slots SET playlist_id = ?, days = ?, start_time = ?, end_time = ?, \
-         week = ?, cut = ?, target = ? WHERE id = ? RETURNING id"
+         week = ?, cut = ?, target = ?, every = ? WHERE id = ? RETURNING id"
     } else {
-        "INSERT INTO playlist_slots (playlist_id, days, start_time, end_time, week, cut, target) \
-         VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id"
+        "INSERT INTO playlist_slots (playlist_id, days, start_time, end_time, week, cut, target, every) \
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id"
     })
     .bind(slot.playlist_id)
     .bind(days.join(","))
@@ -1550,6 +1576,7 @@ async fn save_slot(
     .bind(slot.week.map(|w| w.to_string()))
     .bind(slot.cut)
     .bind(slot.target.as_str())
+    .bind(slot.every)
     .bind(id)
     .fetch_optional(&mut *tx)
     .await?;
@@ -1568,10 +1595,7 @@ async fn save_slot(
         .execute(&mut *tx)
         .await?;
     }
-    tx.commit().await?;
-    // The sync makes the picks for the next 7 days.
-    playlists::sync_now(&state, &mut pushed).await;
-    Ok(Json(json!({ "id": saved })))
+    Ok(saved)
 }
 
 pub async fn add_slot(

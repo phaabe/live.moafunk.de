@@ -9,7 +9,7 @@ use axum::{
     http::{Method, StatusCode},
     Json,
 };
-use chrono::{NaiveDate, NaiveDateTime, Utc};
+use chrono::{Datelike, NaiveDate, NaiveDateTime, Utc};
 use handlers::playlists as api;
 use serde_json::{json, Value};
 use std::{collections::BTreeMap, sync::Mutex};
@@ -387,6 +387,7 @@ fn slot(days: &[u32], start: &str, end: &str, week: Option<&str>) -> Slot {
         start: start.into(),
         end: end.into(),
         week: week.map(|w| w.parse().unwrap()),
+        every: u32::from(week.is_none()),
         cut: false,
         target: Mode::All,
         variant_ids: vec![],
@@ -424,8 +425,11 @@ fn entries_overlap_by_the_minute_also_over_midnight_and_the_week_end() {
 fn an_entry_for_one_week_clashes_only_where_it_really_plays() {
     let weekly = slot(&[3], "18:00", "22:00", None);
     let once = slot(&[3], "20:00", "21:00", Some("2026-12-14"));
-    assert_eq!(once.taken_by(&weekly), Some(3));
-    assert_eq!(weekly.taken_by(&once), Some(3));
+    // Once goes first: it cuts into the weekly entry, it does not clash.
+    assert_eq!(once.taken_by(&weekly), None);
+    assert_eq!(weekly.taken_by(&once), None);
+    let same_week = slot(&[3], "20:30", "22:00", Some("2026-12-14"));
+    assert_eq!(same_week.taken_by(&once), Some(3));
     let later = slot(&[3], "20:00", "21:00", Some("2026-12-21"));
     assert_eq!(once.taken_by(&later), None);
     // Sunday night of one week against Monday of the next.
@@ -446,6 +450,206 @@ fn running_since_knows_the_start_of_the_window() {
     let once = slot(&[7], "23:00", "02:00", Some("2026-12-14"));
     assert_eq!(once.running_since(at("2026-12-21 01:00")), since);
     assert_eq!(once.running_since(at("2026-12-28 01:00")), None);
+}
+
+/// An entry every `n` weeks from `week`; 0 = once in `week`.
+fn every(n: u32, days: &[u32], start: &str, end: &str, week: Option<&str>) -> Slot {
+    Slot {
+        every: n,
+        ..slot(days, start, end, week)
+    }
+}
+
+#[test]
+fn only_entries_with_the_same_rhythm_clash() {
+    // 2026-12-14 is a Monday.
+    let weekly = slot(&[3], "18:00", "22:00", None);
+    let once = slot(&[3], "20:00", "21:00", Some("2026-12-14"));
+    let two = every(2, &[3], "19:00", "20:00", Some("2026-12-14"));
+    let four = every(4, &[3], "18:00", "19:00", Some("2026-12-14"));
+    for (a, b) in [
+        (&weekly, &once),
+        (&weekly, &two),
+        (&weekly, &four),
+        (&once, &two),
+        (&once, &four),
+        (&two, &four),
+    ] {
+        assert_eq!(
+            (a.taken_by(b), b.taken_by(a)),
+            (None, None),
+            "the rarer one goes first"
+        );
+    }
+    // Every 2 weeks: the same weeks clash, the weeks in between do not.
+    let wed = |every_n: u32, week: &str| every(every_n, &[3], "19:30", "21:00", Some(week));
+    assert_eq!(wed(2, "2026-12-28").taken_by(&two), Some(3));
+    assert_eq!(
+        wed(2, "2026-11-30").taken_by(&two),
+        Some(3),
+        "a first week before"
+    );
+    assert_eq!(wed(2, "2026-12-21").taken_by(&two), None);
+    // Every 4 weeks: 2 weeks apart is free, 4 weeks apart is not.
+    let four_between = every(4, &[3], "18:30", "19:00", Some("2026-12-28"));
+    assert_eq!(four_between.taken_by(&four), None);
+    let four_later = every(4, &[3], "18:30", "19:00", Some("2027-01-11"));
+    assert_eq!(four_later.taken_by(&four), Some(3));
+    // Sunday night of its week runs into Monday of the week after.
+    let night = every(2, &[7], "23:00", "02:00", Some("2026-12-14"));
+    let monday_after = every(2, &[1], "01:00", "03:00", Some("2026-12-21"));
+    let monday_same = every(2, &[1], "01:00", "03:00", Some("2026-12-14"));
+    assert_eq!(monday_after.taken_by(&night), Some(7));
+    assert_eq!(monday_same.taken_by(&night), None);
+}
+
+#[test]
+fn every_2_and_4_weeks_play_from_their_first_week_on_also_over_the_year_end() {
+    let dates = |s: &Slot| -> Vec<String> {
+        let dates = s.occurrences(at("2026-12-07 00:00"), at("2027-02-01 00:00"));
+        dates.iter().map(|d| d.to_string()).collect()
+    };
+    // The first week is 2026-12-21: 2026-12-07 and 2026-12-14 are before it.
+    let two = every(2, &[1], "10:00", "12:00", Some("2026-12-21"));
+    let four = every(4, &[1], "10:00", "12:00", Some("2026-12-21"));
+    let once = every(0, &[1], "10:00", "12:00", Some("2026-12-21"));
+    assert_eq!(dates(&two), ["2026-12-21", "2027-01-04", "2027-01-18"]);
+    assert_eq!(dates(&four), ["2026-12-21", "2027-01-18"]);
+    assert_eq!(dates(&once), ["2026-12-21"]);
+    assert_eq!(two.running_since(at("2026-12-14 11:00")), None, "before");
+    assert_eq!(
+        two.running_since(at("2026-12-21 11:00")),
+        Some(at("2026-12-21 10:00"))
+    );
+    assert_eq!(two.running_since(at("2026-12-28 11:00")), None);
+    assert_eq!(
+        two.running_since(at("2027-01-04 11:59")),
+        Some(at("2027-01-04 10:00"))
+    );
+    // Thursday 2026-12-31 23:00 into the new year.
+    let night = every(4, &[4], "23:00", "02:00", Some("2026-12-28"));
+    assert_eq!(
+        night.running_since(at("2027-01-01 01:00")),
+        Some(at("2026-12-31 23:00"))
+    );
+    assert_eq!(night.running_since(at("2027-01-08 01:00")), None);
+    assert_eq!(
+        night.running_since(at("2027-01-29 01:00")),
+        Some(at("2027-01-28 23:00"))
+    );
+    assert_eq!(dates(&night), ["2026-12-31", "2027-01-28"]);
+}
+
+#[test]
+fn a_rarer_entry_cuts_its_time_out_of_the_others() {
+    let day = |d: &str| -> NaiveDate { d.parse().unwrap() };
+    let weekly = slot(&[3], "18:00", "22:00", None);
+    let once = slot(&[3], "20:00", "21:00", Some("2026-12-14"));
+    let plan = [weekly.clone(), once.clone()];
+    assert_eq!(
+        weekly.pieces(day("2026-12-16"), &plan),
+        [
+            (at("2026-12-16 18:00"), at("2026-12-16 20:00")),
+            (at("2026-12-16 21:00"), at("2026-12-16 22:00"))
+        ]
+    );
+    assert_eq!(
+        weekly.pieces(day("2026-12-23"), &plan),
+        [(at("2026-12-23 18:00"), at("2026-12-23 22:00"))]
+    );
+    assert_eq!(
+        once.pieces(day("2026-12-16"), &plan),
+        [(at("2026-12-16 20:00"), at("2026-12-16 21:00"))],
+        "once is never cut"
+    );
+
+    // Tuesday 22:00 to Wednesday 04:00, the rarer time on Wednesday 01:00–02:00.
+    let night = slot(&[2], "22:00", "04:00", None);
+    let two = every(2, &[3], "01:00", "02:00", Some("2026-12-14"));
+    let plan = [night.clone(), two.clone()];
+    assert_eq!(
+        night.pieces(day("2026-12-15"), &plan),
+        [
+            (at("2026-12-15 22:00"), at("2026-12-16 01:00")),
+            (at("2026-12-16 02:00"), at("2026-12-16 04:00"))
+        ]
+    );
+    assert_eq!(
+        night.pieces(day("2026-12-22"), &plan).len(),
+        1,
+        "not its week"
+    );
+    assert_eq!(
+        night.cut_items(day("2026-12-15"), &plan),
+        [
+            json!({"start_time": 2200, "end_time": 100, "days": [2], "loop_once": false,
+                   "start_date": "2026-12-15", "end_date": "2026-12-15"}),
+            json!({"start_time": 200, "end_time": 400, "days": [3], "loop_once": false,
+                   "start_date": "2026-12-16", "end_date": "2026-12-16"}),
+        ]
+    );
+
+    // Every 4 weeks cuts every 2, not the other way round; a cut can take all.
+    let four = every(4, &[3], "00:00", "06:00", Some("2026-12-14"));
+    let plan = [night.clone(), two.clone(), four.clone()];
+    assert_eq!(two.pieces(day("2026-12-16"), &plan), []);
+    assert_eq!(
+        four.pieces(day("2026-12-16"), &plan),
+        [(at("2026-12-16 00:00"), at("2026-12-16 06:00"))]
+    );
+    assert_eq!(
+        night.pieces(day("2026-12-15"), &plan),
+        [(at("2026-12-15 22:00"), at("2026-12-16 00:00"))]
+    );
+}
+
+#[test]
+fn the_rarer_entry_is_on_air_and_the_other_one_before_and_after_it() {
+    let weekly = Slot {
+        id: 1,
+        ..slot(&[3], "18:00", "22:00", None)
+    };
+    let once = Slot {
+        id: 2,
+        ..slot(&[3], "20:00", "21:00", Some("2026-12-14"))
+    };
+    let two = Slot {
+        id: 3,
+        ..every(2, &[3], "19:00", "20:30", Some("2026-12-14"))
+    };
+    let on =
+        |plan: &[Slot], t: &str| playlists::running(plan, at(t)).map(|(s, since)| (s.id, since));
+    for plan in [
+        vec![weekly.clone(), once.clone(), two.clone()],
+        vec![two.clone(), once.clone(), weekly.clone()],
+    ] {
+        assert_eq!(
+            on(&plan, "2026-12-16 18:30"),
+            Some((1, at("2026-12-16 18:00")))
+        );
+        assert_eq!(
+            on(&plan, "2026-12-16 19:30"),
+            Some((3, at("2026-12-16 19:00")))
+        );
+        assert_eq!(
+            on(&plan, "2026-12-16 20:15"),
+            Some((2, at("2026-12-16 20:00")))
+        );
+        assert_eq!(
+            on(&plan, "2026-12-16 21:30"),
+            Some((1, at("2026-12-16 18:00"))),
+            "after it, since its own start"
+        );
+        assert_eq!(
+            on(&plan, "2026-12-23 19:30"),
+            Some((1, at("2026-12-23 18:00")))
+        );
+        assert_eq!(
+            on(&plan, "2026-12-30 20:15"),
+            Some((3, at("2026-12-30 19:00")))
+        );
+        assert_eq!(on(&plan, "2026-12-30 22:00"), None);
+    }
 }
 
 // ── Playlists ───────────────────────────────────────────────────────────────
@@ -2591,4 +2795,216 @@ async fn a_queue_row_without_a_time_stops_neither_the_poll_nor_the_sync() {
     assert_eq!(plan(&state, &h, slot).await.0, StatusCode::OK);
     let deleted = calls(&fake, "DELETE /station/moafunk_playlist/queue/");
     assert_eq!(deleted.len(), 2);
+}
+
+// ── Rhythm, last played, sharing ────────────────────────────────────────────
+
+fn weekday(date: NaiveDate) -> u32 {
+    date.weekday().number_from_monday()
+}
+
+fn monday(date: NaiveDate) -> NaiveDate {
+    date.week(chrono::Weekday::Mon).first_day()
+}
+
+/// (start, end) of AzuraCast's items of one playlist that start on `date`.
+fn items_on(fake: &Fake, name: &str, date: NaiveDate) -> Vec<(i64, i64)> {
+    let target = named(fake, name).unwrap();
+    let items = target["schedule_items"].as_array().unwrap().iter();
+    items
+        .filter(|i| i["start_date"] == json!(date.to_string()))
+        .map(|i| {
+            (
+                i["start_time"].as_i64().unwrap(),
+                i["end_time"].as_i64().unwrap(),
+            )
+        })
+        .collect()
+}
+
+/// `entry` with the fields of `extra` on top.
+fn with(mut entry: Value, extra: Value) -> Value {
+    let extra = extra.as_object().unwrap().clone();
+    entry.as_object_mut().unwrap().extend(extra);
+    entry
+}
+
+/// The listed entry with this id.
+fn entry_of(slots: &Value, id: i64) -> Value {
+    let found = slots.as_array().unwrap().iter().find(|s| s["id"] == id);
+    found.unwrap().clone()
+}
+
+#[tokio::test]
+async fn a_time_has_a_rhythm_and_azuracast_gets_the_rarer_times_cut_out() {
+    let (state, fake, _temp) = setup().await;
+    let (h, ids) = with_playlists(&state, &["House", "Dub", "Jazz", "Soul"]).await;
+    let (dub, jazz, soul) = (ids[1], ids[2], ids[3]);
+    let days = chrono::Duration::days;
+    let today = playlists::berlin(Utc::now()).date();
+    let (in3, in5) = (today + days(3), today + days(5));
+    let entry = |playlist: i64, day: NaiveDate, start: &str, end: &str| json!({"playlist_id": playlist, "days": [weekday(day)], "start": start, "end": end});
+    let saved = |made: &Value| made["id"].as_i64().unwrap();
+    let rhythm = |slots: &Value, id: i64| {
+        let s = entry_of(slots, id);
+        (s["every"].clone(), s["week"].clone())
+    };
+
+    // Old clients: a week means once, none every week. Once inside the
+    // weekly time is no clash: it goes first.
+    let weekly = json!({"playlist_id": dub, "days": ALL_WEEK, "start": "18:00", "end": "22:00", "week": null});
+    let (_, made) = plan(&state, &h, weekly).await;
+    let weekly = saved(&made);
+    let (status, made) = plan(
+        &state,
+        &h,
+        with(entry(jazz, in3, "20:00", "21:00"), json!({"week": in3})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{made}");
+    let once = saved(&made);
+    let slots = listed(&state, &h).await["slots"].clone();
+    assert_eq!(rhythm(&slots, weekly), (json!(1), Value::Null));
+    assert_eq!(rhythm(&slots, once), (json!(0), json!(monday(in3))));
+
+    // The weekly time goes as dated items, without the once time.
+    assert_eq!(items_on(&fake, "Dub", in3), [(1800, 2000), (2100, 2200)]);
+    assert_eq!(items_on(&fake, "Dub", in3 + days(1)), [(1800, 2200)]);
+    let dub_items = named(&fake, "Dub").unwrap()["schedule_items"].clone();
+    let dub_items = dub_items.as_array().unwrap();
+    assert!((7..=8).contains(&(dub_items.len() - 1)), "{dub_items:?}");
+    assert!(dub_items
+        .iter()
+        .all(|i| i["start_date"].is_string() && i["start_date"] == i["end_date"]));
+    let jazz_items = named(&fake, "Jazz").unwrap()["schedule_items"].clone();
+    assert_eq!(
+        jazz_items[0]["start_date"],
+        json!(monday(in3)),
+        "once as before"
+    );
+
+    for bad in [
+        json!({"every": 3, "week": in5}),
+        json!({"every": -1, "week": in5}),
+        json!({"every": 2, "week": null}),
+        json!({"every": 0}),
+        // A single week in the past.
+        json!({"week": today - days(14)}),
+    ] {
+        let (status, error) = plan(
+            &state,
+            &h,
+            with(entry(soul, in5, "10:00", "12:00"), bad.clone()),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{bad} {error}");
+    }
+
+    // Every 2 weeks from the week of in5: dated, only in its weeks.
+    let two = with(
+        entry(soul, in5, "10:00", "12:00"),
+        json!({"every": 2, "week": in5}),
+    );
+    let (_, made) = plan(&state, &h, two).await;
+    let two = saved(&made);
+    let slots = listed(&state, &h).await["slots"].clone();
+    assert_eq!(rhythm(&slots, two), (json!(2), json!(monday(in5))));
+    assert_eq!(items_on(&fake, "Soul", in5), [(1000, 1200)]);
+    let soul_items = named(&fake, "Soul").unwrap()["schedule_items"].clone();
+    assert_eq!(soul_items.as_array().unwrap().len(), 1);
+
+    // The weeks in between are free; the same weeks are taken.
+    let between = with(
+        entry(jazz, in5, "10:30", "11:00"),
+        json!({"every": 2, "week": in5 + days(7)}),
+    );
+    assert_eq!(plan(&state, &h, between).await.0, StatusCode::OK);
+    let same = with(
+        entry(jazz, in5, "10:30", "11:00"),
+        json!({"every": 2, "week": in5 + days(14)}),
+    );
+    let (status, error) = plan(&state, &h, same).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert!(
+        error["error"]
+            .as_str()
+            .unwrap()
+            .contains("10:00–12:00 is taken by Soul"),
+        "{error}"
+    );
+
+    // Every week ignores a week; a rhythm may have started long ago and is
+    // never over.
+    let (_, made) = plan(
+        &state,
+        &h,
+        with(
+            entry(soul, in3, "01:00", "02:00"),
+            json!({"every": 1, "week": in3}),
+        ),
+    )
+    .await;
+    let plain = saved(&made);
+    let (_, made) = plan(
+        &state,
+        &h,
+        with(
+            entry(soul, today, "06:00", "07:00"),
+            json!({"every": 4, "week": today - days(28)}),
+        ),
+    )
+    .await;
+    let old = saved(&made);
+    poll(&state, 1).await;
+    let slots = listed(&state, &h).await["slots"].clone();
+    assert_eq!(rhythm(&slots, plain), (json!(1), Value::Null));
+    assert_eq!(
+        rhythm(&slots, old),
+        (json!(4), json!(monday(today - days(28))))
+    );
+
+    // An edit changes the rhythm.
+    let four = with(
+        entry(soul, in5, "10:00", "12:00"),
+        json!({"every": 4, "week": in5}),
+    );
+    let edit = api::update_slot(State(state.clone()), h.clone(), Path(two), body(four));
+    assert_eq!(reply(edit.await).await.0, StatusCode::OK);
+    let slots = listed(&state, &h).await["slots"].clone();
+    assert_eq!(rhythm(&slots, two), (json!(4), json!(monday(in5))));
+
+    // Without the once time the weekly one is plain again.
+    let gone = api::delete_slot(State(state.clone()), h.clone(), Path(once)).await;
+    assert_eq!(reply(gone).await.0, StatusCode::NO_CONTENT);
+    assert_eq!(
+        named(&fake, "Dub").unwrap()["schedule_items"],
+        json!([{"start_time": 1800, "end_time": 2200, "days": ALL_WEEK,
+                "start_date": null, "end_date": null, "loop_once": false}])
+    );
+}
+
+#[tokio::test]
+async fn old_entries_get_their_rhythm() {
+    let (state, _fake, _temp) = setup().await;
+    let (_, ids) = with_playlists(&state, &["House"]).await;
+    for step in ["ALTER TABLE playlist_slots DROP COLUMN every"] {
+        sqlx::query(step).execute(&state.db).await.unwrap();
+    }
+    sqlx::query(
+        "INSERT INTO playlist_slots (playlist_id, days, start_time, end_time, week) \
+         VALUES (?, '1', '10:00', '12:00', NULL), (?, '2', '10:00', '12:00', '2026-12-14')",
+    )
+    .bind(ids[0])
+    .bind(ids[0])
+    .execute(&state.db)
+    .await
+    .unwrap();
+    playlists::migrate(&state.db).await.unwrap();
+    playlists::migrate(&state.db).await.unwrap();
+    let rows: Vec<(Option<String>, i64)> =
+        sqlx::query_as("SELECT week, every FROM playlist_slots ORDER BY id")
+            .fetch_all(&state.db)
+            .await
+            .unwrap();
+    assert_eq!(rows, [(None, 1), (Some("2026-12-14".to_string()), 0)]);
 }
