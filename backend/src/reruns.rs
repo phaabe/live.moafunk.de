@@ -143,15 +143,6 @@ pub struct RerunTime {
 }
 
 impl RerunTime {
-    pub fn kind(&self) -> Kind {
-        let hour = crate::series::parse_hhmm(&self.start).map_or(0, |t| t.hour());
-        if (6..22).contains(&hour) {
-            Kind::Day
-        } else {
-            Kind::Night
-        }
-    }
-
     /// This time on Berlin date `day`, in UTC, if it plays that day.
     fn window(&self, day: NaiveDate) -> Option<(DateTime<Utc>, DateTime<Utc>)> {
         if !self.days.contains(&day.weekday().number_from_monday()) {

@@ -452,7 +452,7 @@ export const TOURS: Record<string, Tour> = {
       {
         target: at('pl-week'),
         title: 'The week',
-        text: 'Light is a premiere, dashed blue a rerun, violet a planned playlist, dashed gray the standard playlist. Click a block to see it.',
+        text: 'Light is a premiere, dashed blue a rerun, violet a playlist. Dashed gray is the standard playlist, if an admin picked one; else the hour is empty and off air. Click a block to see it.',
         side: 'right',
       },
       {

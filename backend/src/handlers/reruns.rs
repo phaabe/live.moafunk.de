@@ -1,4 +1,4 @@
-//! Reruns of an episode, the reruns of a week and the rerun times.
+//! Reruns of an episode and the reruns of a week.
 
 use std::sync::Arc;
 
@@ -13,8 +13,8 @@ use chrono_tz::Europe::Berlin;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::api::{require_admin, require_show_creator, require_show_editor, require_show_viewer};
-use crate::reruns::{self, Airing, RerunTime};
+use super::api::{require_show_creator, require_show_editor, require_show_viewer};
+use crate::reruns::{self, Airing};
 use crate::{hosts, AppError, AppState, Result};
 
 /// Free rerun times the Change box offers.
@@ -225,15 +225,8 @@ struct WeekRow {
     host: Option<String>,
 }
 
-fn times_json(times: &[RerunTime]) -> Vec<Value> {
-    times
-        .iter()
-        .map(|t| json!({ "id": t.id, "days": t.days, "start": t.start, "end": t.end, "kind": t.kind() }))
-        .collect()
-}
-
 /// GET /api/reruns?from=YYYY-MM-DD&to=YYYY-MM-DD — the reruns that play in
-/// these Berlin days (not removed ones) and the rerun times, for the Schedule.
+/// these Berlin days (not removed ones), for the Schedule.
 pub async fn api_week_reruns(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
@@ -308,105 +301,5 @@ pub async fn api_week_reruns(
             item
         })
         .collect();
-    let times = reruns::load_times(&state.db).await?;
-    Ok(Json(
-        json!({ "reruns": items, "times": times_json(&times) }),
-    ))
-}
-
-#[derive(Debug, Deserialize)]
-pub struct RerunTimeBody {
-    /// ISO weekdays, 1 = Monday.
-    days: Vec<u32>,
-    start: String,
-    end: String,
-}
-
-fn valid_time(body: &RerunTimeBody) -> Result<(String, String, String)> {
-    let quarter = |v: &str| {
-        crate::series::parse_hhmm(v)
-            .filter(|t| chrono::Timelike::minute(t) % 15 == 0)
-            .ok_or_else(|| AppError::BadRequest("Times are HH:MM in quarter hours".to_string()))
-    };
-    let (start, end) = (quarter(&body.start)?, quarter(&body.end)?);
-    let mut days = body.days.clone();
-    days.sort_unstable();
-    days.dedup();
-    if days.is_empty() || days.iter().any(|d| !(1..=7).contains(d)) {
-        return Err(AppError::BadRequest("Pick at least one day".to_string()));
-    }
-    let mut len = (end - start).num_minutes();
-    if len <= 0 {
-        len += 24 * 60;
-    }
-    if len < 30 {
-        return Err(AppError::BadRequest(
-            "A rerun time lasts 30 minutes or more".to_string(),
-        ));
-    }
-    let days = days
-        .iter()
-        .map(u32::to_string)
-        .collect::<Vec<_>>()
-        .join(",");
-    Ok((days, body.start.clone(), body.end.clone()))
-}
-
-async fn times_reply(state: &AppState) -> Result<Json<Value>> {
-    let times = reruns::load_times(&state.db).await?;
-    Ok(Json(json!({ "times": times_json(&times) })))
-}
-
-/// POST /api/rerun-times — admins add a rerun time. Planned reruns stay.
-pub async fn api_add_rerun_time(
-    State(state): State<Arc<AppState>>,
-    headers: HeaderMap,
-    Json(body): Json<RerunTimeBody>,
-) -> Result<impl IntoResponse> {
-    require_admin(&state, &headers).await?;
-    let (days, start, end) = valid_time(&body)?;
-    sqlx::query("INSERT INTO rerun_times (days, start_time, end_time) VALUES (?, ?, ?)")
-        .bind(days)
-        .bind(start)
-        .bind(end)
-        .execute(&state.db)
-        .await?;
-    times_reply(&state).await
-}
-
-/// PUT /api/rerun-times/:id — admins change a rerun time.
-pub async fn api_change_rerun_time(
-    State(state): State<Arc<AppState>>,
-    Path(id): Path<i64>,
-    headers: HeaderMap,
-    Json(body): Json<RerunTimeBody>,
-) -> Result<impl IntoResponse> {
-    require_admin(&state, &headers).await?;
-    let (days, start, end) = valid_time(&body)?;
-    let done =
-        sqlx::query("UPDATE rerun_times SET days = ?, start_time = ?, end_time = ? WHERE id = ?")
-            .bind(days)
-            .bind(start)
-            .bind(end)
-            .bind(id)
-            .execute(&state.db)
-            .await?;
-    if done.rows_affected() == 0 {
-        return Err(AppError::NotFound("Rerun time not found".to_string()));
-    }
-    times_reply(&state).await
-}
-
-/// DELETE /api/rerun-times/:id — admins remove a rerun time. Planned reruns stay.
-pub async fn api_remove_rerun_time(
-    State(state): State<Arc<AppState>>,
-    Path(id): Path<i64>,
-    headers: HeaderMap,
-) -> Result<impl IntoResponse> {
-    require_admin(&state, &headers).await?;
-    sqlx::query("DELETE FROM rerun_times WHERE id = ?")
-        .bind(id)
-        .execute(&state.db)
-        .await?;
-    times_reply(&state).await
+    Ok(Json(json!({ "reruns": items })))
 }

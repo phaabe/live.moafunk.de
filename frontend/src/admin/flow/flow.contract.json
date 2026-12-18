@@ -2,7 +2,7 @@
   "format": "flow-contract",
   "version": 1,
   "flow": "moafunk",
-  "rev": 124,
+  "rev": 126,
   "screens": [
     {
       "id": "dashboard",
@@ -1430,16 +1430,12 @@
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/schedule",
-      "hash": "42f79f6a",
-      "notesHash": "7175a4cf",
+      "hash": "1efb6e25",
+      "notesHash": "dc0df827",
       "elements": [
         {
           "k": "h1",
           "text": "Schedule"
-        },
-        {
-          "k": "text",
-          "text": "Everything on air: premieres, reruns and playlist times. A live show always goes first."
         },
         {
           "k": "check",
@@ -1497,19 +1493,7 @@
         },
         {
           "k": "text",
-          "text": "Rerun time"
-        },
-        {
-          "k": "text",
-          "text": "Whole playlist"
-        },
-        {
-          "k": "text",
-          "text": "Variants"
-        },
-        {
-          "k": "text",
-          "text": "Random variant"
+          "text": "Playlist"
         },
         {
           "k": "text",
@@ -1527,11 +1511,11 @@
         },
         {
           "k": "h2",
-          "text": "Planned playlist"
+          "text": "Playlist"
         },
         {
           "k": "text",
-          "text": "**Dub · random**"
+          "text": "**Dub · Late night**"
         },
         {
           "k": "row",
@@ -1543,12 +1527,6 @@
           "k": "row",
           "text": "Picks from",
           "meta": "Late night or Warm-up",
-          "to": null
-        },
-        {
-          "k": "row",
-          "text": "Now",
-          "meta": "Late night · picked 7 days ahead",
           "to": null
         },
         {
@@ -1638,24 +1616,12 @@
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/playlists/week",
-      "hash": "91073776",
-      "notesHash": "cae53c12",
+      "hash": "ba05d15c",
+      "notesHash": "c1b771f7",
       "elements": [
         {
           "k": "h2",
           "text": "Add to the week"
-        },
-        {
-          "k": "choice",
-          "text": "Playlist",
-          "to": null,
-          "on": true
-        },
-        {
-          "k": "choice",
-          "text": "Rerun time",
-          "to": null,
-          "on": false
         },
         {
           "k": "field",
@@ -2231,7 +2197,7 @@
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/playlist-settings",
       "hash": "9d512aec",
-      "notesHash": "830775f2",
+      "notesHash": "4e9d75e8",
       "elements": [
         {
           "k": "h1",

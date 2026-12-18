@@ -267,7 +267,7 @@ async fn other_hosts_only_read_reruns() {
 }
 
 #[tokio::test]
-async fn the_week_lists_reruns_and_rerun_times() {
+async fn the_week_lists_reruns() {
     let (state, _t) = state_with(json!({})).await;
     let host = add_user(&state, "lena", "host").await;
     let other = add_user(&state, "jonas", "host").await;
@@ -298,53 +298,7 @@ async fn the_week_lists_reruns_and_rerun_times() {
     assert_eq!(mine["reruns"][0]["mine"], true);
     assert_eq!(mine["reruns"][0]["total"], 2);
     assert_eq!(mine["reruns"][0]["first"]["start_time"], "12:00");
-    assert_eq!(mine["times"].as_array().unwrap().len(), 2);
     assert_eq!(week(other).await["reruns"][0]["mine"], false);
-}
-
-#[tokio::test]
-async fn rerun_times_are_for_admins() {
-    let (state, _t) = state_with(json!({})).await;
-    let host = add_user(&state, "lena", "host").await;
-    let admin = add_user(&state, "anton", "admin").await;
-    let body = || {
-        serde_json::from_value(json!({ "days": [6, 7], "start": "22:00", "end": "00:00" })).unwrap()
-    };
-    let refused = api::api_add_rerun_time(
-        State(state.clone()),
-        headers(&state, host).await,
-        axum::Json(body()),
-    )
-    .await;
-    assert!(matches!(refused, Err(AppError::Forbidden(_))));
-    let times = json_of(
-        api::api_add_rerun_time(
-            State(state.clone()),
-            headers(&state, admin).await,
-            axum::Json(body()),
-        )
-        .await
-        .unwrap(),
-    )
-    .await;
-    let added = times["times"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|t| t["start"] == "22:00")
-        .unwrap()
-        .clone();
-    assert_eq!(added["kind"], "night");
-    assert_eq!(added["days"], json!([6, 7]));
-    let bad =
-        serde_json::from_value(json!({ "days": [], "start": "22:00", "end": "23:00" })).unwrap();
-    let refused = api::api_add_rerun_time(
-        State(state.clone()),
-        headers(&state, admin).await,
-        axum::Json(bad),
-    )
-    .await;
-    assert!(matches!(refused, Err(AppError::BadRequest(_))));
 }
 
 #[tokio::test]

@@ -728,15 +728,6 @@ async fn main() -> anyhow::Result<()> {
         )
         .route("/api/reruns", get(handlers::reruns::api_week_reruns))
         .route(
-            "/api/rerun-times",
-            post(handlers::reruns::api_add_rerun_time),
-        )
-        .route(
-            "/api/rerun-times/:id",
-            put(handlers::reruns::api_change_rerun_time)
-                .delete(handlers::reruns::api_remove_rerun_time),
-        )
-        .route(
             "/api/series/:slug/episodes",
             post(handlers::booking::api_book_episode),
         )

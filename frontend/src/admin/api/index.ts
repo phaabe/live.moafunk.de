@@ -1457,17 +1457,6 @@ export interface WeekRerun extends Rerun {
   };
 }
 
-/** Where reruns may play: the same every week. */
-export interface RerunTime {
-  id: number;
-  /** 1 = Monday. */
-  days: number[];
-  start: string;
-  /** At or before `start`: on the next day. */
-  end: string;
-  kind: RerunKind;
-}
-
 /** A free time Book Slot proposes, with a short tag ("Rhythm", "12:00 taken", "Your usual", "Often on air"). */
 export interface SlotProposal extends SeriesSlot {
   tag: string;
@@ -2106,7 +2095,6 @@ export const playlistsApi = {
 };
 
 const rerunsPath = (id: number) => `/api/shows/${id}/reruns`;
-type RerunTimeBody = Pick<RerunTime, 'days' | 'start' | 'end'>;
 
 export const rerunsApi = {
   /** An episode's reruns; every host may read them. */
@@ -2117,14 +2105,9 @@ export const rerunsApi = {
   remove: (id: number, rid: number) => api.delete<EpisodeReruns>(`${rerunsPath(id)}/${rid}`),
   /** Takes the next free rerun time. */
   add: (id: number) => api.post<EpisodeReruns>(rerunsPath(id), {}),
-  /** The reruns that play from `from` to `to` ("YYYY-MM-DD", Berlin), and the rerun times. */
+  /** The reruns that play from `from` to `to` ("YYYY-MM-DD", Berlin). */
   week: (from: string, to: string) =>
-    api.get<{ reruns: WeekRerun[]; times: RerunTime[] }>(`/api/reruns?from=${from}&to=${to}`),
-  /** Admins: rerun times. */
-  addTime: (time: RerunTimeBody) => api.post<{ times: RerunTime[] }>('/api/rerun-times', time),
-  changeTime: (id: number, time: RerunTimeBody) =>
-    api.put<{ times: RerunTime[] }>(`/api/rerun-times/${id}`, time),
-  removeTime: (id: number) => api.delete<{ times: RerunTime[] }>(`/api/rerun-times/${id}`),
+    api.get<{ reruns: WeekRerun[] }>(`/api/reruns?from=${from}&to=${to}`),
 };
 
 // Recording API

@@ -1,4 +1,4 @@
-import type { BookedTime, Playlist, PlaylistSlot, RerunTime, WeekRerun } from '../../api';
+import type { BookedTime, Playlist, PlaylistSlot, WeekRerun } from '../../api';
 import { episodeDay } from '../../episodeRow';
 
 /**
@@ -113,23 +113,9 @@ function windowsIn(monday: string, slots: PlaylistSlot[]): Window[] {
     .sort((a, b) => a.start - b.start);
 }
 
-/** The rerun times that touch the week, also one that began the Sunday before. */
-function rerunWindows(times: RerunTime[]) {
-  return times
-    .flatMap((time) =>
-      [0, -1].flatMap((w) =>
-        time.days.map((day) => {
-          const start = (day - 1) * DAY + minutes(time.start) + w * WEEK;
-          return { time, start, end: start + lengthOf(time.start, time.end) };
-        })
-      )
-    )
-    .filter((w) => w.end > 0 && w.start < WEEK);
-}
-
 export interface Block {
-  /** show: a premiere (an episode's first play). rerunTime: a rerun time with no playlist planned. */
-  kind: 'plan' | 'standard' | 'show' | 'rerun' | 'rerunTime';
+  /** show: a premiere (an episode's first play). */
+  kind: 'plan' | 'standard' | 'show' | 'rerun';
   /** 0 = Monday. */
   day: number;
   /** Minutes of its day, 0 to 1440. */
@@ -138,7 +124,6 @@ export interface Block {
   slot?: PlaylistSlot;
   show?: BookedTime;
   rerun?: WeekRerun;
-  time?: RerunTime;
 }
 
 export const blockKey = (b: Block) => `${b.day}-${b.from}-${b.kind}`;
@@ -146,16 +131,14 @@ export const blockTime = (b: Block) => `${clock(b.from)}–${clock(b.to)}`;
 
 /**
  * Every day of the week without gaps. A booked show or a rerun goes first, so
- * it cuts the planned playlist; where two times meet the rarer one plays; a
- * rerun time shows where no playlist is planned; the standard playlist fills
- * the rest.
+ * it cuts the planned playlist; where two times meet the rarer one plays; the
+ * standard playlist fills the rest.
  */
 export function weekBlocks(
   monday: string,
   slots: PlaylistSlot[],
   shows: BookedTime[],
-  reruns: WeekRerun[] = [],
-  times: RerunTime[] = []
+  reruns: WeekRerun[] = []
 ): Block[][] {
   const at = (date: string, time: string) =>
     (dayNumber(date) - dayNumber(monday)) * DAY + minutes(time);
@@ -176,39 +159,28 @@ export function weekBlocks(
     }),
   ].sort((a, b) => a.start - b.start);
   const planned = windowsIn(monday, slots);
-  const bands = rerunWindows(times);
 
   return DAYS.map((_, day) => {
     const base = day * DAY;
     const blocks: Block[] = [];
     /** Fill `from` to `to`: each part gets the time that goes first, else the standard playlist. */
     const fill = (from: number, to: number) => {
-      const touches = (w: { start: number; end: number }) =>
-        w.start - base < to && w.end - base > from;
-      const here = planned.filter(touches);
-      const rerunHere = bands.filter(touches);
-      const edges = [...here, ...rerunHere].flatMap((w) => [w.start - base, w.end - base]);
-      const cuts = [...new Set([from, to, ...edges])]
+      const here = planned.filter((w) => w.start - base < to && w.end - base > from);
+      const cuts = [...new Set([from, to, ...here.flatMap((w) => [w.start - base, w.end - base])])]
         .filter((m) => m >= from && m <= to)
         .sort((a, b) => a - b);
-      let last: unknown;
+      let last: Window | undefined;
       for (let i = 1; i < cuts.length; i++) {
         const [a, b] = [cuts[i - 1], cuts[i]];
-        const covers = (x: { start: number; end: number }) =>
-          x.start - base <= a && b <= x.end - base;
-        const w = here.filter(covers).sort(first)[0];
-        const band = w ? undefined : rerunHere.find(covers);
-        const owner = w ?? band ?? 'standard';
-        if (i > 1 && owner === last) blocks[blocks.length - 1].to = b;
+        const w = here.filter((x) => x.start - base <= a && b <= x.end - base).sort(first)[0];
+        if (i > 1 && w === last) blocks[blocks.length - 1].to = b;
         else
           blocks.push(
             w
               ? { kind: 'plan', day, from: a, to: b, slot: w.slot }
-              : band
-                ? { kind: 'rerunTime', day, from: a, to: b, time: band.time }
-                : { kind: 'standard', day, from: a, to: b }
+              : { kind: 'standard', day, from: a, to: b }
           );
-        last = owner;
+        last = w;
       }
     };
     let done = 0;
