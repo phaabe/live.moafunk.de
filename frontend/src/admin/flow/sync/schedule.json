@@ -1,22 +1,13 @@
 {
   "screen": "schedule",
-  "hash": "f03d4b1d",
-  "status": "drift",
+  "hash": "1efb6e25",
+  "status": "ok",
   "leftOut": [
     {
       "item": "nav: Pool",
       "release": "UNHEARD"
     }
   ],
-  "missing": [
-    "nav: Admin",
-    "nav: Dashboard",
-    "nav: Schedule",
-    "nav: Shows",
-    "nav: Playlists",
-    "nav: Profile",
-    "nav: Change Password",
-    "nav: Logout"
-  ],
+  "missing": [],
   "extra": []
 }

@@ -263,6 +263,14 @@ async fn with_playlists(state: &Arc<AppState>, names: &[&str]) -> (HeaderMap, Ve
         assert_eq!(status, StatusCode::CREATED, "{made}");
         ids.push(made["id"].as_i64().unwrap());
     }
+    // A new playlist is never the standard; these tests start with one.
+    if let Some(first) = ids.first() {
+        sqlx::query("UPDATE playlists SET is_standard = 1 WHERE id = ?")
+            .bind(first)
+            .execute(&state.db)
+            .await
+            .unwrap();
+    }
     (h, ids)
 }
 
@@ -742,6 +750,21 @@ async fn one_playlist_plays_at_a_time() {
 }
 
 #[tokio::test]
+async fn a_new_playlist_is_not_the_standard() {
+    let (state, _fake, _temp) = setup().await;
+    let host = add_user(&state, "jens", "host").await;
+    let h = headers(&state, host).await;
+    let new = body(json!({ "name": "House" }));
+    let (status, made) = reply(api::create(State(state.clone()), h.clone(), new).await).await;
+    assert_eq!(status, StatusCode::CREATED, "{made}");
+    let list = listed(&state, &h).await;
+    assert_eq!(
+        list["playlists"][0]["standard"], false,
+        "off air until an admin picks one"
+    );
+}
+
+#[tokio::test]
 async fn without_a_standard_nothing_plays_when_nothing_is_planned() {
     let (state, fake, _temp) = setup().await;
     let (h, ids) = with_playlists(&state, &["House", "Dub"]).await;
@@ -1010,7 +1033,7 @@ async fn turning_shuffle_off_brings_the_hosts_order_back() {
     let set =
         |change: Value| api::update(State(state.clone()), h.clone(), Path(ids[0]), body(change));
     set(json!({"shuffle": false})).await.unwrap();
-    assert_eq!(remote(&fake, ids[0])["order"], "sequential");
+    assert_eq!(named(&fake, "House").unwrap()["order"], "sequential");
     let list = track_list(&state, &h, &house).await;
     let id = |i: usize| list[i]["id"].as_i64().unwrap();
     let order = body(json!({"tracks": [id(2), id(0)]}));
@@ -1018,7 +1041,7 @@ async fn turning_shuffle_off_brings_the_hosts_order_back() {
         .await
         .unwrap();
     set(json!({"shuffle": true})).await.unwrap();
-    assert_eq!(remote(&fake, ids[0])["order"], "shuffle");
+    assert_eq!(named(&fake, "House").unwrap()["order"], "shuffle");
     set(json!({"shuffle": false})).await.unwrap();
 
     let order = calls(

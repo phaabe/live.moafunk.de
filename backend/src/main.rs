@@ -21,6 +21,7 @@ mod recording_edit;
 mod recording_finalizer;
 mod recovery;
 mod recovery_mail;
+mod reruns;
 mod scheduler;
 mod series;
 mod soundcloud;
@@ -56,6 +57,8 @@ mod playlists_tests;
 mod recording_tests;
 #[cfg(test)]
 mod recovery_tests;
+#[cfg(test)]
+mod reruns_tests;
 #[cfg(test)]
 mod scheduler_tests;
 #[cfg(test)]
@@ -716,6 +719,15 @@ async fn main() -> anyhow::Result<()> {
         )
         .route("/api/booked-times", get(handlers::api::api_booked_times))
         .route(
+            "/api/shows/:id/reruns",
+            get(handlers::reruns::api_episode_reruns).post(handlers::reruns::api_add_rerun),
+        )
+        .route(
+            "/api/shows/:id/reruns/:rid",
+            put(handlers::reruns::api_change_rerun).delete(handlers::reruns::api_remove_rerun),
+        )
+        .route("/api/reruns", get(handlers::reruns::api_week_reruns))
+        .route(
             "/api/series/:slug/episodes",
             post(handlers::booking::api_book_episode),
         )
@@ -1215,6 +1227,7 @@ async fn main() -> anyhow::Result<()> {
                 interval.tick().await;
                 scheduler::check_prerecorded_show_start(state.clone(), chrono::Utc::now()).await;
                 handlers::api::note_on_air(&state, chrono::Utc::now()).await;
+                reruns::tick(&state, chrono::Utc::now()).await;
             }
         });
     }

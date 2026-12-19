@@ -192,13 +192,13 @@ async function remove() {
   } else if (ok) void router.push({ name: 'playlists' });
 }
 
-/** "Its 3 variants and its 3 times in the week plan are deleted. …" */
+/** "Its 3 variants and its 3 times on the Schedule are deleted. …" */
 const deleteText = computed(() => {
   const variants = playlist.value?.variants.length ?? 0;
   const times = slots.value.length;
   const what = [
     variants && `its ${countText(variants, 'variant')}`,
-    times && `its ${countText(times, 'time')} in the week plan`,
+    times && `its ${countText(times, 'time')} on the Schedule`,
   ].filter(Boolean);
   const text = what.join(' and ');
   return [

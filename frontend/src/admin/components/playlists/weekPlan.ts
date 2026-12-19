@@ -1,4 +1,4 @@
-import type { BookedTime, Playlist, PlaylistSlot } from '../../api';
+import type { BookedTime, Playlist, PlaylistSlot, WeekRerun } from '../../api';
 import { episodeDay } from '../../episodeRow';
 
 /**
@@ -114,7 +114,8 @@ function windowsIn(monday: string, slots: PlaylistSlot[]): Window[] {
 }
 
 export interface Block {
-  kind: 'plan' | 'standard' | 'show';
+  /** show: a premiere (an episode's first play). */
+  kind: 'plan' | 'standard' | 'show' | 'rerun';
   /** 0 = Monday. */
   day: number;
   /** Minutes of its day, 0 to 1440. */
@@ -122,27 +123,41 @@ export interface Block {
   to: number;
   slot?: PlaylistSlot;
   show?: BookedTime;
+  rerun?: WeekRerun;
 }
 
 export const blockKey = (b: Block) => `${b.day}-${b.from}-${b.kind}`;
 export const blockTime = (b: Block) => `${clock(b.from)}–${clock(b.to)}`;
 
 /**
- * Every day of the week without gaps. A booked show goes first, so it cuts
- * the planned playlist; where two times meet the rarer one plays; the
+ * Every day of the week without gaps. A booked show or a rerun goes first, so
+ * it cuts the planned playlist; where two times meet the rarer one plays; the
  * standard playlist fills the rest.
  */
-export function weekBlocks(monday: string, slots: PlaylistSlot[], shows: BookedTime[]): Block[][] {
-  const aired = shows
-    .map((show) => {
-      const start = (dayNumber(show.date) - dayNumber(monday)) * DAY + minutes(show.start_time);
+export function weekBlocks(
+  monday: string,
+  slots: PlaylistSlot[],
+  shows: BookedTime[],
+  reruns: WeekRerun[] = []
+): Block[][] {
+  const at = (date: string, time: string) =>
+    (dayNumber(date) - dayNumber(monday)) * DAY + minutes(time);
+  const aired = [
+    ...shows.map((show) => {
+      const start = at(show.date, show.start_time);
+      const end = start + (show.end_time ? lengthOf(show.start_time, show.end_time) : 60);
+      return { show, rerun: undefined, start, end };
+    }),
+    ...reruns.map((rerun) => {
+      const start = at(rerun.date, rerun.start_time);
       return {
-        show,
+        show: undefined,
+        rerun,
         start,
-        end: start + (show.end_time ? lengthOf(show.start_time, show.end_time) : 60),
+        end: start + lengthOf(rerun.start_time, rerun.end_time),
       };
-    })
-    .sort((a, b) => a.start - b.start);
+    }),
+  ].sort((a, b) => a.start - b.start);
   const planned = windowsIn(monday, slots);
 
   return DAYS.map((_, day) => {
@@ -168,16 +183,20 @@ export function weekBlocks(monday: string, slots: PlaylistSlot[], shows: BookedT
         last = w;
       }
     };
-    let at = 0;
+    let done = 0;
     for (const s of aired) {
-      const start = Math.max(s.start - base, at);
+      const start = Math.max(s.start - base, done);
       const end = Math.min(s.end - base, DAY);
       if (end <= start) continue;
-      fill(at, start);
-      blocks.push({ kind: 'show', day, from: start, to: end, show: s.show });
-      at = end;
+      fill(done, start);
+      blocks.push(
+        s.rerun
+          ? { kind: 'rerun', day, from: start, to: end, rerun: s.rerun }
+          : { kind: 'show', day, from: start, to: end, show: s.show }
+      );
+      done = end;
     }
-    fill(at, DAY);
+    fill(done, DAY);
     return blocks;
   });
 }

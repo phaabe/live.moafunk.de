@@ -1,26 +1,29 @@
 <script setup lang="ts" generic="T extends { from: number; to: number }">
-// The week of Week plan and of a playlist's When it plays: seven day columns
+// The week of Schedule and of a playlist's When it plays: seven day columns
 // with 24 hours and a yellow line at now. On phones a row of day buttons and
 // the picked day as a list. The page draws the items: `default` places one
 // in its day column (with `style`), `line` is its row in the phone list.
 
-const HOUR = 28;
-
-defineProps<{
-  days: { name: string; date: string; items: T[] }[];
-  /** 0 = Monday; -1 = another week. */
-  today: number;
-  /** Minutes of the day now. */
-  now: number;
-  /** The day the phone list shows. */
-  day: number;
-  itemKey: (item: T) => string;
-}>();
+const props = withDefaults(
+  defineProps<{
+    days: { name: string; date: string; items: T[] }[];
+    /** 0 = Monday; -1 = another week. */
+    today: number;
+    /** Minutes of the day now. */
+    now: number;
+    /** The day the phone list shows. */
+    day: number;
+    itemKey: (item: T) => string;
+    /** Pixels per hour; Schedule makes it smaller so the week fits the window. */
+    hour?: number;
+  }>(),
+  { hour: 28 }
+);
 defineEmits<{ day: [i: number] }>();
 
 const place = (item: T) => ({
-  top: `${(item.from / 60) * HOUR + 1}px`,
-  height: `${((item.to - item.from) / 60) * HOUR - 2}px`,
+  top: `${(item.from / 60) * props.hour + 1}px`,
+  height: `${((item.to - item.from) / 60) * props.hour - 2}px`,
 });
 </script>
 
@@ -32,7 +35,7 @@ const place = (item: T) => ({
       ><b>{{ d.name }}</b> {{ d.date }}</span
     >
     <div class="hours" aria-hidden="true">
-      <span v-for="h in 11" :key="h" :style="{ top: `${h * 2 * HOUR - 9}px` }">{{
+      <span v-for="h in 11" :key="h" :style="{ top: `${h * 2 * hour - 9}px` }">{{
         String(h * 2).padStart(2, '0')
       }}</span>
     </div>
@@ -40,7 +43,7 @@ const place = (item: T) => ({
       v-for="(d, i) in days"
       :key="`c${d.name}`"
       class="day-col"
-      :style="{ height: `${24 * HOUR}px` }"
+      :style="{ height: `${24 * hour}px` }"
     >
       <template v-for="item in d.items" :key="itemKey(item)">
         <slot :item="item" :day="i" :style="place(item)" />
@@ -48,7 +51,7 @@ const place = (item: T) => ({
       <span
         v-if="i === today"
         class="now-line"
-        :style="{ top: `${(now / 60) * HOUR}px` }"
+        :style="{ top: `${(now / 60) * hour}px` }"
         aria-hidden="true"
       ></span>
     </div>

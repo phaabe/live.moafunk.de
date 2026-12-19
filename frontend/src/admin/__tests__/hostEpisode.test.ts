@@ -7,7 +7,7 @@ import { useTourStore } from '../stores/tour';
 import { TOURS } from '../tour/tours';
 import { hostPage } from '../hostPage';
 import { currentReplaceTarget } from '../replaceFile';
-import type { SeriesHost, ShowDetail, User } from '../api';
+import type { EpisodeReruns, Rerun, SeriesHost, ShowDetail, User } from '../api';
 import { newEdit, type RecordingEdit, type Snippet } from '../components/recording-editor/edit';
 import { expectFlow } from '../flow/expectFlow';
 import { config } from '@/config';
@@ -253,6 +253,26 @@ let recordingSource: { url: string; duration: number | null } | null;
 let recordingSnippets: Snippet[];
 /** GET /api/calendar: ask to save the episode after Book (PUT /api/calendar/ask sets it). */
 let askAfterBooking: boolean;
+/** GET /api/shows/42/reruns. */
+let reruns: EpisodeReruns;
+/** A planned rerun of 2 hours; 00:00 is a night rerun time. */
+const rerun = (id: number, date: string, start: string, extra: Partial<Rerun> = {}): Rerun => {
+  const end = `${String((Number(start.slice(0, 2)) + 2) % 24).padStart(2, '0')}${start.slice(2)}`;
+  return {
+    id,
+    number: id,
+    starts_at: `${date}T${start}:00Z`,
+    ends_at: `${date}T${end}:00Z`,
+    date,
+    start_time: start,
+    end_time: end,
+    state: 'planned',
+    kind: start < '06:00' ? 'night' : 'day',
+    set_by_host: false,
+    reason: null,
+    ...extra,
+  };
+};
 /** GET /api/instagram-handles: whom the Social media card's Instagram field offers. */
 const KNOWN_HANDLES = [
   { handle: 'jonas.dj', username: 'jonas' },
@@ -269,6 +289,7 @@ const ACCOUNTS = [
 beforeEach(() => {
   current = episode();
   askAfterBooking = true;
+  reruns = { can_edit: true, can_add: true, reruns: [], free: [] };
   announcements = [];
   recordingEdit = null;
   recordingSource = null;
@@ -296,6 +317,16 @@ beforeEach(() => {
       const body = typeof options?.body === 'string' ? JSON.parse(options.body) : undefined;
       requests.push({ url, method, body });
       if (url === '/api/shows/42' && method === 'GET') return Response.json(asViewer(current));
+      if (url.startsWith('/api/shows/42/reruns')) {
+        const rid = Number(url.split('/')[5]);
+        if (method === 'DELETE')
+          reruns.reruns = reruns.reruns.map((r) => (r.id === rid ? { ...r, state: 'removed' } : r));
+        if (method === 'PUT')
+          reruns.reruns = reruns.reruns.map((r) =>
+            r.id === rid ? { ...r, ...(body as object), set_by_host: true } : r
+          );
+        return Response.json(reruns);
+      }
       if (url === '/api/shows/42' && method === 'PUT') {
         current = { ...current, ...(body as Partial<ShowDetail>) };
         return Response.json(current);
@@ -2785,6 +2816,7 @@ describe('who sees what', () => {
     await vi.waitFor(() =>
       expect(went()).toEqual([
         ['On air', 'Live'],
+        ['Reruns', 'None planned'],
         ['SoundCloud', 'No track yet'],
         ['Instagram', 'Pre-announcement'],
       ])
@@ -2954,6 +2986,7 @@ describe('who sees what', () => {
         expect(requests.map((r) => r.url)).toContain('/api/shows/42/recording/peaks');
         expect(went()).toEqual([
           ['On air', 'Live · 1:58:40'],
+          ['Reruns', 'None planned'],
           ['SoundCloud', line],
           ['Instagram', 'Pre-announcement · Post-announcement'],
         ]);
@@ -2980,8 +3013,8 @@ describe('who sees what', () => {
       await mount('host', 7);
       await play();
       expect(played).toEqual(['https://r2.example/edited.mp3']);
-      expect(went()[1]).toEqual(['SoundCloud', 'No track yet']);
-      expect(went()[2]).toEqual(['Instagram', 'Nothing posted']);
+      expect(went()[2]).toEqual(['SoundCloud', 'No track yet']);
+      expect(went()[3]).toEqual(['Instagram', 'Nothing posted']);
     });
 
     it('has its own help tour, with the player and where it went', async () => {
@@ -3152,6 +3185,85 @@ describe('Add to calendar', () => {
   });
 });
 
+describe('reruns', () => {
+  const box = () => aria('Reruns');
+  const textOf = (el: Element) => (el.textContent ?? '').trim();
+  const rows = () => [...root.querySelectorAll('.ep-reruns li')].map((li) => textOf(li));
+
+  beforeEach(() => {
+    reruns.reruns = [rerun(1, '2026-10-26', '13:00'), rerun(2, '2026-10-29', '00:00')];
+    reruns.free = [
+      {
+        starts_at: '2026-10-30T12:00:00Z',
+        date: '2026-10-30',
+        start_time: '13:00',
+        kind: 'day',
+      },
+    ];
+  });
+
+  it('opens Reruns from its box like Instagram, and Done closes it', async () => {
+    await mount();
+    expect(box()!.textContent).toBe('RerunsMo 26.10. 13:00 · Do 29.10. 00:00');
+    box()!.click();
+    await settle();
+    expect(box()!.getAttribute('aria-expanded')).toBe('true');
+    expect(root.querySelector('.ep-tabs')).toBeNull();
+    expect(rows()[0]).toBe(
+      'Mo 26.10. · 13:00–15:00Rerun 1 · Planned · Day rerun time · planned by the appChangeRemove'
+    );
+    button('Done').click();
+    await settle();
+    expect(root.querySelector('.ep-reruns')).toBeNull();
+    expect(root.querySelector('.ep-tabs')).not.toBeNull();
+  });
+
+  it('changes a rerun to a free time, removes one and adds one', async () => {
+    await mount();
+    box()!.click();
+    await settle();
+    const second = () => root.querySelectorAll('.ep-reruns li')[1];
+    [...second().querySelectorAll('button')].find((b) => textOf(b) === 'Change')!.click();
+    await settle();
+    expect(textOf(second())).toContain('New time for rerun 2');
+    second().querySelector<HTMLButtonElement>('.tile')!.click();
+    await settle();
+    [...second().querySelectorAll('button')].find((b) => textOf(b) === 'Save')!.click();
+    await settle();
+    expect(requests.at(-1)).toMatchObject({
+      url: '/api/shows/42/reruns/2',
+      method: 'PUT',
+      body: { date: '2026-10-30', start_time: '13:00' },
+    });
+    expect(rows()[1]).toContain('set by a host');
+    button('Remove').click();
+    await settle();
+    expect(requests.at(-1)).toMatchObject({ url: '/api/shows/42/reruns/1', method: 'DELETE' });
+    expect(rows()[0]).toContain('Rerun 1 · Removed');
+    reruns.can_add = true;
+    button('Add a rerun').click();
+    await settle();
+    expect(requests.at(-1)).toMatchObject({ url: '/api/shows/42/reruns', method: 'POST' });
+  });
+
+  it('has no buttons for a rerun that aired and shows a missed one', async () => {
+    reruns.reruns = [
+      rerun(1, '2026-10-26', '13:00', { state: 'aired' }),
+      rerun(2, '2026-10-29', '00:00', { state: 'missed', reason: 'no_file' }),
+    ];
+    reruns.can_add = false;
+    await mount();
+    expect(box()!.textContent).toBe('RerunsAired again Mo 26.10. 13:00 · Do 29.10. 00:00 missed');
+    box()!.click();
+    await settle();
+    expect(rows()).toEqual([
+      'Mo 26.10. · 13:00–15:00Rerun 1 · Aired · Day rerun time · planned by the app',
+      'Do 29.10. · 00:00–02:00Rerun 2 · Missed · Night rerun time · planned by the app',
+    ]);
+    expect(text()).not.toContain('Add a rerun');
+  });
+});
+
 describe('flow', () => {
   afterEach(() => {
     vi.useRealTimers();
@@ -3167,6 +3279,20 @@ describe('flow', () => {
     tab(3).click();
     await settle();
     await expectFlow('episode', root);
+  });
+
+  it('Episode · Reruns matches the flow', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-10-20T10:00:00Z'));
+    current = episode({ date: '2026-10-25' });
+    reruns.reruns = [rerun(1, '2026-10-26', '13:00'), rerun(2, '2026-10-29', '00:00')];
+    // Two planned: no Add a rerun.
+    reruns.can_add = false;
+    await mount();
+    aria('Reruns')!.click();
+    await settle();
+    const card = root.querySelector('.ep-reruns')!;
+    await expectFlow('episode-reruns', card);
   });
 
   it('Episode · Add to calendar matches the flow', async () => {
@@ -3253,6 +3379,12 @@ describe('flow', () => {
       host_username: 'jonas',
       episode_status_label: 'Upcoming',
     });
+    reruns = {
+      can_edit: false,
+      can_add: false,
+      reruns: [rerun(1, '2026-10-28', '13:00'), rerun(2, '2026-11-02', '00:00')],
+      free: [],
+    };
     await mount();
     await expectFlow('episode-view', root);
   });
@@ -3285,6 +3417,12 @@ describe('flow', () => {
       announcement('pre', { state: 'sent', sent_at: FR_2310_1800 }),
       announcement('post', { state: 'sent', sent_at: FR_2310_1800 }),
     ];
+    reruns = {
+      can_edit: false,
+      can_add: false,
+      reruns: [rerun(1, '2026-10-21', '13:00'), rerun(2, '2026-10-26', '00:00')],
+      free: [],
+    };
     await mount();
     await vi.waitFor(() => expect(aria('Play')).not.toBeNull());
     await expectFlow('episode-view-ended', root);

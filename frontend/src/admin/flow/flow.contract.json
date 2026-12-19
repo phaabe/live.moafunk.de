@@ -2,7 +2,7 @@
   "format": "flow-contract",
   "version": 1,
   "flow": "moafunk",
-  "rev": 123,
+  "rev": 127,
   "screens": [
     {
       "id": "dashboard",
@@ -11,7 +11,7 @@
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/dashboard",
       "hash": "354eb968",
-      "notesHash": "085a2545",
+      "notesHash": "a43934f9",
       "elements": [
         {
           "k": "h1",
@@ -200,13 +200,13 @@
       ]
     },
     {
-      "id": "schedule",
+      "id": "show-onair",
       "title": "Show · your episode on air",
       "who": "host",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/shows/brunchtime",
-      "hash": "f03d4b1d",
-      "notesHash": "47257256",
+      "hash": "c6b25480",
+      "notesHash": "467d7faf",
       "elements": [
         {
           "k": "back",
@@ -329,56 +329,6 @@
           "text": "Open episode",
           "to": "episode",
           "primary": true
-        },
-        {
-          "k": "nav",
-          "text": "Admin",
-          "to": "dashboard"
-        },
-        {
-          "k": "nav",
-          "text": "Dashboard",
-          "to": "dashboard"
-        },
-        {
-          "k": "nav",
-          "text": "Schedule",
-          "to": "schedule"
-        },
-        {
-          "k": "nav",
-          "text": "Shows",
-          "to": "my-shows"
-        },
-        {
-          "k": "nav",
-          "text": "Playlists",
-          "to": "playlists"
-        },
-        {
-          "k": "nav",
-          "text": "Pool",
-          "to": "unheard-pool"
-        },
-        {
-          "k": "nav",
-          "text": "lena",
-          "to": null
-        },
-        {
-          "k": "nav",
-          "text": "Profile",
-          "to": "profile"
-        },
-        {
-          "k": "nav",
-          "text": "Change Password",
-          "to": "set-password"
-        },
-        {
-          "k": "nav",
-          "text": "Logout",
-          "to": "login"
         }
       ]
     },
@@ -500,26 +450,17 @@
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/playlists",
-      "hash": "ebdc7749",
-      "notesHash": "e643c2a9",
+      "hash": "9100ed50",
+      "notesHash": "30cf9269",
       "elements": [
         {
           "k": "h1",
           "text": "Playlists"
         },
         {
-          "k": "text",
-          "text": "One playlist plays at a time, when no show is live."
-        },
-        {
           "k": "nav",
           "text": "Playlists",
           "to": "playlists"
-        },
-        {
-          "k": "nav",
-          "text": "Week plan",
-          "to": "playlist-week"
         },
         {
           "k": "nav",
@@ -569,8 +510,8 @@
         },
         {
           "k": "button",
-          "text": "Week plan",
-          "to": "playlist-week",
+          "text": "Schedule",
+          "to": "schedule",
           "primary": false
         },
         {
@@ -579,7 +520,7 @@
         },
         {
           "k": "text",
-          "text": "The week plan says which one plays. The standard playlist fills the empty hours."
+          "text": "The Schedule says which one plays. The standard playlist fills the empty hours."
         },
         {
           "k": "button",
@@ -614,6 +555,18 @@
         },
         {
           "k": "button",
+          "text": "Tracks",
+          "to": "playlist",
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "When it plays",
+          "to": "playlist-when",
+          "primary": false
+        },
+        {
+          "k": "button",
           "text": "House",
           "to": "playlist",
           "primary": false
@@ -636,6 +589,18 @@
         {
           "k": "text",
           "text": "Shuffle · Jingles"
+        },
+        {
+          "k": "button",
+          "text": "Tracks",
+          "to": "playlist",
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "When it plays",
+          "to": "playlist-when",
+          "primary": false
         },
         {
           "k": "nav",
@@ -961,8 +926,8 @@
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/playlists/1/when",
-      "hash": "9ac453c7",
-      "notesHash": "66004742",
+      "hash": "b4a0e5a9",
+      "notesHash": "2dcca1a0",
       "elements": [
         {
           "k": "back",
@@ -1025,8 +990,8 @@
         },
         {
           "k": "button",
-          "text": "Week plan",
-          "to": "playlist-week",
+          "text": "Schedule",
+          "to": "schedule",
           "primary": false
         },
         {
@@ -1223,7 +1188,7 @@
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/playlists/1",
-      "hash": "11f57a31",
+      "hash": "af737d9d",
       "notesHash": "b1197a82",
       "elements": [
         {
@@ -1232,7 +1197,7 @@
         },
         {
           "k": "text",
-          "text": "Its 3 variants and its 3 times in the week plan are deleted. Its tracks stay in the track library. This cannot be undone. House plays at those times."
+          "text": "Its 3 variants and its 3 times on the Schedule are deleted. Its tracks stay in the track library. This cannot be undone. House plays at those times."
         },
         {
           "k": "button",
@@ -1255,7 +1220,7 @@
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/playlists/1",
       "hash": "6d282491",
-      "notesHash": "36f926a6",
+      "notesHash": "eb13fe90",
       "elements": [
         {
           "k": "h2",
@@ -1480,36 +1445,41 @@
       ]
     },
     {
-      "id": "playlist-week",
-      "title": "Week plan",
+      "id": "schedule",
+      "title": "Schedule",
       "who": "host",
       "lane": "plan",
-      "path": "admin.live.moafunk.de/#/playlists/week",
-      "hash": "10eade30",
-      "notesHash": "80a09765",
+      "path": "admin.live.moafunk.de/#/schedule",
+      "hash": "1efb6e25",
+      "notesHash": "dc0df827",
       "elements": [
         {
           "k": "h1",
-          "text": "Playlists"
+          "text": "Schedule"
         },
         {
-          "k": "text",
-          "text": "Says which playlist plays when. A live show always goes first."
+          "k": "check",
+          "text": "Premieres",
+          "meta": "",
+          "on": true
         },
         {
-          "k": "nav",
-          "text": "Playlists",
-          "to": "playlists"
+          "k": "check",
+          "text": "Reruns",
+          "meta": "",
+          "on": true
         },
         {
-          "k": "nav",
-          "text": "Week plan",
-          "to": "playlist-week"
+          "k": "check",
+          "text": "Playlist times",
+          "meta": "",
+          "on": true
         },
         {
-          "k": "nav",
-          "text": "Jingles",
-          "to": "playlist-jingles"
+          "k": "check",
+          "text": "Only mine",
+          "meta": "",
+          "on": false
         },
         {
           "k": "h2",
@@ -1535,15 +1505,15 @@
         },
         {
           "k": "text",
-          "text": "Whole playlist"
+          "text": "Premiere"
         },
         {
           "k": "text",
-          "text": "Variants"
+          "text": "Rerun"
         },
         {
           "k": "text",
-          "text": "Random variant"
+          "text": "Playlist"
         },
         {
           "k": "text",
@@ -1551,7 +1521,7 @@
         },
         {
           "k": "text",
-          "text": "Booked show"
+          "text": "Yours"
         },
         {
           "k": "button",
@@ -1561,11 +1531,11 @@
         },
         {
           "k": "h2",
-          "text": "Planned playlist"
+          "text": "Playlist"
         },
         {
           "k": "text",
-          "text": "**Dub · random**"
+          "text": "**Dub · Late night**"
         },
         {
           "k": "row",
@@ -1577,12 +1547,6 @@
           "k": "row",
           "text": "Picks from",
           "meta": "Late night or Warm-up",
-          "to": null
-        },
-        {
-          "k": "row",
-          "text": "Now",
-          "meta": "Late night · picked 7 days ahead",
           "to": null
         },
         {
@@ -1672,8 +1636,8 @@
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/playlists/week",
-      "hash": "f5773040",
-      "notesHash": "2011ffcd",
+      "hash": "ba05d15c",
+      "notesHash": "c1b771f7",
       "elements": [
         {
           "k": "h2",
@@ -1839,13 +1803,13 @@
         {
           "k": "button",
           "text": "Cancel",
-          "to": "playlist-week",
+          "to": "schedule",
           "primary": false
         },
         {
           "k": "button",
           "text": "Add",
-          "to": "playlist-week",
+          "to": "schedule",
           "primary": true
         }
       ]
@@ -1987,26 +1951,17 @@
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/playlists/jingles",
-      "hash": "a5725145",
-      "notesHash": "64ab83c8",
+      "hash": "285ed96b",
+      "notesHash": "a7462f6b",
       "elements": [
         {
           "k": "h1",
           "text": "Playlists"
         },
         {
-          "k": "text",
-          "text": "Short clips between the tracks: station name, show trailers. Never during a live show."
-        },
-        {
           "k": "nav",
           "text": "Playlists",
           "to": "playlists"
-        },
-        {
-          "k": "nav",
-          "text": "Week plan",
-          "to": "playlist-week"
         },
         {
           "k": "nav",
@@ -2258,7 +2213,7 @@
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/playlist-settings",
       "hash": "9d512aec",
-      "notesHash": "830775f2",
+      "notesHash": "4e9d75e8",
       "elements": [
         {
           "k": "h1",
@@ -2793,7 +2748,7 @@
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/shows/brunchtime",
       "hash": "0727e98a",
-      "notesHash": "2933d463",
+      "notesHash": "b7d77991",
       "elements": [
         {
           "k": "back",
@@ -3461,8 +3416,8 @@
       "who": "host",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/shows/42",
-      "hash": "307f7640",
-      "notesHash": "96b77997",
+      "hash": "48d9bbe2",
+      "notesHash": "5d083e3c",
       "elements": [
         {
           "k": "back",
@@ -3488,6 +3443,12 @@
           "k": "button",
           "text": "1 · Soundcheck",
           "to": "studio",
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Reruns",
+          "to": "episode-reruns",
           "primary": false
         },
         {
@@ -3665,6 +3626,55 @@
         {
           "k": "h2",
           "text": "Recording"
+        }
+      ]
+    },
+    {
+      "id": "episode-reruns",
+      "title": "Episode · Reruns",
+      "who": "host",
+      "lane": "showday",
+      "path": "admin.live.moafunk.de/#/shows/42",
+      "hash": "e56b5de9",
+      "notesHash": "06aabb7b",
+      "elements": [
+        {
+          "k": "h2",
+          "text": "Reruns"
+        },
+        {
+          "k": "text",
+          "text": "The app plays this episode again at these times. It plays the file the Recording tab shows then."
+        },
+        {
+          "k": "row",
+          "text": "Mo 26.10. · 13:00–15:00",
+          "meta": "Rerun 1 · Planned · Day rerun time · planned by the app",
+          "to": null
+        },
+        {
+          "k": "row",
+          "text": "Do 29.10. · 00:00–02:00",
+          "meta": "Rerun 2 · Planned · Night rerun time · planned by the app",
+          "to": null
+        },
+        {
+          "k": "button",
+          "text": "Change",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Remove",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Done",
+          "to": "episode",
+          "primary": true
         }
       ]
     },
@@ -4492,8 +4502,8 @@
       "who": "host",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/shows/44",
-      "hash": "f1c269a6",
-      "notesHash": "7bfeb583",
+      "hash": "ff3536da",
+      "notesHash": "b5537cb6",
       "elements": [
         {
           "k": "back",
@@ -4550,6 +4560,12 @@
         },
         {
           "k": "row",
+          "text": "Reruns",
+          "meta": "Mi 28.10. 13:00 · Mo 02.11. 00:00",
+          "to": null
+        },
+        {
+          "k": "row",
           "text": "SoundCloud",
           "meta": "No track yet",
           "to": null
@@ -4568,8 +4584,8 @@
       "who": "host",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/shows/43",
-      "hash": "ca0cc98f",
-      "notesHash": "fd26eff6",
+      "hash": "6ba92a85",
+      "notesHash": "b331f747",
       "elements": [
         {
           "k": "back",
@@ -4628,6 +4644,12 @@
           "k": "row",
           "text": "On air",
           "meta": "Live · 1:58:40",
+          "to": null
+        },
+        {
+          "k": "row",
+          "text": "Reruns",
+          "meta": "Mi 21.10. 13:00 · Mo 26.10. 00:00",
           "to": null
         },
         {

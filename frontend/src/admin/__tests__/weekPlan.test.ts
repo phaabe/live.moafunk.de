@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Playlist, PlaylistSlot } from '../api';
+import type { Playlist, PlaylistSlot, WeekRerun } from '../api';
 import {
   agoText,
   berlinNow,
@@ -80,6 +80,17 @@ describe('weekPlan', () => {
       'standard 01:00–00:00',
     ]);
     expect(day(weekBlocks('2026-12-21', [once], []), 6)).toEqual(['standard 00:00–00:00']);
+  });
+
+  it('puts a rerun before a playlist', () => {
+    const rerun = { date: '2026-12-15', start_time: '14:00', end_time: '16:00' } as WeekRerun;
+    const week = weekBlocks(MONDAY, [slot(1, 1, [2], '12:00', '15:00')], [], [rerun]);
+    expect(day(week, 1)).toEqual([
+      'standard 00:00–12:00',
+      'plan 12:00–14:00',
+      'rerun 14:00–16:00',
+      'standard 16:00–00:00',
+    ]);
   });
 
   it('puts a booked show first: the playlist goes on after it', () => {

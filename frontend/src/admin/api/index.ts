@@ -1290,6 +1290,8 @@ export interface SeriesEpisode {
   soundcloud?: 'public' | 'private' | null;
   /** Its Instagram posts (no drafts), pre → onair → post. */
   instagram?: Pick<Announcement, 'slot' | 'state' | 'scheduled_at' | 'sent_at'>[];
+  /** Its reruns, not removed ones; left out when it has none. */
+  reruns?: RerunBrief[];
 }
 
 /** A host of a Show or an episode (#1047). */
@@ -1325,6 +1327,8 @@ export interface UpcomingEpisode {
   hosts?: string[];
   mode: 'live' | 'prerecorded';
   mode_label: string;
+  /** Its reruns, not removed ones; left out when it has none. */
+  reruns?: RerunBrief[];
 }
 
 /** A past row of the host Dashboard: an episode of any host whose broadcast is over. */
@@ -1377,6 +1381,80 @@ export interface BookedTime {
   name?: string;
   /** Started 10+ min ago and not on air for 10 min: Book Slot may book over it after a confirm. */
   take_over?: boolean;
+  /** For the Schedule: the episode's own title, its mode, its hosts and whether it is the caller's. */
+  title?: string;
+  mode?: 'live' | 'prerecorded';
+  mode_label?: string;
+  hosts?: string[];
+  mine?: boolean;
+}
+
+/** planned, waits (its file is not ready yet), onair, aired, missed or removed. */
+export type RerunState = 'planned' | 'waits' | 'onair' | 'aired' | 'missed' | 'removed';
+export type RerunKind = 'day' | 'night';
+
+/** A rerun on an episode row: its Berlin date and start. */
+export interface RerunBrief {
+  date: string;
+  start_time: string;
+  state: Exclude<RerunState, 'removed'>;
+  /** Missed: no_file or late. */
+  reason: 'no_file' | 'late' | null;
+}
+
+/** A rerun of an episode: when the app plays it again. */
+export interface Rerun {
+  id: number;
+  /** 1 or 2, then on for added ones. */
+  number: number;
+  starts_at: string;
+  ends_at: string;
+  /** Berlin date, start and end. */
+  date: string;
+  start_time: string;
+  end_time: string;
+  state: RerunState;
+  kind: RerunKind;
+  /** A host set its time; else the app planned it. */
+  set_by_host: boolean;
+  reason: 'no_file' | 'late' | null;
+}
+
+/** A free rerun time the Change box offers. */
+export interface RerunFree {
+  starts_at: string;
+  date: string;
+  start_time: string;
+  kind: RerunKind;
+}
+
+export interface EpisodeReruns {
+  /** The episode's hosts and admins change its reruns. */
+  can_edit: boolean;
+  /** Fewer than 2 are planned or aired. */
+  can_add: boolean;
+  reruns: Rerun[];
+  /** The next free rerun times, soonest first (only with `can_edit`). */
+  free: RerunFree[];
+}
+
+/** A rerun on the Schedule, with its episode. */
+export interface WeekRerun extends Rerun {
+  show_id: number;
+  /** Its episode's reruns, not removed ones. */
+  total: number;
+  /** The Show's name, else the episode title. */
+  name: string;
+  title: string;
+  mine: boolean;
+  /** When the episode first aired. */
+  first: {
+    date: string;
+    start_time: string | null;
+    end_time: string | null;
+    mode: 'live' | 'prerecorded';
+    mode_label: string;
+  };
 }
 
 /** A free time Book Slot proposes, with a short tag ("Rhythm", "12:00 taken", "Your usual", "Often on air"). */
@@ -2014,6 +2092,22 @@ export const playlistsApi = {
       every: 2 | 4;
     }
   ) => api.post<{ id: number }>(`/api/playlist-slots/${id}/share`, share),
+};
+
+const rerunsPath = (id: number) => `/api/shows/${id}/reruns`;
+
+export const rerunsApi = {
+  /** An episode's reruns; every host may read them. */
+  episode: (id: number) => api.get<EpisodeReruns>(rerunsPath(id)),
+  /** A new Berlin date and start for a planned rerun. A taken time is a 409. */
+  change: (id: number, rid: number, time: { date: string; start_time: string }) =>
+    api.put<EpisodeReruns>(`${rerunsPath(id)}/${rid}`, time),
+  remove: (id: number, rid: number) => api.delete<EpisodeReruns>(`${rerunsPath(id)}/${rid}`),
+  /** Takes the next free rerun time. */
+  add: (id: number) => api.post<EpisodeReruns>(rerunsPath(id), {}),
+  /** The reruns that play from `from` to `to` ("YYYY-MM-DD", Berlin). */
+  week: (from: string, to: string) =>
+    api.get<{ reruns: WeekRerun[] }>(`/api/reruns?from=${from}&to=${to}`),
 };
 
 // Recording API

@@ -5,8 +5,9 @@ import { useFlash } from './useFlash';
 
 const POLL_MS = 5000;
 
-/** What the Playlists pages show: loaded again every few seconds and after every change. */
-export function usePlaylists() {
+/** What the Playlists pages show: loaded again every few seconds and after every change.
+ * Without `enabled` (no playlists on the server) only the Berlin clock runs. */
+export function usePlaylists({ enabled = true } = {}) {
   const flash = useFlash();
   const info = ref<PlaylistsInfo | null>(null);
   const error = ref<string | null>(null);
@@ -68,10 +69,12 @@ export function usePlaylists() {
   let poll: ReturnType<typeof setInterval>;
   let tick: ReturnType<typeof setInterval>;
   onMounted(() => {
-    void load();
-    poll = setInterval(() => {
-      if (!changes && !document.hidden) void load();
-    }, POLL_MS);
+    if (enabled) {
+      void load();
+      poll = setInterval(() => {
+        if (!changes && !document.hidden) void load();
+      }, POLL_MS);
+    }
     tick = setInterval(() => (now.value = Date.now()), 1000);
   });
   onUnmounted(() => {

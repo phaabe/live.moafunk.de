@@ -225,11 +225,11 @@ const router = createRouter({
       meta: { requiresAuth: true, roles: ['admin', 'superadmin', 'host'] },
     },
     {
-      // Schedule merged into the Show pages (issue 1051): on air now, next
-      // episodes and free slots are on each Show's page, reached from Shows.
+      // The station's week (flow rev 124): premieres, reruns and playlist times.
       path: '/schedule',
       name: 'schedule',
-      redirect: '/shows',
+      component: () => import('./pages/SchedulePage.vue'),
+      meta: { requiresAuth: true, roles: ['admin', 'superadmin', 'host'] },
     },
     {
       path: '/shows',
@@ -294,10 +294,9 @@ const router = createRouter({
       meta: { requiresAuth: true, roles: ['admin', 'superadmin', 'host'] },
     },
     {
+      // Week plan grew into the Schedule (flow rev 124).
       path: '/playlists/week',
-      name: 'playlist-week',
-      component: () => import('./pages/PlaylistWeekPage.vue'),
-      meta: { requiresAuth: true, roles: ['admin', 'superadmin', 'host'] },
+      redirect: '/schedule',
     },
     {
       path: '/playlists/jingles',

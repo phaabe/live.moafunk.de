@@ -296,11 +296,11 @@ pub async fn create(
     let mut pushed = state.playlists.lock().await;
     let name = free_name(&state, &new.name, None).await?;
     let start = playlists::settings(&state).await?;
-    // The first playlist fills every hour until there is a plan. Later ones never
-    // do by themselves: without a standard, the station is off air when nothing is planned.
+    // Never the standard by itself: until an admin picks one, the station is off
+    // air when nothing is planned.
     let id: i64 = sqlx::query_scalar(
-        "INSERT INTO playlists (name, created_by, shuffle, jingles, jingle_minutes, is_standard) \
-         VALUES (?, ?, ?, ?, ?, NOT EXISTS (SELECT 1 FROM playlists)) RETURNING id",
+        "INSERT INTO playlists (name, created_by, shuffle, jingles, jingle_minutes) \
+         VALUES (?, ?, ?, ?, ?) RETURNING id",
     )
     .bind(&name)
     .bind(user.id)

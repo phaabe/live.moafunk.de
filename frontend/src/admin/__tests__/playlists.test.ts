@@ -11,6 +11,7 @@ import type {
   PlaylistsInfo,
   PlaylistTrack,
   TrackItem,
+  WeekRerun,
 } from '../api';
 import { useFlash } from '../composables/useFlash';
 import { expectFlow } from '../flow/expectFlow';
@@ -18,7 +19,7 @@ import PlaylistJinglesPage from '../pages/PlaylistJinglesPage.vue';
 import PlaylistPage from '../pages/PlaylistPage.vue';
 import PlaylistSettingsPage from '../pages/PlaylistSettingsPage.vue';
 import PlaylistsPage from '../pages/PlaylistsPage.vue';
-import PlaylistWeekPage from '../pages/PlaylistWeekPage.vue';
+import SchedulePage from '../pages/SchedulePage.vue';
 import TrackLibraryPage from '../pages/TrackLibraryPage.vue';
 import { useAuthStore } from '../stores/auth';
 
@@ -84,6 +85,8 @@ let library: LibraryTrack[];
 let bySha: Record<string, LibraryTrack>;
 /** What GET /api/booked-times answers. */
 let booked: BookedTime[];
+/** GET /api/reruns: the week's reruns. */
+let weekReruns: WeekRerun[];
 
 let uploaded = 40;
 let app: App | undefined;
@@ -168,6 +171,7 @@ beforeEach(() => {
   uploaded = 40;
   bySha = {};
   booked = [{ id: 70, date: '2026-12-20', start_time: '10:00', end_time: '12:00', name: 'WLB' }];
+  weekReruns = [];
   library = [
     libraryTrack(1, 'Night Bus', ['Dub · Late night', 'Groove']),
     libraryTrack(2, 'Slow Tide', ['Dub']),
@@ -213,6 +217,7 @@ beforeEach(() => {
       if (method === 'POST' && path.endsWith('/share'))
         return Response.json({ id: 31 }, { status: 201 });
       if (method !== 'GET') return new Response(null, { status: 204 });
+      if (path === '/api/reruns') return Response.json({ reruns: weekReruns });
       if (path === '/api/playlists') return Response.json(info);
       if (path === '/api/playlists/settings') return Response.json(settings);
       const sha = path.match(/^\/api\/library\/tracks\/by-sha256\/(\w+)$/)?.[1];
@@ -256,12 +261,13 @@ async function settle() {
   }
 }
 
-async function open(path: string, nav = false, role: 'host' | 'admin' = 'host') {
+async function open(path: string, nav = false, role: 'host' | 'admin' = 'host', playlists = true) {
   router = createRouter({
     history: createMemoryHistory(),
     routes: [
       { path: '/playlists', name: 'playlists', component: PlaylistsPage },
-      { path: '/playlists/week', name: 'playlist-week', component: PlaylistWeekPage },
+      { path: '/schedule', name: 'schedule', component: SchedulePage },
+      { path: '/playlists/week', redirect: '/schedule' },
       { path: '/playlists/jingles', name: 'playlist-jingles', component: PlaylistJinglesPage },
       { path: '/playlists/:id(\\d+)', name: 'playlist', component: PlaylistPage },
       { path: '/playlists/:id(\\d+)/when', name: 'playlist-when', component: PlaylistPage },
@@ -285,7 +291,7 @@ async function open(path: string, nav = false, role: 'host' | 'admin' = 'host') 
     id: 1,
     username: role === 'host' ? 'lena' : 'anton',
     role,
-    playlists: true,
+    playlists,
   };
   await router.push(path);
   app.mount(root);
@@ -487,11 +493,11 @@ describe('flow screens', () => {
     await expectFlow('playlist-taken', popup);
   });
 
-  it('shows the week plan with variants and a random variant', async () => {
+  it('shows the Schedule with variants and a random variant', async () => {
     withVariants();
-    await open('/playlists/week', true);
-    await click('Planned: Dub · random: Late night, Do 12:00–16:00');
-    await expectFlow('playlist-week', root);
+    await open('/schedule', true);
+    await click('Playlist: Dub · Late night, Do 12:00–16:00');
+    await expectFlow('schedule', root);
   });
 
   it('shows Add tracks with its three tabs', async () => {
@@ -578,8 +584,9 @@ describe('flow screens', () => {
     await expectFlow('playlist-delete', popup);
     await click('Cancel');
     app!.unmount();
-    await open('/playlists/1/when');
-    await click('Add time');
+    await open('/schedule', false, 'admin');
+    await click('Add to the week');
+    await click('Mi'); // Today's Mi 18:00 is Dub's.
     for (const name of ['Late night · 9', 'Peak time · 6']) {
       if (name === 'Late night · 9') await choose('Variants');
       await click(name);
@@ -602,10 +609,10 @@ describe('nav', () => {
   it('has Playlists only where the server has them', async () => {
     await open('/playlists', true);
     const links = () => [...root.querySelectorAll('.nav-links a')].map(text);
-    expect(links()).toEqual(['Dashboard', 'Shows', 'Playlists']);
+    expect(links()).toEqual(['Dashboard', 'Schedule', 'Shows', 'Playlists']);
     useAuthStore().user = { id: 1, username: 'lena', role: 'host', playlists: false };
     await settle();
-    expect(links()).toEqual(['Dashboard', 'Shows']);
+    expect(links()).toEqual(['Dashboard', 'Schedule', 'Shows']);
   });
 });
 
@@ -625,6 +632,20 @@ describe('Playlists', () => {
       'House 22:00–00:00',
     ]);
     expect([...root.querySelectorAll('.marks span')].map(text)).toEqual(['00', '18', '22', '24']);
+  });
+
+  it('starts with the tabs and opens a playlist on either tab from its card', async () => {
+    await open('/playlists');
+    expect(root.querySelector('h1')!.className).toBe('sr-only');
+    expect(text(root)).not.toContain('One playlist plays at a time');
+    await click('When it plays', root.querySelector('section[aria-label="House"]')!);
+    expect(router.currentRoute.value.name).toBe('playlist-when');
+    expect(router.currentRoute.value.params.id).toBe(String(info.playlists[1].id));
+    await router.push('/playlists');
+    await settle();
+    await click('Tracks', root.querySelector('section[aria-label="Dub"]')!);
+    expect(router.currentRoute.value.name).toBe('playlist');
+    expect(router.currentRoute.value.params.id).toBe(String(info.playlists[0].id));
   });
 
   it('shows Shuffle and Jingles on a card only when they are on', async () => {
@@ -883,29 +904,30 @@ describe('one playlist', () => {
   });
 });
 
-describe('week plan', () => {
+describe('Schedule', () => {
   const side = () => text(root.querySelector('.side [aria-live]'));
 
   it('starts with what plays now and shows the block you click', async () => {
-    await open('/playlists/week');
-    expect(side()).toContain('Planned playlistDubPlaysMi · 18:00–22:00RepeatsEvery week');
+    await open('/schedule');
+    expect(side()).toContain('PlaylistDubPlaysMi · 18:00–22:00RepeatsEvery week');
+    expect(text(root.querySelector('.legend'))).toContain('Empty hours: standard playlist');
     await click('Standard: House, Mo 00:00–00:00');
     expect(side()).toContain('Plays because nothing is planned.');
-    await click('Show: WLB, So 10:00–12:00');
-    expect(side()).toContain('Booked showWLBPlaysSo · 10:00–12:00');
+    await click('Premiere: WLB, So 10:00–12:00');
+    expect(side()).toContain('PremiereWLBPlaysSo · 10:00–12:00');
     await click('Open episode');
     expect(router.currentRoute.value.path).toBe('/shows/70');
   });
 
   it('starts another week with nothing picked', async () => {
-    await open('/playlists/week');
+    await open('/schedule');
     await click('Next week');
     expect(text(root.querySelector('.week h2'))).toBe('21.12.–27.12.');
     expect(side()).toContain('Pick a block to see it here.');
   });
 
   it('plans an empty time for only this week, but never two playlists at once', async () => {
-    await open('/playlists/week');
+    await open('/schedule');
     await click('Standard: House, Mi 22:00–00:00');
     await click('Plan this time');
     expect(text(dialog())).toContain('Ends at 12:00 AM, the next day.');
@@ -931,7 +953,7 @@ describe('week plan', () => {
   });
 
   it('plans a time every 2 weeks from the clicked date on, 24 h long', async () => {
-    await open('/playlists/week');
+    await open('/schedule');
     await click('Standard: House, Sa 00:00–00:00');
     await click('Plan this time');
     expect(text(dialog()!.querySelector('[aria-label="Length"]'))).toContain('24 h');
@@ -952,7 +974,7 @@ describe('week plan', () => {
   });
 
   it('marks the days when Add is clicked without one', async () => {
-    await open('/playlists/week');
+    await open('/schedule');
     await click('Standard: House, Mi 22:00–00:00');
     await click('Plan this time');
     await click('Mi');
@@ -964,7 +986,7 @@ describe('week plan', () => {
   });
 
   it('changes and removes a time', async () => {
-    await open('/playlists/week');
+    await open('/schedule');
     await click('Edit');
     expect(text(dialog()!.querySelector('h2'))).toBe('Edit time');
     await click('Do');
@@ -978,17 +1000,134 @@ describe('week plan', () => {
 
   it('shows the empty hours as off air without a standard', async () => {
     info.playlists.forEach((p) => (p.standard = false));
-    await open('/playlists/week');
-    expect(text(root.querySelector('.legend'))).toContain('Empty hours: off air');
+    await open('/schedule');
+    // Off air is the default: no legend item, the hour just looks empty.
+    expect(text(root.querySelector('.legend'))).not.toContain('Empty hours');
+    // An off-air block looks empty: no name, no time.
+    expect(text(root.querySelector('[aria-label="Off air: nothing plays, Mo 00:00–00:00"]'))).toBe(
+      ''
+    );
     await click('Off air: nothing plays, Mo 00:00–00:00');
     expect(side()).toContain('Off airNothing plays');
     expect(side()).toContain('Nothing is planned, so the station is off air.');
   });
 
   it('has no Empty hours: admins pick the standard on Playlist settings', async () => {
-    await open('/playlists/week');
+    await open('/schedule');
     expect(root.querySelector('.side select')).toBeNull();
     expect([...root.querySelectorAll('h2')].map(text)).not.toContain('Empty hours');
+  });
+
+  const rerun = (extra: Partial<WeekRerun>): WeekRerun => ({
+    id: 5,
+    number: 1,
+    starts_at: '2026-12-15T13:00:00Z',
+    ends_at: '2026-12-15T15:00:00Z',
+    date: '2026-12-15',
+    start_time: '14:00',
+    end_time: '16:00',
+    state: 'planned',
+    kind: 'day',
+    set_by_host: false,
+    reason: null,
+    show_id: 42,
+    total: 2,
+    name: 'Brunchtime',
+    title: 'Brunchtime #31',
+    mine: false,
+    first: {
+      date: '2026-12-13',
+      start_time: '12:00',
+      end_time: '14:00',
+      mode: 'live',
+      mode_label: 'Live',
+    },
+    ...extra,
+  });
+  const labels = () =>
+    [...root.querySelectorAll('.week .block')].map((b) => b.getAttribute('aria-label'));
+
+  it('shows reruns before the playlist, and nothing for rerun times', async () => {
+    weekReruns = [
+      rerun({}),
+      rerun({
+        id: 6,
+        number: 2,
+        date: '2026-12-18',
+        start_time: '00:00',
+        end_time: '02:00',
+        kind: 'night',
+        set_by_host: true,
+        mine: true,
+      }),
+    ];
+    await open('/schedule');
+    expect(labels()).toEqual(
+      expect.arrayContaining([
+        'Standard: House, Di 00:00–14:00',
+        'Rerun: Brunchtime, Di 14:00–16:00',
+        'Standard: House, Di 16:00–00:00',
+        'Rerun: Brunchtime, Fr 00:00–02:00',
+      ])
+    );
+    expect(labels().some((l) => l!.startsWith('Rerun time'))).toBe(false);
+    expect(
+      root.querySelector('[aria-label="Rerun: Brunchtime, Fr 00:00–02:00"]')!.classList
+    ).toContain('mine');
+    await click('Rerun: Brunchtime, Di 14:00–16:00');
+    expect(side()).toBe(
+      'RerunBrunchtime #31PlaysDi · 14:00–16:00Rerun1 of 2 · planned by the appFirst airedSo 13.12. · 12:00–14:00Open episodeReruns change on their episode page.'
+    );
+    await click('Rerun: Brunchtime, Fr 00:00–02:00');
+    expect(side()).toContain('Rerun2 of 2 · set by a host');
+    await click('Open episode');
+    expect(router.currentRoute.value.path).toBe('/shows/42');
+  });
+
+  it('shows what the switches say and keeps them in this browser', async () => {
+    weekReruns = [rerun({}), rerun({ id: 6, date: '2026-12-18', mine: true })];
+    await open('/schedule');
+    const box = (name: string) =>
+      [...root.querySelectorAll('label')].find((l) => text(l) === name)!.querySelector('input')!;
+    expect(
+      ['Premieres', 'Reruns', 'Playlist times', 'Only mine'].map((n) => box(n).checked)
+    ).toEqual([true, true, true, false]);
+    box('Only mine').click();
+    await settle();
+    expect(labels()).toContain('Rerun: Brunchtime, Fr 14:00–16:00');
+    expect(labels()).not.toContain('Rerun: Brunchtime, Di 14:00–16:00');
+    expect(labels()).not.toContain('Premiere: WLB, So 10:00–12:00');
+    box('Reruns').click();
+    box('Playlist times').click();
+    await settle();
+    expect(labels().some((l) => /^(Rerun|Standard|Playlist)/.test(l!))).toBe(false);
+    expect(JSON.parse(localStorage.getItem('schedule_filters')!)).toEqual({
+      premieres: true,
+      reruns: false,
+      playlists: false,
+      mine: true,
+    });
+    app!.unmount();
+    await open('/schedule');
+    expect(box('Reruns').checked).toBe(false);
+  });
+
+  it('works without playlists on the server', async () => {
+    weekReruns = [rerun({})];
+    await open('/schedule', false, 'host', false);
+    const urls = vi.mocked(fetch).mock.calls.map(([url]) => String(url).split('?')[0]);
+    expect(urls).not.toContain('/api/playlists');
+    expect([...root.querySelectorAll('label')].map(text)).toEqual([
+      'Premieres',
+      'Reruns',
+      'Only mine',
+    ]);
+    expect(labels()).toEqual([
+      'Rerun: Brunchtime, Di 14:00–16:00',
+      'Premiere: WLB, So 10:00–12:00',
+    ]);
+    expect(text(root.querySelector('.legend'))).not.toContain('playlist');
+    expect(() => button('Add to the week', root)).toThrow();
   });
 });
 
@@ -1379,14 +1518,18 @@ describe('Add tracks', () => {
 describe('week plan with variants', () => {
   it('names a time by what it plays, and a random time by its pick', async () => {
     withVariants();
-    await open('/playlists/week');
-    expect(text(root.querySelector('.legend'))).toContain('Whole playlist');
-    expect(text(root.querySelector('.legend'))).toContain('Random variant');
-    await click('Planned: Dub · random: Late night, Do 12:00–16:00');
+    await open('/schedule');
+    // One Playlist item: no Whole playlist, variant or random labels.
+    const legend = text(root.querySelector('.legend'));
+    expect(legend).toContain('Playlist');
+    expect(legend).not.toContain('Whole playlist');
+    expect(legend).not.toContain('Random variant');
+    expect(root.querySelectorAll('.week .block.random, .week .block.variants')).toHaveLength(0);
+    await click('Playlist: Dub · Late night, Do 12:00–16:00');
     const side = text(root.querySelector('.side [aria-live]'));
-    expect(side).toContain('Dub · random');
+    expect(side).toContain('PlaylistDub · Late night');
     expect(side).toContain('Picks fromLate night or Warm-up');
-    expect(side).toContain('NowLate night · picked 7 days ahead');
+    expect(side).not.toContain('picked 7 days ahead');
   });
 
   it('plays the whole playlist, some variants or a random one', async () => {

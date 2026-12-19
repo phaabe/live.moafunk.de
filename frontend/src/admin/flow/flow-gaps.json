@@ -88,11 +88,6 @@
       "items": ["nav: Pool"]
     },
     {
-      "screen": "playlist-week",
-      "release": "UNHEARD",
-      "items": ["nav: Pool"]
-    },
-    {
       "screen": "playlist-jingles",
       "release": "UNHEARD",
       "items": ["nav: Pool"]
@@ -126,6 +121,16 @@
         "button: Help for Recording"
       ],
       "why": "Each step of the bar has a small ? that starts that step's help tour; the Episode screen's flow note describes it (flow rev 102)."
+    },
+    {
+      "screen": "episode-pre",
+      "items": ["button: Reruns"],
+      "why": "The Episode screen's flow note (rev 124) puts the Reruns box under the Instagram box of every host episode."
+    },
+    {
+      "screen": "episode-pre-nofile",
+      "items": ["button: Reruns"],
+      "why": "The Episode screen's flow note (rev 124) puts the Reruns box under the Instagram box of every host episode."
     },
     {
       "screen": "profile-edit",
@@ -237,7 +242,7 @@
         "button: Sa 19.12.",
         "button: So 20.12."
       ],
-      "why": "The flow note says phones have a row of day buttons, as on Week plan."
+      "why": "The flow note says phones have a row of day buttons, as on the Schedule."
     },
     {
       "screen": "playlist-when",
@@ -253,7 +258,7 @@
       "why": "The flow note says every block is a button; the flow names one Dub time."
     },
     {
-      "screen": "playlist-week",
+      "screen": "schedule",
       "items": ["button: Toggle menu", "button: Close menu"],
       "why": "The flow note says the nav folds into a menu on phones."
     },
@@ -263,27 +268,27 @@
       "why": "The flow note says the nav folds into a menu on phones."
     },
     {
-      "screen": "playlist-week",
+      "screen": "schedule",
       "items": [
         "button: Standard: House, Mo 00:00–00:00",
         "button: Standard: House, Di 00:00–00:00",
         "button: Standard: House, Mi 00:00–18:00",
-        "button: Planned: Dub, Mi 18:00–22:00",
+        "button: Playlist: Dub, Mi 18:00–22:00",
         "button: Standard: House, Mi 22:00–00:00",
         "button: Standard: House, Do 00:00–12:00",
-        "button: Planned: Dub · random: Late night, Do 12:00–16:00",
+        "button: Playlist: Dub · Late night, Do 12:00–16:00",
         "button: Standard: House, Do 16:00–00:00",
         "button: Standard: House, Fr 00:00–20:00",
-        "button: Planned: Dub · Late night + Peak time, Fr 20:00–00:00",
+        "button: Playlist: Dub · Late night + Peak time, Fr 20:00–00:00",
         "button: Standard: House, Sa 00:00–00:00",
         "button: Standard: House, So 00:00–10:00",
-        "button: Show: WLB, So 10:00–12:00",
+        "button: Premiere: WLB, So 10:00–12:00",
         "button: Standard: House, So 12:00–00:00"
       ],
       "why": "The flow note says a click on a block of the week selects it (rev 118)."
     },
     {
-      "screen": "playlist-week",
+      "screen": "schedule",
       "items": [
         "button: Mo 14.12.",
         "button: Di 15.12.",
@@ -441,20 +446,6 @@
       "why": "Continue to On air is only in the Studio card on the episode page, right of Run test again; the flow note says so (flow rev 84). The Studio on its own has no Continue."
     },
     {
-      "screen": "schedule",
-      "items": [
-        "nav: Admin",
-        "nav: Dashboard",
-        "nav: Schedule",
-        "nav: Shows",
-        "nav: Playlists",
-        "nav: Profile",
-        "nav: Change Password",
-        "nav: Logout"
-      ],
-      "why": "Redesign #1051 (approved in the issue): Schedule is no page of its own any more, so its check runs on the Show page, which has no nav (the nav is checked on Dashboard and Shows). Update the flow in Flow Lab, then pin the new rev."
-    },
-    {
       "screen": "studio-onair",
       "items": [
         "row: Connection | stable",
@@ -585,18 +576,8 @@
     },
     {
       "screen": "dashboard",
-      "items": ["nav: Schedule"],
-      "why": "Redesign #1050 (approved in the issue): the host nav is Dashboard · Shows; Schedule is gone (Schedule moves into the Show page, #1051). Update the flow in Flow Lab, then pin the new rev."
-    },
-    {
-      "screen": "dashboard",
       "items": ["h2: Chalkboard", "field: Note for all hosts", "button: Post", "h2: Hosts"],
       "why": "Anton (2026-12-15): the Hosts card (every host and admin, each links to the profile) replaces the Chalkboard. A green dot on the photo marks who has the app open. Update the flow in Flow Lab, then pin the new rev."
-    },
-    {
-      "screen": "my-shows",
-      "items": ["nav: Schedule"],
-      "why": "Redesign #1050 (approved in the issue): the host nav is Dashboard · Shows; Schedule is gone (Schedule moves into the Show page, #1051). Update the flow in Flow Lab, then pin the new rev."
     },
     {
       "screen": "my-shows",
@@ -747,41 +728,6 @@
       "screen": "show-edit",
       "items": ["button: Remove lena"],
       "why": "Anton (2026-12-15): the owner (or an admin) removes the owner when the Show has a co-host. A dialog picks the new owner and warns that the old owner loses ownership. Update the flow in Flow Lab, then pin the new rev."
-    },
-    {
-      "screen": "playlists",
-      "items": ["nav: Schedule"],
-      "why": "Redesign #1050 (approved in the issue): Schedule is gone from the host nav. Update the flow in Flow Lab, then pin the new rev."
-    },
-    {
-      "screen": "playlist",
-      "items": ["nav: Schedule"],
-      "why": "Redesign #1050 (approved in the issue): Schedule is gone from the host nav. Update the flow in Flow Lab, then pin the new rev."
-    },
-    {
-      "screen": "playlist-when",
-      "items": ["nav: Schedule"],
-      "why": "Redesign #1050 (approved in the issue): Schedule is gone from the host nav. Update the flow in Flow Lab, then pin the new rev."
-    },
-    {
-      "screen": "playlist-week",
-      "items": ["nav: Schedule"],
-      "why": "Redesign #1050 (approved in the issue): Schedule is gone from the host nav. Update the flow in Flow Lab, then pin the new rev."
-    },
-    {
-      "screen": "playlist-jingles",
-      "items": ["nav: Schedule"],
-      "why": "Redesign #1050 (approved in the issue): Schedule is gone from the host nav. Update the flow in Flow Lab, then pin the new rev."
-    },
-    {
-      "screen": "admin-playlist-settings",
-      "items": ["nav: Schedule"],
-      "why": "Redesign #1050 (approved in the issue): Schedule is gone from the host nav. Update the flow in Flow Lab, then pin the new rev."
-    },
-    {
-      "screen": "admin-track-library",
-      "items": ["nav: Schedule"],
-      "why": "Redesign #1050 (approved in the issue): Schedule is gone from the host nav. Update the flow in Flow Lab, then pin the new rev."
     }
   ]
 }

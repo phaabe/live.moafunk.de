@@ -1,15 +1,13 @@
 {
   "screen": "admin-playlist-settings",
   "hash": "9d512aec",
-  "status": "drift",
+  "status": "ok",
   "leftOut": [
     {
       "item": "nav: Pool",
       "release": "UNHEARD"
     }
   ],
-  "missing": [
-    "nav: Schedule"
-  ],
+  "missing": [],
   "extra": []
 }

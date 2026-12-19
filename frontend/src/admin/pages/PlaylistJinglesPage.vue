@@ -37,9 +37,7 @@ async function save(jingle_set: JingleSet) {
 
 <template>
   <div class="host-page">
-    <PlaylistsHead
-      text="Short clips between the tracks: station name, show trailers. Never during a live show."
-    />
+    <PlaylistsHead />
     <p v-if="error" class="field-error" role="alert">{{ error }}</p>
     <div v-if="info" class="cols">
       <TrackList

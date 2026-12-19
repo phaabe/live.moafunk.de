@@ -27,6 +27,12 @@ const navItems: NavItem[] = [
     category: 'Radio',
   },
   {
+    label: 'Schedule',
+    path: '/schedule',
+    roles: ['admin', 'superadmin', 'host'],
+    category: 'Radio',
+  },
+  {
     label: 'Shows',
     path: '/shows',
     roles: ['admin', 'superadmin', 'host'],

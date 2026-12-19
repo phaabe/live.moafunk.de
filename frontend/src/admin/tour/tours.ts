@@ -369,7 +369,7 @@ export const TOURS: Record<string, Tour> = {
       {
         target: at('pl-card'),
         title: 'A playlist',
-        text: 'Click its name to add tracks and change Shuffle and Jingles. The labels show what is on.',
+        text: 'Tracks adds tracks and changes Shuffle and Jingles; When it plays shows its times. The labels show what is on.',
         side: 'right',
       },
       {
@@ -380,8 +380,8 @@ export const TOURS: Record<string, Tour> = {
       },
       {
         target: at('pl-tabs'),
-        title: 'Week plan and Jingles',
-        text: 'Week plan says which playlist plays when. Jingles has the short clips between the tracks.',
+        title: 'Schedule and Jingles',
+        text: 'The Schedule says which playlist plays when. Jingles has the short clips between the tracks.',
         side: 'bottom',
       },
       HELP,
@@ -437,14 +437,22 @@ export const TOURS: Record<string, Tour> = {
       HELP,
     ],
   },
-  'playlist-week': {
-    page: 'Week plan',
+  schedule: {
+    page: 'Schedule',
     steps: [
-      intro('Which playlist plays when. A live show always goes first.'),
+      intro(
+        'Everything on air: premieres, reruns and playlist times. A live show always goes first.'
+      ),
+      {
+        target: at('schedule-shows'),
+        title: 'What it shows',
+        text: 'Switch premieres, reruns and playlist times on or off. Only mine keeps the episodes of your own Shows.',
+        side: 'bottom',
+      },
       {
         target: at('pl-week'),
         title: 'The week',
-        text: 'Violet is a planned playlist, dashed is the standard playlist, red is a booked show. Click a block to see or change it.',
+        text: 'Light is a premiere, dashed blue a rerun, violet a playlist. Dashed gray is the standard playlist, if an admin picked one; else the hour is empty and off air. Click a block to see it.',
         side: 'right',
       },
       {

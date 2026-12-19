@@ -7,7 +7,7 @@ import { blockStart, slotLabel } from './variants';
 import { blockTime, clock, mondayOf, weekBlocks, type Block } from './weekPlan';
 
 // Today from 00 to 24: which playlist plays when, with a line at now. Booked
-// shows are on the week plan; here it is only about the playlists.
+// shows are on the Schedule; here it is only about the playlists.
 const props = defineProps<{ info: PlaylistsInfo; berlin: { date: string; minute: number } }>();
 
 const DAY = 24 * 60;
@@ -43,8 +43,8 @@ const marks = computed(() => {
   <div class="today" data-tour="pl-today">
     <div class="today-head">
       <span class="pl-label">Today · {{ episodeDay(berlin.date) }} · now {{ clock(minute) }}</span>
-      <router-link :to="{ name: 'playlist-week' }" class="pl-link"
-        ><span>Week plan</span><BoardIcon name="chevron" :size="14"
+      <router-link :to="{ name: 'schedule' }" class="pl-link"
+        ><span>Schedule</span><BoardIcon name="chevron" :size="14"
       /></router-link>
     </div>
     <div class="bar">

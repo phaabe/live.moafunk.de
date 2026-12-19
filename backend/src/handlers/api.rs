@@ -3297,6 +3297,20 @@ pub(crate) async fn ensure_no_show_conflict(
     Ok(())
 }
 
+#[derive(sqlx::FromRow)]
+struct BookedRow {
+    id: i64,
+    date: String,
+    start_time: String,
+    end_time: Option<String>,
+    name: String,
+    title: String,
+    stream_mode: Option<String>,
+    series_id: Option<i64>,
+    owner: Option<String>,
+    host: Option<String>,
+}
+
 #[derive(Debug, Deserialize)]
 pub struct BookedTimesQuery {
     from: String,
@@ -3316,7 +3330,7 @@ pub async fn api_booked_times(
     headers: HeaderMap,
     Query(query): Query<BookedTimesQuery>,
 ) -> Result<impl IntoResponse> {
-    require_show_creator(&state, &headers).await?;
+    let user = require_show_creator(&state, &headers).await?;
     let parse = |v: &str| {
         chrono::NaiveDate::parse_from_str(v, "%Y-%m-%d")
             .map_err(|_| AppError::BadRequest("from and to must be YYYY-MM-DD".to_string()))
@@ -3328,9 +3342,11 @@ pub async fn api_booked_times(
         )));
     }
     let first = from.pred_opt().unwrap_or(from);
-    let rows: Vec<(i64, String, String, Option<String>, String)> = sqlx::query_as(
-        "SELECT s.id, s.date, s.start_time, s.end_time, COALESCE(t.name, s.title) FROM shows s \
-         LEFT JOIN show_templates t ON t.id = s.template_id \
+    let rows: Vec<BookedRow> = sqlx::query_as(
+        "SELECT s.id, s.date, s.start_time, s.end_time, COALESCE(t.name, s.title) AS name, \
+                s.title, s.stream_mode, t.id AS series_id, o.username AS owner, h.username AS host \
+         FROM shows s LEFT JOIN show_templates t ON t.id = s.template_id \
+         LEFT JOIN users o ON o.id = t.owner_user_id LEFT JOIN users h ON h.id = s.host_user_id \
          WHERE s.date BETWEEN ? AND ? AND s.start_time IS NOT NULL ORDER BY s.date, s.start_time",
     )
     .bind(first.format("%Y-%m-%d").to_string())
@@ -3338,12 +3354,21 @@ pub async fn api_booked_times(
     .fetch_all(&state.db)
     .await?;
     let now = chrono::Utc::now();
+    let names = hosts::HostNames::load(&state.db).await?;
     let mut times = Vec::with_capacity(rows.len());
-    for (id, date, start_time, end_time, name) in rows {
-        let take_over = can_take_over(&state, id, &date, &start_time, now).await?;
+    for r in rows {
+        let take_over = can_take_over(&state, r.id, &r.date, &r.start_time, now).await?;
+        let hosts = match (&r.owner, r.series_id) {
+            (Some(owner), Some(series)) => names.of_episode(owner, series, r.id),
+            _ => r.host.iter().cloned().collect(),
+        };
+        let (mode, mode_label) = crate::series::mode_of(r.stream_mode.as_deref());
         times.push(serde_json::json!({
-            "id": id, "date": date, "start_time": start_time, "end_time": end_time, "name": name,
-            "take_over": take_over,
+            "id": r.id, "date": r.date, "start_time": r.start_time, "end_time": r.end_time,
+            "name": r.name, "take_over": take_over,
+            // For the Schedule: the episode, its mode and hosts, and whether it is the caller's.
+            "title": r.title, "mode": mode, "mode_label": mode_label,
+            "mine": hosts.contains(&user.username), "hosts": hosts,
         }));
     }
     Ok(Json(serde_json::json!({ "times": times })))
@@ -3488,6 +3513,7 @@ pub async fn api_create_show(
     .await?;
 
     let show_id = result.last_insert_rowid();
+    crate::reruns::after_booking(&state.db, show_id).await;
 
     // Seed the cover synchronously so it's ready when the frontend loads: prefer
     // the chosen template's cover, otherwise fall back to the default cover.
@@ -3796,6 +3822,9 @@ pub async fn api_update_show(
     }
     query = query.bind(id);
     query.execute(&state.db).await?;
+    if req.date.is_some() || req.start_time.is_some() || req.end_time.is_some() {
+        crate::reruns::after_move(&state.db, id).await;
+    }
 
     // Return updated show
     let show: models::Show = sqlx::query_as("SELECT * FROM shows WHERE id = ?")

@@ -619,6 +619,7 @@ pub async fn api_book_episode(
             .await?;
     }
     tx.commit().await?;
+    crate::reruns::after_booking(&state.db, id).await;
 
     // Seed the cover like POST /api/shows: the series cover, else the default.
     let cover = match &series.cover_key {

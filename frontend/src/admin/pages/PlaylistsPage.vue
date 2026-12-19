@@ -10,8 +10,8 @@ import NowStrip from '../components/playlists/NowStrip.vue';
 import PlaylistCard from '../components/playlists/PlaylistCard.vue';
 import PlaylistsHead from '../components/playlists/PlaylistsHead.vue';
 
-// Flow screen `playlists` (rev 118): the music when no show is live. One
-// playlist plays at a time, by the week plan. The strip says what listeners
+// Flow screen `playlists` (rev 118, 127): the music when no show is live. One
+// playlist plays at a time, by the Schedule. The strip says what listeners
 // hear; one card per playlist under it.
 
 const router = useRouter();
@@ -33,7 +33,7 @@ async function create(name: string) {
 
 <template>
   <div class="host-page">
-    <PlaylistsHead text="One playlist plays at a time, when no show is live." />
+    <PlaylistsHead />
     <p v-if="error" class="field-error" role="alert">{{ error }}</p>
     <template v-if="info">
       <section v-if="!info.playlists.length" class="board-card first">
@@ -62,7 +62,7 @@ async function create(name: string) {
             <div>
               <h2>All playlists</h2>
               <p class="pl-text">
-                The week plan says which one plays. The standard playlist fills the empty hours.
+                The Schedule says which one plays. The standard playlist fills the empty hours.
               </p>
             </div>
             <BaseButton :disabled="!canChange" data-tour="pl-new" @click="naming = true"
