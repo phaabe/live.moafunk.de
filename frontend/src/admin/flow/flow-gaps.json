@@ -466,6 +466,19 @@
   ],
   "drift": [
     {
+      "screen": "schedule-playlist",
+      "items": [
+        "button: Mo",
+        "button: Di",
+        "button: Mi",
+        "button: Do",
+        "button: Fr",
+        "button: Sa",
+        "button: So"
+      ],
+      "why": "Anton (2026-12-19): no day buttons. A rhythm repeats only the clicked day and time; Edit time can add days later. Drop them in Flow Lab, then pin the new rev."
+    },
+    {
       "screen": "studio-ready",
       "items": ["button: Continue to On air"],
       "why": "Continue to On air is only in the Studio card on the episode page, right of Run test again; the flow note says so (flow rev 84). The Studio on its own has no Continue."

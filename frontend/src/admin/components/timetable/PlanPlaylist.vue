@@ -6,14 +6,15 @@ import BoardIcon from '../BoardIcon.vue';
 import PatternCover from '../playlists/PatternCover.vue';
 import type { SlotSave } from '../playlists/SlotDialog.vue';
 import { variantColor } from '../playlists/variants';
-import { DAYS, clock, lengthText, mondayOf, nextDate, takenBy } from '../playlists/weekPlan';
+import { clock, lengthText, mondayOf, nextDate, takenBy } from '../playlists/weekPlan';
 import LengthStepper from './LengthStepper.vue';
 import { firstLength, lengths, spanText, type PlanHour } from './plan';
 
 // Flow screen `schedule-playlist` (rev 131, draft L1a): Length up to the free
 // time ("Until 00:00"), the playlists as covers 2 per row, What plays (all
 // tracks, one variant or a random one), Repeat as the four rhythm icons with
-// the name next to them (No rhythm by default: only this day). It starts
+// the name next to them (No rhythm by default: only this day). A rhythm
+// repeats this day and time only; Edit can add more days later. It starts
 // when the current track ends; Edit can change that later.
 const props = defineProps<{
   hour: PlanHour;
@@ -46,29 +47,22 @@ const RHYTHMS = [
 const every = ref<0 | 1 | 2 | 4>(0);
 const rhythmName = computed(() => RHYTHMS.find((r) => r.every === every.value)!.name);
 const day = computed(() => props.hour.day + 1);
-const days = ref([day.value]);
-function toggle(d: number) {
-  days.value = days.value.includes(d) ? days.value.filter((x) => x !== d) : [...days.value, d];
-}
 
 const slot = computed<SlotSave>(() => {
-  const start = clock(props.hour.from);
-  const picked = every.value ? [...days.value].sort() : [day.value];
   // A rhythm starts from the clicked date when it is still ahead, else from now.
   const after = props.hour.date > props.now.date ? { date: props.hour.date, minute: 0 } : props.now;
-  const firsts = picked
-    .map((d) => nextDate(d, props.hour.from, after))
-    .sort((a, b) => a.localeCompare(b));
   return {
     playlist_id: playlistId.value!,
-    days: picked,
-    start,
+    days: [day.value],
+    start: clock(props.hour.from),
     end: clock(props.hour.from + length.value),
     every: every.value,
     week:
       every.value === 1
         ? null
-        : mondayOf(every.value === 0 ? props.hour.date : (firsts[0] ?? props.hour.date)),
+        : mondayOf(
+            every.value === 0 ? props.hour.date : nextDate(day.value, props.hour.from, after)
+          ),
     cut: false,
     target: plays.value === 'all' ? 'all' : plays.value === 'random' ? 'random' : 'variants',
     variant_ids:
@@ -80,15 +74,12 @@ const slot = computed<SlotSave>(() => {
   };
 });
 const clash = computed(() => {
-  if (!slot.value.days.length) return null;
   const taken = takenBy(slot.value, props.slots);
   if (!taken) return null;
   const name = props.playlists.find((p) => p.id === taken.slot.playlist_id)?.name;
   return `${taken.when} is taken by ${name}. Only one playlist can play at a time.`;
 });
-const ready = computed(
-  () => !!playlist.value && !!slot.value.days.length && !clash.value && !props.busy
-);
+const ready = computed(() => !!playlist.value && !clash.value && !props.busy);
 </script>
 
 <template>
@@ -168,17 +159,6 @@ const ready = computed(
         </button>
       </div>
       <span class="rhythm-name">{{ rhythmName }}</span>
-    </div>
-    <div v-if="every" class="days" role="group" aria-label="Day">
-      <button
-        v-for="(name, i) in DAYS"
-        :key="name"
-        type="button"
-        :aria-pressed="days.includes(i + 1)"
-        @click="toggle(i + 1)"
-      >
-        {{ name }}
-      </button>
     </div>
     <div class="bar">
       <p v-if="clash" class="clash" role="alert">
@@ -288,28 +268,6 @@ const ready = computed(
 .rhythm-name {
   color: var(--color-primary);
   font: 700 14px var(--font-ui);
-}
-
-.days {
-  display: flex;
-  gap: 4px;
-}
-
-.days button {
-  flex: 1;
-  min-height: 40px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  background: var(--color-surface-alt);
-  color: var(--color-text);
-  font: 700 13px var(--font-family);
-  cursor: pointer;
-}
-
-.days button[aria-pressed='true'] {
-  border: 2px solid var(--color-primary);
-  background: rgb(255 236 68 / 10%);
-  color: var(--color-primary);
 }
 
 .clash {

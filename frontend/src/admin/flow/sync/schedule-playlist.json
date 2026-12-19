@@ -1,8 +1,16 @@
 {
   "screen": "schedule-playlist",
   "hash": "ddd41e84",
-  "status": "ok",
+  "status": "drift",
   "leftOut": [],
-  "missing": [],
+  "missing": [
+    "button: Mo",
+    "button: Di",
+    "button: Mi",
+    "button: Do",
+    "button: Fr",
+    "button: Sa",
+    "button: So"
+  ],
   "extra": []
 }

@@ -1048,7 +1048,7 @@ describe('Schedule', () => {
     expect(side()).toContain('Pick a block to see it here.');
   });
 
-  it('plans a playlist for only this day, but never two playlists at once', async () => {
+  it('plans a playlist for only this day and time', async () => {
     await open('/timetable');
     await click('Standard: House, Mi 22:00–00:00');
     expect(side()).toContain('Mi 16.12. · 22:00 Free until 00:00 · 2 h');
@@ -1059,16 +1059,11 @@ describe('Schedule', () => {
     // No rhythm is the default: only this day, no day buttons.
     expect(button('No rhythm', card()!).getAttribute('aria-checked')).toBe('true');
     expect(card()!.querySelector('[aria-label="Day"]')).toBeNull();
+    // A rhythm repeats only this day and time: still no day buttons.
     await click('1 week', card()!);
-    expect(button('Mi', card()!).getAttribute('aria-pressed')).toBe('true');
-    await click('Fr', card()!);
-    expect(text(card())).toContain(
-      'Fr 20:00–00:00 is taken by Dub. Only one playlist can play at a time.'
-    );
-    expect(button('Add · 22:00–00:00', card()!).disabled).toBe(true);
-    // A rarer time is no clash: it goes first.
+    expect(card()!.querySelector('[aria-label="Day"]')).toBeNull();
+    expect(() => button('Fr', card()!)).toThrow();
     await click('No rhythm', card()!);
-    expect(card()!.querySelector('.clash')).toBeNull();
     await click('House', card()!);
     // The server has the new time after the save: the card shows it.
     info.slots.push({ ...info.slots[0], id: 9, playlist_id: 2, start: '22:00', end: '00:00' });
@@ -1089,10 +1084,9 @@ describe('Schedule', () => {
     await click('Longer', card()!);
     await click('2 weeks', card()!);
     expect(text(card()!.querySelector('.rhythm-name'))).toBe('2 weeks');
-    await click('So', card()!);
     await click('Add · 00:00–03:00', card()!);
     expect(calls).toEqual([
-      'POST /api/playlist-slots {"playlist_id":1,"days":[6,7],"start":"00:00","end":"03:00","every":2,"week":"2026-12-14","cut":false,"target":"all","variant_ids":[]}',
+      'POST /api/playlist-slots {"playlist_id":1,"days":[6],"start":"00:00","end":"03:00","every":2,"week":"2026-12-14","cut":false,"target":"all","variant_ids":[]}',
     ]);
   });
 
