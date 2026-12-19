@@ -19,8 +19,8 @@ const props = defineProps<{
   readOnly: string | null;
 }>();
 const emit = defineEmits<{ cancel: []; length: [minutes: number] }>();
-/** The picked Show: Book Slot › in the card's head opens it. */
-const slug = defineModel<string | null>('slug', { required: true });
+/** The picked Show. */
+const slug = ref<string | null>(null);
 
 type Show = Pick<SeriesOverviewItem, 'id' | 'slug' | 'name' | 'cover_url' | 'cover_srcset'>;
 const auth = useAuthStore();

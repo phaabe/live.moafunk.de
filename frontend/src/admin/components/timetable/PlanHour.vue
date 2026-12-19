@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue';
-import { useRouter } from 'vue-router';
 import type { Playlist, PlaylistSlot } from '../../api';
 import { episodeDay } from '../../episodeRow';
 import type { SlotSave } from '../playlists/SlotDialog.vue';
@@ -35,10 +34,7 @@ const emit = defineEmits<{
   cancel: [];
 }>();
 
-const router = useRouter();
 const kind = ref<PlanKind | null>(null);
-/** The Show Premiere has picked, for Book Slot ›. */
-const slug = ref<string | null>(null);
 const length = ref(60);
 watch(
   [kind, length],
@@ -69,14 +65,6 @@ const readOnly = (k: PlanKind) =>
     <div class="board-card-head">
       <button v-if="kind" type="button" class="head-btn" @click="kind = null">‹ Back</button>
       <h2 class="board-card-title">Plan this hour</h2>
-      <button
-        v-if="kind === 'premiere' && slug && !past"
-        type="button"
-        class="head-btn book-slot"
-        @click="router.push({ path: `/shows/${slug}/book`, query: { date: hour.date } })"
-      >
-        Book Slot ›
-      </button>
     </div>
     <div class="pl-col plan-body">
       <div :class="{ ro: past }">
@@ -107,7 +95,6 @@ const readOnly = (k: PlanKind) =>
       </template>
       <PlanPremiere
         v-else-if="kind === 'premiere'"
-        v-model:slug="slug"
         :hour="hour"
         :read-only="readOnly('premiere')"
         @length="length = $event"
@@ -155,13 +142,10 @@ const readOnly = (k: PlanKind) =>
   gap: 10px;
 }
 
-/* Book Slot › sits on the right. */
-.book-slot {
-  margin-left: auto;
-}
-
 .head-btn {
+  flex: none;
   min-height: 32px;
+  white-space: nowrap;
   padding: 0 10px;
   border: 1px solid #2a2a42;
   border-radius: var(--radius-lg);

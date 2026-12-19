@@ -3,7 +3,9 @@
   "hash": "6b0c5b79",
   "status": "drift",
   "leftOut": [],
-  "missing": [],
+  "missing": [
+    "button: Book Slot ›"
+  ],
   "extra": [
     "button: Cancel"
   ]

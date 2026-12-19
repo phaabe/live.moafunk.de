@@ -467,8 +467,8 @@
   "drift": [
     {
       "screen": "schedule-premiere",
-      "items": ["button: Cancel"],
-      "why": "Anton (2026-12-19): ‹ Back sits in the Plan this hour row, Cancel at the bottom closes the card. Add Cancel in Flow Lab, then pin the new rev."
+      "items": ["button: Cancel", "button: Book Slot ›"],
+      "why": "Anton (2026-12-19): ‹ Back sits in the Plan this hour row, Cancel at the bottom closes the card, no Book Slot › in the card. Change both in Flow Lab, then pin the new rev."
     },
     {
       "screen": "schedule-rerun",

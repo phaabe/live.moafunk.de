@@ -1162,7 +1162,7 @@ describe('Schedule', () => {
     expect(router.options.history.state.episodeBooked).toBe(80);
   });
 
-  it('lists every Show for admins and opens Book Slot on the day', async () => {
+  it('lists every Show for admins, without a way out to Book Slot', async () => {
     freeDo();
     await open('/timetable', false, 'admin');
     await click('Standard: House, Do 18:00–00:00');
@@ -1170,8 +1170,7 @@ describe('Schedule', () => {
     const urls = vi.mocked(fetch).mock.calls.map(([url]) => String(url).split('?')[0]);
     expect(urls).toContain('/api/series-overview');
     expect(urls).not.toContain('/api/series');
-    await click('Book Slot ›');
-    expect(router.currentRoute.value.fullPath).toBe('/shows/brunchtime/book?date=2026-12-17');
+    expect(() => button('Book Slot ›', card()!)).toThrow();
   });
 
   it('sets a rerun at a free hour and shows it', async () => {
@@ -1283,10 +1282,6 @@ describe('Schedule', () => {
       expect(() => button(action, card()!)).toThrow();
       await click('‹ Back', card()!);
     }
-    // No way out to Book Slot for a past hour either.
-    await click('Premiere', card()!);
-    await click('Brunchtime', card()!);
-    expect(() => button('Book Slot ›', card()!)).toThrow();
   });
 
   it('shows the block a switched-off filter hides when its hour is clicked', async () => {
