@@ -452,15 +452,8 @@
   "drift": [
     {
       "screen": "schedule",
-      "items": [
-        "button: Filter",
-        "button: Add to the week",
-        "check: Premieres",
-        "check: Reruns",
-        "check: Playlist times",
-        "check: Only mine"
-      ],
-      "why": "Flow rev 128 and 129 (a Filter button, no Add to the week button) are built on branch feat/schedule-filter-menu, not on this branch yet."
+      "items": ["button: Add to the week"],
+      "why": "Flow rev 129 (no Add to the week button) is built in the next commit on branch feat/schedule-filter-menu."
     },
     {
       "screen": "studio-ready",

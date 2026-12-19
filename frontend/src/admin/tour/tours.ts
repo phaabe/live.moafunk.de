@@ -445,7 +445,7 @@ export const TOURS: Record<string, Tour> = {
       ),
       {
         target: at('schedule-shows'),
-        title: 'What it shows',
+        title: 'Filter',
         text: 'Switch premieres, reruns and playlist times on or off. Only mine keeps the episodes of your own Shows.',
         side: 'bottom',
       },
@@ -459,7 +459,7 @@ export const TOURS: Record<string, Tour> = {
         target: at('pl-add'),
         title: 'Add to the week',
         text: 'Pick a playlist, its days and its time, every week or only once.',
-        side: 'bottom',
+        side: 'top',
       },
       HELP,
     ],

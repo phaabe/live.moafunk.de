@@ -38,9 +38,10 @@ import {
 // Flow screen `schedule` (rev 126): everything on air in seven days with 24
 // hours. Premieres light, reruns dashed, playlists violet, the standard
 // playlist's empty hours dashed (empty when off air, the default). The host's
-// own premieres and reruns have a yellow outline. Four switches say what the
-// week shows. A click on a block shows it on the right. On phones one day as a
-// list. On a computer the week fits the window.
+// own premieres and reruns have a yellow outline. Filter (rev 128) opens four
+// switches that say what the week shows. A click on a block shows it on the
+// right, with Add to the week under it. On phones one day as a list. On a
+// computer the week fits the window.
 
 const auth = useAuthStore();
 /** Without playlists on the server: no Playlist times switch, no playlist in the week. */
@@ -66,6 +67,22 @@ function savedFilters(): Filters {
 const filters = ref(savedFilters());
 watch(filters, (f) => localStorage.setItem(FILTERS_KEY, JSON.stringify(f)), { deep: true });
 const playlistsShown = computed(() => withPlaylists && filters.value.playlists);
+
+// Filter opens the switches; a second click, Escape or a click outside closes them.
+const filtering = ref(false);
+const filterBox = ref<HTMLElement | null>(null);
+function closeFilter(e: Event) {
+  const out =
+    e instanceof KeyboardEvent ? e.key === 'Escape' : !filterBox.value?.contains(e.target as Node);
+  if (out) filtering.value = false;
+}
+function listenFilter(on: boolean) {
+  for (const type of ['click', 'keydown']) {
+    if (on) document.addEventListener(type, closeFilter);
+    else document.removeEventListener(type, closeFilter);
+  }
+}
+watch(filtering, listenFilter);
 
 const thisWeek = computed(() => mondayOf(berlin.value.date));
 const weeks = ref(0);
@@ -187,6 +204,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   window.removeEventListener('resize', fit);
   resized?.disconnect();
+  listenFilter(false);
 });
 
 // ---------- selection ----------
@@ -282,17 +300,7 @@ function planTime(b: Block) {
 
 <template>
   <div ref="page" class="host-page">
-    <header class="sched-head">
-      <h1 class="sr-only">Timetable</h1>
-      <div class="filters" role="group" aria-label="What the week shows" data-tour="schedule-shows">
-        <label class="check"><input v-model="filters.premieres" type="checkbox" />Premieres</label>
-        <label class="check"><input v-model="filters.reruns" type="checkbox" />Reruns</label>
-        <label v-if="withPlaylists" class="check"
-          ><input v-model="filters.playlists" type="checkbox" />Playlist times</label
-        >
-        <label class="check"><input v-model="filters.mine" type="checkbox" />Only mine</label>
-      </div>
-    </header>
+    <h1 class="sr-only">Timetable</h1>
     <p v-if="error" class="field-error" role="alert">{{ error }}</p>
     <div v-if="info || !withPlaylists" class="cols">
       <section ref="weekCard" class="board-card week" data-tour="pl-week">
@@ -301,6 +309,24 @@ function planTime(b: Block) {
             {{ episodeDay(monday).slice(3) }}–{{ episodeDay(addDays(monday, 6)).slice(3) }}
           </h2>
           <div class="pager">
+            <div ref="filterBox" class="filter" data-tour="schedule-shows">
+              <button
+                type="button"
+                class="small"
+                :aria-expanded="filtering"
+                @click="filtering = !filtering"
+              >
+                Filter
+              </button>
+              <div v-if="filtering" class="filters" role="group" aria-label="What the week shows">
+                <label><input v-model="filters.premieres" type="checkbox" />Premieres</label>
+                <label><input v-model="filters.reruns" type="checkbox" />Reruns</label>
+                <label v-if="withPlaylists"
+                  ><input v-model="filters.playlists" type="checkbox" />Playlist times</label
+                >
+                <label><input v-model="filters.mine" type="checkbox" />Only mine</label>
+              </div>
+            </div>
             <button type="button" class="small" aria-label="Previous week" @click="weeks--">
               <BoardIcon name="back" :size="16" />
             </button>
@@ -362,13 +388,7 @@ function planTime(b: Block) {
       </section>
 
       <div class="side">
-        <BaseButton
-          v-if="canAdd"
-          data-tour="pl-add"
-          @click="draft = { days: today < 0 ? [] : [today + 1] }"
-          ><BoardIcon name="plus" :size="16" />Add to the week</BaseButton
-        >
-        <section class="board-card" aria-live="polite">
+        <section class="board-card picked" aria-live="polite">
           <div v-if="picked" class="board-card-head">
             <h2 class="board-card-title">{{ head }}</h2>
           </div>
@@ -460,6 +480,12 @@ function planTime(b: Block) {
             </template>
           </div>
         </section>
+        <BaseButton
+          v-if="canAdd"
+          data-tour="pl-add"
+          @click="draft = { days: today < 0 ? [] : [today + 1] }"
+          ><BoardIcon name="plus" :size="16" />Add to the week</BaseButton
+        >
       </div>
     </div>
     <SlotDialog
@@ -487,17 +513,34 @@ function planTime(b: Block) {
   white-space: nowrap;
 }
 
-.filters {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 22px;
+.filter {
+  position: relative;
 }
 
-.filters .check {
-  display: inline-flex;
+/* The switches hang under Filter, over the week. */
+.filters {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  min-width: 200px;
+  padding: 8px;
+  border: 1px solid #34344c;
+  border-radius: var(--radius-lg);
+  background: #0b0b1c;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 50%);
+}
+
+.filters label {
+  display: flex;
   align-items: center;
-  gap: 8px;
-  color: #ddd;
+  gap: 10px;
+  min-height: 40px;
+  padding: 0 8px;
+  color: #e4e4ee;
+  font-size: 14px;
   font-weight: 700;
   cursor: pointer;
 }
@@ -505,6 +548,7 @@ function planTime(b: Block) {
 .filters input {
   width: 18px;
   height: 18px;
+  margin: 0;
   accent-color: var(--color-primary);
 }
 
@@ -515,9 +559,16 @@ function planTime(b: Block) {
 
 .cols > .side {
   flex: 1 1 280px;
+  align-self: stretch;
   display: flex;
   flex-direction: column;
   gap: var(--spacing-lg);
+}
+
+/* Next to the week the card fills the column, so it keeps one height and Add
+   to the week ends in line with the week. */
+.picked {
+  flex: 1 0 auto;
 }
 
 .week-head {

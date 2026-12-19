@@ -1087,6 +1087,8 @@ describe('Schedule', () => {
   it('shows what the switches say and keeps them in this browser', async () => {
     weekReruns = [rerun({}), rerun({ id: 6, date: '2026-12-18', mine: true })];
     await open('/timetable');
+    expect(root.querySelector('.filters')).toBeNull();
+    await click('Filter');
     const box = (name: string) =>
       [...root.querySelectorAll('label')].find((l) => text(l) === name)!.querySelector('input')!;
     expect(
@@ -1109,7 +1111,34 @@ describe('Schedule', () => {
     });
     app!.unmount();
     await open('/timetable');
+    await click('Filter');
     expect(box('Reruns').checked).toBe(false);
+  });
+
+  it('closes Filter with a second click, Escape or a click outside', async () => {
+    await open('/timetable');
+    const shown = () => !!root.querySelector('.filters');
+    await click('Filter');
+    expect(button('Filter').getAttribute('aria-expanded')).toBe('true');
+    root.querySelector<HTMLInputElement>('.filters input')!.click();
+    await settle();
+    expect(shown()).toBe(true);
+    await click('Filter');
+    expect(shown()).toBe(false);
+    await click('Filter');
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    await settle();
+    expect(shown()).toBe(false);
+    await click('Filter');
+    await click('This week');
+    expect(shown()).toBe(false);
+  });
+
+  it('has the card first and Add to the week under it', async () => {
+    await open('/timetable');
+    const side = root.querySelector('.side')!;
+    expect([...side.children].map((c) => c.tagName)).toEqual(['SECTION', 'BUTTON']);
+    expect(text(side.lastElementChild)).toBe('Add to the week');
   });
 
   it('works without playlists on the server', async () => {
@@ -1117,6 +1146,7 @@ describe('Schedule', () => {
     await open('/timetable', false, 'host', false);
     const urls = vi.mocked(fetch).mock.calls.map(([url]) => String(url).split('?')[0]);
     expect(urls).not.toContain('/api/playlists');
+    await click('Filter');
     expect([...root.querySelectorAll('label')].map(text)).toEqual([
       'Premieres',
       'Reruns',

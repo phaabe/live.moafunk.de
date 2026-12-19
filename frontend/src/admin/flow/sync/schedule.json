@@ -8,14 +8,8 @@
       "release": "UNHEARD"
     }
   ],
-  "missing": [
-    "button: Filter"
-  ],
+  "missing": [],
   "extra": [
-    "button: Add to the week",
-    "check: Premieres",
-    "check: Reruns",
-    "check: Playlist times",
-    "check: Only mine"
+    "button: Add to the week"
   ]
 }
