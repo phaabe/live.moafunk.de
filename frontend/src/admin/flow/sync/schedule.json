@@ -1,7 +1,7 @@
 {
   "screen": "schedule",
   "hash": "a3ab0797",
-  "status": "drift",
+  "status": "ok",
   "leftOut": [
     {
       "item": "nav: Pool",
@@ -9,7 +9,5 @@
     }
   ],
   "missing": [],
-  "extra": [
-    "button: Add to the week"
-  ]
+  "extra": []
 }

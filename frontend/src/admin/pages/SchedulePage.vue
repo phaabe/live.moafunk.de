@@ -27,6 +27,7 @@ import {
   blockKey,
   blockTime,
   clock,
+  minutes,
   mondayOf,
   slotDays,
   slotRepeats,
@@ -39,9 +40,9 @@ import {
 // hours. Premieres light, reruns dashed, playlists violet, the standard
 // playlist's empty hours dashed (empty when off air, the default). The host's
 // own premieres and reruns have a yellow outline. Filter (rev 128) opens four
-// switches that say what the week shows. A click on a block shows it on the
-// right, with Add to the week under it. On phones one day as a list. On a
-// computer the week fits the window.
+// switches that say what the week shows. A click on a block shows it in the
+// card on the right; a click on a free hour shows Add to the week there (rev
+// 129). On phones one day as a list. On a computer the week fits the window.
 
 const auth = useAuthStore();
 /** Without playlists on the server: no Playlist times switch, no playlist in the week. */
@@ -216,11 +217,11 @@ const blockNow = () => {
   const minute = berlin.value.minute % 1440;
   return days.value[today.value]?.items.find((b) => b.from <= minute && minute < b.to);
 };
-/** This week starts with what plays now, another week with nothing. */
+/** This week starts with what plays now, unless that is a free hour; another week with nothing. */
 function selectStart() {
   const now = blockNow();
   day.value = Math.max(today.value, 0);
-  pickedKey.value = now ? blockKey(now) : null;
+  pickedKey.value = now && now.kind !== 'standard' ? blockKey(now) : null;
 }
 watch([() => !!info.value, weeks], selectStart, { immediate: true });
 
@@ -229,14 +230,15 @@ function openDay(i: number) {
   pickedKey.value = null;
 }
 
-const head = computed(
-  () =>
-    ({
-      plan: 'Playlist',
-      standard: standard.value ? 'Standard playlist' : 'Off air',
-      show: 'Premiere',
-      rerun: 'Rerun',
-    })[picked.value?.kind ?? 'plan']
+const head = computed(() =>
+  free.value
+    ? 'Add to the week'
+    : {
+        plan: 'Playlist',
+        standard: standard.value ? 'Standard playlist' : 'Off air',
+        show: 'Premiere',
+        rerun: 'Rerun',
+      }[picked.value?.kind ?? 'plan']
 );
 /** Random: the variants it picks from. */
 const pool = computed(() => {
@@ -287,14 +289,27 @@ async function remove(id: number) {
 }
 /** Add to the week: a playlist time. */
 const canAdd = computed(() => withPlaylists && canChange.value && !!info.value?.playlists.length);
-/** "Plan this time": an empty hour of the week becomes a new time. */
-function planTime(b: Block) {
-  draft.value = {
+/** A free hour picked: the card shows Add to the week with its day and time. */
+const free = computed<SlotDraft | null>(() => {
+  const b = picked.value;
+  if (b?.kind !== 'standard' || !canAdd.value) return null;
+  return {
     days: [b.day + 1],
     start: clock(b.from),
     end: clock(b.to),
     date: addDays(monday.value, b.day),
   };
+});
+/** Add in the card: then the card shows the new time. */
+async function addFree(slot: Parameters<typeof playlistsApi.saveSlot>[0]) {
+  const day = picked.value!.day;
+  busy.value = true;
+  if (await change(() => playlistsApi.saveSlot(slot))) {
+    const from = minutes(slot.start);
+    const added = days.value[day]?.items.find((b) => b.kind === 'plan' && b.from === from);
+    pickedKey.value = added ? blockKey(added) : null;
+  }
+  busy.value = false;
 }
 </script>
 
@@ -388,12 +403,25 @@ function planTime(b: Block) {
       </section>
 
       <div class="side">
-        <section class="board-card picked" aria-live="polite">
+        <section class="board-card picked" aria-live="polite" data-tour="pl-add">
           <div v-if="picked" class="board-card-head">
             <h2 class="board-card-title">{{ head }}</h2>
           </div>
           <div class="pl-col">
             <p v-if="!picked" class="pl-text">Pick a block to see it here.</p>
+            <SlotDialog
+              v-else-if="free"
+              :key="pickedKey!"
+              inline
+              :draft="free"
+              :playlists="info?.playlists ?? []"
+              :slots="info?.slots ?? []"
+              :week="monday"
+              :now="berlin"
+              :busy="busy"
+              @close="pickedKey = null"
+              @save="addFree"
+            />
             <template v-else>
               <p class="picked-name">{{ pickedName }}</p>
               <dl class="pl-facts">
@@ -456,21 +484,13 @@ function planTime(b: Block) {
                   ><BoardIcon name="close" :size="16" />Remove</BaseButton
                 >
               </div>
-              <template v-else-if="picked.kind === 'standard'">
-                <p class="pl-text">
-                  {{
-                    standard
-                      ? 'Plays because nothing is planned.'
-                      : 'Nothing is planned, so the station is off air.'
-                  }}
-                </p>
-                <BaseButton
-                  variant="secondary"
-                  :disabled="!canChange || !info?.playlists.length"
-                  @click="planTime(picked)"
-                  ><BoardIcon name="plus" :size="16" />Plan this time</BaseButton
-                >
-              </template>
+              <p v-else-if="picked.kind === 'standard'" class="pl-text">
+                {{
+                  standard
+                    ? 'Plays because nothing is planned.'
+                    : 'Nothing is planned, so the station is off air.'
+                }}
+              </p>
               <template v-else-if="episodeOf(picked)">
                 <BaseButton variant="secondary" @click="$router.push(`/shows/${episodeOf(picked)}`)"
                   ><BoardIcon name="eye" :size="16" />Open episode</BaseButton
@@ -480,12 +500,6 @@ function planTime(b: Block) {
             </template>
           </div>
         </section>
-        <BaseButton
-          v-if="canAdd"
-          data-tour="pl-add"
-          @click="draft = { days: today < 0 ? [] : [today + 1] }"
-          ><BoardIcon name="plus" :size="16" />Add to the week</BaseButton
-        >
       </div>
     </div>
     <SlotDialog
@@ -565,10 +579,31 @@ function planTime(b: Block) {
   gap: var(--spacing-lg);
 }
 
-/* Next to the week the card fills the column, so it keeps one height and Add
-   to the week ends in line with the week. */
-.picked {
-  flex: 1 0 auto;
+/* On a computer the card sits next to the week and reaches down to its bottom:
+   one height whatever it shows, longer content scrolls inside. The 0 basis
+   keeps the card from making the row taller than the week. 340px fits the
+   seven day buttons of Add to the week. */
+@media (min-width: 1000px) {
+  .host-page .cols {
+    flex-wrap: nowrap;
+  }
+
+  .cols > .side {
+    flex: 0 0 340px;
+  }
+
+  .picked {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  .picked .pl-col {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+  }
 }
 
 .week-head {

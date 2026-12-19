@@ -331,11 +331,6 @@
       "why": "Every popup of the app has a × in its corner."
     },
     {
-      "screen": "playlist-slot",
-      "items": ["button: Close"],
-      "why": "Every popup of the app has a × in its corner."
-    },
-    {
       "screen": "playlist-taken",
       "items": ["button: Close"],
       "why": "Every popup of the app has a × in its corner."
@@ -450,11 +445,6 @@
     }
   ],
   "drift": [
-    {
-      "screen": "schedule",
-      "items": ["button: Add to the week"],
-      "why": "Flow rev 129 (no Add to the week button) is built in the next commit on branch feat/schedule-filter-menu."
-    },
     {
       "screen": "studio-ready",
       "items": ["button: Continue to On air"],

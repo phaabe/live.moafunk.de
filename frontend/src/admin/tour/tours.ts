@@ -458,8 +458,8 @@ export const TOURS: Record<string, Tour> = {
       {
         target: at('pl-add'),
         title: 'Add to the week',
-        text: 'Pick a playlist, its days and its time, every week or only once.',
-        side: 'top',
+        text: 'Click a free hour in the week. Here you pick a playlist, its days and its time, every week or only once.',
+        side: 'left',
       },
       HELP,
     ],
