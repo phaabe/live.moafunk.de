@@ -30,14 +30,20 @@ import {
   type Block,
 } from '../components/playlists/weekPlan';
 
-// Flow screens `playlist` and `playlist-when` (rev 123): one playlist. The
-// info card on top has Shuffle and Jingles. Under it two tabs: Tracks with
-// the variants, links and who links it, and When it plays with its week.
+// Flow screens `playlist` and `playlist-when` (rev 123, 132): one playlist.
+// The info card on top has Shuffle and Jingles; Manage jingles opens the
+// jingles popup. Under it two tabs: Tracks with the variants, links and who
+// links it, and When it plays with its week. From a Playlists card, ?add=tracks
+// opens Add tracks and ?book=time opens Add to the week.
 
 const route = useRoute();
 const router = useRouter();
 const id = Number(route.params.id);
 const when = route.name === 'playlist-when';
+const startAdding = !when && route.query.add === 'tracks';
+const startBooking = when && route.query.book === 'time';
+// Only once: a reload or Back does not open the popup again.
+if (route.query.add || route.query.book) void router.replace({ query: {} });
 const { info, error, change, berlin, plan, canChange } = usePlaylists();
 
 const playlist = computed(() => info.value?.playlists.find((p) => p.id === id));
@@ -132,6 +138,7 @@ const weekday = (date: string) => (Date.parse(date) - Date.parse(mondayOf(date))
 function addTime() {
   slotOpen.value = { draft: { playlist_id: id } };
 }
+if (startBooking) addTime();
 function changeTime(slot: SlotDraft, date: string) {
   slotOpen.value = { draft: { ...slot, date }, mode: 'change' };
 }
@@ -261,12 +268,14 @@ const shuffleText = computed(() => {
             :on="playlist.jingles"
             :disabled="!canChange"
             @toggle="toggle('jingles')"
-            ><template v-if="playlist.jingles"
-              >{{ jingleText(playlist) }}.
-              <button type="button" class="change" :disabled="!canChange" @click="open = 'jingles'">
-                Change
-              </button></template
-            ><template v-else>No jingles while this playlist plays.</template></PlaySetting
+            >{{
+              playlist.jingles
+                ? `${jingleText(playlist)}.`
+                : 'No jingles while this playlist plays.'
+            }}
+            <button type="button" class="change" :disabled="!canChange" @click="open = 'jingles'">
+              Manage jingles
+            </button></PlaySetting
           >
         </div>
       </section>
@@ -308,6 +317,7 @@ const shuffleText = computed(() => {
           :standard-variants="info.standard_variants ?? []"
           :can-change="canChange"
           :sortable="!playlist.shuffle"
+          :start-adding="startAdding"
           :playing="playing && !info.now?.jingle ? info.now?.song_id : null"
           :change="change"
         >
@@ -341,6 +351,8 @@ const shuffleText = computed(() => {
         v-else-if="open === 'jingles'"
         :playlist="playlist"
         :busy="busy"
+        :can-change="canChange"
+        :change="change"
         @close="open = null"
         @save="(jingle_set) => run(() => playlistsApi.update(id, { jingle_set }))"
       />

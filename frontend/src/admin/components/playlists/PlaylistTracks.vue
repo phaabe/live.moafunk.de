@@ -34,6 +34,8 @@ const props = defineProps<{
   sortable: boolean;
   /** The song on the stream, when it comes from this playlist. */
   playing?: string | null;
+  /** Add tracks is open at first (Add tracks on a Playlists card). */
+  startAdding?: boolean;
   change: (run: () => Promise<unknown>, show?: () => void) => Promise<boolean>;
 }>();
 
@@ -464,7 +466,7 @@ async function deleteVariant() {
 }
 
 // ---------- add tracks ----------
-const adding = ref(false);
+const adding = ref(props.startAdding ?? false);
 
 onUnmounted(() => {
   stopListening();

@@ -1,32 +1,38 @@
 <script setup lang="ts">
 import { computed } from 'vue';
+import { COLS, ROWS, coverOf, coverPaths, nameSeed } from './cover';
 
-// The cover of a playlist: a pattern made from its name, so there is nothing
-// to upload and it is the same on every page. Set the size from outside.
-const props = defineProps<{ name: string }>();
+// The cover of a playlist: a pattern made from its id (see cover.ts), so
+// there is nothing to upload, a rename keeps it and it is the same on every
+// page. The name is only for a playlist the page knows by name alone. The
+// pattern fills any box; set the size from outside.
+const props = defineProps<{ id?: number | null; name: string }>();
 
-const SHADES = [
-  ['#5b3fc4', '#2a1d63', '#8f79e6'],
-  ['#463790', '#1d1548', '#6f56cf'],
-  ['#6f56cf', '#31256d', '#a796ea'],
-];
-
-const background = computed(() => {
-  let hash = 7;
-  for (const c of props.name) hash = (hash * 31 + c.codePointAt(0)!) >>> 0;
-  const [a, b, light] = SHADES[Math.floor(hash / 5) % SHADES.length];
-  return [
-    `repeating-linear-gradient(135deg, ${a} 0 18px, ${b} 18px 36px)`,
-    `repeating-linear-gradient(90deg, ${a} 0 14px, ${b} 14px 28px)`,
-    `repeating-radial-gradient(circle at 30% 110%, ${light} 0 10px, ${a} 10px 26px)`,
-    `radial-gradient(circle, ${light} 0 5px, transparent 6px) 0 0 / 24px 24px, ${b}`,
-    `repeating-conic-gradient(${a} 0 25%, ${b} 0 50%) 0 0 / 40px 40px`,
-  ][hash % 5];
-});
+const cover = computed(() => coverOf(props.id ?? nameSeed(props.name)));
+const paths = computed(() => coverPaths(cover.value));
+/** Arcs and lines are drawn, triangles and dots filled. */
+const stroked = computed(() => ['arcs', 'lines'].includes(cover.value.motif));
 </script>
 
 <template>
-  <span class="pattern-cover" :style="{ background }" aria-hidden="true"></span>
+  <svg
+    class="pattern-cover"
+    :viewBox="`0 0 ${COLS} ${ROWS}`"
+    preserveAspectRatio="xMidYMid slice"
+    aria-hidden="true"
+    focusable="false"
+  >
+    <rect :width="COLS" :height="ROWS" :fill="cover.colors[0]" />
+    <path
+      v-for="(d, i) in [paths.main, paths.accent]"
+      :key="i"
+      :d="d"
+      :fill="stroked ? 'none' : cover.colors[i + 1]"
+      :stroke="stroked ? cover.colors[i + 1] : 'none'"
+      :stroke-width="cover.motif === 'arcs' ? 0.16 : 0.2"
+      stroke-linecap="round"
+    />
+  </svg>
 </template>
 
 <style scoped>

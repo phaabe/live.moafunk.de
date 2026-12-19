@@ -378,6 +378,22 @@ export function playsLine(p: Playlist, slots: PlaylistSlot[]): string {
   return starts.join(', ') || unplanned(p);
 }
 
+/** A card's This week: "3 times · 9 h", "1 time · 1 h 30 min", "Not this week". */
+export function weekText(monday: string, slots: PlaylistSlot[], id: number): string {
+  const mine = slots.filter((s) => s.playlist_id === id && playsInWeek(s, monday));
+  const times = mine.reduce((n, s) => n + s.days.length, 0);
+  if (!times) return 'Not this week';
+  const min = mine.reduce((n, s) => n + s.days.length * lengthOf(s.start, s.end), 0);
+  const hours = `${Math.floor(min / 60)} h${min % 60 ? ` ${pad(min % 60)} min` : ''}`;
+  return `${countText(times, 'time')} · ${min < 60 ? `${min} min` : hours}`;
+}
+
+/** A card's How it plays: "Shuffle · jingles every 20 min", "In order · no jingles". */
+export const howText = (p: Pick<Playlist, 'shuffle' | 'jingles' | 'jingle_minutes'>) =>
+  `${p.shuffle ? 'Shuffle' : 'In order'} · ${
+    p.jingles ? `jingles every ${p.jingle_minutes} min` : 'no jingles'
+  }`;
+
 /** Under a playlist's name: ["Mi 18:00–22:00", "Fr 20:00–00:00"]. */
 export function playsTimes(p: Playlist, slots: PlaylistSlot[]): string[] {
   const times = ownSlots(p, slots).map((s) => `${slotDays(s)} ${s.start}–${s.end}`);

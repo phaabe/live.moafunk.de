@@ -1814,6 +1814,8 @@ export interface PlaylistTrack {
   song_id: string;
   /** The playlist's name. */
   playlist: string;
+  /** Its id, for the pattern cover; null for a name the server does not know. */
+  playlist_id?: number | null;
   /** The variants that play, ", "-joined; null = the whole playlist. Admins only. */
   variant?: string | null;
   /** The variant was picked at random for this week plan entry. */

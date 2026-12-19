@@ -1,21 +1,21 @@
 <script setup lang="ts">
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { BaseButton } from '@shared/components';
 import { playlistsApi } from '../api';
 import { usePlaylists } from '../composables/usePlaylists';
 import BoardIcon from '../components/BoardIcon.vue';
 import NameDialog from '../components/playlists/NameDialog.vue';
-import NowStrip from '../components/playlists/NowStrip.vue';
 import PlaylistCard from '../components/playlists/PlaylistCard.vue';
-import PlaylistsHead from '../components/playlists/PlaylistsHead.vue';
+import { mondayOf } from '../components/playlists/weekPlan';
 
-// Flow screen `playlists` (rev 118, 127): the music when no show is live. One
-// playlist plays at a time, by the Schedule. The strip says what listeners
-// hear; one card per playlist under it.
+// Flow screen `playlists` (rev 118, 132): the music when no show is live. One
+// playlist plays at a time, by the Timetable. One card per playlist, the size
+// of a Show card. What plays now is in the nav's Now playing.
 
 const router = useRouter();
-const { info, error, change, berlin, plan, elapsed, canChange } = usePlaylists();
+const { info, error, change, berlin, canChange } = usePlaylists();
+const monday = computed(() => mondayOf(berlin.value.date));
 
 const naming = ref(false);
 const busy = ref(false);
@@ -33,7 +33,7 @@ async function create(name: string) {
 
 <template>
   <div class="host-page">
-    <PlaylistsHead />
+    <h1 class="sr-only">Playlists</h1>
     <p v-if="error" class="field-error" role="alert">{{ error }}</p>
     <template v-if="info">
       <section v-if="!info.playlists.length" class="board-card first">
@@ -48,38 +48,29 @@ async function create(name: string) {
           ><BoardIcon name="plus" :size="16" />New playlist</BaseButton
         >
       </section>
-      <template v-else>
-        <NowStrip
-          :info="info"
-          :plan="plan"
-          :elapsed="elapsed"
-          :berlin="berlin"
-          :can-change="canChange"
-          @skip="change(playlistsApi.skip)"
-        />
-        <section class="all">
-          <div class="all-head">
-            <div>
-              <h2>All playlists</h2>
-              <p class="pl-text">
-                The Timetable says which one plays. The standard playlist fills the empty hours.
-              </p>
-            </div>
-            <BaseButton :disabled="!canChange" data-tour="pl-new" @click="naming = true"
-              ><BoardIcon name="plus" :size="16" />New playlist</BaseButton
-            >
+      <section v-else class="all">
+        <div class="all-head">
+          <div>
+            <h2>All playlists</h2>
+            <p class="pl-text">
+              The Timetable says which one plays. The standard playlist fills the empty hours.
+            </p>
           </div>
-          <div class="grid">
-            <PlaylistCard
-              v-for="p in info.playlists"
-              :key="p.id"
-              :playlist="p"
-              :slots="info.slots"
-              :playing="!info.live && info.state === 'ok' && info.now?.playlist === p.name"
-            />
-          </div>
-        </section>
-      </template>
+          <BaseButton :disabled="!canChange" data-tour="pl-new" @click="naming = true"
+            ><BoardIcon name="plus" :size="16" />New playlist</BaseButton
+          >
+        </div>
+        <div class="grid">
+          <PlaylistCard
+            v-for="p in info.playlists"
+            :key="p.id"
+            :playlist="p"
+            :slots="info.slots"
+            :playing="!info.live && info.state === 'ok' && info.now?.playlist === p.name"
+            :monday="monday"
+          />
+        </div>
+      </section>
     </template>
     <NameDialog
       v-if="naming && info"
@@ -151,9 +142,32 @@ async function create(name: string) {
   text-transform: uppercase;
 }
 
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* As the Show cards on Shows: three per row, two on narrow screens, one on phones. */
 .grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
-  gap: var(--spacing-lg);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 24px;
+}
+
+@media (max-width: 1000px) {
+  .grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
 }
 </style>

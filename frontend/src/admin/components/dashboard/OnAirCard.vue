@@ -149,6 +149,7 @@ const track = computed(() => {
     title: p.title,
     from: [p.artist, `from ${p.playlist}`].filter(Boolean).join(' · '),
     playlist: p.playlist ?? '',
+    playlistId: p.playlist_id,
     next: p.next ? ` Next track: ${trackName(p.next)}` : '',
     duration,
     elapsed: Math.min(duration, Math.max(0, elapsed)),
@@ -234,7 +235,7 @@ const lastLine = computed(() =>
           </div>
         </template>
         <template v-else-if="track">
-          <PatternCover :name="track.playlist" class="cover air-cover" />
+          <PatternCover :id="track.playlistId" :name="track.playlist" class="cover air-cover" />
           <div class="air-text">
             <p class="air-tags">
               <span class="pl-tag playing"><BoardIcon name="music" :size="12" />Playlist</span>

@@ -251,7 +251,7 @@
     },
     {
       "screen": "playlist-when",
-      "items": ["button: Edit", "button: Shuffle", "button: Jingles", "button: Change"],
+      "items": ["button: Edit", "button: Shuffle", "button: Jingles", "button: Manage jingles"],
       "why": "The flow note says the info card is the same as on the Tracks tab."
     },
     {
@@ -371,9 +371,13 @@
         "button: Listen to Brunchtime every Sunday",
         "button: Listen to Live from Moabit",
         "check: Brunchtime every Sunday",
-        "check: Live from Moabit"
+        "check: Live from Moabit",
+        "button: Remove Moafunk ID 2",
+        "button: Remove You hear Moafunk Radio",
+        "button: Remove Brunchtime every Sunday",
+        "button: Remove Live from Moabit"
       ],
-      "why": "Every popup has a × in its corner. The flow note says the list has all jingles, each with a checkbox and a listen button."
+      "why": "Every popup has a × in its corner. The flow note says the list has all jingles, each with a checkbox and a listen button. Rev 132: each row has × for who may remove it."
     },
     {
       "screen": "admin-playlist-settings",
@@ -441,6 +445,25 @@
         "button: Delete Click"
       ],
       "why": "The flow shows Delete on one row; every track the admin may delete has it."
+    },
+    {
+      "screen": "admin-playlist-settings",
+      "items": [
+        "button: Listen to Moafunk ID 1",
+        "button: Move Moafunk ID 2",
+        "button: Listen to Moafunk ID 2",
+        "button: Remove Moafunk ID 2",
+        "button: Move You hear Moafunk Radio",
+        "button: Listen to You hear Moafunk Radio",
+        "button: Remove You hear Moafunk Radio",
+        "button: Move Brunchtime every Sunday",
+        "button: Listen to Brunchtime every Sunday",
+        "button: Remove Brunchtime every Sunday",
+        "button: Move Live from Moabit",
+        "button: Listen to Live from Moabit",
+        "button: Remove Live from Moabit"
+      ],
+      "why": "The flow note (rev 132) says All jingles is the table of all jingles: handle, listen button and × in every row."
     }
   ],
   "drift": [

@@ -634,7 +634,6 @@ describe('page help tour', () => {
       'Playlist',
       'Playlist',
       'Timetable',
-      'Jingles',
       'Playlist settings',
       'Track library',
       'Show',

@@ -304,10 +304,9 @@ const router = createRouter({
       redirect: '/timetable',
     },
     {
+      // Jingles before rev 132: now on each playlist and on Playlist settings.
       path: '/playlists/jingles',
-      name: 'playlist-jingles',
-      component: () => import('./pages/PlaylistJinglesPage.vue'),
-      meta: { requiresAuth: true, roles: ['admin', 'superadmin', 'host'] },
+      redirect: '/playlists',
     },
     {
       path: '/playlists/:id(\\d+)',
