@@ -311,6 +311,21 @@
       "why": "The flow note says phones have a row of day buttons."
     },
     {
+      "screen": "schedule-premiere",
+      "items": ["button: Shorter", "button: Longer"],
+      "why": "The flow note says Length is a stepper: −, the length, +."
+    },
+    {
+      "screen": "schedule-rerun",
+      "items": ["button: Sunday Service"],
+      "why": "The flow note says the chips filter by Show: one chip per Show in the list."
+    },
+    {
+      "screen": "schedule-playlist",
+      "items": ["button: Shorter", "button: Longer"],
+      "why": "The flow note says Length is the stepper of Timetable · Premiere."
+    },
+    {
       "screen": "playlist-new",
       "items": ["button: Close"],
       "why": "Every popup of the app has a × in its corner."
@@ -332,6 +347,11 @@
     },
     {
       "screen": "playlist-taken",
+      "items": ["button: Close"],
+      "why": "Every popup of the app has a × in its corner."
+    },
+    {
+      "screen": "playlist-slot",
       "items": ["button: Close"],
       "why": "Every popup of the app has a × in its corner."
     },

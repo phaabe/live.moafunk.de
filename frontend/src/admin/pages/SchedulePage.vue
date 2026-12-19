@@ -13,8 +13,10 @@ import { episodeDay } from '../episodeRow';
 import { useAuthStore } from '../stores/auth';
 import { usePlaylists } from '../composables/usePlaylists';
 import BoardIcon from '../components/BoardIcon.vue';
-import SlotDialog, { type SlotDraft } from '../components/playlists/SlotDialog.vue';
+import SlotDialog, { type SlotDraft, type SlotSave } from '../components/playlists/SlotDialog.vue';
 import WeekGrid from '../components/playlists/WeekGrid.vue';
+import PlanHourCard from '../components/timetable/PlanHour.vue';
+import { markParts, snapHour, type PlanHour, type PlanKind } from '../components/timetable/plan';
 import {
   blockStart,
   listText,
@@ -41,8 +43,9 @@ import {
 // playlist's empty hours dashed (empty when off air, the default). The host's
 // own premieres and reruns have a yellow outline. Filter (rev 128) opens four
 // switches that say what the week shows. A click on a block shows it in the
-// card on the right; a click on a free hour shows Add to the week there (rev
-// 129). On phones one day as a list. On a computer the week fits the window.
+// card on the right; a click on a free spot marks its full hour and the card
+// shows Plan this hour (rev 131). Past hours and blocks are less bright and
+// read-only. On phones one day as a list. On a computer the week fits the window.
 
 const auth = useAuthStore();
 /** Without playlists on the server: no Playlist times switch, no playlist in the week. */
@@ -126,6 +129,15 @@ watch(
   { immediate: true }
 );
 
+/** Everything that plays, whatever the switches say: a free hour is free only here. */
+const fullDays = computed(() =>
+  weekBlocks(
+    monday.value,
+    withPlaylists ? (info.value?.slots ?? []) : [],
+    shows.value,
+    reruns.value
+  )
+);
 const days = computed(() => {
   const f = filters.value;
   const ours = <T extends { mine?: boolean }>(list: T[]) =>
@@ -141,7 +153,7 @@ const days = computed(() => {
     return {
       name: DAYS[i],
       date: episodeDay(date).slice(3),
-      items: playlistsShown.value ? items : items.filter((b) => b.kind !== 'standard'),
+      items,
     };
   });
 });
@@ -172,8 +184,11 @@ const KIND = computed(() => ({
 const labelOf = (b: Block) =>
   `${KIND.value[b.kind]}: ${nameOf(b) || 'nothing plays'}, ${DAYS[b.day]} ${blockTime(b)}`;
 const mine = (b: Block) => !!(b.show?.mine || b.rerun?.mine);
-/** An empty hour while the station is off air (no standard playlist). */
-const isOff = (b: Block) => b.kind === 'standard' && !standard.value;
+/** An empty hour while the station is off air (no standard playlist), or with playlists hidden. */
+const isOff = (b: Block) => b.kind === 'standard' && (!standard.value || !playlistsShown.value);
+/** Minutes from this Monday 00:00 to now; another week is all past or all ahead. */
+const nowInWeek = computed(() => berlin.value.minute - weeks.value * 7 * 1440);
+const isPast = (b: Block) => b.day * 1440 + b.to <= nowInWeek.value;
 
 // ---------- size: on a computer the week fits the window ----------
 const MAX_HOUR = 28;
@@ -210,8 +225,11 @@ onBeforeUnmount(() => {
 
 // ---------- selection ----------
 const pickedKey = ref<string | null>(null);
+/** The free hour that was clicked; then the card shows Plan this hour. */
+const planned = ref<PlanHour | null>(null);
+const mark = ref<{ kind: PlanKind | null; minutes: number }>({ kind: null, minutes: 60 });
 const day = ref(0);
-const all = computed(() => days.value.flatMap((d) => d.items));
+const all = computed(() => [...days.value.flatMap((d) => d.items), ...fullDays.value.flat()]);
 const picked = computed(() => all.value.find((b) => blockKey(b) === pickedKey.value) ?? null);
 const blockNow = () => {
   const minute = berlin.value.minute % 1440;
@@ -222,23 +240,76 @@ function selectStart() {
   const now = blockNow();
   day.value = Math.max(today.value, 0);
   pickedKey.value = now && now.kind !== 'standard' ? blockKey(now) : null;
+  planned.value = null;
 }
 watch([() => !!info.value, weeks], selectStart, { immediate: true });
 
 function openDay(i: number) {
   day.value = i;
   pickedKey.value = null;
+  planned.value = null;
 }
 
-const head = computed(() =>
-  free.value
-    ? 'Add to the week'
-    : {
-        plan: 'Playlist',
-        standard: standard.value ? 'Standard playlist' : 'Off air',
-        show: 'Premiere',
-        rerun: 'Rerun',
-      }[picked.value?.kind ?? 'plan']
+// ---------- Plan this hour ----------
+/**
+ * A click on a block: a free one marks the full hour under the click (the
+ * first one on a phone or by keyboard). An hour that a hidden block has
+ * (switched off in Filter) shows that block.
+ */
+function pickBlock(b: Block, e?: MouseEvent) {
+  if (b.kind !== 'standard') {
+    pickedKey.value = blockKey(b);
+    planned.value = null;
+    return;
+  }
+  const el = e?.currentTarget as HTMLElement | undefined;
+  const y = e && el ? e.clientY - el.getBoundingClientRect().top : 0;
+  const from = snapHour(b.from, b.to, b.from + (y / hour.value) * 60);
+  const there = fullDays.value[b.day].find((x) => x.from <= from && from < x.to);
+  if (!there || there.kind !== 'standard') {
+    pickedKey.value = there ? blockKey(there) : null;
+    planned.value = null;
+    return;
+  }
+  pickedKey.value = null;
+  planned.value = { day: b.day, date: addDays(monday.value, b.day), from, until: there.to };
+}
+const plannedPast = computed(
+  () => !!planned.value && planned.value.day * 1440 + planned.value.from < nowInWeek.value
+);
+const nowPlays = computed(() =>
+  standard.value
+    ? `Standard playlist ${standard.value.name} plays here.`
+    : 'Nothing is planned, so the station is off air.'
+);
+/** The mark's parts, per day: yellow, then the look of the form's kind. */
+const markIn = (d: number) => {
+  const p = planned.value;
+  if (!p) return [];
+  const start = p.day * 1440 + p.from;
+  return markParts(start, start + mark.value.minutes).filter((m) => m.day === d);
+};
+const markStyle = (m: { from: number; to: number }) => ({
+  top: `${(m.from / 60) * hour.value + 1}px`,
+  height: `${((m.to - m.from) / 60) * hour.value - 2}px`,
+});
+/** A rerun was set: the card shows it. */
+async function rerunSet() {
+  const p = planned.value!;
+  await loadReruns(monday.value);
+  const set = fullDays.value[p.day].find((b) => b.kind === 'rerun' && b.from === p.from);
+  pickedKey.value = set ? blockKey(set) : null;
+  planned.value = null;
+}
+
+const head = computed(
+  () =>
+    ({
+      plan: 'Playlist',
+      standard: standard.value ? 'Standard playlist' : 'Off air',
+      show: 'Premiere',
+      rerun: 'Rerun',
+    })[picked.value?.kind ?? 'plan']
 );
 /** Random: the variants it picks from. */
 const pool = computed(() => {
@@ -287,27 +358,17 @@ async function remove(id: number) {
   await change(() => playlistsApi.removeSlot(id));
   busy.value = false;
 }
-/** Add to the week: a playlist time. */
+/** Playlist in Plan this hour: a playlist time. */
 const canAdd = computed(() => withPlaylists && canChange.value && !!info.value?.playlists.length);
-/** A free hour picked: the card shows Add to the week with its day and time. */
-const free = computed<SlotDraft | null>(() => {
-  const b = picked.value;
-  if (b?.kind !== 'standard' || !canAdd.value) return null;
-  return {
-    days: [b.day + 1],
-    start: clock(b.from),
-    end: clock(b.to),
-    date: addDays(monday.value, b.day),
-  };
-});
 /** Add in the card: then the card shows the new time. */
-async function addFree(slot: Parameters<typeof playlistsApi.saveSlot>[0]) {
-  const day = picked.value!.day;
+async function addSlot(slot: SlotSave) {
+  const day = planned.value!.day;
   busy.value = true;
   if (await change(() => playlistsApi.saveSlot(slot))) {
     const from = minutes(slot.start);
-    const added = days.value[day]?.items.find((b) => b.kind === 'plan' && b.from === from);
+    const added = fullDays.value[day]?.find((b) => b.kind === 'plan' && b.from === from);
     pickedKey.value = added ? blockKey(added) : null;
+    planned.value = null;
   }
   busy.value = false;
 }
@@ -366,11 +427,15 @@ async function addFree(slot: Parameters<typeof playlistsApi.saveSlot>[0]) {
           <template #default="{ item: b, style }">
             <button
               type="button"
-              :class="['block', b.kind, { tight: px(b) < 56, mine: mine(b), off: isOff(b) }]"
+              :class="[
+                'block',
+                b.kind,
+                { tight: px(b) < 56, mine: mine(b), off: isOff(b), past: isPast(b) },
+              ]"
               :style="style"
               :aria-label="labelOf(b)"
               :aria-pressed="blockKey(b) === pickedKey"
-              @click="pickedKey = blockKey(b)"
+              @click="pickBlock(b, $event)"
             >
               <span>{{ nameOf(b) }}</span
               ><small v-if="px(b) >= 42 && !isOff(b)">{{ blockTime(b) }}</small>
@@ -379,15 +444,27 @@ async function addFree(slot: Parameters<typeof playlistsApi.saveSlot>[0]) {
           <template #line="{ item: b }">
             <button
               type="button"
-              :class="['line', b.kind, { mine: mine(b), off: isOff(b) }]"
+              :class="['line', b.kind, { mine: mine(b), off: isOff(b), past: isPast(b) }]"
               :aria-label="labelOf(b)"
               :aria-pressed="blockKey(b) === pickedKey"
-              @click="pickedKey = blockKey(b)"
+              @click="pickBlock(b)"
             >
               <span class="line-time">{{ blockTime(b) }}</span
               ><b>{{ nameOf(b) }}</b
               ><small>{{ KIND[b.kind] }}</small>
             </button>
+          </template>
+          <template #col="{ day: d }">
+            <span
+              v-for="m in markIn(d)"
+              :key="m.from"
+              :class="['hour-mark', mark.kind, { past: plannedPast }]"
+              :style="markStyle(m)"
+              aria-hidden="true"
+              ><small v-if="m.from === planned!.from && m.day === planned!.day">{{
+                clock(m.from)
+              }}</small></span
+            >
           </template>
         </WeekGrid>
 
@@ -404,24 +481,26 @@ async function addFree(slot: Parameters<typeof playlistsApi.saveSlot>[0]) {
 
       <div class="side">
         <section class="board-card picked" aria-live="polite" data-tour="pl-add">
-          <div v-if="picked" class="board-card-head">
+          <PlanHourCard
+            v-if="planned"
+            :key="`${planned.date}-${planned.from}`"
+            :hour="planned"
+            :past="plannedPast"
+            :now-plays="nowPlays"
+            :can-add-playlist="canAdd"
+            :playlists="info?.playlists ?? []"
+            :slots="info?.slots ?? []"
+            :now="berlin"
+            :busy="busy"
+            @mark="(kind, minutes) => (mark = { kind, minutes })"
+            @rerun="rerunSet"
+            @slot="addSlot"
+          />
+          <div v-else-if="picked" class="board-card-head">
             <h2 class="board-card-title">{{ head }}</h2>
           </div>
-          <div class="pl-col">
+          <div v-if="!planned" class="pl-col">
             <p v-if="!picked" class="pl-text">Pick a block to see it here.</p>
-            <SlotDialog
-              v-else-if="free"
-              :key="pickedKey!"
-              inline
-              :draft="free"
-              :playlists="info?.playlists ?? []"
-              :slots="info?.slots ?? []"
-              :week="monday"
-              :now="berlin"
-              :busy="busy"
-              @close="pickedKey = null"
-              @save="addFree"
-            />
             <template v-else>
               <p class="picked-name">{{ pickedName }}</p>
               <dl class="pl-facts">
@@ -473,7 +552,7 @@ async function addFree(slot: Parameters<typeof playlistsApi.saveSlot>[0]) {
                   </div>
                 </template>
               </dl>
-              <div v-if="picked.slot" class="two">
+              <div v-if="picked.slot && !isPast(picked)" class="two">
                 <BaseButton variant="secondary" :disabled="!canChange" @click="draft = picked.slot"
                   ><BoardIcon name="pencil" :size="16" />Edit</BaseButton
                 >
@@ -692,6 +771,52 @@ async function addFree(slot: Parameters<typeof playlistsApi.saveSlot>[0]) {
   border: 1.5px dashed #7ea2ff;
   background: #121a36;
   color: #fff;
+}
+
+/* Past hours and blocks: less bright, still there to click. */
+.block.past,
+.line.past {
+  opacity: 0.5;
+}
+
+/* The clicked free hour: yellow; with a form open it grows to the form's
+   length and takes the look of its kind. */
+.hour-mark {
+  position: absolute;
+  right: 3px;
+  left: 3px;
+  z-index: 2;
+  overflow: hidden;
+  border: 2px solid var(--color-primary);
+  border-radius: 6px;
+  background: rgb(255 236 68 / 16%);
+  color: #fff;
+  pointer-events: none;
+}
+
+.hour-mark.premiere {
+  background: #e8e8f4;
+  color: #10101e;
+}
+
+.hour-mark.rerun {
+  border: 1.5px dashed #7ea2ff;
+  background: #121a36;
+  box-shadow: 0 0 0 2px var(--color-primary);
+}
+
+.hour-mark.playlist {
+  background: #463790;
+}
+
+.hour-mark.past {
+  opacity: 0.55;
+}
+
+.hour-mark small {
+  display: block;
+  margin: 3px 6px;
+  font: 700 11px/1.25 var(--font-family);
 }
 
 /* Off air: an empty hour without a standard playlist looks empty. */

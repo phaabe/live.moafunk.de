@@ -1438,6 +1438,42 @@ export interface EpisodeReruns {
   free: RerunFree[];
 }
 
+/** A time a host sets for a rerun: Berlin date and start. */
+export interface RerunTime {
+  date: string;
+  start_time: string;
+  /** A premiere after it may end it early. */
+  cut?: boolean;
+}
+
+/** Where a rerun would end at the asked hour; `cut` when a premiere stops it early. */
+export interface RerunFit {
+  end_time: string;
+  cut: boolean;
+}
+
+/** An episode on Timetable · Rerun, for one hour. */
+export interface RerunCandidate {
+  show_id: number;
+  /** The Show's name, else the episode title. */
+  name: string;
+  title: string;
+  /** Berlin date, start and end of the premiere. */
+  date: string;
+  start_time: string;
+  end_time: string;
+  minutes: number;
+  cover_srcset: string | null;
+  /** The premiere ends after the hour: no rerun there. */
+  after: boolean;
+  /** Fewer than 2 are planned or aired. */
+  can_add: boolean;
+  /** A new rerun at the hour; null when it cannot play there. */
+  fit: RerunFit | null;
+  /** Not removed ones; a planned one has `fit` for a move to the hour. */
+  reruns: (Rerun & { fit?: RerunFit | null })[];
+}
+
 /** A rerun on the Schedule, with its episode. */
 export interface WeekRerun extends Rerun {
   show_id: number;
@@ -2099,12 +2135,18 @@ const rerunsPath = (id: number) => `/api/shows/${id}/reruns`;
 export const rerunsApi = {
   /** An episode's reruns; every host may read them. */
   episode: (id: number) => api.get<EpisodeReruns>(rerunsPath(id)),
-  /** A new Berlin date and start for a planned rerun. A taken time is a 409. */
-  change: (id: number, rid: number, time: { date: string; start_time: string }) =>
+  /** A new Berlin date and start for a planned rerun. A taken time is a 409;
+   * with `cut` a premiere after it may end it early. */
+  change: (id: number, rid: number, time: RerunTime) =>
     api.put<EpisodeReruns>(`${rerunsPath(id)}/${rid}`, time),
   remove: (id: number, rid: number) => api.delete<EpisodeReruns>(`${rerunsPath(id)}/${rid}`),
-  /** Takes the next free rerun time. */
-  add: (id: number) => api.post<EpisodeReruns>(rerunsPath(id), {}),
+  /** Takes the next free rerun time, or this time (Timetable). */
+  add: (id: number, time?: RerunTime) => api.post<EpisodeReruns>(rerunsPath(id), time ?? {}),
+  /** The episodes the user may set a rerun of at this Berlin hour (Timetable · Rerun). */
+  candidates: (date: string, start_time: string) =>
+    api.get<{ episodes: RerunCandidate[] }>(
+      `/api/reruns/candidates?date=${date}&start_time=${encodeURIComponent(start_time)}`
+    ),
   /** The reruns that play from `from` to `to` ("YYYY-MM-DD", Berlin). */
   week: (from: string, to: string) =>
     api.get<{ reruns: WeekRerun[] }>(`/api/reruns?from=${from}&to=${to}`),

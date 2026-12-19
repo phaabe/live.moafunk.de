@@ -1,0 +1,103 @@
+/* The three forms of Plan this hour (flow rev 131): only the list scrolls;
+   the bar with ‹ Back and the action stays at the bottom of the card. */
+.plan-form {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 0;
+}
+
+h2.pl-label {
+  margin: 0;
+}
+
+.list {
+  flex: 1 1 auto;
+  min-height: 120px;
+  overflow-y: auto;
+}
+
+/* Phones: the card has no fixed height, so the list gets one. */
+@media (max-width: 999px) {
+  .list {
+    max-height: 55vh;
+  }
+}
+
+.covers {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-content: start;
+  gap: 8px;
+}
+
+.cover-pick {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 6px;
+  border: 1px solid #2a2a42;
+  border-radius: 10px;
+  background: #141430;
+  color: #eee;
+  font-family: var(--font-ui);
+  text-align: left;
+  cursor: pointer;
+}
+
+.cover-pick[aria-checked='true'] {
+  border-color: var(--color-primary);
+  background: rgb(255 236 68 / 8%);
+}
+
+.cover {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: 6px;
+  object-fit: cover;
+  background: #2a2a42;
+  color: #fff;
+  font: 700 24px var(--font-family);
+}
+
+.cover-pick b {
+  overflow: hidden;
+  font-size: 13px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.cover-pick small {
+  color: #c8c8d4;
+  font-size: 12px;
+}
+
+.bar {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid #2a2a42;
+}
+
+.plan-form p {
+  margin: 0;
+}
+
+/* ‹ Back on the left, the action on the right. */
+.pl-actions {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+/* Read-only: less bright, still there to look at. */
+.ro .list,
+.ro :deep(.stepper) {
+  opacity: 0.55;
+}
