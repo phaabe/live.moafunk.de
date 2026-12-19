@@ -55,7 +55,10 @@ interface Row {
   rerun?: number;
   fit?: RerunFit;
 }
-const what = (e: RerunCandidate) => `${e.title} · ${episodeDay(e.date)} · ${hoursText(e.minutes)}`;
+/** No line break inside: "· 3" and "h" on two lines read badly. */
+const nobreak = (s: string) => s.replace(/ /g, '\u00a0');
+const what = (e: RerunCandidate) =>
+  `${e.title} · ${nobreak(episodeDay(e.date) + ' · ' + hoursText(e.minutes))}`;
 const cutText = (e: RerunCandidate, fit: RerunFit) =>
   fit.cut ? ` Needs ${hoursText(e.minutes)}; it gets cut at ${fit.end_time}.` : '';
 const groups = computed(() => {
@@ -216,6 +219,7 @@ async function save() {
 
 .chips {
   display: flex;
+  flex: none;
   gap: 6px;
   overflow-x: auto;
   scrollbar-width: none;

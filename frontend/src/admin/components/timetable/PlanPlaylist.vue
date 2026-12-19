@@ -185,6 +185,7 @@ const ready = computed(() => !!playlist.value && !clash.value && !props.busy);
 
 .labels {
   display: flex;
+  flex: none;
   gap: 6px;
   overflow-x: auto;
   scrollbar-width: none;
