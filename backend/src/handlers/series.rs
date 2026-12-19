@@ -83,15 +83,16 @@ pub(super) async fn load_series_for_editor(
     Ok(row)
 }
 
-/// A series by slug for its owner or a co-host (booking endpoints). Another
-/// host or an admin who does not host it gets 403; an unknown slug is 404.
+/// A series by slug for its owner, a co-host or an admin (booking
+/// endpoints): admins plan every Show on the Timetable. Another host gets
+/// 403; an unknown slug is 404.
 pub(super) async fn load_series_for_booker(
     state: &Arc<AppState>,
     user: &crate::models::User,
     slug: &str,
 ) -> Result<SeriesRow> {
     let row = load_series_by_slug(state, slug).await?;
-    if !may_book(state, &row, user).await? {
+    if !user.role_enum().can_access_admin() && !may_book(state, &row, user).await? {
         return Err(AppError::Forbidden(
             "You can only book episodes of shows you host".to_string(),
         ));

@@ -11,6 +11,7 @@ import {
 } from '../api';
 import { episodeDay, setLength } from '../episodeRow';
 import { currentReplaceTarget, type ReplaceTarget } from '../replaceFile';
+import { useAuthStore } from '../stores/auth';
 import { initials, rhythmText } from '../components/show-page/showPage';
 import BookMonth from '../components/BookMonth.vue';
 import TimeSpinners from '../components/TimeSpinners.vue';
@@ -37,6 +38,7 @@ import {
 
 const route = useRoute();
 const router = useRouter();
+const auth = useAuthStore();
 
 const slug = computed(() => String(route.params.slug));
 
@@ -261,8 +263,9 @@ async function load() {
   view.value = 'proposals';
   try {
     const found = await seriesApi.get(slug.value);
-    // Another host's Show is read-only: its page, not Book Slot.
-    if (!found || found.can_edit === false) {
+    // Another host's Show is read-only: its page, not Book Slot. Admins
+    // book every Show (Timetable · Premiere, Book Slot ›).
+    if (!found || (found.can_edit === false && !auth.isAdmin)) {
       await router.replace(found ? `/shows/${found.slug}` : '/shows');
       return;
     }

@@ -1181,7 +1181,7 @@ async fn an_episode_ended_early_is_finished() {
 }
 
 #[tokio::test]
-async fn other_hosts_and_admins_who_do_not_host_get_403() {
+async fn other_hosts_get_403_and_admins_book_every_show() {
     let (state, _temp, _r2) = booking_state().await;
     let alice = add_user(&state, "alice", "host").await;
     let bob = add_user(&state, "bob", "host").await;
@@ -1196,33 +1196,23 @@ async fn other_hosts_and_admins_who_do_not_host_get_403() {
     let upload = upload_set(&state, alice, &slug, "set.wav").await;
 
     let forbidden = |result: Result<()>| matches!(result, Err(AppError::Forbidden(_)));
-    for user in [bob, admin] {
-        assert!(forbidden(slots(&state, user, &slug).await.map(|_| ())));
-        assert!(forbidden(
-            book(&state, user, &slug, &free[1], "live", None)
-                .await
-                .map(|_| ())
-        ));
-        assert!(forbidden(
-            upload_init(&state, user, &slug, "set.wav", 1)
-                .await
-                .map(|_| ())
-        ));
-    }
+    assert!(forbidden(slots(&state, bob, &slug).await.map(|_| ())));
+    assert!(forbidden(
+        book(&state, bob, &slug, &free[1], "live", None)
+            .await
+            .map(|_| ())
+    ));
+    assert!(forbidden(
+        upload_init(&state, bob, &slug, "set.wav", 1)
+            .await
+            .map(|_| ())
+    ));
     assert!(forbidden(cancel(&state, bob, booked).await));
     assert!(forbidden(replace_file(&state, bob, booked, &upload).await));
     assert!(episode(&state, booked).await.is_some());
 
-    // The admin adds themselves as a co-host, then books: Alice hosts, the
-    // admin is the creator.
-    handlers::hosts::api_add_series_host(
-        State(state.clone()),
-        Path(slug.clone()),
-        headers(&state, admin).await,
-        axum::Json(serde_json::from_value(json!({ "user_id": admin })).unwrap()),
-    )
-    .await
-    .unwrap();
+    // An admin plans every Show (Timetable) without hosting it: Alice hosts,
+    // the admin is the creator.
     assert_eq!(
         slots(&state, admin, &slug).await.unwrap().len(),
         free.len() - 1
