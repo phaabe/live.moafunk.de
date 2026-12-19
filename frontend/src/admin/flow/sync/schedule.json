@@ -1,7 +1,7 @@
 {
   "screen": "schedule",
   "hash": "95782449",
-  "status": "ok",
+  "status": "drift",
   "leftOut": [
     {
       "item": "nav: Pool",
@@ -9,5 +9,7 @@
     }
   ],
   "missing": [],
-  "extra": []
+  "extra": [
+    "button: Open playlist"
+  ]
 }

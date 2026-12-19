@@ -13,7 +13,8 @@ import { hoursText, type PlanHour, type PlanKind } from './plan';
 // hour, how long it stays free, what plays there now, and three tiles. A
 // tile opens its short form in the card; ‹ Back in the head brings the tiles
 // back, Cancel at the bottom closes the card. A past hour, and a playlist for
-// someone who may not add one, open read-only.
+// someone who may not add one, open read-only. With `edit` the card changes
+// that playlist time in the Playlist form; ‹ Back and Cancel leave it as it was.
 const props = defineProps<{
   hour: PlanHour;
   past: boolean;
@@ -25,6 +26,8 @@ const props = defineProps<{
   slots: PlaylistSlot[];
   now: { date: string; minute: number };
   busy: boolean;
+  /** A playlist time to change instead of a free hour to plan. */
+  edit?: PlaylistSlot | null;
 }>();
 const emit = defineEmits<{
   /** What the mark in the week shows: the form's kind and length. */
@@ -34,7 +37,7 @@ const emit = defineEmits<{
   cancel: [];
 }>();
 
-const kind = ref<PlanKind | null>(null);
+const kind = ref<PlanKind | null>(props.edit ? 'playlist' : null);
 const length = ref(60);
 watch(
   [kind, length],
@@ -63,8 +66,15 @@ const readOnly = (k: PlanKind) =>
 <template>
   <div class="plan-hour">
     <div class="board-card-head">
-      <button v-if="kind" type="button" class="head-btn" @click="kind = null">‹ Back</button>
-      <h2 class="board-card-title">Plan this hour</h2>
+      <button
+        v-if="kind"
+        type="button"
+        class="head-btn"
+        @click="edit ? emit('cancel') : (kind = null)"
+      >
+        ‹ Back
+      </button>
+      <h2 class="board-card-title">{{ edit ? 'Edit playlist time' : 'Plan this hour' }}</h2>
     </div>
     <div class="pl-col plan-body">
       <div :class="{ ro: past }">
@@ -115,6 +125,7 @@ const readOnly = (k: PlanKind) =>
         :slots="slots"
         :now="now"
         :busy="busy"
+        :edit="edit"
         :read-only="readOnly('playlist')"
         @length="length = $event"
         @cancel="emit('cancel')"

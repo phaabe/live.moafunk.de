@@ -1303,17 +1303,48 @@ describe('Schedule', () => {
     expect(side()).toContain('Plan this hourSo 20.12. · 00:00 Free until 10:00 · 10 h');
   });
 
-  it('changes and removes a time', async () => {
+  it('changes a time in the card, not in a popup, and removes it', async () => {
     await open('/timetable');
+    // Dub plays now (Mi 18:00–22:00): it can still change.
     await click('Edit');
-    expect(text(dialog()!.querySelector('h2'))).toBe('Edit time');
-    await click('Do');
-    await click('Save');
+    expect(dialog()).toBeNull();
+    expect(text(card()!.querySelector('h2'))).toBe('Edit playlist time');
+    expect(text(card()!.querySelector('[aria-label="Length"]'))).toBe('− 4 h · 18:00–22:00 +');
+    expect(button('1 week', card()!).getAttribute('aria-checked')).toBe('true');
+    // ‹ Back leaves it as it was.
+    await click('‹ Back', card()!);
+    expect(side()).toContain('PlaylistDubPlaysMi · 18:00–22:00');
+    await click('Edit');
+    await click('Longer', card()!);
+    await click('Save · 18:00–23:00', card()!);
     expect(calls.pop()).toBe(
-      'PUT /api/playlist-slots/1 {"playlist_id":1,"days":[3,4],"start":"18:00","end":"22:00","every":1,"week":null,"cut":false,"target":"all","variant_ids":[]}'
+      'PUT /api/playlist-slots/1 {"playlist_id":1,"days":[3],"start":"18:00","end":"23:00","every":1,"week":null,"cut":false,"target":"all","variant_ids":[]}'
     );
+    expect(side()).toContain('PlaylistDub');
     await click('Remove');
     expect(calls).toEqual(['DELETE /api/playlist-slots/1']);
+  });
+
+  it('keeps the days, Start and variants of a time it changes', async () => {
+    withVariants();
+    Object.assign(info.slots[1], { days: [5, 6], cut: true });
+    await open('/timetable');
+    root
+      .querySelector<HTMLElement>('[aria-label^="Playlist: Dub"][aria-label$="Fr 20:00–00:00"]')!
+      .click();
+    await settle();
+    await click('Edit');
+    expect(button('Late night + Peak time', card()!).getAttribute('aria-checked')).toBe('true');
+    await click('Save · 20:00–00:00', card()!);
+    expect(calls.pop()).toBe(
+      'PUT /api/playlist-slots/2 {"playlist_id":1,"days":[5,6],"start":"20:00","end":"00:00","every":1,"week":null,"cut":true,"target":"variants","variant_ids":[11,13]}'
+    );
+  });
+
+  it('opens the page of a playlist time', async () => {
+    await open('/timetable');
+    await click('Open playlist');
+    expect(router.currentRoute.value.fullPath).toBe('/playlists/1/when');
   });
 
   it('shows the empty hours as off air without a standard', async () => {

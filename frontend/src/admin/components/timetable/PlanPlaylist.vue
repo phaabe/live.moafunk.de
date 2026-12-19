@@ -6,16 +6,17 @@ import BoardIcon from '../BoardIcon.vue';
 import PatternCover from '../playlists/PatternCover.vue';
 import type { SlotSave } from '../playlists/SlotDialog.vue';
 import { variantColor } from '../playlists/variants';
-import { clock, lengthText, mondayOf, nextDate, takenBy } from '../playlists/weekPlan';
+import { clock, lengthText, minutes, mondayOf, nextDate, takenBy } from '../playlists/weekPlan';
 import LengthStepper from './LengthStepper.vue';
 import { firstLength, lengths, spanText, type PlanHour } from './plan';
 
 // Flow screen `schedule-playlist` (rev 131, draft L1a): Length up to the free
 // time ("Until 00:00"), the playlists as covers 2 per row, What plays (all
 // tracks, one variant or a random one), Repeat as the four rhythm icons with
-// the name next to them (No rhythm by default: only this day). A rhythm
-// repeats this day and time only; Edit can add more days later. It starts
-// when the current track ends; Edit can change that later.
+// the name next to them (No rhythm by default: only this day). A new time
+// repeats this day and time only and starts when the current track ends; more
+// days and Start are set on the playlist page. With `edit` the form starts
+// with that time and keeps its days, its Start and a set of variants.
 const props = defineProps<{
   hour: PlanHour;
   playlists: Playlist[];
@@ -24,19 +25,43 @@ const props = defineProps<{
   now: { date: string; minute: number };
   busy: boolean;
   readOnly: string | null;
+  edit?: PlaylistSlot | null;
 }>();
 const emit = defineEmits<{ cancel: []; length: [minutes: number]; save: [slot: SlotSave] }>();
 
-const steps = computed(() => lengths(props.hour.until - props.hour.from, true));
-const length = ref(firstLength(steps.value));
+const edit = props.edit;
+const editLength = edit ? (minutes(edit.end) - minutes(edit.start) + 1440) % 1440 || 1440 : 0;
+const steps = computed(() => {
+  const s = lengths(props.hour.until - props.hour.from, true);
+  return editLength && !s.includes(editLength) ? [...s, editLength].sort((a, b) => a - b) : s;
+});
+const length = ref(editLength || firstLength(steps.value));
 watch(length, (l) => emit('length', l), { immediate: true });
 
-const playlistId = ref(props.playlists[0]?.id);
+const playlistId = ref(edit?.playlist_id ?? props.playlists[0]?.id);
 const playlist = computed(() => props.playlists.find((p) => p.id === playlistId.value));
-/** 'all', 'random' or a variant id. */
-const plays = ref<'all' | 'random' | number>('all');
+/** Variants together (set on the playlist page): kept until another choice. */
+const kept = edit?.target === 'variants' && edit.variant_ids.length > 1 ? edit.variant_ids : null;
+/** 'all', 'random', 'kept' or a variant id. */
+const plays = ref<'all' | 'random' | 'kept' | number>(
+  !edit || edit.target === 'all'
+    ? 'all'
+    : edit.target === 'random'
+      ? 'random'
+      : kept
+        ? 'kept'
+        : edit.variant_ids[0]
+);
 watch(playlistId, () => (plays.value = 'all'));
 const variants = computed(() => playlist.value?.variants ?? []);
+const keptName = computed(() =>
+  kept && playlistId.value === edit?.playlist_id
+    ? variants.value
+        .filter((v) => kept.includes(v.id))
+        .map((v) => v.name)
+        .join(' + ')
+    : ''
+);
 
 const RHYTHMS = [
   { every: 0, name: 'No rhythm' },
@@ -44,7 +69,7 @@ const RHYTHMS = [
   { every: 2, name: '2 weeks' },
   { every: 4, name: '4 weeks' },
 ] as const;
-const every = ref<0 | 1 | 2 | 4>(0);
+const every = ref<0 | 1 | 2 | 4>(edit?.every ?? 0);
 const rhythmName = computed(() => RHYTHMS.find((r) => r.every === every.value)!.name);
 const day = computed(() => props.hour.day + 1);
 
@@ -52,25 +77,30 @@ const slot = computed<SlotSave>(() => {
   // A rhythm starts from the clicked date when it is still ahead, else from now.
   const after = props.hour.date > props.now.date ? { date: props.hour.date, minute: 0 } : props.now;
   return {
+    ...(edit ? { id: edit.id } : {}),
     playlist_id: playlistId.value!,
-    days: [day.value],
+    days: edit ? edit.days : [day.value],
     start: clock(props.hour.from),
     end: clock(props.hour.from + length.value),
     every: every.value,
     week:
       every.value === 1
         ? null
-        : mondayOf(
-            every.value === 0 ? props.hour.date : nextDate(day.value, props.hour.from, after)
-          ),
-    cut: false,
+        : edit && every.value === edit.every
+          ? edit.week
+          : mondayOf(
+              every.value === 0 ? props.hour.date : nextDate(day.value, props.hour.from, after)
+            ),
+    cut: edit?.cut ?? false,
     target: plays.value === 'all' ? 'all' : plays.value === 'random' ? 'random' : 'variants',
     variant_ids:
       plays.value === 'all'
         ? []
         : plays.value === 'random'
           ? variants.value.map((v) => v.id)
-          : [plays.value],
+          : plays.value === 'kept'
+            ? kept!
+            : [plays.value],
   };
 });
 const clash = computed(() => {
@@ -121,6 +151,15 @@ const ready = computed(() => !!playlist.value && !clash.value && !props.busy);
           >{{ v.name }} · {{ v.tracks }}
         </button>
         <button
+          v-if="keptName"
+          type="button"
+          role="radio"
+          :aria-checked="plays === 'kept'"
+          @click="plays = 'kept'"
+        >
+          {{ keptName }}
+        </button>
+        <button
           v-if="variants.length > 1"
           type="button"
           role="radio"
@@ -168,7 +207,7 @@ const ready = computed(() => !!playlist.value && !clash.value && !props.busy);
       <div class="pl-actions">
         <BaseButton variant="secondary" @click="emit('cancel')">Cancel</BaseButton>
         <BaseButton v-if="!readOnly" :disabled="!ready" @click="emit('save', slot)"
-          >Add · {{ spanText(hour.from, length) }}</BaseButton
+          >{{ edit ? 'Save' : 'Add' }} · {{ spanText(hour.from, length) }}</BaseButton
         >
       </div>
     </div>

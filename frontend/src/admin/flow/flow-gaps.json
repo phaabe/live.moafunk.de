@@ -471,6 +471,11 @@
       "why": "Anton (2026-12-19): ‹ Back sits in the Plan this hour row, Cancel at the bottom closes the card, no Book Slot › in the card. Change both in Flow Lab, then pin the new rev."
     },
     {
+      "screen": "schedule",
+      "items": ["button: Open playlist"],
+      "why": "Anton (2026-12-19): a playlist time changes in the card (Edit opens the Playlist form there, no popup); Open playlist goes to its page. Add it in Flow Lab, then pin the new rev."
+    },
+    {
       "screen": "schedule-rerun",
       "items": ["button: Cancel"],
       "why": "Anton (2026-12-19): ‹ Back sits in the Plan this hour row, Cancel at the bottom closes the card. Add Cancel in Flow Lab, then pin the new rev."

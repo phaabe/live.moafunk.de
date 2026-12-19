@@ -13,7 +13,7 @@ import { episodeDay } from '../episodeRow';
 import { useAuthStore } from '../stores/auth';
 import { usePlaylists } from '../composables/usePlaylists';
 import BoardIcon from '../components/BoardIcon.vue';
-import SlotDialog, { type SlotDraft, type SlotSave } from '../components/playlists/SlotDialog.vue';
+import type { SlotSave } from '../components/playlists/SlotDialog.vue';
 import WeekGrid from '../components/playlists/WeekGrid.vue';
 import PlanHourCard from '../components/timetable/PlanHour.vue';
 import { markParts, snapHour, type PlanHour, type PlanKind } from '../components/timetable/plan';
@@ -44,8 +44,9 @@ import {
 // own premieres and reruns have a yellow outline. Filter (rev 128) opens four
 // switches that say what the week shows. A click on a block shows it in the
 // card on the right; a click on a free spot marks its full hour and the card
-// shows Plan this hour (rev 131). Past hours and blocks are less bright and
-// read-only. On phones one day as a list. On a computer the week fits the window.
+// shows Plan this hour (rev 131). Edit on a playlist time changes it in the
+// same card, Open playlist goes to its page. Past hours and blocks are less
+// bright and read-only. On phones one day as a list. On a computer the week fits the window.
 
 const auth = useAuthStore();
 /** Without playlists on the server: no Playlist times switch, no playlist in the week. */
@@ -293,6 +294,28 @@ const markStyle = (m: { from: number; to: number }) => ({
   top: `${(m.from / 60) * hour.value + 1}px`,
   height: `${((m.to - m.from) / 60) * hour.value - 2}px`,
 });
+/** The playlist time Edit changes in the card: Plan this hour from its start. */
+const editing = ref<PlaylistSlot | null>(null);
+watch(planned, (p) => {
+  if (!p) editing.value = null;
+});
+function startEdit(b: Block) {
+  const s = b.slot!;
+  const from = minutes(s.start);
+  const length = (minutes(s.end) - from + 1440) % 1440 || 1440;
+  // The part after midnight starts the day before; a premiere can cut the start.
+  const day = b.from < from ? b.day - 1 : b.day;
+  const next = fullDays.value[b.day].find((x) => x.from === b.to);
+  const free = (next?.kind === 'standard' ? next.to : b.to) + (b.day - day) * 1440;
+  planned.value = {
+    day,
+    date: addDays(monday.value, day),
+    from,
+    until: Math.max(from + length, free),
+  };
+  editing.value = s;
+}
+
 /** A rerun was set: the card shows it. */
 async function rerunSet() {
   const p = planned.value!;
@@ -342,17 +365,8 @@ const firstAired = (r: WeekRerun) =>
 const episodeOf = (b: Block) => b.show?.id ?? b.rerun?.show_id;
 
 // ---------- changes ----------
-const draft = ref<SlotDraft | null>(null);
 const busy = ref(false);
 
-function close() {
-  draft.value = null;
-}
-async function save(slot: Parameters<typeof playlistsApi.saveSlot>[0]) {
-  busy.value = true;
-  if (await change(() => playlistsApi.saveSlot(slot))) close();
-  busy.value = false;
-}
 async function remove(id: number) {
   busy.value = true;
   await change(() => playlistsApi.removeSlot(id));
@@ -360,7 +374,7 @@ async function remove(id: number) {
 }
 /** Playlist in Plan this hour: a playlist time. */
 const canAdd = computed(() => withPlaylists && canChange.value && !!info.value?.playlists.length);
-/** Add in the card: then the card shows the new time. */
+/** Add or Save in the card: then the card shows the time. */
 async function addSlot(slot: SlotSave) {
   const day = planned.value!.day;
   busy.value = true;
@@ -483,15 +497,16 @@ async function addSlot(slot: SlotSave) {
         <section class="board-card picked" aria-live="polite" data-tour="pl-add">
           <PlanHourCard
             v-if="planned"
-            :key="`${planned.date}-${planned.from}`"
+            :key="`${planned.date}-${planned.from}-${editing?.id ?? ''}`"
             :hour="planned"
-            :past="plannedPast"
+            :past="plannedPast && !editing"
             :now-plays="nowPlays"
             :can-add-playlist="canAdd"
             :playlists="info?.playlists ?? []"
             :slots="info?.slots ?? []"
             :now="berlin"
             :busy="busy"
+            :edit="editing"
             @mark="(kind, minutes) => (mark = { kind, minutes })"
             @rerun="rerunSet"
             @slot="addSlot"
@@ -553,17 +568,24 @@ async function addSlot(slot: SlotSave) {
                   </div>
                 </template>
               </dl>
-              <div v-if="picked.slot && !isPast(picked)" class="two">
-                <BaseButton variant="secondary" :disabled="!canChange" @click="draft = picked.slot"
-                  ><BoardIcon name="pencil" :size="16" />Edit</BaseButton
-                >
+              <template v-if="picked.slot">
+                <div v-if="!isPast(picked)" class="two">
+                  <BaseButton variant="secondary" :disabled="!canChange" @click="startEdit(picked)"
+                    ><BoardIcon name="pencil" :size="16" />Edit</BaseButton
+                  >
+                  <BaseButton
+                    variant="secondary"
+                    :disabled="!canChange || busy"
+                    @click="remove(picked.slot.id)"
+                    ><BoardIcon name="close" :size="16" />Remove</BaseButton
+                  >
+                </div>
                 <BaseButton
                   variant="secondary"
-                  :disabled="!canChange || busy"
-                  @click="remove(picked.slot.id)"
-                  ><BoardIcon name="close" :size="16" />Remove</BaseButton
+                  @click="$router.push(`/playlists/${picked.slot.playlist_id}/when`)"
+                  ><BoardIcon name="eye" :size="16" />Open playlist</BaseButton
                 >
-              </div>
+              </template>
               <p v-else-if="picked.kind === 'standard'" class="pl-text">
                 {{
                   standard
@@ -582,17 +604,6 @@ async function addSlot(slot: SlotSave) {
         </section>
       </div>
     </div>
-    <SlotDialog
-      v-if="draft"
-      :draft="draft"
-      :playlists="info?.playlists ?? []"
-      :slots="info?.slots ?? []"
-      :week="monday"
-      :now="berlin"
-      :busy="busy"
-      @close="close"
-      @save="save"
-    />
   </div>
 </template>
 
