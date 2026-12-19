@@ -220,7 +220,7 @@ function click(x: Item) {
           ><input v-model="others" type="checkbox" />Other playlists and shows</label
         >
         <router-link :to="{ name: 'schedule' }" class="pl-link"
-          ><span>Schedule</span><BoardIcon name="chevron" :size="14"
+          ><span>Timetable</span><BoardIcon name="chevron" :size="14"
         /></router-link>
         <BaseButton data-tour="pl-when-add" :disabled="!canChange" @click="emit('add')"
           ><BoardIcon name="plus" :size="16" />Add time</BaseButton

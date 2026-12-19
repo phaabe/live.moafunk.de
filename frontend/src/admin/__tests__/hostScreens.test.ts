@@ -200,7 +200,7 @@ async function mount(component: Component, role: User['role'], path = '/'): Prom
       { path: '/', name: 'shows', component },
       { path: '/login', component },
       { path: '/dashboard', component: stub('Dashboard screen') },
-      { path: '/schedule', component: stub('Schedule screen') },
+      { path: '/timetable', component: stub('Timetable screen') },
       { path: '/calendar', component: stub('Calendar') },
       { path: '/shows', component: stub('Shows') },
       { path: '/shows/new', component: stub('New Show screen') },
@@ -237,11 +237,11 @@ const links = (selector: string) =>
   ]);
 
 describe('nav', () => {
-  it('gives hosts exactly Dashboard, Schedule and Shows, on desktop and mobile', async () => {
+  it('gives hosts exactly Dashboard, Timetable and Shows, on desktop and mobile', async () => {
     await mount(NavBar, 'host');
     const expected = [
       ['Dashboard', '/dashboard'],
-      ['Schedule', '/schedule'],
+      ['Timetable', '/timetable'],
       ['Shows', '/shows'],
     ];
     expect(links('.nav-links')).toEqual(expected);
@@ -262,7 +262,7 @@ describe('nav', () => {
       await mount(NavBar, role);
       const expected = [
         ['Dashboard', '/dashboard'],
-        ['Schedule', '/schedule'],
+        ['Timetable', '/timetable'],
         ['Shows', '/shows'],
         ['Users', '/users'],
         ['Config', '/config'],

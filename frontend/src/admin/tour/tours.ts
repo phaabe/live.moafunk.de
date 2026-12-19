@@ -380,8 +380,8 @@ export const TOURS: Record<string, Tour> = {
       },
       {
         target: at('pl-tabs'),
-        title: 'Schedule and Jingles',
-        text: 'The Schedule says which playlist plays when. Jingles has the short clips between the tracks.',
+        title: 'Timetable and Jingles',
+        text: 'The Timetable says which playlist plays when. Jingles has the short clips between the tracks.',
         side: 'bottom',
       },
       HELP,
@@ -438,7 +438,7 @@ export const TOURS: Record<string, Tour> = {
     ],
   },
   schedule: {
-    page: 'Schedule',
+    page: 'Timetable',
     steps: [
       intro(
         'Everything on air: premieres, reruns and playlist times. A live show always goes first.'

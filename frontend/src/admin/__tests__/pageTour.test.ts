@@ -633,7 +633,7 @@ describe('page help tour', () => {
       'Playlists',
       'Playlist',
       'Playlist',
-      'Schedule',
+      'Timetable',
       'Jingles',
       'Playlist settings',
       'Track library',

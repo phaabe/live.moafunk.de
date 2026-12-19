@@ -266,8 +266,8 @@ async function open(path: string, nav = false, role: 'host' | 'admin' = 'host', 
     history: createMemoryHistory(),
     routes: [
       { path: '/playlists', name: 'playlists', component: PlaylistsPage },
-      { path: '/schedule', name: 'schedule', component: SchedulePage },
-      { path: '/playlists/week', redirect: '/schedule' },
+      { path: '/timetable', name: 'schedule', component: SchedulePage },
+      { path: '/playlists/week', redirect: '/timetable' },
       { path: '/playlists/jingles', name: 'playlist-jingles', component: PlaylistJinglesPage },
       { path: '/playlists/:id(\\d+)', name: 'playlist', component: PlaylistPage },
       { path: '/playlists/:id(\\d+)/when', name: 'playlist-when', component: PlaylistPage },
@@ -495,7 +495,7 @@ describe('flow screens', () => {
 
   it('shows the Schedule with variants and a random variant', async () => {
     withVariants();
-    await open('/schedule', true);
+    await open('/timetable', true);
     await click('Playlist: Dub · Late night, Do 12:00–16:00');
     await expectFlow('schedule', root);
   });
@@ -584,7 +584,7 @@ describe('flow screens', () => {
     await expectFlow('playlist-delete', popup);
     await click('Cancel');
     app!.unmount();
-    await open('/schedule', false, 'admin');
+    await open('/timetable', false, 'admin');
     await click('Add to the week');
     await click('Mi'); // Today's Mi 18:00 is Dub's.
     for (const name of ['Late night · 9', 'Peak time · 6']) {
@@ -609,10 +609,10 @@ describe('nav', () => {
   it('has Playlists only where the server has them', async () => {
     await open('/playlists', true);
     const links = () => [...root.querySelectorAll('.nav-links a')].map(text);
-    expect(links()).toEqual(['Dashboard', 'Schedule', 'Shows', 'Playlists']);
+    expect(links()).toEqual(['Dashboard', 'Timetable', 'Shows', 'Playlists']);
     useAuthStore().user = { id: 1, username: 'lena', role: 'host', playlists: false };
     await settle();
-    expect(links()).toEqual(['Dashboard', 'Schedule', 'Shows']);
+    expect(links()).toEqual(['Dashboard', 'Timetable', 'Shows']);
   });
 });
 
@@ -908,7 +908,7 @@ describe('Schedule', () => {
   const side = () => text(root.querySelector('.side [aria-live]'));
 
   it('starts with what plays now and shows the block you click', async () => {
-    await open('/schedule');
+    await open('/timetable');
     expect(side()).toContain('PlaylistDubPlaysMi · 18:00–22:00RepeatsEvery week');
     expect(text(root.querySelector('.legend'))).toContain('Empty hours: standard playlist');
     await click('Standard: House, Mo 00:00–00:00');
@@ -920,14 +920,14 @@ describe('Schedule', () => {
   });
 
   it('starts another week with nothing picked', async () => {
-    await open('/schedule');
+    await open('/timetable');
     await click('Next week');
     expect(text(root.querySelector('.week h2'))).toBe('21.12.–27.12.');
     expect(side()).toContain('Pick a block to see it here.');
   });
 
   it('plans an empty time for only this week, but never two playlists at once', async () => {
-    await open('/schedule');
+    await open('/timetable');
     await click('Standard: House, Mi 22:00–00:00');
     await click('Plan this time');
     expect(text(dialog())).toContain('Ends at 12:00 AM, the next day.');
@@ -953,7 +953,7 @@ describe('Schedule', () => {
   });
 
   it('plans a time every 2 weeks from the clicked date on, 24 h long', async () => {
-    await open('/schedule');
+    await open('/timetable');
     await click('Standard: House, Sa 00:00–00:00');
     await click('Plan this time');
     expect(text(dialog()!.querySelector('[aria-label="Length"]'))).toContain('24 h');
@@ -974,7 +974,7 @@ describe('Schedule', () => {
   });
 
   it('marks the days when Add is clicked without one', async () => {
-    await open('/schedule');
+    await open('/timetable');
     await click('Standard: House, Mi 22:00–00:00');
     await click('Plan this time');
     await click('Mi');
@@ -986,7 +986,7 @@ describe('Schedule', () => {
   });
 
   it('changes and removes a time', async () => {
-    await open('/schedule');
+    await open('/timetable');
     await click('Edit');
     expect(text(dialog()!.querySelector('h2'))).toBe('Edit time');
     await click('Do');
@@ -1000,7 +1000,7 @@ describe('Schedule', () => {
 
   it('shows the empty hours as off air without a standard', async () => {
     info.playlists.forEach((p) => (p.standard = false));
-    await open('/schedule');
+    await open('/timetable');
     // Off air is the default: no legend item, the hour just looks empty.
     expect(text(root.querySelector('.legend'))).not.toContain('Empty hours');
     // An off-air block looks empty: no name, no time.
@@ -1013,7 +1013,7 @@ describe('Schedule', () => {
   });
 
   it('has no Empty hours: admins pick the standard on Playlist settings', async () => {
-    await open('/schedule');
+    await open('/timetable');
     expect(root.querySelector('.side select')).toBeNull();
     expect([...root.querySelectorAll('h2')].map(text)).not.toContain('Empty hours');
   });
@@ -1061,7 +1061,7 @@ describe('Schedule', () => {
         mine: true,
       }),
     ];
-    await open('/schedule');
+    await open('/timetable');
     expect(labels()).toEqual(
       expect.arrayContaining([
         'Standard: House, Di 00:00–14:00',
@@ -1086,7 +1086,7 @@ describe('Schedule', () => {
 
   it('shows what the switches say and keeps them in this browser', async () => {
     weekReruns = [rerun({}), rerun({ id: 6, date: '2026-12-18', mine: true })];
-    await open('/schedule');
+    await open('/timetable');
     const box = (name: string) =>
       [...root.querySelectorAll('label')].find((l) => text(l) === name)!.querySelector('input')!;
     expect(
@@ -1108,13 +1108,13 @@ describe('Schedule', () => {
       mine: true,
     });
     app!.unmount();
-    await open('/schedule');
+    await open('/timetable');
     expect(box('Reruns').checked).toBe(false);
   });
 
   it('works without playlists on the server', async () => {
     weekReruns = [rerun({})];
-    await open('/schedule', false, 'host', false);
+    await open('/timetable', false, 'host', false);
     const urls = vi.mocked(fetch).mock.calls.map(([url]) => String(url).split('?')[0]);
     expect(urls).not.toContain('/api/playlists');
     expect([...root.querySelectorAll('label')].map(text)).toEqual([
@@ -1518,7 +1518,7 @@ describe('Add tracks', () => {
 describe('week plan with variants', () => {
   it('names a time by what it plays, and a random time by its pick', async () => {
     withVariants();
-    await open('/schedule');
+    await open('/timetable');
     // One Playlist item: no Whole playlist, variant or random labels.
     const legend = text(root.querySelector('.legend'));
     expect(legend).toContain('Playlist');

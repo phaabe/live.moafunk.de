@@ -283,7 +283,7 @@ function planTime(b: Block) {
 <template>
   <div ref="page" class="host-page">
     <header class="sched-head">
-      <h1 class="sr-only">Schedule</h1>
+      <h1 class="sr-only">Timetable</h1>
       <div class="filters" role="group" aria-label="What the week shows" data-tour="schedule-shows">
         <label class="check"><input v-model="filters.premieres" type="checkbox" />Premieres</label>
         <label class="check"><input v-model="filters.reruns" type="checkbox" />Reruns</label>

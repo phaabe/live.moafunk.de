@@ -176,7 +176,7 @@ async function mount(component: Component = HostDashboardPage): Promise<Router> 
       // Named like the app route, so the nav shows its help button (?).
       { path: '/', name: 'dashboard', component },
       { path: '/dashboard', component: stub('Dashboard screen') },
-      { path: '/schedule', component: stub('Schedule screen') },
+      { path: '/timetable', name: 'schedule', component: stub('Timetable screen') },
       { path: '/shows', component: stub('Shows') },
       { path: '/shows/:slug', component: stub('Show page') },
       { path: '/shows/:slug/book', component: stub('Book Slot') },
@@ -931,5 +931,98 @@ describe('flow', () => {
     await vi.waitFor(() => expect(rows()).toHaveLength(3));
     await vi.waitFor(() => expect(root.textContent).toContain('Listen live'));
     await expectFlow('dashboard', root);
+  });
+});
+
+describe('Now playing in the nav (flow screen now-playing)', () => {
+  const pill = () => root.querySelector('.np-pill') as HTMLButtonElement;
+  const panel = () => root.querySelector('.np-panel');
+  const pillText = () => text(root.querySelector('#np-pill-text'));
+  const BRUNCH_ON_AIR = episode([
+    '2026-10-23',
+    '18:00',
+    '20:00',
+    'Brunchtime',
+    'lena',
+    'Live',
+    'Brunchtime #31',
+    50,
+  ]);
+  async function openPanel() {
+    pill().click();
+    await nextTick();
+  }
+
+  it('names the live show in the pill and the panel', async () => {
+    streamActive = true;
+    upcoming = [DUB_ON_AIR, ...UPCOMING];
+    await mount({ render: () => h(NavBar) });
+    await vi.waitFor(() => expect(pillText()).toBe('On air Dub Kitchen 0:42'));
+    expect(pill().getAttribute('aria-label')).toBe('Now playing');
+    expect(pill().getAttribute('aria-describedby')).toBe('np-pill-text');
+    expect(pill().classList.contains('live')).toBe(true);
+    expect(panel()).toBeNull();
+    await openPanel();
+    expect(pill().getAttribute('aria-expanded')).toBe('true');
+    expect(text(panel()!.querySelector('.pill'))).toBe('On air');
+    expect(text(panel()!.querySelector('.np-when'))).toBe('18:00–20:00');
+    expect(text(panel()!.querySelector('h2'))).toBe('Dub Kitchen');
+    expect(text(panel()!.querySelector('.np-sub'))).toBe('mira');
+    expect(text(panel()!.querySelector('.np-times'))).toBe('0:42 on air1:17 left');
+    const listen = panel()!.querySelector('a.np-listen');
+    expect(listen?.getAttribute('href')).toBe('https://live.moafunk.de');
+    expect(listen?.getAttribute('target')).toBe('_blank');
+  });
+
+  it('matches the flow with the panel open', async () => {
+    streamActive = true;
+    upcoming = [BRUNCH_ON_AIR, ...UPCOMING];
+    await mount({ render: () => h(NavBar) });
+    useAuthStore().user!.playlists = true;
+    await vi.waitFor(() => expect(pillText()).toContain('Brunchtime'));
+    await openPanel();
+    await expectFlow('now-playing', root);
+  });
+
+  it('shows the playlist track, and off air without Listen live', async () => {
+    playlist = {
+      state: 'ok',
+      title: 'Night Drive',
+      artist: 'Kaito Mura',
+      playlist: 'Dub',
+      elapsed: 130,
+      duration: 340,
+      next: { title: 'Lost Signal', artist: 'Ana Rêve' },
+    } as PlaylistStatus;
+    await mount({ render: () => h(NavBar) });
+    await vi.waitFor(() => expect(pillText()).toBe('Night Drive Kaito Mura'));
+    expect(pill().classList.contains('playlist')).toBe(true);
+    await openPanel();
+    expect(text(panel()!.querySelector('.np-next'))).toBe('Next track: Lost Signal – Ana Rêve');
+    app!.unmount();
+    playlist = undefined;
+    root.innerHTML = '';
+    await mount({ render: () => h(NavBar) });
+    await vi.waitFor(() => expect(pillText()).toBe('Off air next So 12:00'));
+    await openPanel();
+    expect(panel()!.querySelector('a.np-listen')).toBeNull();
+    expect(text(panel()!.querySelector('.np-next'))).toBe('Next: Brunchtime · So 12:00');
+  });
+
+  it('closes on Escape and gives the focus back to the pill', async () => {
+    await mount({ render: () => h(NavBar) });
+    await vi.waitFor(() => expect(pillText()).toContain('Off air'));
+    await openPanel();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    await nextTick();
+    expect(panel()).toBeNull();
+    expect(document.activeElement).toBe(pill());
+  });
+
+  it('is not there for guests', async () => {
+    await mount({ render: () => h(NavBar) });
+    useAuthStore().user = { id: 2, username: 'guest1', role: 'guest' };
+    await nextTick();
+    expect(pill()).toBeNull();
   });
 });

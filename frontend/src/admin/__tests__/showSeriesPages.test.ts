@@ -372,15 +372,18 @@ describe('show routes', () => {
     expect(appRouter.resolve('/shows/show-2024').name).toBe('show-series');
   });
 
-  it('opens the Schedule at /schedule; the old Week plan goes there too', async () => {
-    setActivePinia(createPinia());
-    const auth = useAuthStore();
-    auth.initialized = true;
-    auth.user = { id: 1, username: 'lena', role: 'host' };
-    await appRouter.push('/playlists/week');
-    expect(appRouter.currentRoute.value.fullPath).toBe('/schedule');
-    expect(appRouter.currentRoute.value.name).toBe('schedule');
-  });
+  it.each(['/playlists/week', '/schedule'])(
+    'opens the Timetable at /timetable; the old link %s goes there too',
+    async (old) => {
+      setActivePinia(createPinia());
+      const auth = useAuthStore();
+      auth.initialized = true;
+      auth.user = { id: 1, username: 'lena', role: 'host' };
+      await appRouter.push(old);
+      expect(appRouter.currentRoute.value.fullPath).toBe('/timetable');
+      expect(appRouter.currentRoute.value.name).toBe('schedule');
+    }
+  );
 });
 
 describe('episode rows', () => {

@@ -226,7 +226,8 @@ const router = createRouter({
     },
     {
       // The station's week (flow rev 124): premieres, reruns and playlist times.
-      path: '/schedule',
+      // Called Timetable since flow rev 130; the route name stays for the tour keys.
+      path: '/timetable',
       name: 'schedule',
       component: () => import('./pages/SchedulePage.vue'),
       meta: { requiresAuth: true, roles: ['admin', 'superadmin', 'host'] },
@@ -294,9 +295,13 @@ const router = createRouter({
       meta: { requiresAuth: true, roles: ['admin', 'superadmin', 'host'] },
     },
     {
-      // Week plan grew into the Schedule (flow rev 124).
+      // Old links: Schedule before rev 130, Week plan before rev 124.
+      path: '/schedule',
+      redirect: '/timetable',
+    },
+    {
       path: '/playlists/week',
-      redirect: '/schedule',
+      redirect: '/timetable',
     },
     {
       path: '/playlists/jingles',
