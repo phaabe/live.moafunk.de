@@ -1049,18 +1049,19 @@ impl Library {
         }
     }
 
-    /// What listeners and admins see for a target: the playlist's name, and
-    /// the variants' names for admins.
-    pub fn shown(&self, target: &Target) -> Option<(String, Option<String>)> {
-        let playlist = self.owner(target)?.name.clone();
+    /// What listeners and admins see for a target: the playlist's id and
+    /// name, and the variants' names for admins.
+    pub fn shown(&self, target: &Target) -> Option<Shown> {
+        let owner = self.owner(target)?;
+        let playlist = (owner.id, owner.name.clone());
         let Target::Variants(ids) = target else {
-            return Some((playlist, None));
+            return Some((playlist.0, playlist.1, None));
         };
         let names: Vec<&str> = ids
             .iter()
             .filter_map(|v| Some(self.variant(*v)?.name.as_str()))
             .collect();
-        Some((playlist, Some(names.join(", "))))
+        Some((playlist.0, playlist.1, Some(names.join(", "))))
     }
 
     /// The target of the standard: its variants, else the whole playlist.
@@ -1846,6 +1847,9 @@ impl From<&Song> for Title {
     }
 }
 
+/// A target as shown: playlist id, playlist name, variant names for admins.
+pub type Shown = (i64, String, Option<String>);
+
 /// What listeners hear while no show is live.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct OnStream {
@@ -1854,6 +1858,9 @@ pub struct OnStream {
     pub song_id: String,
     /// The name of our playlist.
     pub playlist: String,
+    /// Its id, for the pattern cover; `None` for a name AzuraCast sent that we
+    /// do not know.
+    pub playlist_id: Option<i64>,
     /// The variants that play, for admins; listeners see only the playlist.
     pub variant: Option<String>,
     /// The variant was picked at random for this time, see [`random_on_air`].
@@ -1888,7 +1895,7 @@ struct Seen {
     skipped: Option<(i64, i64)>,
     next_show: Option<NextShow>,
     /// AzuraCast's names of our targets: playlist and variants as shown.
-    shown: HashMap<String, (String, Option<String>)>,
+    shown: HashMap<String, Shown>,
     /// AzuraCast's names of what is on now and soon, see [`follow_plan`].
     fits: Option<[Option<String>; 2]>,
     /// Since when they are on, 0 = since before the first poll.
@@ -1931,15 +1938,15 @@ fn on_stream(seen: &Seen, now: i64) -> Option<OnStream> {
     let play = np.now_playing.as_ref()?;
     let show = |play: &Play, from: i64, jingle: Option<String>, next: Option<&Play>| {
         let source = play.playlist.clone().unwrap_or_default();
-        let (playlist, variant) = seen
-            .shown
-            .get(&source)
-            .cloned()
-            .unwrap_or((source.clone(), None));
+        let (playlist_id, playlist, variant) = match seen.shown.get(&source).cloned() {
+            Some((id, name, variant)) => (Some(id), name, variant),
+            None => (None, source.clone(), None),
+        };
         OnStream {
             track: Title::from(&play.song),
             song_id: play.song.id.clone(),
             playlist,
+            playlist_id,
             variant,
             random: false,
             source,

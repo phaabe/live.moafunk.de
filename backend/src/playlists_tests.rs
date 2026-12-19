@@ -2671,10 +2671,11 @@ async fn admins_see_the_variant_on_air_and_listeners_only_the_playlist() {
     poll(&state, 1).await;
     let on = state.playlists.on_stream(Utc::now()).unwrap();
     assert_eq!(
-        (on.playlist.as_str(), on.variant.as_deref()),
-        ("Dub", Some("Night"))
+        (on.playlist.as_str(), on.playlist_id, on.variant.as_deref()),
+        ("Dub", Some(dub), Some("Night"))
     );
     assert_eq!(listed(&state, &h).await["now"]["variant"], "Night");
+    assert_eq!(listed(&state, &h).await["now"]["playlist_id"], dub);
     let (_, status) = reply(Ok(stream_status_handler(State(state.clone())).await)).await;
     assert_eq!(status["playlist"]["playlist"], "Dub");
     assert_eq!(status["playlist"]["variant"], Value::Null);
