@@ -91,7 +91,12 @@ function bugdropFeedbackWidget(repo: string | undefined): Plugin {
         tags: [
           {
             tag: 'script',
-            attrs: { src: `${BUGDROP_ORIGIN}/widget.js`, 'data-repo': repo },
+            // Bottom left; src/admin/feedbackWidget.ts shrinks the button to a circle.
+            attrs: {
+              src: `${BUGDROP_ORIGIN}/widget.js`,
+              'data-repo': repo,
+              'data-position': 'bottom-left',
+            },
             // End of <body>, not <head>: the widget appends its UI to
             // document.body synchronously on load, so body must already exist.
             injectTo: 'body',
