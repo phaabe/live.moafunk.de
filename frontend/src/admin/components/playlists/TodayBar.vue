@@ -44,7 +44,7 @@ const marks = computed(() => {
     <div class="today-head">
       <span class="pl-label">Today · {{ episodeDay(berlin.date) }} · now {{ clock(minute) }}</span>
       <router-link :to="{ name: 'schedule' }" class="pl-link"
-        ><span>Schedule</span><BoardIcon name="chevron" :size="14"
+        ><span>Timetable</span><BoardIcon name="chevron" :size="14"
       /></router-link>
     </div>
     <div class="bar">

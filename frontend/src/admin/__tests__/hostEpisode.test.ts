@@ -491,7 +491,7 @@ async function mount(
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
-      { path: '/schedule', component: stub('Schedule screen') },
+      { path: '/timetable', component: stub('Timetable screen') },
       { path: '/shows', component: stub('My Shows') },
       { path: '/shows/:slug/book', component: stub('Upload Your Set') },
       {

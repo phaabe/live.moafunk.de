@@ -4,6 +4,7 @@ import { useRoute } from 'vue-router';
 import { useAuthStore } from '@admin/stores/auth';
 import { useTourStore } from '@admin/stores/tour';
 import { tourFor } from '@admin/tour/tours';
+import NowPlaying from '@admin/components/NowPlaying.vue';
 
 const route = useRoute();
 const authStore = useAuthStore();
@@ -24,26 +25,26 @@ const navItems: NavItem[] = [
     label: 'Dashboard',
     path: '/dashboard',
     roles: ['admin', 'superadmin', 'host'],
-    category: 'Radio',
+    category: 'Station',
   },
   {
-    label: 'Schedule',
-    path: '/schedule',
+    label: 'Timetable',
+    path: '/timetable',
     roles: ['admin', 'superadmin', 'host'],
-    category: 'Radio',
+    category: 'Station',
   },
   {
     label: 'Shows',
     path: '/shows',
     roles: ['admin', 'superadmin', 'host'],
-    category: 'Radio',
+    category: 'Shows',
   },
   {
     // Only where the server has playlists, see visibleNavItems.
     label: 'Playlists',
     path: '/playlists',
     roles: ['admin', 'superadmin', 'host'],
-    category: 'Radio',
+    category: 'Shows',
   },
   { label: 'Users', path: '/users', roles: ['admin', 'superadmin'], category: 'Configuration' },
   { label: 'Config', path: '/config', roles: ['admin', 'superadmin'], category: 'Configuration' },
@@ -74,12 +75,13 @@ const navItems: NavItem[] = [
   },
 ];
 
-// Preserve category order
-const categoryOrder = ['Radio', 'Configuration'];
+// Preserve category order. A line goes between the groups (flow rev 130):
+// Dashboard Timetable | Shows Playlists | Configuration.
+const categoryOrder = ['Station', 'Shows', 'Configuration'];
 
 // Categories whose items are rendered inline (always visible, side by side)
 // instead of behind a hover dropdown (a section toggle on phones).
-const flatCategories = ['Radio'];
+const flatCategories = ['Station', 'Shows'];
 
 /** Hosts and admins have a profile (#1117); guests do not. */
 const hasProfile = computed(() =>
@@ -205,6 +207,8 @@ watch(
       </div>
 
       <div class="nav-end">
+        <!-- Hosts and admins: what plays now (flow screen now-playing). -->
+        <NowPlaying v-if="hasProfile" />
         <button
           v-if="tour"
           type="button"
@@ -266,7 +270,8 @@ watch(
         <button class="close-button" @click="closeMobileMenu" aria-label="Close menu">✕</button>
       </div>
       <div class="mobile-menu-links">
-        <template v-for="(items, category) in groupedNavItems" :key="category">
+        <template v-for="(items, category, index) in groupedNavItems" :key="category">
+          <hr v-if="index" class="mobile-nav-divider" />
           <!-- Flat category (Dashboard, Shows): no category toggle. -->
           <template v-if="flatCategories.includes(category as string)">
             <router-link
@@ -803,6 +808,13 @@ watch(
 .mobile-menu-footer .logout-button {
   width: 100%;
   padding: var(--spacing-sm);
+}
+
+/* The line between two groups of links in the phone menu. */
+.mobile-nav-divider {
+  margin: var(--spacing-xs) var(--spacing-md);
+  border: 0;
+  border-top: 1px solid var(--color-border);
 }
 
 /* Responsive breakpoints */

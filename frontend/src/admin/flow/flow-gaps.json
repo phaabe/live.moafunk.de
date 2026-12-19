@@ -1,6 +1,11 @@
 {
   "leftOut": [
     {
+      "screen": "now-playing",
+      "release": "UNHEARD",
+      "items": ["nav: Pool"]
+    },
+    {
       "screen": "unheard-pool",
       "release": "UNHEARD"
     },
@@ -175,6 +180,11 @@
         "button: Save snippet 3"
       ],
       "why": "The flow notes describe the snippet editor's whole-set and zoom waveforms (both clickable) and each snippet row: pick, −1 and +1, the length − and +, Play, and Save (check) on the new row or Remove on a saved one (flow rev 62)."
+    },
+    {
+      "screen": "now-playing",
+      "items": ["button: Toggle menu", "button: Close menu"],
+      "why": "The flow note says the nav folds into a menu on phones."
     },
     {
       "screen": "dashboard",
@@ -440,6 +450,18 @@
     }
   ],
   "drift": [
+    {
+      "screen": "schedule",
+      "items": [
+        "button: Filter",
+        "button: Add to the week",
+        "check: Premieres",
+        "check: Reruns",
+        "check: Playlist times",
+        "check: Only mine"
+      ],
+      "why": "Flow rev 128 and 129 (a Filter button, no Add to the week button) are built on branch feat/schedule-filter-menu, not on this branch yet."
+    },
     {
       "screen": "studio-ready",
       "items": ["button: Continue to On air"],

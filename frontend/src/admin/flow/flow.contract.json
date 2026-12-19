@@ -2,7 +2,7 @@
   "format": "flow-contract",
   "version": 1,
   "flow": "moafunk",
-  "rev": 127,
+  "rev": 130,
   "screens": [
     {
       "id": "dashboard",
@@ -10,8 +10,8 @@
       "who": "host",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/dashboard",
-      "hash": "354eb968",
-      "notesHash": "a43934f9",
+      "hash": "f8e61447",
+      "notesHash": "15065527",
       "elements": [
         {
           "k": "h1",
@@ -154,7 +154,7 @@
         },
         {
           "k": "nav",
-          "text": "Schedule",
+          "text": "Timetable",
           "to": "schedule"
         },
         {
@@ -171,6 +171,11 @@
           "k": "nav",
           "text": "Pool",
           "to": "unheard-pool"
+        },
+        {
+          "k": "nav",
+          "text": "Now playing",
+          "to": "now-playing"
         },
         {
           "k": "nav",
@@ -338,7 +343,7 @@
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/shows",
-      "hash": "41d5edac",
+      "hash": "9f490f8b",
       "notesHash": "25f97298",
       "elements": [
         {
@@ -399,7 +404,7 @@
         },
         {
           "k": "nav",
-          "text": "Schedule",
+          "text": "Timetable",
           "to": "schedule"
         },
         {
@@ -416,6 +421,11 @@
           "k": "nav",
           "text": "Pool",
           "to": "unheard-pool"
+        },
+        {
+          "k": "nav",
+          "text": "Now playing",
+          "to": "now-playing"
         },
         {
           "k": "nav",
@@ -450,8 +460,8 @@
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/playlists",
-      "hash": "9100ed50",
-      "notesHash": "30cf9269",
+      "hash": "72e07a37",
+      "notesHash": "e61ec36b",
       "elements": [
         {
           "k": "h1",
@@ -510,7 +520,7 @@
         },
         {
           "k": "button",
-          "text": "Schedule",
+          "text": "Timetable",
           "to": "schedule",
           "primary": false
         },
@@ -520,7 +530,7 @@
         },
         {
           "k": "text",
-          "text": "The Schedule says which one plays. The standard playlist fills the empty hours."
+          "text": "The Timetable says which one plays. The standard playlist fills the empty hours."
         },
         {
           "k": "button",
@@ -614,7 +624,7 @@
         },
         {
           "k": "nav",
-          "text": "Schedule",
+          "text": "Timetable",
           "to": "schedule"
         },
         {
@@ -631,6 +641,11 @@
           "k": "nav",
           "text": "Pool",
           "to": "unheard-pool"
+        },
+        {
+          "k": "nav",
+          "text": "Now playing",
+          "to": "now-playing"
         },
         {
           "k": "nav",
@@ -701,7 +716,7 @@
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/playlists/1",
-      "hash": "8ab7b3ef",
+      "hash": "65ac9d36",
       "notesHash": "7a8d7847",
       "elements": [
         {
@@ -875,7 +890,7 @@
         },
         {
           "k": "nav",
-          "text": "Schedule",
+          "text": "Timetable",
           "to": "schedule"
         },
         {
@@ -892,6 +907,11 @@
           "k": "nav",
           "text": "Pool",
           "to": "unheard-pool"
+        },
+        {
+          "k": "nav",
+          "text": "Now playing",
+          "to": "now-playing"
         },
         {
           "k": "nav",
@@ -926,8 +946,8 @@
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/playlists/1/when",
-      "hash": "b4a0e5a9",
-      "notesHash": "2dcca1a0",
+      "hash": "b9577a8e",
+      "notesHash": "d8f53258",
       "elements": [
         {
           "k": "back",
@@ -990,7 +1010,7 @@
         },
         {
           "k": "button",
-          "text": "Schedule",
+          "text": "Timetable",
           "to": "schedule",
           "primary": false
         },
@@ -1064,7 +1084,7 @@
         },
         {
           "k": "nav",
-          "text": "Schedule",
+          "text": "Timetable",
           "to": "schedule"
         },
         {
@@ -1081,6 +1101,11 @@
           "k": "nav",
           "text": "Pool",
           "to": "unheard-pool"
+        },
+        {
+          "k": "nav",
+          "text": "Now playing",
+          "to": "now-playing"
         },
         {
           "k": "nav",
@@ -1188,7 +1213,7 @@
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/playlists/1",
-      "hash": "af737d9d",
+      "hash": "180ed8e3",
       "notesHash": "b1197a82",
       "elements": [
         {
@@ -1197,7 +1222,7 @@
         },
         {
           "k": "text",
-          "text": "Its 3 variants and its 3 times on the Schedule are deleted. Its tracks stay in the track library. This cannot be undone. House plays at those times."
+          "text": "Its 3 variants and its 3 times on the Timetable are deleted. Its tracks stay in the track library. This cannot be undone. House plays at those times."
         },
         {
           "k": "button",
@@ -1220,7 +1245,7 @@
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/playlists/1",
       "hash": "6d282491",
-      "notesHash": "eb13fe90",
+      "notesHash": "9d044142",
       "elements": [
         {
           "k": "h2",
@@ -1446,44 +1471,26 @@
     },
     {
       "id": "schedule",
-      "title": "Schedule",
+      "title": "Timetable",
       "who": "host",
       "lane": "plan",
-      "path": "admin.live.moafunk.de/#/schedule",
-      "hash": "1efb6e25",
-      "notesHash": "dc0df827",
+      "path": "admin.live.moafunk.de/#/timetable",
+      "hash": "a3ab0797",
+      "notesHash": "6d13031e",
       "elements": [
         {
           "k": "h1",
-          "text": "Schedule"
-        },
-        {
-          "k": "check",
-          "text": "Premieres",
-          "meta": "",
-          "on": true
-        },
-        {
-          "k": "check",
-          "text": "Reruns",
-          "meta": "",
-          "on": true
-        },
-        {
-          "k": "check",
-          "text": "Playlist times",
-          "meta": "",
-          "on": true
-        },
-        {
-          "k": "check",
-          "text": "Only mine",
-          "meta": "",
-          "on": false
+          "text": "Timetable"
         },
         {
           "k": "h2",
           "text": "14.12.–20.12."
+        },
+        {
+          "k": "button",
+          "text": "Filter",
+          "to": null,
+          "primary": false
         },
         {
           "k": "button",
@@ -1522,12 +1529,6 @@
         {
           "k": "text",
           "text": "Yours"
-        },
-        {
-          "k": "button",
-          "text": "Add to the week",
-          "to": "playlist-slot",
-          "primary": true
         },
         {
           "k": "h2",
@@ -1585,7 +1586,7 @@
         },
         {
           "k": "nav",
-          "text": "Schedule",
+          "text": "Timetable",
           "to": "schedule"
         },
         {
@@ -1602,6 +1603,11 @@
           "k": "nav",
           "text": "Pool",
           "to": "unheard-pool"
+        },
+        {
+          "k": "nav",
+          "text": "Now playing",
+          "to": "now-playing"
         },
         {
           "k": "nav",
@@ -1637,7 +1643,7 @@
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/playlists/week",
       "hash": "ba05d15c",
-      "notesHash": "c1b771f7",
+      "notesHash": "1cee3a0a",
       "elements": [
         {
           "k": "h2",
@@ -1951,7 +1957,7 @@
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/playlists/jingles",
-      "hash": "285ed96b",
+      "hash": "5efada02",
       "notesHash": "a7462f6b",
       "elements": [
         {
@@ -2062,7 +2068,7 @@
         },
         {
           "k": "nav",
-          "text": "Schedule",
+          "text": "Timetable",
           "to": "schedule"
         },
         {
@@ -2079,6 +2085,11 @@
           "k": "nav",
           "text": "Pool",
           "to": "unheard-pool"
+        },
+        {
+          "k": "nav",
+          "text": "Now playing",
+          "to": "now-playing"
         },
         {
           "k": "nav",
@@ -2212,7 +2223,7 @@
       "who": "admin",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/playlist-settings",
-      "hash": "9d512aec",
+      "hash": "5661d275",
       "notesHash": "4e9d75e8",
       "elements": [
         {
@@ -2360,7 +2371,7 @@
         },
         {
           "k": "nav",
-          "text": "Schedule",
+          "text": "Timetable",
           "to": "schedule"
         },
         {
@@ -2415,6 +2426,11 @@
         },
         {
           "k": "nav",
+          "text": "Now playing",
+          "to": "now-playing"
+        },
+        {
+          "k": "nav",
           "text": "Help for this page",
           "to": null
         },
@@ -2446,7 +2462,7 @@
       "who": "admin",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/track-library",
-      "hash": "f64be1eb",
+      "hash": "c71c241a",
       "notesHash": "b764fb32",
       "elements": [
         {
@@ -2506,7 +2522,7 @@
         },
         {
           "k": "nav",
-          "text": "Schedule",
+          "text": "Timetable",
           "to": "schedule"
         },
         {
@@ -2558,6 +2574,11 @@
           "k": "nav",
           "text": "Track library",
           "to": null
+        },
+        {
+          "k": "nav",
+          "text": "Now playing",
+          "to": "now-playing"
         },
         {
           "k": "nav",
@@ -3050,7 +3071,7 @@
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/shows/brunchtime/book",
       "hash": "5265a3c0",
-      "notesHash": "71e5a50e",
+      "notesHash": "0e8b1080",
       "elements": [
         {
           "k": "back",
@@ -5591,7 +5612,7 @@
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/dashboard",
       "hash": "38437603",
-      "notesHash": "c932679a",
+      "notesHash": "a5d663c0",
       "elements": [
         {
           "k": "pill",
@@ -5704,12 +5725,12 @@
       "who": "host",
       "lane": "unheard",
       "path": "admin.live.moafunk.de/#/artists",
-      "hash": "ecfa1760",
+      "hash": "18e2f3f5",
       "notesHash": "70e29443",
       "elements": [
         {
           "k": "back",
-          "text": "Schedule",
+          "text": "Timetable",
           "to": "schedule"
         },
         {
@@ -5779,7 +5800,7 @@
         },
         {
           "k": "nav",
-          "text": "Schedule",
+          "text": "Timetable",
           "to": "schedule"
         },
         {
@@ -5796,6 +5817,11 @@
           "k": "nav",
           "text": "Pool",
           "to": "unheard-pool"
+        },
+        {
+          "k": "nav",
+          "text": "Now playing",
+          "to": "now-playing"
         },
         {
           "k": "nav",
@@ -7115,6 +7141,102 @@
           "text": "Night Shift",
           "meta": "Owner | 7 episodes",
           "to": "show"
+        }
+      ]
+    },
+    {
+      "id": "now-playing",
+      "title": "Now playing",
+      "who": "host",
+      "lane": "account",
+      "path": "admin.live.moafunk.de (every admin page, panel under Now playing)",
+      "hash": "d9f0a006",
+      "notesHash": "9c7d1839",
+      "elements": [
+        {
+          "k": "nav",
+          "text": "Admin",
+          "to": "dashboard"
+        },
+        {
+          "k": "nav",
+          "text": "Dashboard",
+          "to": "dashboard"
+        },
+        {
+          "k": "nav",
+          "text": "Timetable",
+          "to": "schedule"
+        },
+        {
+          "k": "nav",
+          "text": "Shows",
+          "to": "my-shows"
+        },
+        {
+          "k": "nav",
+          "text": "Playlists",
+          "to": "playlists"
+        },
+        {
+          "k": "nav",
+          "text": "Pool",
+          "to": "unheard-pool"
+        },
+        {
+          "k": "nav",
+          "text": "Now playing",
+          "to": "now-playing"
+        },
+        {
+          "k": "nav",
+          "text": "Help for this page",
+          "to": null
+        },
+        {
+          "k": "nav",
+          "text": "lena",
+          "to": null
+        },
+        {
+          "k": "nav",
+          "text": "Profile",
+          "to": "profile"
+        },
+        {
+          "k": "nav",
+          "text": "Change Password",
+          "to": "set-password"
+        },
+        {
+          "k": "nav",
+          "text": "Logout",
+          "to": "login"
+        },
+        {
+          "k": "pill",
+          "tone": "live",
+          "text": "On air"
+        },
+        {
+          "k": "h2",
+          "text": "Brunchtime"
+        },
+        {
+          "k": "text",
+          "text": "lena"
+        },
+        {
+          "k": "button",
+          "text": "Listen live",
+          "to": null,
+          "primary": true
+        },
+        {
+          "k": "button",
+          "text": "Timetable",
+          "to": "schedule",
+          "primary": false
         }
       ]
     }
