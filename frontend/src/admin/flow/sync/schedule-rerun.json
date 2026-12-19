@@ -1,8 +1,10 @@
 {
   "screen": "schedule-rerun",
   "hash": "329ebe52",
-  "status": "ok",
+  "status": "drift",
   "leftOut": [],
   "missing": [],
-  "extra": []
+  "extra": [
+    "button: Cancel"
+  ]
 }

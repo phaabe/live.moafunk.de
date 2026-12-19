@@ -25,7 +25,7 @@ const props = defineProps<{
   busy: boolean;
   readOnly: string | null;
 }>();
-const emit = defineEmits<{ back: []; length: [minutes: number]; save: [slot: SlotSave] }>();
+const emit = defineEmits<{ cancel: []; length: [minutes: number]; save: [slot: SlotSave] }>();
 
 const steps = computed(() => lengths(props.hour.until - props.hour.from, true));
 const length = ref(firstLength(steps.value));
@@ -166,7 +166,7 @@ const ready = computed(() => !!playlist.value && !clash.value && !props.busy);
       </p>
       <p v-if="readOnly" class="pl-text">{{ readOnly }}</p>
       <div class="pl-actions">
-        <BaseButton variant="secondary" @click="emit('back')">‹ Back</BaseButton>
+        <BaseButton variant="secondary" @click="emit('cancel')">Cancel</BaseButton>
         <BaseButton v-if="!readOnly" :disabled="!ready" @click="emit('save', slot)"
           >Add · {{ spanText(hour.from, length) }}</BaseButton
         >

@@ -1130,8 +1130,17 @@ describe('Schedule', () => {
     expect(markOf()!.style.height).toBe('54px');
     await click('Longer', card()!);
     expect(markOf()!.style.height).toBe('82px');
+    // ‹ Back sits in the head row and brings the tiles back.
+    expect(text(card()!.querySelector('.board-card-head'))).toContain('‹ Back');
     await click('‹ Back', card()!);
     expect(markOf()!.style.height).toBe('26px');
+    expect(() => button('‹ Back', card()!)).toThrow();
+    // Cancel at the bottom closes the card and the mark.
+    await click('Rerun', card()!);
+    await click('Cancel', card()!);
+    expect(side()).toBe('Pick a block to see it here.');
+    expect(markOf()).toBeNull();
+    await click('Standard: House, Do 18:00–00:00');
     await click('Premiere: WLB, So 10:00–12:00');
     expect(markOf()).toBeNull();
   });

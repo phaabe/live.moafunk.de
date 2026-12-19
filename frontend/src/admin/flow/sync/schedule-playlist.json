@@ -12,5 +12,7 @@
     "button: Sa",
     "button: So"
   ],
-  "extra": []
+  "extra": [
+    "button: Cancel"
+  ]
 }

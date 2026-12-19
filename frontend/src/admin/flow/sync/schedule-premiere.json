@@ -1,8 +1,10 @@
 {
   "screen": "schedule-premiere",
   "hash": "6b0c5b79",
-  "status": "ok",
+  "status": "drift",
   "leftOut": [],
   "missing": [],
-  "extra": []
+  "extra": [
+    "button: Cancel"
+  ]
 }

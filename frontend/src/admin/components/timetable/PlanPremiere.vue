@@ -18,7 +18,7 @@ const props = defineProps<{
   /** Why nothing can be booked here; null = it can. */
   readOnly: string | null;
 }>();
-const emit = defineEmits<{ back: []; length: [minutes: number] }>();
+const emit = defineEmits<{ cancel: []; length: [minutes: number] }>();
 /** The picked Show: Book Slot › in the card's head opens it. */
 const slug = defineModel<string | null>('slug', { required: true });
 
@@ -142,7 +142,7 @@ async function book() {
         {{ hint }}
       </p>
       <div class="pl-actions">
-        <BaseButton variant="secondary" @click="emit('back')">‹ Back</BaseButton>
+        <BaseButton variant="secondary" @click="emit('cancel')">Cancel</BaseButton>
         <BaseButton v-if="!readOnly" :aria-disabled="!ready" :loading="booking" @click="book"
           >Book · {{ span }}</BaseButton
         >

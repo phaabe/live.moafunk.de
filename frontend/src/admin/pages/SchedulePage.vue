@@ -495,6 +495,7 @@ async function addSlot(slot: SlotSave) {
             @mark="(kind, minutes) => (mark = { kind, minutes })"
             @rerun="rerunSet"
             @slot="addSlot"
+            @cancel="planned = null"
           />
           <div v-else-if="picked" class="board-card-head">
             <h2 class="board-card-title">{{ head }}</h2>

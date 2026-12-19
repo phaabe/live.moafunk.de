@@ -466,6 +466,16 @@
   ],
   "drift": [
     {
+      "screen": "schedule-premiere",
+      "items": ["button: Cancel"],
+      "why": "Anton (2026-12-19): ‹ Back sits in the Plan this hour row, Cancel at the bottom closes the card. Add Cancel in Flow Lab, then pin the new rev."
+    },
+    {
+      "screen": "schedule-rerun",
+      "items": ["button: Cancel"],
+      "why": "Anton (2026-12-19): ‹ Back sits in the Plan this hour row, Cancel at the bottom closes the card. Add Cancel in Flow Lab, then pin the new rev."
+    },
+    {
       "screen": "schedule-playlist",
       "items": [
         "button: Mo",
@@ -474,9 +484,10 @@
         "button: Do",
         "button: Fr",
         "button: Sa",
-        "button: So"
+        "button: So",
+        "button: Cancel"
       ],
-      "why": "Anton (2026-12-19): no day buttons. A rhythm repeats only the clicked day and time; Edit time can add days later. Drop them in Flow Lab, then pin the new rev."
+      "why": "Anton (2026-12-19): no day buttons. A rhythm repeats only the clicked day and time; Edit time can add days later. ‹ Back sits in the Plan this hour row, Cancel at the bottom closes the card. Change both in Flow Lab, then pin the new rev."
     },
     {
       "screen": "studio-ready",

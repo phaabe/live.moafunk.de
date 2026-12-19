@@ -12,8 +12,9 @@ import { hoursText, type PlanHour, type PlanKind } from './plan';
 
 // Plan this hour on the Timetable (flow rev 131, draft A): the clicked full
 // hour, how long it stays free, what plays there now, and three tiles. A
-// tile opens its short form in the card; ‹ Back brings the tiles back. A past
-// hour, and a playlist for someone who may not add one, open read-only.
+// tile opens its short form in the card; ‹ Back in the head brings the tiles
+// back, Cancel at the bottom closes the card. A past hour, and a playlist for
+// someone who may not add one, open read-only.
 const props = defineProps<{
   hour: PlanHour;
   past: boolean;
@@ -31,6 +32,7 @@ const emit = defineEmits<{
   mark: [kind: PlanKind | null, minutes: number];
   rerun: [];
   slot: [slot: SlotSave];
+  cancel: [];
 }>();
 
 const router = useRouter();
@@ -65,11 +67,12 @@ const readOnly = (k: PlanKind) =>
 <template>
   <div class="plan-hour">
     <div class="board-card-head">
+      <button v-if="kind" type="button" class="head-btn" @click="kind = null">‹ Back</button>
       <h2 class="board-card-title">Plan this hour</h2>
       <button
         v-if="kind === 'premiere' && slug && !past"
         type="button"
-        class="book-slot"
+        class="head-btn book-slot"
         @click="router.push({ path: `/shows/${slug}/book`, query: { date: hour.date } })"
       >
         Book Slot ›
@@ -108,14 +111,14 @@ const readOnly = (k: PlanKind) =>
         :hour="hour"
         :read-only="readOnly('premiere')"
         @length="length = $event"
-        @back="kind = null"
+        @cancel="emit('cancel')"
       />
       <PlanRerun
         v-else-if="kind === 'rerun'"
         :hour="hour"
         :read-only="readOnly('rerun')"
         @length="length = $event"
-        @back="kind = null"
+        @cancel="emit('cancel')"
         @saved="emit('rerun')"
       />
       <PlanPlaylist
@@ -127,7 +130,7 @@ const readOnly = (k: PlanKind) =>
         :busy="busy"
         :read-only="readOnly('playlist')"
         @length="length = $event"
-        @back="kind = null"
+        @cancel="emit('cancel')"
         @save="emit('slot', $event)"
       />
     </div>
@@ -148,10 +151,16 @@ const readOnly = (k: PlanKind) =>
 }
 
 .board-card-head {
-  justify-content: space-between;
+  justify-content: flex-start;
+  gap: 10px;
 }
 
+/* Book Slot › sits on the right. */
 .book-slot {
+  margin-left: auto;
+}
+
+.head-btn {
   min-height: 32px;
   padding: 0 10px;
   border: 1px solid #2a2a42;

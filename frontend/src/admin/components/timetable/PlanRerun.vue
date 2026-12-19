@@ -16,7 +16,7 @@ const props = defineProps<{
   readOnly: string | null;
 }>();
 const emit = defineEmits<{
-  back: [];
+  cancel: [];
   length: [minutes: number];
   saved: [];
 }>();
@@ -198,7 +198,7 @@ async function save() {
       <p v-if="readOnly" class="pl-text">{{ readOnly }}</p>
       <p v-else-if="error" class="field-error" role="alert">{{ error }}</p>
       <div class="pl-actions">
-        <BaseButton variant="secondary" @click="emit('back')">‹ Back</BaseButton>
+        <BaseButton variant="secondary" @click="emit('cancel')">Cancel</BaseButton>
         <BaseButton v-if="!readOnly" :disabled="!picked" :loading="saving" @click="save"
           >Rerun here · {{ spanText(hour.from, length) }}</BaseButton
         >

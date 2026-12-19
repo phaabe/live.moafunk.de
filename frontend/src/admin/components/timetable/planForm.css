@@ -1,5 +1,5 @@
 /* The three forms of Plan this hour (flow rev 131): only the list scrolls;
-   the bar with ‹ Back and the action stays at the bottom of the card. */
+   the bar with Cancel and the action stays at the bottom of the card. */
 .plan-form {
   display: flex;
   flex: 1 1 auto;
@@ -89,7 +89,7 @@ h2.pl-label {
   margin: 0;
 }
 
-/* ‹ Back on the left, the action on the right. */
+/* Cancel on the left, the action on the right. */
 .pl-actions {
   display: flex;
   justify-content: space-between;
