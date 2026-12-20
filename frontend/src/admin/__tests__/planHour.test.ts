@@ -7,6 +7,7 @@ import {
   snapHour,
   spanText,
 } from '../components/timetable/plan';
+import { moveWarning } from '../promotion';
 
 describe('Plan this hour helpers', () => {
   it('reads lengths as hours and minutes', () => {
@@ -46,5 +47,20 @@ describe('Plan this hour helpers', () => {
     ]);
     // Not past Sunday.
     expect(markParts(6 * 1440 + 1380, 7 * 1440 + 60)).toEqual([{ day: 6, from: 1380, to: 1440 }]);
+  });
+
+  it('names the booked post times a move unsets', () => {
+    const at = '2026-12-16T17:00:00Z';
+    const post = (slot: 'pre' | 'onair' | 'post', state: string, scheduled_at: string | null) =>
+      ({ slot, state, scheduled_at, sent_at: null }) as Parameters<typeof moveWarning>[0][0];
+    expect(moveWarning([])).toEqual([]);
+    // The on-air story and a time not booked stay out.
+    expect(
+      moveWarning([post('onair', 'armed', at), post('post', 'waiting_soundcloud', null)])
+    ).toEqual([]);
+    expect(moveWarning([post('pre', 'sent', at), post('post', 'pending_approval', at)])).toEqual([
+      'Moving it unsets 1 booked Instagram time: Post-announcement Mi 16.12. · 18:00. The posts stay; book new times on the episode under Instagram.',
+      'The pre-announcement already went out with the old date.',
+    ]);
   });
 });

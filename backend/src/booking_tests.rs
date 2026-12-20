@@ -1391,6 +1391,90 @@ async fn a_host_moves_an_episode_only_before_it_starts() {
         .unwrap();
 }
 
+async fn post_times(
+    state: &Arc<AppState>,
+    id: i64,
+) -> Vec<(String, String, Option<String>, Option<String>)> {
+    sqlx::query_as(
+        "SELECT slot, state, scheduled_at, requested_at FROM announcements \
+         WHERE show_id = ? ORDER BY slot",
+    )
+    .bind(id)
+    .fetch_all(&state.db)
+    .await
+    .unwrap()
+}
+
+/// A new date or start unsets the booked pre- and post-announcement times;
+/// the posts stay. A sent post, the on-air story and a new end keep theirs.
+#[tokio::test]
+async fn a_moved_episode_loses_its_booked_post_times_and_keeps_the_posts() {
+    let (state, _temp, _r2) = booking_state().await;
+    let host = add_user(&state, "host", "host").await;
+    let (_, slug) = series(&state, host).await;
+    let free = slots(&state, host, &slug).await.unwrap();
+    let id = book(&state, host, &slug, &free[0], "live", None)
+        .await
+        .unwrap()["id"]
+        .as_i64()
+        .unwrap();
+    for (slot, row_state, at) in [
+        ("onair", "armed", "2099-01-04T11:00:00Z"),
+        ("post", "sent", "2099-01-09T11:00:00Z"),
+        ("pre", "scheduled", "2099-01-01T17:00:00Z"),
+    ] {
+        sqlx::query(
+            "INSERT INTO announcements (show_id, slot, state, scheduled_at, anchor_offset_minutes) \
+             VALUES (?, ?, ?, ?, -60)",
+        )
+        .bind(id)
+        .bind(slot)
+        .bind(row_state)
+        .bind(at)
+        .execute(&state.db)
+        .await
+        .unwrap();
+    }
+    let before = post_times(&state, id).await;
+
+    // The same date and a new end leave the times as they are.
+    update(&state, host, id, json!({ "date": free[0]["date"] }))
+        .await
+        .unwrap();
+    update(&state, host, id, json!({ "end_time": free[0]["end_time"] }))
+        .await
+        .unwrap();
+    assert_eq!(post_times(&state, id).await, before);
+
+    update(&state, host, id, json!({ "date": free[1]["date"] }))
+        .await
+        .unwrap();
+    let at = |s: &str| Some(s.to_string());
+    assert_eq!(
+        post_times(&state, id).await,
+        vec![
+            (
+                "onair".into(),
+                "armed".into(),
+                at("2099-01-04T11:00:00Z"),
+                None
+            ),
+            (
+                "post".into(),
+                "sent".into(),
+                at("2099-01-09T11:00:00Z"),
+                None
+            ),
+            (
+                "pre".into(),
+                "waiting_soundcloud".into(),
+                None,
+                at("2099-01-01T17:00:00Z")
+            ),
+        ]
+    );
+}
+
 // ── Proposals ───────────────────────────────────────────────────────────────
 
 async fn proposals(state: &Arc<AppState>, user: i64, slug: &str) -> Result<Vec<Value>> {
