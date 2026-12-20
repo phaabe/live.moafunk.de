@@ -9,7 +9,7 @@ export interface RerunLine {
   /** "Reruns", "Aired again" or "No reruns · no recording". */
   lead: string;
   /** "Mo 26.10. 13:00", a missed one "Mi 09.12. 00:00 missed". */
-  parts: { text: string; missed: boolean }[];
+  parts: { text: string; missed: boolean; aired: boolean }[];
 }
 
 /** The rerun line of an episode row (flow rev 124); null without reruns. */
@@ -22,7 +22,11 @@ export function rerunLine(reruns: RerunBrief[] | undefined): RerunLine | null {
     lead: played ? 'Aired again' : 'Reruns',
     parts: reruns.map((r) => {
       const missed = r.state === 'missed';
-      return { text: missed ? `${rerunAt(r)} missed` : rerunAt(r), missed };
+      return {
+        text: missed ? `${rerunAt(r)} missed` : rerunAt(r),
+        missed,
+        aired: r.state === 'aired',
+      };
     }),
   };
 }
@@ -45,6 +49,15 @@ export const STATE_LABEL: Record<RerunState, string> = {
 };
 
 export const kindText = (kind: RerunKind) => (kind === 'day' ? 'Day' : 'Night');
+
+/** "Rerun 1 · Planned · Day rerun time · planned by the app": Reruns and the edit form. */
+export const rerunInfo = (r: Rerun) =>
+  [
+    `Rerun ${r.number}`,
+    STATE_LABEL[r.state],
+    `${kindText(r.kind)} rerun time`,
+    r.set_by_host ? 'set by a host' : 'planned by the app',
+  ].join(' · ');
 
 /** An episode's reruns as row briefs: removed ones leave the line. */
 export const briefsOf = (reruns: Rerun[]): RerunBrief[] =>

@@ -5,7 +5,7 @@ import type { ShowDetail } from '../../api';
 import BoardIcon from '../BoardIcon.vue';
 import CalendarChoices from './CalendarChoices.vue';
 
-// Add to calendar in the episode heading (flow rev 112–115): a small menu with
+// Add to calendar in the episode's edit form (flow rev 112–115, 141): a small menu with
 // the three ways to add this episode; the episode's hosts also get the link to
 // subscribe to all their episodes. A second click, Escape or a click outside closes it.
 defineProps<{
@@ -111,9 +111,8 @@ hr {
   margin: 0 0 8px;
 }
 
-/* Phones: one line next to the pills (the text column is about 190px wide);
-   .add-cal raises it over host.css (.host-page button.base-button). The menu
-   hangs from the heading card's edges (EpisodeHeading .ep-head), under the button. */
+/* Phones: .add-cal raises the padding over host.css (.host-page button.base-button).
+   The menu hangs from the heading card's edges (EpisodeHeading .ep-head), under the button. */
 @media (max-width: 640px) {
   .add-cal .add-cal-btn {
     padding-inline: 12px;
