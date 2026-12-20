@@ -81,9 +81,6 @@ async function create(name: string) {
         <div class="all-head">
           <div>
             <h2>All playlists</h2>
-            <p class="pl-text">
-              The Timetable says which one plays. The standard playlist fills the empty hours.
-            </p>
           </div>
           <div class="tools">
             <label class="sort"
