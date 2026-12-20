@@ -15,10 +15,12 @@ import { hoursText, type Draft, type PlanHour, type PlanKind } from './plan';
 // hour, how long it stays free, what plays there now, and three tiles. A
 // tile opens its short form in the card; ‹ Back in the head brings the tiles
 // back, Cancel at the bottom closes the card. A past hour, and a playlist for
-// someone who may not add one, open read-only. With `edit` the card changes
-// that premiere, rerun or playlist time (rev 134): Edit premiere, Edit rerun
-// or the Playlist form; ‹ Back and Cancel leave it as it was. A new item is a
-// draft too: the forms follow it when it is dragged in the week.
+// someone who may not add one, open read-only. Playlist has two steps (rev
+// 137): All playlists, then the picked playlist's card; ‹ Back goes one step
+// back. With `edit` the card changes that premiere, rerun or playlist time
+// (rev 134): Edit premiere, Edit rerun or the playlist's card; Cancel, and
+// ‹ Back from Edit premiere, Edit rerun or All playlists, leave it as it was.
+// A new item is a draft too: the forms follow it when it is dragged in the week.
 const props = defineProps<{
   hour: PlanHour;
   past: boolean;
@@ -64,9 +66,18 @@ watch(
 );
 // A form that leaves takes its red with it.
 watch(kind, () => emit('bad', false));
+/** Playlist: All playlists shows, not the playlist's card. */
+const list = ref(!props.edit);
+const twoSteps = !props.edit || props.edit.kind === 'plan';
 function open(k: PlanKind) {
   length.value = 60;
+  list.value = true;
   kind.value = k;
+}
+function back() {
+  if (twoSteps && kind.value === 'playlist' && !list.value) list.value = true;
+  else if (props.edit) emit('cancel');
+  else kind.value = null;
 }
 
 const TILES: { kind: PlanKind; name: string; hint: string }[] = [
@@ -86,14 +97,7 @@ const readOnly = (k: PlanKind) =>
 <template>
   <div class="plan-hour">
     <div class="board-card-head">
-      <button
-        v-if="kind"
-        type="button"
-        class="head-btn"
-        @click="edit ? emit('cancel') : (kind = null)"
-      >
-        ‹ Back
-      </button>
+      <button v-if="kind" type="button" class="head-btn" @click="back">‹ Back</button>
       <h2 class="board-card-title">
         {{ edit ? EDIT_TITLE[edit.kind as keyof typeof EDIT_TITLE] : 'Plan this hour' }}
       </h2>
@@ -121,7 +125,7 @@ const readOnly = (k: PlanKind) =>
         @bad="emit('bad', $event)"
       />
       <template v-else>
-        <div v-if="!edit" :class="{ ro: past }">
+        <div v-if="!edit && !(kind === 'playlist' && !list)" :class="{ ro: past }">
           <p class="when">{{ episodeDay(hour.date) }} · {{ clock(hour.from) }}</p>
           <p class="free">
             Free until {{ clock(hour.until) }} · {{ hoursText(hour.until - hour.from) }}
@@ -168,6 +172,7 @@ const readOnly = (k: PlanKind) =>
         <PlanPlaylist
           v-else
           v-model:draft="draft"
+          v-model:list="list"
           :hour="hour"
           :playlists="playlists"
           :slots="slots"

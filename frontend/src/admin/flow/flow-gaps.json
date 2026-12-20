@@ -314,14 +314,14 @@
       "why": "The flow note says the chips filter by Show: one chip per Show in the list."
     },
     {
-      "screen": "schedule-playlist",
-      "items": ["button: Shorter", "button: Longer"],
-      "why": "The flow note says Length is the stepper of Timetable · Premiere."
+      "screen": "schedule-playlist-time",
+      "items": ["button: Earlier", "button: Later", "button: Shorter", "button: Longer"],
+      "why": "The flow note says the Time and Length boxes each have − and +."
     },
     {
       "screen": "schedule-edit-playlist",
-      "items": ["button: Shorter", "button: Longer"],
-      "why": "The flow note says Length is the stepper of Timetable · Playlist."
+      "items": ["button: Earlier", "button: Later", "button: Shorter", "button: Longer"],
+      "why": "The flow note says it is the card of Timetable · Playlist time: Time and Length each have − and +."
     },
     {
       "screen": "playlist-new",

@@ -1447,7 +1447,7 @@
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/timetable",
       "hash": "dab350a6",
-      "notesHash": "d021f65a",
+      "notesHash": "f1dd75ec",
       "elements": [
         {
           "k": "h1",
@@ -1891,8 +1891,8 @@
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/timetable",
-      "hash": "30cd7e52",
-      "notesHash": "4a90f027",
+      "hash": "92c622cb",
+      "notesHash": "236f990a",
       "elements": [
         {
           "k": "button",
@@ -1913,65 +1913,67 @@
           "text": "Free until 00:00 · 6 h"
         },
         {
-          "k": "field",
-          "text": "Length",
-          "value": "2 h · 18:00–20:00"
-        },
-        {
           "k": "h2",
           "text": "Playlist"
         },
         {
-          "k": "choice",
+          "k": "button",
           "text": "Dub",
-          "to": null,
-          "on": true
+          "to": "schedule-playlist-time",
+          "primary": false
         },
         {
-          "k": "choice",
+          "k": "button",
           "text": "House",
-          "to": null,
-          "on": false
+          "to": "schedule-playlist-time",
+          "primary": false
         },
         {
-          "k": "choice",
+          "k": "button",
           "text": "Ambient",
-          "to": null,
-          "on": false
+          "to": "schedule-playlist-time",
+          "primary": false
         },
         {
-          "k": "choice",
+          "k": "button",
           "text": "Disco Edits",
-          "to": null,
-          "on": false
+          "to": "schedule-playlist-time",
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Cancel",
+          "to": "schedule",
+          "primary": false
+        }
+      ]
+    },
+    {
+      "id": "schedule-playlist-time",
+      "title": "Timetable · Playlist time",
+      "who": "host",
+      "lane": "plan",
+      "path": "admin.live.moafunk.de/#/timetable",
+      "hash": "abbeeef1",
+      "notesHash": "56b0e670",
+      "elements": [
+        {
+          "k": "button",
+          "text": "‹ Back",
+          "to": "schedule-playlist",
+          "primary": false
         },
         {
           "k": "h2",
-          "text": "What plays"
+          "text": "Plan this hour"
         },
         {
-          "k": "choice",
-          "text": "All tracks · 16",
-          "to": null,
-          "on": true
+          "k": "text",
+          "text": "**Dub**"
         },
         {
-          "k": "choice",
-          "text": "Late night · 4",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "Peak time · 12",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "Random variant",
-          "to": null,
-          "on": false
+          "k": "text",
+          "text": "16 tracks · 14 h · 2 variants"
         },
         {
           "k": "h2",
@@ -1998,6 +2000,90 @@
         {
           "k": "choice",
           "text": "4 weeks",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "h2",
+          "text": "Date"
+        },
+        {
+          "k": "choice",
+          "text": "Mo 14.12.",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "choice",
+          "text": "Di 15.12.",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "choice",
+          "text": "Mi 16.12.",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "choice",
+          "text": "Do 17.12.",
+          "to": null,
+          "on": true
+        },
+        {
+          "k": "choice",
+          "text": "Fr 18.12.",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "choice",
+          "text": "Sa 19.12.",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "choice",
+          "text": "So 20.12.",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "field",
+          "text": "Time",
+          "value": "18:00"
+        },
+        {
+          "k": "field",
+          "text": "Length",
+          "value": "2 h · 18:00–20:00"
+        },
+        {
+          "k": "h2",
+          "text": "Variant"
+        },
+        {
+          "k": "choice",
+          "text": "All tracks · 16",
+          "to": null,
+          "on": true
+        },
+        {
+          "k": "choice",
+          "text": "Late night · 4",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "choice",
+          "text": "Peak time · 12",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "choice",
+          "text": "Random variant",
           "to": null,
           "on": false
         },
@@ -2125,13 +2211,13 @@
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/timetable",
-      "hash": "e050f57e",
-      "notesHash": "eac0f803",
+      "hash": "1c53f9c7",
+      "notesHash": "a7a66226",
       "elements": [
         {
           "k": "button",
           "text": "‹ Back",
-          "to": "schedule",
+          "to": "schedule-playlist",
           "primary": false
         },
         {
@@ -2139,75 +2225,12 @@
           "text": "Edit playlist time"
         },
         {
-          "k": "field",
-          "text": "Day",
-          "value": "Do ▾"
+          "k": "text",
+          "text": "**Dub**"
         },
         {
-          "k": "field",
-          "text": "Start",
-          "value": "18:00 ▾"
-        },
-        {
-          "k": "field",
-          "text": "Length",
-          "value": "4 h · 18:00–22:00"
-        },
-        {
-          "k": "h2",
-          "text": "Playlist"
-        },
-        {
-          "k": "choice",
-          "text": "Dub",
-          "to": null,
-          "on": true
-        },
-        {
-          "k": "choice",
-          "text": "House",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "Ambient",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "Disco Edits",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "h2",
-          "text": "What plays"
-        },
-        {
-          "k": "choice",
-          "text": "All tracks · 16",
-          "to": null,
-          "on": true
-        },
-        {
-          "k": "choice",
-          "text": "Late night · 4",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "Peak time · 12",
-          "to": null,
-          "on": false
-        },
-        {
-          "k": "choice",
-          "text": "Random variant",
-          "to": null,
-          "on": false
+          "k": "text",
+          "text": "16 tracks · 14 h · 2 variants"
         },
         {
           "k": "h2",
@@ -2234,6 +2257,90 @@
         {
           "k": "choice",
           "text": "4 weeks",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "h2",
+          "text": "Weekdays"
+        },
+        {
+          "k": "choice",
+          "text": "Mo",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "choice",
+          "text": "Di",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "choice",
+          "text": "Mi",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "choice",
+          "text": "Do",
+          "to": null,
+          "on": true
+        },
+        {
+          "k": "choice",
+          "text": "Fr",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "choice",
+          "text": "Sa",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "choice",
+          "text": "So",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "field",
+          "text": "Time",
+          "value": "18:00"
+        },
+        {
+          "k": "field",
+          "text": "Length",
+          "value": "4 h · 18:00–22:00"
+        },
+        {
+          "k": "h2",
+          "text": "Variant"
+        },
+        {
+          "k": "choice",
+          "text": "All tracks · 16",
+          "to": null,
+          "on": true
+        },
+        {
+          "k": "choice",
+          "text": "Late night · 4",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "choice",
+          "text": "Peak time · 12",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "choice",
+          "text": "Random variant",
           "to": null,
           "on": false
         },
