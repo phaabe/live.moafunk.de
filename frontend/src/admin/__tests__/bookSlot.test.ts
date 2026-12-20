@@ -197,6 +197,13 @@ async function spin(part: string, key: 'ArrowUp' | 'ArrowDown', times = 1) {
   await settle();
 }
 
+/** The bottom bar's Length, empty at first: + from empty is 30 min, 4× is 2 h. */
+const lengthValue = () => root.querySelector('.length-box output')?.textContent?.trim();
+async function pickLength(clicks = 4) {
+  for (let i = 0; i < clicks; i++) button('Longer').click();
+  await settle();
+}
+
 function pick(name: string) {
   const input = root.querySelector('input[type="file"]') as HTMLInputElement;
   Object.defineProperty(input, 'files', { value: [new File(['abc'], name)], configurable: true });
@@ -222,7 +229,7 @@ async function openUpload(): Promise<Router> {
 }
 
 describe('Book Slot · Proposals', () => {
-  it('opens on the proposals with the rhythm date picked and no mode', async () => {
+  it('opens on the proposals with the rhythm date picked, no length and no mode', async () => {
     await mount('/shows/brunchtime/book');
     const text = root.textContent ?? '';
     for (const part of ['Book an episode', 'Brunchtime', 'Every week · Sundays · 12:00–14:00']) {
@@ -238,44 +245,64 @@ describe('Book Slot · Proposals', () => {
       )
     ).toEqual([
       'Now · 22:13',
-      'Mi 28.10. · 19:00–21:00 · Often on air',
-      'So 01.11. · 12:00–14:00 · Rhythm',
-      'So 08.11. · 15:00–17:00 · 12:00 taken',
-      'So 15.11. · 12:00–14:00 · Rhythm',
+      'Mi 28.10. · 19:00 · Often on air',
+      'So 01.11. · 12:00 · Rhythm',
+      'So 08.11. · 15:00 · 12:00 taken',
+      'So 15.11. · 12:00 · Rhythm',
       'More days',
     ]);
-    expect(pressed('So 01.11. · 12:00–14:00 · Rhythm')).toBe(true);
-    expect(button('Now · 22:13').textContent).toContain('until 00:13');
+    expect(pressed('So 01.11. · 12:00 · Rhythm')).toBe(true);
+    // No default length, also not the rhythm's 2 h: the host picks one.
+    expect(lengthValue()).toBe('Pick');
+    expect(button('Shorter').disabled).toBe(true);
+    expect(button('Now · 22:13').textContent).not.toContain('until');
     // No default mode: Book waits for Live or Pre-recorded.
     expect(modeInput('live').checked).toBe(false);
     expect(modeInput('prerecorded').checked).toBe(false);
-    expect(status()).toBe('Pick Live or Pre-recorded.');
+    expect(status()).toBe('Pick a length and Live or Pre-recorded.');
     expect(bookButton().textContent?.trim()).toBe('Book So 01.11. · 12:00');
     expect(bookButton().getAttribute('aria-disabled')).toBe('true');
+
+    await pickLength(1);
+    expect(lengthValue()).toBe('30 min');
+    await pickLength(3);
+    expect(lengthValue()).toBe('2 h');
+    expect(button('Now · 22:13').textContent).toContain('until 00:13');
+    expect(status()).toBe('Pick Live or Pre-recorded.');
+    // A proposal sets only the start: the picked length stays.
+    await click('So 08.11. · 15:00 · 12:00 taken');
+    expect(lengthValue()).toBe('2 h');
   });
 
-  it('marks Live / Pre-recorded on a click of the grey Book', async () => {
+  it('marks the length and Live / Pre-recorded on a click of the grey Book', async () => {
     await mount('/shows/brunchtime/book');
-    expect(root.querySelector('.modes.has-error')).toBeNull();
+    const alert = () => root.querySelector('.status.bad[role="alert"]')?.textContent?.trim();
+    expect(root.querySelector('.has-error')).toBeNull();
 
     bookButton().click();
     await settle();
     expect(root.querySelector('.modes.has-error')).not.toBeNull();
-    expect(root.querySelector('.status.bad[role="alert"]')?.textContent?.trim()).toBe(
-      'Pick Live or Pre-recorded.'
-    );
+    expect(root.querySelector('.length-box.has-error')).not.toBeNull();
+    expect(alert()).toBe('Pick a length and Live or Pre-recorded.');
     expect(bookBody()).toBeUndefined();
 
     await chooseMode('live');
     expect(root.querySelector('.modes.has-error')).toBeNull();
+    expect(alert()).toBe('Pick a length.');
+
+    await pickLength();
+    expect(root.querySelector('.has-error')).toBeNull();
     expect(root.querySelector('[role="alert"]')).toBeNull();
   });
 
   it('books the picked proposal Live and opens the episode', async () => {
     const router = await mount('/shows/brunchtime/book');
-    await click('Mi 28.10. · 19:00–21:00 · Often on air');
+    await click('Mi 28.10. · 19:00 · Often on air');
     expect(bookButton().textContent?.trim()).toBe('Book Mi 28.10. · 19:00');
     await chooseMode('live');
+    expect(status()).toBe('Pick a length.');
+    expect(bookButton().getAttribute('aria-disabled')).toBe('true');
+    await pickLength();
     expect(status()).toBe('');
     expect(bookButton().getAttribute('aria-disabled')).toBe('false');
 
@@ -295,6 +322,7 @@ describe('Book Slot · Proposals', () => {
   it('books Pre-recorded without the set', async () => {
     const router = await mount('/shows/brunchtime/book');
     await chooseMode('prerecorded');
+    await pickLength();
     expect(root.textContent).not.toContain('Drop your set here');
     bookButton().click();
     await settle();
@@ -311,9 +339,13 @@ describe('Book Slot · Proposals', () => {
     const router = await mount('/shows/brunchtime/book');
     await click('Now · 22:13');
     expect(pressed('Now · 22:13')).toBe(true);
-    expect(pressed('So 01.11. · 12:00–14:00 · Rhythm')).toBe(false);
+    expect(pressed('So 01.11. · 12:00 · Rhythm')).toBe(false);
     expect(modeInput('live').checked).toBe(true);
     expect(bookButton().textContent?.trim()).toBe('Start show now');
+    expect(status()).toBe('Pick a length.');
+    await pickLength();
+    // Picking the length keeps Now.
+    expect(pressed('Now · 22:13')).toBe(true);
 
     bookButton().click();
     await settle();
@@ -351,9 +383,10 @@ describe('Book Slot · Proposals', () => {
         (c) => c.getAttribute('aria-label') ?? c.textContent?.trim()
       )
     ).toEqual(['Now · 22:13', 'More days']);
-    // No rhythm: today at the next full hour, 2 h.
+    // No rhythm: today at the next full hour.
     expect(bookButton().textContent?.trim()).toBe('Book Di 27.10. · 23:00');
     await chooseMode('live');
+    await pickLength();
     bookButton().click();
     await settle();
     expect(bookBody()).toEqual({
@@ -368,6 +401,7 @@ describe('Book Slot · Proposals', () => {
     booked = [{ date: '2026-10-27', start_time: '21:30', end_time: '23:30', take_over: true }];
     await mount('/shows/stepper/book');
     await click('Now · 22:13');
+    await pickLength();
     expect(root.querySelector('[role="alert"]')).toBeNull();
 
     await click('Start show now');
@@ -399,6 +433,7 @@ describe('Book Slot · Proposals', () => {
         { status: 409 }
       );
     await chooseMode('live');
+    await pickLength();
     bookButton().click();
     await settle();
     expect(root.querySelector('[role="alert"]')?.textContent).toContain(
@@ -468,7 +503,10 @@ describe('Book Slot · Calendar', () => {
       { date: '2026-11-04', start_time: '11:00', end_time: '13:00', name: 'Morning Show' },
     ];
     await mount('/shows/brunchtime/book');
+    // Proposals and Calendar share the length.
+    await pickLength();
     await click('Calendar');
+    expect(lengthValue()).toBe('2 h');
     expect(day('2026-11-04').querySelector('.bdot')).not.toBeNull();
     await pickDay('2026-11-04');
     await chooseMode('live');
@@ -494,10 +532,12 @@ describe('Book Slot · Calendar', () => {
     await mount('/shows/brunchtime/book?date=2026-11-04');
     expect(pressed('Calendar')).toBe(true);
     expect(day('2026-11-04').getAttribute('aria-selected')).toBe('true');
-    // Not a proposed day: the rhythm time.
+    // Not a proposed day: the rhythm time. No length yet: only the start.
     expect(bookButton().textContent?.trim()).toBe('Book Mi 04.11. · 12:00');
-    expect(dayRows()).toEqual(['12:00–14:00 | Brunchtime · your pick']);
+    expect(dayRows()).toEqual(['12:00 | Brunchtime · your pick']);
     expect(root.textContent).toContain('No other shows on this day.');
+    await pickLength();
+    expect(dayRows()).toEqual(['12:00–14:00 | Brunchtime · your pick']);
   });
 
   it('loads the booked times of a month it shows', async () => {
@@ -631,6 +671,8 @@ describe('flow', () => {
     await mount('/shows/brunchtime/book');
     await click('Calendar');
     await chooseMode('prerecorded');
+    // The flow's example has 2 h picked.
+    await pickLength();
     await expectFlow('book-calendar', root);
   });
 

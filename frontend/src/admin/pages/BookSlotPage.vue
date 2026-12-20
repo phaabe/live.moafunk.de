@@ -14,7 +14,7 @@ import { currentReplaceTarget, type ReplaceTarget } from '../replaceFile';
 import { useAuthStore } from '../stores/auth';
 import { initials, rhythmText } from '../components/show-page/showPage';
 import BookMonth from '../components/BookMonth.vue';
-import TimeSpinners from '../components/TimeSpinners.vue';
+import TimeSpinners, { LENGTHS } from '../components/TimeSpinners.vue';
 import {
   addDays,
   berlinNow,
@@ -23,7 +23,6 @@ import {
   dayNumber,
   DAY_MINUTES,
   hhmm,
-  lengthBetween,
   nextFullHour,
   parseHhmm,
   problemOf,
@@ -31,7 +30,7 @@ import {
   windowOf,
 } from '../bookSlot';
 
-// Flow screens (rev 63): `book-slot` (the Proposals view), `book-calendar`
+// Flow screens (rev 63, Length rev 141): `book-slot` (the Proposals view), `book-calendar`
 // (the Calendar view), `book-now` (the Now card) and `upload` (Upload your set
 // or Replace file: ?mode=prerecorded with the booked episode in the history
 // state). Pre-recorded books without the set; the host uploads it later.
@@ -72,22 +71,26 @@ const mode = ref<'live' | 'prerecorded' | null>(null);
 const pickedNow = ref(false);
 const date = ref(clock.value.date);
 const start = ref(0);
-const length = ref(120);
+/** No default either: no pick sets a length, the host picks one. */
+const length = ref<number | null>(null);
 
 const startDate = computed(() => (pickedNow.value ? today.value : date.value));
 const startMinute = computed(() => (pickedNow.value ? clock.value.minute : start.value));
-const span = computed(() => windowOf(startDate.value, startMinute.value, length.value));
+// Without a length only the start counts (the day list marks a start inside a show).
+const span = computed(() => windowOf(startDate.value, startMinute.value, length.value ?? 0));
 const takenWindows = computed(() => bookedWindows(booked.value.filter((b) => !b.take_over)));
 /** Idle shows (booked, not on air for 10 min) don't block: Book asks first. */
 const idleWindows = computed(() => bookedWindows(booked.value.filter((b) => b.take_over)));
 
 const problem = computed(() =>
-  replacing.value
+  replacing.value || !length.value
     ? null
     : problemOf(span.value, nowAt.value, pickedNow.value, takenWindows.value, episodeDay)
 );
 const takeOver = computed(() =>
-  replacing.value || problem.value ? null : takeOverOf(span.value, idleWindows.value)
+  replacing.value || !length.value || problem.value
+    ? null
+    : takeOverOf(span.value, idleWindows.value)
 );
 /** Book asked "Book over it?"; a pick off the idle show drops the question. */
 const confirming = ref(false);
@@ -99,25 +102,28 @@ watch(
 );
 // A new pick drops the server's last "no".
 watch([date, start, length, pickedNow, mode], () => (error.value = null));
-const canBook = computed(() => !booking.value && !!mode.value && !problem.value);
-/** A click on the grey Book without a mode marks Live / Pre-recorded. */
-const modeMissing = ref(false);
+const canBook = computed(() => !booking.value && !!mode.value && !!length.value && !problem.value);
+/** What Book still waits for, as the status names it. */
+const todo = computed(() =>
+  [length.value ? '' : 'a length', mode.value ? '' : 'Live or Pre-recorded']
+    .filter(Boolean)
+    .join(' and ')
+);
+/** A click on the grey Book marks what is missing. */
+const asked = ref(false);
 const bookText = computed(() =>
   pickedNow.value ? 'Start show now' : `Book ${episodeDay(date.value)} · ${hhmm(start.value)}`
 );
 
 // ─── Proposals ──────────────────────────────────────────────────────────────
 
-function slotOf(p: SlotProposal): { start: number; length: number } {
-  const s = parseHhmm(p.start_time) ?? 0;
-  return { start: s, length: lengthBetween(s, parseHhmm(p.end_time) ?? s) };
-}
+/** A proposal is a day and a start; its end is not shown and sets no length. */
+const startOf = (p: SlotProposal) => parseHhmm(p.start_time) ?? 0;
 
 const cards = computed(() =>
   proposals.value.map((p) => {
-    const slot = slotOf(p);
     const at = new Date(`${p.date}T12:00:00Z`);
-    const time = `${p.start_time}–${p.end_time}`;
+    const time = p.start_time;
     return {
       p,
       key: `${p.date} ${p.start_time}`,
@@ -126,11 +132,7 @@ const cards = computed(() =>
       month: at.toLocaleDateString('en-GB', { month: 'short', timeZone: 'UTC' }),
       time,
       label: `${episodeDay(p.date)} · ${time} · ${p.tag}`,
-      on:
-        !pickedNow.value &&
-        date.value === p.date &&
-        start.value === slot.start &&
-        length.value === slot.length,
+      on: !pickedNow.value && date.value === p.date && start.value === startOf(p),
     };
   })
 );
@@ -144,8 +146,17 @@ function pickNow() {
 function pickProposal(p: SlotProposal) {
   pickedNow.value = false;
   date.value = p.date;
-  ({ start: start.value, length: length.value } = slotOf(p));
+  start.value = startOf(p);
 }
+/** Bottom bar's Length: − the length +, empty at first; + starts at the shortest. */
+function stepLength(longer: boolean) {
+  const l = length.value ?? 0;
+  const to = longer ? LENGTHS.find(([m]) => m > l) : [...LENGTHS].reverse().find(([m]) => m < l);
+  if (to) length.value = to[0];
+}
+const lengthName = computed(() => LENGTHS.find(([m]) => m === length.value)?.[1] ?? 'Pick');
+const shortest = LENGTHS[0][0];
+const longest = LENGTHS[LENGTHS.length - 1][0];
 function chooseMode(m: 'live' | 'prerecorded') {
   mode.value = m;
   // Now is for Live only; picking it again picks Live.
@@ -158,7 +169,7 @@ function openView(v: 'proposals' | 'calendar') {
 
 // ─── Calendar ───────────────────────────────────────────────────────────────
 
-/** A proposed day takes its proposal's time; another day keeps the time, and
+/** A proposed day takes its proposal's start; another day keeps the start, and
  * today with a start that is over moves to the next full hour. */
 function pickDay(d: string) {
   const p = proposals.value.find((x) => x.date === d);
@@ -171,10 +182,9 @@ function pickDay(d: string) {
     start.value = next.minute;
   }
 }
-function setTime(s: number, l: number) {
+function setStart(s: number) {
   pickedNow.value = false;
   start.value = s;
-  length.value = l;
 }
 
 /** The picked day's shows by start time, with the pick itself. */
@@ -198,7 +208,9 @@ const dayRows = computed(() => {
   const bad = !!clash(bookedWindows(booked.value), span.value);
   const pick = {
     at: span.value[0],
-    time: `${hhmm(start.value)}–${hhmm(start.value + length.value)}`,
+    time: length.value
+      ? `${hhmm(start.value)}–${hhmm(start.value + length.value)}`
+      : hhmm(start.value),
     meta: `${series.value?.name ?? ''} · ${bad ? 'Overlaps another show' : 'your pick'}`,
     mine: true,
     bad,
@@ -234,25 +246,23 @@ function onMonth(first: string, last: string) {
 
 /** The first pick: a free date from the Show page (?date=) opens Calendar on
  * it; else the proposal the server picked; else the next full hour. A rhythm
- * Show starts at its rhythm time and length, one without lasts 2 h. */
+ * Show starts at its rhythm time. The length stays empty, also with a rhythm. */
 function preset(found: Series) {
   const q = route.query.date;
-  const asked = typeof q === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(q) ? q : null;
+  const askedDate = typeof q === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(q) ? q : null;
   const next = nextFullHour(clock.value);
   const rStart = found.rhythm ? parseHhmm(found.rhythm.start_time) : null;
-  const rEnd = found.rhythm ? parseHhmm(found.rhythm.end_time) : null;
-  const rhythm = rStart !== null && rEnd !== null;
   date.value = next.date;
-  start.value = rhythm ? rStart : next.minute;
-  length.value = rhythm ? lengthBetween(rStart, rEnd) : 120;
-  if (asked) {
+  start.value = rStart ?? next.minute;
+  length.value = null;
+  if (askedDate) {
     view.value = 'calendar';
-    pickDay(asked);
+    pickDay(askedDate);
     return;
   }
   const p = proposals.value.find((x) => x.picked) ?? proposals.value[0];
   if (p) pickProposal(p);
-  else if (rhythm) start.value = next.minute;
+  else if (rStart !== null) start.value = next.minute;
 }
 
 async function load() {
@@ -272,7 +282,7 @@ async function load() {
     const prerecorded = route.query.mode === 'prerecorded';
     replacing.value = prerecorded ? currentReplaceTarget(router) : null;
     mode.value = prerecorded ? 'prerecorded' : null;
-    modeMissing.value = false;
+    asked.value = false;
     if (!replacing.value) {
       proposals.value = (await seriesApi.proposals(found.slug)).proposals;
       preset(found);
@@ -341,8 +351,9 @@ async function saveFile() {
 // ─── Book ───────────────────────────────────────────────────────────────────
 
 async function book() {
-  if (!mode.value) {
-    modeMissing.value = true;
+  const len = length.value;
+  if (!mode.value || !len) {
+    asked.value = true;
     return;
   }
   if (!canBook.value) return;
@@ -358,7 +369,7 @@ async function book() {
     const episode = await seriesApi.book(slug.value, {
       date: at.date,
       start_time: hhmm(at.minute),
-      end_time: hhmm(at.minute + length.value),
+      end_time: hhmm(at.minute + len),
       mode: mode.value,
       ...(takeOver.value ? { take_over: true } : {}),
     });
@@ -485,7 +496,7 @@ async function book() {
             ><span class="dot" aria-hidden="true"></span>{{ hhmm(clock.minute) }}</span
           >
           <span>Today</span>
-          <span class="time">until {{ hhmm(clock.minute + length) }}</span>
+          <span v-if="length" class="time">until {{ hhmm(clock.minute + length) }}</span>
           <span class="slot-tag">Live</span>
         </button>
         <span class="sep" aria-hidden="true"></span>
@@ -524,7 +535,7 @@ async function book() {
           @pick="pickDay"
           @month="onMonth"
         />
-        <TimeSpinners stacked :start="start" :length="length" @change="setTime" />
+        <TimeSpinners stacked no-length :start="start" :length="length ?? 0" @change="setStart" />
         <section class="day-list" aria-labelledby="day-title">
           <h2 id="day-title" class="part-title">Shows on {{ episodeDay(date) }}</h2>
           <ul class="day-rows">
@@ -544,12 +555,12 @@ async function book() {
       <div class="bottom-bar">
         <p v-if="problem || error" class="status bad" role="alert">{{ problem ?? error }}</p>
         <p
-          v-else-if="!mode"
+          v-else-if="todo"
           class="status"
-          :class="{ bad: modeMissing }"
-          :role="modeMissing ? 'alert' : undefined"
+          :class="{ bad: asked }"
+          :role="asked ? 'alert' : undefined"
         >
-          Pick Live or Pre-recorded.
+          Pick {{ todo }}.
         </p>
         <p v-else class="status"></p>
 
@@ -566,9 +577,34 @@ async function book() {
         </div>
         <template v-else>
           <div
+            class="length-box"
+            :class="{ 'has-error': asked && !length }"
+            role="group"
+            aria-label="Length"
+          >
+            <span class="label">Length</span>
+            <button
+              type="button"
+              aria-label="Shorter"
+              :disabled="!length || length <= shortest"
+              @click="stepLength(false)"
+            >
+              −
+            </button>
+            <output :class="{ empty: !length }" aria-live="polite">{{ lengthName }}</output>
+            <button
+              type="button"
+              aria-label="Longer"
+              :disabled="!!length && length >= longest"
+              @click="stepLength(true)"
+            >
+              +
+            </button>
+          </div>
+          <div
             data-tour="book-mode"
             class="modes"
-            :class="{ 'has-error': modeMissing && !mode }"
+            :class="{ 'has-error': asked && !mode }"
             role="radiogroup"
             aria-label="Mode"
           >
@@ -949,7 +985,7 @@ button:disabled {
 }
 
 .status {
-  flex: 1 1 200px;
+  flex: 1 1 140px;
   margin: 0;
   font-size: var(--font-size-sm);
   color: var(--color-text-muted);
@@ -1004,6 +1040,60 @@ button:disabled {
 
 .modes.has-error .mode {
   border-color: var(--color-error);
+}
+
+/* Length: as high as Live, − the length + inside. */
+.length-box {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-xs);
+  height: 52px;
+  padding: 0 4px 0 var(--spacing-md);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-alt);
+}
+
+.length-box.has-error {
+  border-color: var(--color-error);
+}
+
+.length-box .label {
+  margin-right: var(--spacing-xs);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
+.length-box output {
+  min-width: 6ch;
+  text-align: center;
+  font: 600 var(--font-size-md) var(--font-ui);
+}
+
+.length-box output.empty {
+  color: var(--color-text-muted);
+  font-weight: 400;
+}
+
+.length-box button {
+  width: 36px;
+  height: 40px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text);
+  font: 700 20px var(--font-ui);
+  cursor: pointer;
+}
+
+.length-box button:hover:not(:disabled) {
+  background: rgb(255 255 255 / 8%);
+  color: var(--color-primary);
+}
+
+.length-box button:disabled {
+  opacity: 0.35;
+  cursor: default;
 }
 
 .mode.on {
