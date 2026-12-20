@@ -1,27 +1,40 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { BaseButton } from '@shared/components';
-import type { SeriesHost, ShowDetail } from '../../api';
+import type { EpisodeReruns, SeriesHost, ShowDetail } from '../../api';
 import { episodeDay } from '../../episodeRow';
+import { briefsOf, rerunLine } from '../../reruns';
 import BoardIcon from '../BoardIcon.vue';
 import EpisodeDetailsCard from '../EpisodeDetailsCard.vue';
-import AddToCalendar from '../calendar/AddToCalendar.vue';
 import { episodeHostsText, hostGroups, profilePath } from '../show-page/showPage';
 import { useAuthStore } from '../../stores/auth';
 import EpisodeIcon from './EpisodeIcon.vue';
 import { timeRange, type EpisodePhase } from './phase';
 
-// Heading box of the episode page (#1052): cover, date and time, title,
-// description, status, mode and hosts as read-only text. Edit (the episode's
-// hosts, in every phase) turns it into the form; read-only during Show time.
+// Heading box of the episode page (#1052, flow rev 141): cover, date and time
+// with the status pill, title, description, hosts and mode as read-only text,
+// then the reruns line. Edit (the episode's hosts, in every phase) turns it
+// into the form, which also holds Add to calendar and the reruns; read-only
+// during Show time.
 
 const props = defineProps<{
   show: ShowDetail;
   phase: EpisodePhase;
   /** One of the episode's hosts: may edit (only the danger zone during Show time). */
   canEdit?: boolean;
+  /** The reruns line and the form's Reruns; null hides both. */
+  reruns?: EpisodeReruns | null;
+  /** The Reruns view is open below the heading. */
+  rerunsOpen?: boolean;
 }>();
-const emit = defineEmits<{ saved: []; hosts: [hosts: SeriesHost[]]; left: [] }>();
+const emit = defineEmits<{
+  saved: [];
+  hosts: [hosts: SeriesHost[]];
+  left: [];
+  reruns: [];
+  /** Part of a Save went through before an error: reload the episode and its reruns. */
+  refresh: [];
+}>();
 
 const editing = ref(false);
 
@@ -58,12 +71,21 @@ const STATUS = {
 };
 const pill = computed(() => {
   const s = props.show;
-  if (s.on_air) return { tone: 'live', text: `On air · until ${s.end_time ?? ''}`.trim() };
-  if (props.phase === 'live') return { tone: 'warn', text: `Show time · until ${s.end_time}` };
+  // No "until": the time is on the same line.
+  if (s.on_air) return { tone: 'live', text: 'On air' };
+  if (props.phase === 'live') return { tone: 'warn', text: 'Show time' };
   const text = s.episode_status_label || STATUS[s.episode_status ?? 'upcoming'];
   if (s.episode_status === 'finished') return { tone: 'ok', text };
   if (props.phase === 'post') return { tone: 'wait', text };
   return { tone: 'idle', text };
+});
+
+/** The reruns as small badges, or one word ("None planned"); null while unknown. */
+const rerunsRow = computed(() => {
+  if (!props.reruns) return null;
+  const line = rerunLine(briefsOf(props.reruns.reruns));
+  if (!line) return { note: 'None planned', parts: [] };
+  return line.parts.length ? { note: '', parts: line.parts } : { note: line.lead, parts: [] };
 });
 
 function saved() {
@@ -81,7 +103,10 @@ function saved() {
       v-if="editing && canEdit"
       :show="show"
       :read-only="phase === 'live'"
+      :reruns="reruns"
+      :calendar="phase === 'pre'"
       @saved="saved"
+      @refresh="emit('refresh')"
       @cancel="editing = false"
       @hosts="emit('hosts', $event)"
       @left="emit('left')"
@@ -101,16 +126,15 @@ function saved() {
           <BoardIcon v-else name="image" :size="40" />
         </div>
         <div class="text">
-          <p class="when">{{ when }}</p>
-          <h1 class="title">{{ show.title }}</h1>
-          <p v-if="description" class="desc">{{ description }}</p>
-          <div class="meta">
+          <div class="when-row">
+            <p class="when">{{ when }}</p>
             <span :class="['pill', 'status-banner', pill.tone]"
               ><span class="dot" aria-hidden="true"></span>{{ pill.text }}</span
             >
-            <span class="chip">{{ mode }}</span>
-            <!-- Right of the status pill, until the episode ends (flow rev 112, rev 114 for other hosts) -->
-            <AddToCalendar v-if="phase !== 'post'" :show="show" :subscribe="canEdit" />
+          </div>
+          <h1 class="title">{{ show.title }}</h1>
+          <p v-if="description" class="desc">{{ description }}</p>
+          <div class="meta">
             <span v-if="hostCount" class="hosts"
               ><BoardIcon :name="hostCount > 1 ? 'users' : 'user'" :size="16" /><template
                 v-if="canEdit"
@@ -130,7 +154,28 @@ function saved() {
                 ></span
               ></span
             >
+            <span class="mode-text"><BoardIcon name="mic" :size="16" />{{ mode }}</span>
           </div>
+          <!-- Small and quiet under the hosts; opens the Reruns view (flow rev 141) -->
+          <button
+            v-if="rerunsRow"
+            type="button"
+            :class="['reruns', { sel: rerunsOpen }]"
+            aria-label="Reruns"
+            :aria-describedby="`ep-reruns-${show.id}`"
+            :aria-expanded="!!rerunsOpen"
+            @click="emit('reruns')"
+          >
+            <BoardIcon name="repeat" :size="14" /><span>Reruns</span>
+            <span :id="`ep-reruns-${show.id}`" class="rr-list"
+              ><span
+                v-for="p in rerunsRow.parts"
+                :key="p.text"
+                :class="['rr-badge', { aired: p.aired, missed: p.missed }]"
+                ><BoardIcon v-if="p.aired" name="check" :size="12" />{{ p.text }}</span
+              >{{ rerunsRow.note }}</span
+            >
+          </button>
         </div>
         <!-- Edit (or Read only), then the Instagram box (flow rev 73) -->
         <div class="side">
@@ -155,10 +200,9 @@ function saved() {
   background: var(--color-surface);
 }
 
-/* Clip only the edit form: the Add to calendar menu hangs below the card. */
+/* No clipping: the form's Add to calendar menu may hang below the card. */
 .ep-head.editing {
   border: 2px solid var(--color-primary);
-  overflow: hidden;
 }
 
 .top {
@@ -191,6 +235,13 @@ function saved() {
   gap: 8px;
 }
 
+.when-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+}
+
 .when {
   margin: 0;
   font: 700 15px var(--font-family);
@@ -218,69 +269,58 @@ function saved() {
   margin-top: 4px;
 }
 
-/* The status line as a compact pill. */
-.meta .status-banner {
+/* The status as a small pill on the date line. */
+.when-row .status-banner {
   display: inline-flex;
   flex-wrap: nowrap;
-  gap: 8px;
-  padding: 6px 12px;
+  gap: 6px;
+  padding: 3px 10px;
   border: 1px solid #3478f6;
-  border-radius: var(--radius-lg);
+  border-radius: 999px;
   background: rgba(52, 120, 246, 0.18);
   color: #a3c4ff;
-  font: 700 12px/1.2 var(--font-ui);
+  font: 700 11px/1.2 var(--font-ui);
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
 
-.meta .status-banner.live {
+.when-row .status-banner.live {
   border-color: #ef4444;
   background: rgba(239, 68, 68, 0.18);
   color: #ffb3ab;
 }
 
-.meta .status-banner.warn {
+.when-row .status-banner.warn {
   border-color: #f59e0b;
   background: rgba(245, 158, 11, 0.16);
   color: #fbbf24;
 }
 
 /* Status colors as on the Dashboard and the Show page: waiting blue, upcoming gray. */
-.meta .status-banner.wait {
+.when-row .status-banner.wait {
   border-color: var(--color-waiting);
   background: var(--color-waiting-bg);
   color: var(--color-waiting-text);
 }
 
-.meta .status-banner.idle {
+.when-row .status-banner.idle {
   border-color: #8e8e93;
   background: rgba(142, 142, 147, 0.2);
   color: #b8b8c0;
 }
 
-.meta .status-banner.idle .dot {
+.when-row .status-banner.idle .dot {
   background: #8e8e93;
 }
 
-.meta .status-banner.ok {
+.when-row .status-banner.ok {
   border-color: #34c759;
   background: rgba(52, 199, 89, 0.16);
   color: #6ee79a;
 }
 
-.chip {
-  display: inline-flex;
-  align-items: center;
-  padding: 6px 10px;
-  border: 1px solid #55556a;
-  border-radius: var(--radius-lg);
-  color: #c4c4cc;
-  font: 700 12px/1.2 var(--font-ui);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
-
-.hosts {
+.hosts,
+.mode-text {
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -306,8 +346,66 @@ function saved() {
 }
 
 .hosts svg,
+.mode-text svg,
 .read-only svg {
   color: #a0a0b4;
+}
+
+/* The reruns line: small and quiet, a button that opens the Reruns view. */
+.reruns {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  align-self: flex-start;
+  gap: 6px;
+  min-height: 44px;
+  margin: 0 0 0 -8px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: var(--radius-lg);
+  background: none;
+  color: #a0a0b4;
+  font: 600 12px var(--font-ui);
+  text-align: left;
+  cursor: pointer;
+}
+
+.reruns:hover,
+.reruns.sel {
+  background: #1d1d3a;
+  color: #d0d0dc;
+}
+
+.reruns:focus-visible {
+  outline: 3px solid #fff;
+  outline-offset: 2px;
+}
+
+.rr-list {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.rr-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid #34344c;
+  border-radius: 11px;
+  color: #c8c8d4;
+  white-space: nowrap;
+}
+
+.rr-badge.aired {
+  border-style: dashed;
+  color: #8a8aa0;
+}
+
+.rr-badge.missed {
+  color: var(--color-warning);
 }
 
 .read-only {

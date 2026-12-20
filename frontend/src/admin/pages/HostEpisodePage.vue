@@ -537,7 +537,17 @@ function replaceFile() {
       :show="show"
       :phase="phase"
       :can-edit="isMine"
-      @saved="load(true)"
+      :reruns="listening ? null : reruns"
+      :reruns-open="rerunsOpen"
+      @saved="
+        load(true);
+        loadReruns();
+      "
+      @refresh="
+        load(true);
+        loadReruns();
+      "
+      @reruns="toggleReruns"
       @hosts="show.hosts = $event"
       @left="router.push('/dashboard')"
     >
@@ -555,17 +565,6 @@ function replaceFile() {
       </template>
       <template v-if="!listening" #side>
         <EpisodeTabs instagram v-bind="tabsProps" @select="toggleInstagram" />
-        <button
-          v-if="rerunsLine"
-          type="button"
-          :class="['ep-reruns-box', { sel: rerunsOpen }]"
-          aria-label="Reruns"
-          :aria-expanded="rerunsOpen"
-          @click="toggleReruns"
-        >
-          <span class="tn"><BoardIcon name="repeat" :size="16" />Reruns</span>
-          <span class="tb">{{ rerunsLine }}</span>
-        </button>
       </template>
     </EpisodeHeading>
     <p v-if="error" class="field-error" role="alert">{{ error }}</p>
@@ -774,53 +773,6 @@ function replaceFile() {
 .ep-main {
   display: flex;
   flex-direction: column;
-}
-
-/* The Reruns box under the Instagram box: the same look. */
-.ep-reruns-box {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  margin: 0;
-  padding: 10px 14px 12px;
-  border: 1.5px solid #34344c;
-  border-radius: var(--radius-xl);
-  background: #16162e;
-  color: #ddd;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.ep-reruns-box:hover {
-  background: #1d1d3a;
-}
-
-.ep-reruns-box.sel {
-  border-color: #8e8ea4;
-  background: #2a2a4c;
-}
-
-.ep-reruns-box:focus-visible {
-  outline: 3px solid #fff;
-  outline-offset: 3px;
-}
-
-.ep-reruns-box .tn {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font: 700 12px var(--font-family);
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-}
-
-.ep-reruns-box .tn svg {
-  color: #8e8ea4;
-}
-
-.ep-reruns-box .tb {
-  font-size: 14px;
 }
 
 .ep-continue {

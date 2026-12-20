@@ -652,7 +652,6 @@
       "screen": "episode",
       "items": [
         "h1: So 25.10. · Brunchtime",
-        "pill: Upcoming · Live · 12:00–14:00",
         "h2: Details",
         "field: Title",
         "field: Description",
@@ -663,8 +662,7 @@
         "button: Save",
         "button: Cancel booking",
         "h2: Recording",
-        "h1: Brunchtime #31",
-        "pill: Upcoming"
+        "h1: Brunchtime #31"
       ],
       "why": "Redesign #1052 (approved in the issue): one layout for every phase. The details move into a read-only heading box (title as the heading, date and time, status pill, mode, host) with Edit, which opens the form with Save and Cancel booking; four step icons Set up social media › Soundcheck › Show time › Publish recording, coloured by state (current yellow, done dim yellow, next gray); four status cards in step order Social media, Soundcheck, Show time and Recording & SoundCloud replace Next step, Details, Promotion · Instagram and Recording. Upload to SoundCloud shows once there is a recording. Update the flow in Flow Lab, then pin the new rev."
     },
@@ -709,6 +707,29 @@
         "button: Edit"
       ],
       "why": "Redesign #1052 (approved in the issue): the pre-recorded episode without a file uses the same heading box, step icons and four cards. The Soundcheck card asks for the set with Upload your set; Details move into Edit; the Social media and Recording cards show here too. Update the flow in Flow Lab, then pin the new rev."
+    },
+    {
+      "screen": "episode",
+      "items": [
+        "field: Rerun 1 · Date",
+        "field: Rerun 1 · Start",
+        "button: Remove rerun 1",
+        "field: Rerun 2 · Date",
+        "field: Rerun 2 · Start",
+        "button: Remove rerun 2",
+        "button: Add to calendar"
+      ],
+      "why": "Flow rev 141 (canvas https://claude.ai/artifact/Rh2qT787tFTRScdobCPefM): Add to calendar and the reruns move into the Details form, which opens on Edit like the other Details fields. This check reads the page without Edit open, so they show as missing here; hostEpisode.test.ts checks them in edit mode."
+    },
+    {
+      "screen": "episode-pre",
+      "items": ["button: Add to calendar"],
+      "why": "Flow rev 141 (canvas https://claude.ai/artifact/Rh2qT787tFTRScdobCPefM): Add to calendar and the reruns move into the Details form, which opens on Edit like the other Details fields. This check reads the page without Edit open, so they show as missing here; hostEpisode.test.ts checks them in edit mode."
+    },
+    {
+      "screen": "episode-pre-nofile",
+      "items": ["button: Add to calendar"],
+      "why": "Flow rev 141 (canvas https://claude.ai/artifact/Rh2qT787tFTRScdobCPefM): Add to calendar and the reruns move into the Details form, which opens on Edit like the other Details fields. This check reads the page without Edit open, so they show as missing here; hostEpisode.test.ts checks them in edit mode."
     },
     {
       "screen": "book-time",

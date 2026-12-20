@@ -4306,8 +4306,8 @@
       "who": "host",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/shows/42",
-      "hash": "48d9bbe2",
-      "notesHash": "924da04f",
+      "hash": "862c602d",
+      "notesHash": "d1b2f198",
       "elements": [
         {
           "k": "back",
@@ -4321,13 +4321,11 @@
         {
           "k": "pill",
           "tone": "",
-          "text": "Upcoming · Live · 12:00–14:00"
+          "text": "Upcoming"
         },
         {
-          "k": "button",
-          "text": "Add to calendar",
-          "to": "episode-calendar",
-          "primary": false
+          "k": "text",
+          "text": "Live"
         },
         {
           "k": "button",
@@ -4382,6 +4380,44 @@
           "text": "Pre-recorded",
           "to": null,
           "on": false
+        },
+        {
+          "k": "field",
+          "text": "Rerun 1 · Date",
+          "value": "Mo 26.10.2026"
+        },
+        {
+          "k": "field",
+          "text": "Rerun 1 · Start",
+          "value": "13:00"
+        },
+        {
+          "k": "button",
+          "text": "Remove rerun 1",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "field",
+          "text": "Rerun 2 · Date",
+          "value": "Do 29.10.2026"
+        },
+        {
+          "k": "field",
+          "text": "Rerun 2 · Start",
+          "value": "00:00"
+        },
+        {
+          "k": "button",
+          "text": "Remove rerun 2",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Add to calendar",
+          "to": "episode-calendar",
+          "primary": false
         },
         {
           "k": "button",
@@ -4575,7 +4611,7 @@
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/shows/42",
       "hash": "a13d3f74",
-      "notesHash": "6c8823fc",
+      "notesHash": "a88ee83b",
       "elements": [
         {
           "k": "h2",
@@ -5213,8 +5249,8 @@
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/shows/43",
-      "hash": "0f0db6c3",
-      "notesHash": "3a38b19a",
+      "hash": "5b88b89b",
+      "notesHash": "3d04ddb2",
       "elements": [
         {
           "k": "back",
@@ -5229,12 +5265,6 @@
           "k": "pill",
           "tone": "ok",
           "text": "Pre-recorded & confirmed · plays at 12:00"
-        },
-        {
-          "k": "button",
-          "text": "Add to calendar",
-          "to": "episode-calendar",
-          "primary": false
         },
         {
           "k": "h2",
@@ -5293,6 +5323,12 @@
         },
         {
           "k": "button",
+          "text": "Add to calendar",
+          "to": "episode-calendar",
+          "primary": false
+        },
+        {
+          "k": "button",
           "text": "Save",
           "to": null,
           "primary": false
@@ -5305,8 +5341,8 @@
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/shows/43",
-      "hash": "d9958d3e",
-      "notesHash": "ab977650",
+      "hash": "0db7ab12",
+      "notesHash": "0fd3f24e",
       "elements": [
         {
           "k": "back",
@@ -5321,12 +5357,6 @@
           "k": "pill",
           "tone": "warn",
           "text": "Pre-recorded · no file yet · plays at 12:00"
-        },
-        {
-          "k": "button",
-          "text": "Add to calendar",
-          "to": "episode-calendar",
-          "primary": false
         },
         {
           "k": "h2",
@@ -5380,6 +5410,12 @@
         },
         {
           "k": "button",
+          "text": "Add to calendar",
+          "to": "episode-calendar",
+          "primary": false
+        },
+        {
+          "k": "button",
           "text": "Save",
           "to": null,
           "primary": false
@@ -5392,8 +5428,8 @@
       "who": "host",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/shows/44",
-      "hash": "ff3536da",
-      "notesHash": "b5537cb6",
+      "hash": "54e869bf",
+      "notesHash": "86148c51",
       "elements": [
         {
           "k": "back",
@@ -5421,12 +5457,6 @@
         {
           "k": "text",
           "text": "Live"
-        },
-        {
-          "k": "button",
-          "text": "Add to calendar",
-          "to": null,
-          "primary": false
         },
         {
           "k": "row",

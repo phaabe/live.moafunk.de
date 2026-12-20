@@ -3,7 +3,7 @@ import { computed, ref } from 'vue';
 import { BaseButton } from '@shared/components';
 import { rerunsApi, type EpisodeReruns, type Rerun, type RerunFree } from '../../api';
 import { episodeDay } from '../../episodeRow';
-import { kindText, STATE_LABEL } from '../../reruns';
+import { rerunInfo as info } from '../../reruns';
 import BoardIcon from '../BoardIcon.vue';
 import EpisodeCard from './EpisodeCard.vue';
 
@@ -24,13 +24,6 @@ const tile = ref<RerunFree | null>(null);
 const other = ref({ date: '', start_time: '' });
 
 const editable = (r: Rerun) => props.data.can_edit && r.state === 'planned';
-const info = (r: Rerun) =>
-  [
-    `Rerun ${r.number}`,
-    STATE_LABEL[r.state],
-    `${kindText(r.kind)} rerun time`,
-    r.set_by_host ? 'set by a host' : 'planned by the app',
-  ].join(' · ');
 const free = (f: RerunFree) => `${episodeDay(f.date)} · ${f.start_time}`;
 
 function openChange(r: Rerun) {

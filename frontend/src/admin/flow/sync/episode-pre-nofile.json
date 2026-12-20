@@ -1,6 +1,6 @@
 {
   "screen": "episode-pre-nofile",
-  "hash": "d9958d3e",
+  "hash": "0db7ab12",
   "status": "drift",
   "leftOut": [],
   "missing": [
@@ -14,6 +14,7 @@
     "field: Time",
     "choice: Live",
     "choice: Pre-recorded",
+    "button: Add to calendar",
     "button: Save"
   ],
   "extra": [

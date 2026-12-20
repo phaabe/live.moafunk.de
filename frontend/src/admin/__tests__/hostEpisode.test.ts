@@ -218,6 +218,8 @@ function asViewer(s: ShowDetail): ShowDetail {
 let announcements: Announcement[];
 let times: AnnouncementTime[];
 let saveError: Response | undefined;
+/** Answers a rerun change (PUT) instead of the mock. */
+let rerunError: Response | undefined;
 let requests: { url: string; method: string; body: unknown }[];
 let uploaded: FormData | undefined;
 let soundcloud: Response;
@@ -296,6 +298,7 @@ beforeEach(() => {
   recordingSnippets = [];
   times = [];
   saveError = undefined;
+  rerunError = undefined;
   requests = [];
   uploaded = undefined;
   meta = { paused: false, needs_approval: false, services: ON };
@@ -318,6 +321,7 @@ beforeEach(() => {
       requests.push({ url, method, body });
       if (url === '/api/shows/42' && method === 'GET') return Response.json(asViewer(current));
       if (url.startsWith('/api/shows/42/reruns')) {
+        if (rerunError && method === 'PUT') return rerunError;
         const rid = Number(url.split('/')[5]);
         if (method === 'DELETE')
           reruns.reruns = reruns.reruns.map((r) => (r.id === rid ? { ...r, state: 'removed' } : r));
@@ -663,6 +667,9 @@ function editButton(): HTMLButtonElement {
   return found;
 }
 
+/** The status pill on the heading's date line. */
+const headPill = () => root.querySelector('.ep-head .pill')?.textContent?.trim();
+
 async function openEdit() {
   button('Edit').click();
   await settle();
@@ -992,7 +999,8 @@ describe('Episode', () => {
     current = episode({ on_air: true });
     try {
       await mount();
-      expect(text()).toContain('On air · until 14:00');
+      // Flow rev 141: no "until", the time is on the same line.
+      expect(headPill()).toBe('On air');
       expect(text()).not.toContain('Upcoming');
       expect(tabs()[1]).toMatchObject({ state: 'now', selected: true });
       expect(shown('.on-air')).toBe(true);
@@ -1020,7 +1028,7 @@ describe('Episode', () => {
       await mount();
       expect(tabs()[1]).toMatchObject({ state: 'now', selected: true });
       expect(root.querySelector('.onair-badge')?.textContent).toBe('Not on air');
-      expect(text()).toContain('Show time · until 14:00');
+      expect(headPill()).toBe('Show time');
       expect(tabClock()).toEqual({ clock: '00:10:00', sub: 'not on air yet' });
       expect(shown('.on-air')).toBe(true);
       // No soundcheck in Show time: a warning and a way to the Soundcheck tab.
@@ -2855,10 +2863,8 @@ describe('who sees what', () => {
     expect(root.querySelector('.ep-ig')).toBeNull();
     expect(studioView()).toBeNull();
     expect(root.querySelector('.on-air')).toBeNull();
-    // Flow rev 114: only Add to calendar.
-    expect(
-      [...root.querySelectorAll('button, input, select, textarea')].map((e) => e.textContent)
-    ).toEqual(['Add to calendar']);
+    // Flow rev 141: no controls; Add to calendar is in the hosts' edit mode.
+    expect(root.querySelectorAll('button, input, select, textarea')).toHaveLength(0);
     expect(text()).not.toContain('Edit');
     expect(root.querySelector('a')?.getAttribute('href')).toBe('/shows/brunchtime');
     expect(router.currentRoute.value.fullPath).toBe('/shows/42');
@@ -2890,9 +2896,7 @@ describe('who sees what', () => {
     expect(tabs()).toHaveLength(0);
     expect(root.querySelector('.on-air')).toBeNull();
     expect(text()).not.toContain('Back to On Air');
-    expect([...root.querySelectorAll('button')].map((b) => b.textContent)).toEqual([
-      'Add to calendar',
-    ]);
+    expect(root.querySelectorAll('button')).toHaveLength(0);
   });
 
   it('shows the soundcheck saved at Go Live on the own finished episode, read-only', async () => {
@@ -3099,6 +3103,7 @@ describe('Add to calendar', () => {
 
   it('opens a menu with this episode for Google, Outlook and as an .ics file', async () => {
     await mount();
+    await openEdit();
     button('Add to calendar').click();
     await settle();
     const [google, outlook, ics, subscribe] = links(menu());
@@ -3115,6 +3120,7 @@ describe('Add to calendar', () => {
 
   it('closes on a second click, Escape, a click outside or a picked way', async () => {
     await mount();
+    await openEdit();
     const toggle = button('Add to calendar');
     toggle.click();
     await settle();
@@ -3144,17 +3150,25 @@ describe('Add to calendar', () => {
     expect(menu()).toBeNull();
   });
 
-  it("offers only this episode on another host's episode", async () => {
+  it('sits only in edit mode (flow rev 141)', async () => {
+    await mount();
+    expect(text()).not.toContain('Add to calendar');
+    await openEdit();
+    expect(root.querySelector('.ep-edit .ebar')!.textContent).toContain('Add to calendar');
+  });
+
+  it("is not on another host's episode", async () => {
     current = episode({ host_user_id: 7, created_by: 7, host_username: 'jonas' });
     await mount();
-    button('Add to calendar').click();
-    await settle();
-    expect(links(menu()).map(([name]) => name)).toEqual([
-      'Google Calendar',
-      'Outlook',
-      'Apple Calendar · other (.ics)',
-    ]);
-    expect(menu()!.textContent).not.toContain('All your episodes');
+    expect(text()).not.toContain('Add to calendar');
+  });
+
+  it('is not in edit mode after the show', async () => {
+    current = episode({ date: PAST, episode_status: 'finished' });
+    await mount();
+    await openEdit();
+    expect(text()).toContain('Editing episode details');
+    expect(text()).not.toContain('Add to calendar');
   });
 
   it('asks to save the episode right after Book; Not now closes it', async () => {
@@ -3239,6 +3253,7 @@ describe('reruns', () => {
   const box = () => aria('Reruns');
   const textOf = (el: Element) => (el.textContent ?? '').trim();
   const rows = () => [...root.querySelectorAll('.ep-reruns li')].map((li) => textOf(li));
+  const badges = () => [...root.querySelectorAll('.rr-badge')].map((b) => textOf(b));
 
   beforeEach(() => {
     reruns.reruns = [rerun(1, '2026-10-26', '13:00'), rerun(2, '2026-10-29', '00:00')];
@@ -3254,7 +3269,11 @@ describe('reruns', () => {
 
   it('opens Reruns from its box like Instagram, and Done closes it', async () => {
     await mount();
-    expect(box()!.textContent).toBe('RerunsMo 26.10. 13:00 · Do 29.10. 00:00');
+    // Flow rev 141: a small line under the hosts, one badge per rerun.
+    expect(box()!.textContent).toBe('RerunsMo 26.10. 13:00Do 29.10. 00:00');
+    expect(badges()).toEqual(['Mo 26.10. 13:00', 'Do 29.10. 00:00']);
+    const list = document.getElementById(box()!.getAttribute('aria-describedby')!);
+    expect(list?.textContent).toBe('Mo 26.10. 13:00Do 29.10. 00:00');
     box()!.click();
     await settle();
     expect(box()!.getAttribute('aria-expanded')).toBe('true');
@@ -3303,7 +3322,9 @@ describe('reruns', () => {
     ];
     reruns.can_add = false;
     await mount();
-    expect(box()!.textContent).toBe('RerunsAired again Mo 26.10. 13:00 · Do 29.10. 00:00 missed');
+    expect(box()!.textContent).toBe('RerunsMo 26.10. 13:00Do 29.10. 00:00 missed');
+    expect(root.querySelector('.rr-badge.aired')?.textContent).toBe('Mo 26.10. 13:00');
+    expect(root.querySelector('.rr-badge.missed')?.textContent).toBe('Do 29.10. 00:00 missed');
     box()!.click();
     await settle();
     expect(rows()).toEqual([
@@ -3311,6 +3332,117 @@ describe('reruns', () => {
       'Do 29.10. · 00:00–02:00Rerun 2 · Missed · Night rerun time · planned by the app',
     ]);
     expect(text()).not.toContain('Add a rerun');
+  });
+});
+
+describe('reruns in edit mode', () => {
+  const infos = () =>
+    [...root.querySelectorAll('.ep-edit .rerun-row')].map((r) => r.textContent?.trim());
+  const input = (label: string) =>
+    root.querySelector<HTMLInputElement>(`.ep-edit input[aria-label="${label}"]`)!;
+  async function type(el: HTMLInputElement, value: string) {
+    el.value = value;
+    el.dispatchEvent(new Event('input'));
+    await settle();
+  }
+  const rerunCalls = () =>
+    requests.filter((r) => r.url.startsWith('/api/shows/42/reruns') && r.method !== 'GET');
+
+  beforeEach(() => {
+    reruns.reruns = [rerun(1, '2026-10-26', '13:00'), rerun(2, '2026-10-29', '00:00')];
+  });
+
+  it('changes, removes and adds reruns on Save: changes first, then removes, then adds', async () => {
+    await mount();
+    await openEdit();
+    expect(infos()).toEqual([
+      'Rerun 1 · Planned · Day rerun time · planned by the app',
+      'Rerun 2 · Planned · Night rerun time · planned by the app',
+    ]);
+    expect(input('Rerun 2 · Start').value).toBe('00:00');
+    // Two planned: no Add a rerun yet.
+    expect(text()).not.toContain('Add a rerun');
+    await type(input('Rerun 2 · Start'), '01:00');
+    aria('Remove rerun 1')!.click();
+    await settle();
+    button('Add a rerun').click();
+    await settle();
+    expect(infos().at(-1)).toBe('New rerun · takes the next free rerun time');
+    // Nothing goes out before Save.
+    expect(rerunCalls()).toEqual([]);
+    button('Save').click();
+    await settle();
+    expect(rerunCalls()).toEqual([
+      {
+        url: '/api/shows/42/reruns/2',
+        method: 'PUT',
+        body: { date: '2026-10-29', start_time: '01:00' },
+      },
+      { url: '/api/shows/42/reruns/1', method: 'DELETE', body: undefined },
+      { url: '/api/shows/42/reruns', method: 'POST', body: {} },
+    ]);
+    expect(root.querySelector('.ep-edit')).toBeNull();
+    // The heading shows the reruns as the server has them now.
+    expect(root.querySelector('button[aria-label="Reruns"]')!.textContent).toBe(
+      'RerunsDo 29.10. 01:00'
+    );
+  });
+
+  it('drops the rerun changes on Cancel', async () => {
+    await mount();
+    await openEdit();
+    aria('Remove rerun 2')!.click();
+    await settle();
+    expect(infos()).toHaveLength(1);
+    button('Cancel').click();
+    await settle();
+    expect(rerunCalls()).toEqual([]);
+    await openEdit();
+    expect(infos()).toHaveLength(2);
+  });
+
+  it('keeps an aired rerun read-only and without ×', async () => {
+    current = episode({ date: PAST, episode_status: 'finished' });
+    reruns.reruns = [
+      rerun(1, '2026-10-26', '13:00', { state: 'aired' }),
+      rerun(2, '2026-10-29', '00:00'),
+    ];
+    await mount();
+    await openEdit();
+    expect(input('Rerun 1 · Date').disabled).toBe(true);
+    expect(input('Rerun 1 · Start').disabled).toBe(true);
+    expect(aria('Remove rerun 1')).toBeNull();
+    expect(input('Rerun 2 · Date').disabled).toBe(false);
+    expect(aria('Remove rerun 2')).not.toBeNull();
+  });
+
+  it('keeps the reruns read-only during Show time', async () => {
+    current = episode({ on_air: true });
+    await mount();
+    await openEdit();
+    expect(input('Rerun 1 · Date').disabled).toBe(true);
+    expect(input('Rerun 2 · Start').disabled).toBe(true);
+    expect(aria('Remove rerun 1')).toBeNull();
+    expect(aria('Remove rerun 2')).toBeNull();
+    expect(text()).not.toContain('Add a rerun');
+  });
+
+  it('keeps the form open with the error, and reloads what went through', async () => {
+    rerunError = Response.json({ error: 'That time is taken.' }, { status: 409 });
+    await mount();
+    await openEdit();
+    await type(root.querySelector<HTMLInputElement>('.ep-edit input.big')!, 'Brunchtime #31b');
+    await type(input('Rerun 1 · Start'), '14:00');
+    requests = [];
+    button('Save').click();
+    await settle();
+    expect(requests.find((r) => r.method === 'PUT' && r.url === '/api/shows/42')).toBeTruthy();
+    expect(root.querySelector('.ep-edit [role="alert"]')?.textContent).toBe('That time is taken.');
+    // The title went through: the page reloads the episode and its reruns.
+    expect(requests.filter((r) => r.method === 'GET').map((r) => r.url)).toEqual(
+      expect.arrayContaining(['/api/shows/42', '/api/shows/42/reruns'])
+    );
+    expect(root.querySelector('.ep-edit')).not.toBeNull();
   });
 });
 
@@ -3350,6 +3482,7 @@ describe('flow', () => {
     vi.setSystemTime(new Date('2026-10-20T10:00:00Z'));
     current = episode({ date: '2026-10-25' });
     await mount();
+    await openEdit();
     button('Add to calendar').click();
     await settle();
     const menu = root.querySelector('.cal-menu')!;
