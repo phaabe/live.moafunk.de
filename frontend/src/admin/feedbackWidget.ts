@@ -6,6 +6,10 @@ const COLLAPSED =
   '.bd-trigger.bd-trigger--left:not(:hover):not(:focus-visible):not(.bd-trigger--dragging)';
 
 export const FEEDBACK_CIRCLE_CSS = `
+/* Above the Now playing bar: NowPlaying.vue sets --now-bar-h while the bar shows. */
+.bd-trigger.bd-trigger--left {
+  bottom: calc(20px + var(--now-bar-h, 0px));
+}
 ${COLLAPSED} {
   left: 20px;
   aspect-ratio: 1;
@@ -17,6 +21,9 @@ ${COLLAPSED} :is(.bd-trigger-label, .bd-trigger-drag-handle) {
   display: none;
 }
 @media (max-width: 640px) {
+  .bd-trigger.bd-trigger--left {
+    bottom: calc(16px + var(--now-bar-h, 0px));
+  }
   ${COLLAPSED} {
     left: 16px;
   }

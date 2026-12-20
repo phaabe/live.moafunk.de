@@ -14,7 +14,7 @@ export const RERUN_USER = 'rerun';
 
 export type NowKind = 'live' | 'rerun' | 'playlist' | 'off' | 'down';
 
-/** What the nav's Now playing pill and its panel show (flow screen `now-playing`, rev 130). */
+/** What the Now playing bar at the bottom shows (flow screen `now-playing`, rev 145). */
 export interface NowPlaying {
   kind: NowKind;
   /** On air, Rerun, Playlist, Off air or Backup track. */

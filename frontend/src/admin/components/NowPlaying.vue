@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
+import { computed, onMounted, onUnmounted, ref } from 'vue';
 import {
   rerunsApi,
   seriesApi,
@@ -9,24 +9,23 @@ import {
   type WeekRerun,
 } from '../api';
 import { RERUN_USER, nowPlaying } from '../nowPlaying';
-import { LISTEN_URL } from './dashboard/dashboard';
 import BoardIcon from './BoardIcon.vue';
+import { LISTEN_URL } from './dashboard/dashboard';
 
-// Flow screen `now-playing` (rev 130): the nav's Now playing pill and the
-// panel it opens. Same data as the Dashboard On air card. AzuraCast reports a
-// new track up to 15 s late, so polling faster gains nothing.
+// Flow screen `now-playing` (rev 145): the Now playing bar at the bottom of
+// every admin page. Not clickable; only its Listen live icon is a link. Same
+// data as the Dashboard On air card. AzuraCast reports a new track up to 15 s late, so polling faster gains nothing.
 const POLL_MS = 15_000;
 /** Upcoming episodes reload every 20th poll (5 min), and when the stream starts or stops. */
 const RELOAD_EVERY = 20;
+/** The bar's height. Pages and the Feedback button read it from `--now-bar-h` to make room. */
+const BAR_H = '52px';
 
 const status = ref<StreamStatus | null>(null);
 const upcoming = ref<UpcomingEpisode[]>([]);
 const reruns = ref<WeekRerun[]>([]);
 const trackStart = ref(0);
 const now = ref(Date.now());
-const open = ref(false);
-const root = ref<HTMLElement | null>(null);
-const pill = ref<HTMLButtonElement | null>(null);
 let polls = 0;
 
 const view = computed(() =>
@@ -40,6 +39,17 @@ const view = computed(() =>
       })
     : null
 );
+
+/** The bar's time: "0:42 on air", "2:10 / 5:40", or "Playlists down". */
+const clock = computed(() => {
+  const v = view.value;
+  if (!v) return '';
+  if (v.progress) {
+    return v.kind === 'playlist' ? `${v.progress.left} / ${v.progress.right}` : v.progress.left;
+  }
+  if (v.kind === 'live' && v.short) return `${v.short} on air`;
+  return v.kind === 'down' ? v.short : '';
+});
 
 const berlinToday = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Berlin' });
 
@@ -63,194 +73,158 @@ async function poll() {
 const pollSafe = () => poll().catch((e) => console.error('Failed to load now playing:', e));
 
 let pollTimer: ReturnType<typeof setInterval> | null = null;
-let clockTimer: ReturnType<typeof setInterval> | null = null;
 onMounted(() => {
+  document.documentElement.style.setProperty('--now-bar-h', BAR_H);
   void pollSafe();
   pollTimer = setInterval(pollSafe, POLL_MS);
 });
 
-function close(focusPill = false) {
-  open.value = false;
-  if (focusPill) pill.value?.focus();
-}
-function onKey(e: KeyboardEvent) {
-  if (e.key === 'Escape') close(true);
-}
-function onOutside(e: PointerEvent) {
-  if (root.value && !root.value.contains(e.target as Node)) close();
-}
-// The panel's progress runs by the second while it is open; the pill needs only minutes.
-watch(open, (isOpen) => {
-  if (clockTimer) clearInterval(clockTimer);
-  clockTimer = null;
-  document.removeEventListener('keydown', onKey);
-  document.removeEventListener('pointerdown', onOutside);
-  if (!isOpen) return;
-  now.value = Date.now();
-  clockTimer = setInterval(() => (now.value = Date.now()), 1000);
-  document.addEventListener('keydown', onKey);
-  document.addEventListener('pointerdown', onOutside);
-});
 onUnmounted(() => {
+  document.documentElement.style.removeProperty('--now-bar-h');
   if (pollTimer) clearInterval(pollTimer);
-  open.value = false;
-  if (clockTimer) clearInterval(clockTimer);
-  document.removeEventListener('keydown', onKey);
-  document.removeEventListener('pointerdown', onOutside);
 });
 </script>
 
 <template>
-  <div ref="root" class="np">
-    <button
-      ref="pill"
-      type="button"
-      :class="['np-pill', view?.kind ?? 'none']"
-      aria-label="Now playing"
-      :aria-describedby="view ? 'np-pill-text' : undefined"
-      aria-haspopup="dialog"
-      :aria-expanded="open"
-      @click="open = !open"
-    >
-      <span v-if="view?.kind === 'live'" class="np-dot" aria-hidden="true"></span>
-      <BoardIcon v-else-if="view?.kind === 'rerun'" name="repeat" :size="14" />
-      <BoardIcon v-else-if="view?.kind === 'playlist'" name="music" :size="14" />
-      <span v-else-if="view?.kind === 'down'" class="np-warn" aria-hidden="true">!</span>
-      <span v-else class="np-dot hollow" aria-hidden="true"></span>
-      <span v-if="view" id="np-pill-text" class="np-text">
-        <!-- The spaces keep the words apart for screen readers (aria-describedby). -->
-        <span v-if="view.kind !== 'playlist'" class="np-tag">{{ view.tag }}</span
-        >{{ ' '
-        }}<span v-if="['live', 'rerun', 'playlist'].includes(view.kind)" class="np-title">{{
-          view.title
-        }}</span
-        >{{ ' ' }}<span v-if="view.short" class="np-short">{{ view.short }}</span>
-      </span>
-    </button>
-
+  <footer :class="['np-bar', view?.kind ?? 'none']">
+    <span class="sr-only">Now playing</span>
     <div
-      v-if="open && view"
-      :class="['np-panel', view.kind]"
-      role="dialog"
-      aria-label="Now playing"
+      v-if="view?.progress"
+      class="np-line"
+      :style="{ width: `${view.progress.percent}%` }"
+      aria-hidden="true"
+    ></div>
+    <span v-if="view" class="np-text">
+      <!-- The spaces keep the words apart for screen readers. -->
+      <span class="np-left"
+        ><span :class="['np-tag', view.kind]"
+          ><span v-if="view.kind === 'live'" class="np-dot" aria-hidden="true"></span
+          >{{ view.tag }}</span
+        >{{ ' '
+        }}<span v-if="view.kind === 'playlist' && view.when" class="np-list">{{
+          view.when
+        }}</span></span
+      >{{ ' '
+      }}<span class="np-mid"
+        ><strong v-if="['live', 'rerun', 'playlist'].includes(view.kind)" class="np-title">{{
+          view.title
+        }}</strong
+        >{{ ' ' }}<span v-if="view.sub" class="np-sub">{{ view.sub }}</span
+        >{{ ' ' }}<span v-if="clock" class="np-clock">{{ clock }}</span></span
+      >{{ ' '
+      }}<span :class="['np-right', { listen: view.listen }]"
+        ><template v-if="view.next"
+          ><span class="np-sep" aria-hidden="true"></span>{{ ' '
+          }}<span class="np-next">{{ view.next }}</span></template
+        ></span
+      >
+    </span>
+    <a
+      v-if="view?.listen"
+      :href="LISTEN_URL"
+      target="_blank"
+      rel="noopener"
+      class="np-listen"
+      title="Listen live"
+      ><BoardIcon name="headphones" /><span class="sr-only">Listen live</span></a
     >
-      <div class="np-head">
-        <span :class="['pill', 'np-chip', view.kind]">{{ view.tag }}</span>
-        <span class="np-when">{{ view.when }}</span>
-      </div>
-      <h2 class="np-name">{{ view.title }}</h2>
-      <p v-if="view.sub" class="np-sub">{{ view.sub }}</p>
-      <template v-if="view.progress">
-        <div class="np-bar">
-          <div class="np-fill" :style="{ width: `${view.progress.percent}%` }"></div>
-        </div>
-        <p class="np-times">
-          <span>{{ view.progress.left }}</span
-          ><span>{{ view.progress.right }}</span>
-        </p>
-      </template>
-      <p v-if="view.next" class="np-next">{{ view.next }}</p>
-      <div class="np-actions">
-        <a v-if="view.listen" :href="LISTEN_URL" target="_blank" rel="noopener" class="np-listen"
-          >Listen live</a
-        >
-        <router-link :to="{ name: 'schedule' }" class="np-link" @click="close()"
-          >Timetable</router-link
-        >
-      </div>
-    </div>
-  </div>
+  </footer>
 </template>
 
 <style scoped>
-.np {
-  position: relative;
-  display: flex;
-  min-width: 0;
-}
-
 /* Red = a show on air, dashed red = a rerun, violet = a playlist, amber = the backup track. */
-.np-pill {
-  display: inline-flex;
+.np-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  /* Under the phone menu and its overlay. */
+  z-index: calc(var(--z-dropdown) - 2);
+  display: flex;
   align-items: center;
   gap: var(--spacing-sm);
-  height: 34px;
-  max-width: 300px;
-  min-width: 34px;
-  padding: 0 12px;
-  border: 1px solid var(--color-border-light);
-  border-radius: var(--radius-full);
-  background: transparent;
-  color: var(--color-text);
+  height: 52px;
+  box-sizing: border-box;
+  /* The nav bar's content lane: --page-width in the middle, at least --spacing-lg at the sides. */
+  --np-side: max(var(--spacing-lg), calc((100% - var(--page-width)) / 2));
+  padding: 0 var(--np-side);
+  background: #0b0b1c;
+  border-top: 1px solid var(--color-border);
   font-family: var(--font-ui);
   font-size: var(--font-size-sm);
-  white-space: nowrap;
-  cursor: pointer;
+  color: var(--color-text);
 }
-.np-pill:hover {
-  background: var(--color-surface-alt);
+.np-line {
+  position: absolute;
+  left: 0;
+  top: -1px;
+  height: 2px;
+  background: var(--color-error);
 }
-.np-pill.live {
-  background: rgba(239, 68, 68, 0.15);
-  border-color: rgba(239, 68, 68, 0.7);
-}
-.np-pill.rerun {
-  border-style: dashed;
-  border-color: rgba(239, 68, 68, 0.7);
-  color: #fca5a5;
-}
-.np-pill.playlist {
-  background: var(--color-playlist-bg);
-  border-color: rgba(139, 108, 240, 0.6);
-  color: var(--color-playlist-text);
-}
-.np-pill.down {
-  background: var(--color-warning-bg);
-  border-color: rgba(245, 158, 11, 0.6);
+.playlist .np-line {
+  background: var(--color-playlist);
 }
 
 .np-text {
+  display: grid;
+  flex: 1;
+  /* Left: the tag. Middle: name, artist and time, centered in the bar. Right: the next item. */
+  grid-template-columns: minmax(0, 1fr) minmax(0, auto) minmax(0, 1fr);
+  align-items: center;
+  column-gap: var(--spacing-md);
+  min-width: 0;
+  white-space: nowrap;
+}
+.np-left,
+.np-mid,
+.np-right {
   display: flex;
   align-items: center;
-  gap: var(--spacing-sm);
+  gap: var(--spacing-md);
   min-width: 0;
-  overflow: hidden;
+}
+.np-right {
+  justify-content: flex-end;
+}
+/* Room for the Listen live icon, which sits on top of the bar's right end. */
+.np-right.listen {
+  padding-right: calc(36px + var(--spacing-sm));
 }
 .np-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  height: 26px;
+  padding: 0 10px;
+  box-sizing: border-box;
+  border: 1px solid #3a3a3a;
+  border-radius: var(--radius-full);
+  color: #aaa;
   font-size: var(--font-size-xs);
   font-weight: var(--font-weight-bold);
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
-.live .np-tag,
-.rerun .np-tag {
+.np-tag.live {
+  background: rgba(239, 68, 68, 0.15);
+  border-color: transparent;
   color: #fca5a5;
 }
-.off .np-tag {
-  color: #aaa;
+.np-tag.rerun {
+  border: 1px dashed rgba(239, 68, 68, 0.7);
+  color: #fca5a5;
 }
-.down .np-tag {
-  color: #fcd34d;
-}
-.np-title {
-  max-width: 130px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: var(--color-text);
-  font-weight: 600;
-}
-.np-short {
-  max-width: 100px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: #aaa;
-  font-size: var(--font-size-xs);
-  font-variant-numeric: tabular-nums;
-}
-.playlist .np-short {
+.np-tag.playlist {
+  background: var(--color-playlist-bg);
+  border-color: transparent;
   color: var(--color-playlist-text);
 }
-
+.np-tag.down {
+  background: var(--color-warning-bg);
+  border-color: transparent;
+  color: #fcd34d;
+}
 .np-dot {
   width: 8px;
   height: 8px;
@@ -258,15 +232,6 @@ onUnmounted(() => {
   border-radius: 50%;
   background: var(--color-error);
   animation: np-pulse 1.6s ease-in-out infinite;
-}
-.np-dot.hollow {
-  border: 2px solid #777;
-  background: none;
-  animation: none;
-}
-.np-warn {
-  color: #fbbf24;
-  font-weight: var(--font-weight-bold);
 }
 @keyframes np-pulse {
   50% {
@@ -278,141 +243,81 @@ onUnmounted(() => {
     animation: none;
   }
 }
-
-.np-panel {
-  position: absolute;
-  top: calc(100% + 12px);
-  right: 0;
-  z-index: calc(var(--z-dropdown) + 2);
-  width: 360px;
-  box-sizing: border-box;
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-md);
-  padding: var(--spacing-lg);
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-xl);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6);
-  font-family: var(--font-ui);
-}
-.np-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: var(--spacing-sm);
-}
-.np-chip {
-  padding: 4px 10px;
-  border-radius: var(--radius-full);
-  font-size: var(--font-size-xs);
-  font-weight: var(--font-weight-bold);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  border: 1px solid #3a3a3a;
-  color: #aaa;
-}
-.np-chip.live {
-  background: rgba(239, 68, 68, 0.15);
-  border-color: transparent;
-  color: #fca5a5;
-}
-.np-chip.rerun {
-  border: 1px dashed rgba(239, 68, 68, 0.7);
-  color: #fca5a5;
-}
-.np-chip.playlist {
-  background: var(--color-playlist-bg);
-  border-color: transparent;
+.np-list {
+  flex: none;
   color: var(--color-playlist-text);
 }
-.np-chip.down {
-  background: var(--color-warning-bg);
-  border-color: transparent;
-  color: #fcd34d;
+.np-title {
+  max-width: 280px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: #fff;
+  font-size: var(--font-size-md);
 }
-.np-when,
-.np-times,
 .np-sub,
 .np-next {
-  color: #aaa;
-  font-size: var(--font-size-sm);
-}
-.np-name {
-  margin: 0;
-  font-family: var(--font-family);
-  font-size: var(--font-size-lg);
-  color: #fff;
-}
-.np-sub,
-.np-next,
-.np-times {
-  margin: 0;
-}
-.np-name + .np-sub {
-  margin-top: calc(-1 * var(--spacing-sm));
-}
-.np-bar {
-  height: 4px;
-  border-radius: 2px;
-  background: var(--color-border);
+  min-width: 0;
   overflow: hidden;
+  text-overflow: ellipsis;
+  color: #aaa;
 }
-.np-fill {
-  height: 100%;
-  background: var(--color-error);
-}
-.np-panel.playlist .np-fill {
-  background: var(--color-playlist);
-}
-.np-times {
-  display: flex;
-  justify-content: space-between;
-  margin-top: calc(-1 * var(--spacing-sm));
-  font-size: var(--font-size-xs);
+.np-clock {
+  flex: none;
+  color: #aaa;
   font-variant-numeric: tabular-nums;
 }
-.np-actions {
-  display: flex;
-  gap: var(--spacing-sm);
+.np-next {
+  max-width: 320px;
+  white-space: nowrap;
 }
-.np-listen,
-.np-link {
-  display: inline-flex;
-  align-items: center;
-  min-height: 40px;
-  padding: 0 var(--spacing-md);
-  border-radius: var(--radius-lg);
-  font-size: var(--font-size-sm);
-  text-decoration: none;
-}
-.np-listen {
-  background: var(--color-primary);
-  color: var(--color-primary-text);
-  font-weight: var(--font-weight-bold);
-}
-.np-link {
-  border: 1px solid var(--color-border-light);
-  color: var(--color-text);
+.np-sep {
+  flex: none;
+  width: 1px;
+  height: 16px;
+  background: var(--color-border-light);
 }
 
-/* Narrow desktops keep the tag; phones keep the tag or the track title. */
-@media (max-width: 1180px) {
-  .np-title,
-  .np-short {
-    display: none;
-  }
-  .playlist .np-title {
-    display: inline;
-  }
+.np-listen {
+  position: absolute;
+  top: 50%;
+  right: var(--np-side);
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  box-sizing: border-box;
+  border: 1px solid var(--color-border-light);
+  border-radius: 50%;
+  color: var(--color-text);
 }
+.np-listen:hover,
+.np-listen:focus-visible {
+  border-color: var(--color-primary);
+  color: var(--color-primary);
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* Phones keep the tag, the name and the Listen icon, in one row without the centered middle. */
 @media (max-width: 768px) {
-  .np-panel {
-    position: fixed;
-    top: 64px;
-    left: var(--spacing-sm);
-    right: var(--spacing-sm);
-    width: auto;
+  .np-text {
+    display: flex;
+    gap: var(--spacing-md);
+  }
+  .np-list,
+  .np-sub,
+  .np-clock,
+  .np-sep,
+  .np-next {
+    display: none;
   }
 }
 </style>

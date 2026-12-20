@@ -16,6 +16,8 @@ describe('collapseFeedbackButton', () => {
     const style = root.querySelector('style');
     expect(style?.textContent).toBe(FEEDBACK_CIRCLE_CSS);
     expect(FEEDBACK_CIRCLE_CSS).toContain('border-radius: 50%');
+    // It sits above the Now playing bar.
+    expect(FEEDBACK_CIRCLE_CSS).toContain('bottom: calc(20px + var(--now-bar-h, 0px))');
   });
 
   it('does nothing when the widget is off', () => {
