@@ -460,8 +460,8 @@
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/playlists",
-      "hash": "a3c6de0a",
-      "notesHash": "476df2b2",
+      "hash": "58ca5660",
+      "notesHash": "455063e4",
       "elements": [
         {
           "k": "h1",
@@ -474,6 +474,17 @@
         {
           "k": "text",
           "text": "The Timetable says which one plays. The standard playlist fills the empty hours."
+        },
+        {
+          "k": "field",
+          "text": "Sort by",
+          "value": "Last updated ▾"
+        },
+        {
+          "k": "button",
+          "text": "Descending",
+          "to": null,
+          "primary": false
         },
         {
           "k": "button",
@@ -518,6 +529,12 @@
           "k": "row",
           "text": "This week",
           "meta": "2 times · 8 h",
+          "to": null
+        },
+        {
+          "k": "row",
+          "text": "Last updated",
+          "meta": "Today, 08:12",
           "to": null
         },
         {
@@ -569,6 +586,12 @@
           "k": "row",
           "text": "This week",
           "meta": "Not this week",
+          "to": null
+        },
+        {
+          "k": "row",
+          "text": "Last updated",
+          "meta": "6 days ago",
           "to": null
         },
         {

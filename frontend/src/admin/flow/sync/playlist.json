@@ -1,17 +1,13 @@
 {
   "screen": "playlist",
   "hash": "68e253ed",
-  "status": "drift",
+  "status": "ok",
   "leftOut": [
     {
       "item": "nav: Pool",
       "release": "UNHEARD"
     }
   ],
-  "missing": [
-    "button: Manage jingles"
-  ],
-  "extra": [
-    "button: Change"
-  ]
+  "missing": [],
+  "extra": []
 }

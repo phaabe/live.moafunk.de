@@ -1,24 +1,13 @@
 {
   "screen": "admin-playlist-settings",
   "hash": "904788a6",
-  "status": "drift",
+  "status": "ok",
   "leftOut": [
     {
       "item": "nav: Pool",
       "release": "UNHEARD"
     }
   ],
-  "missing": [
-    "h2: Jingles",
-    "button: Dub",
-    "button: Jingles in Dub",
-    "button: Jingle settings of Dub",
-    "button: House",
-    "button: Jingles in House",
-    "button: Jingle settings of House",
-    "h2: All jingles",
-    "button: Move Moafunk ID 1",
-    "button: Remove Moafunk ID 1"
-  ],
+  "missing": [],
   "extra": []
 }
