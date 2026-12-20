@@ -339,7 +339,7 @@ async fn a_rerun_set_on_the_timetable_plays_then_and_a_premiere_cuts_it() {
                 .clone()
         }
     };
-    // Hosts see their own episodes, admins all, newest first.
+    // Everyone sees the episodes they host, newest first; admins too.
     let mine = candidates(host).await;
     assert_eq!(mine.as_array().unwrap().len(), 1);
     assert_eq!(mine[0]["show_id"], id);
@@ -353,9 +353,16 @@ async fn a_rerun_set_on_the_timetable_plays_then_and_a_premiere_cuts_it() {
     assert_eq!(theirs[0]["show_id"], premiere);
     assert_eq!(theirs[0]["after"], true);
     assert!(theirs[0]["fit"].is_null());
+    assert!(candidates(admin).await.as_array().unwrap().is_empty());
+    sqlx::query("INSERT INTO episode_hosts (show_id, user_id) VALUES (?, ?)")
+        .bind(premiere)
+        .bind(admin)
+        .execute(&state.db)
+        .await
+        .unwrap();
     let all = candidates(admin).await;
+    assert_eq!(all.as_array().unwrap().len(), 1);
     assert_eq!(all[0]["show_id"], premiere);
-    assert_eq!(all[1]["show_id"], id);
 
     let at = |cut: bool| {
         Some(axum::Json(
@@ -410,6 +417,38 @@ async fn other_hosts_only_read_reruns() {
     )
     .await;
     assert!(matches!(refused, Err(AppError::Forbidden(_))));
+}
+
+#[tokio::test]
+async fn admins_set_reruns_only_of_episodes_they_host() {
+    let (state, _t) = state_with(json!({})).await;
+    let host = add_user(&state, "lena", "host").await;
+    let admin = add_user(&state, "admin", "admin").await;
+    let id = show(&state, host, sunday(), "12:00", "14:00").await;
+    let h = || headers(&state, admin);
+    let list = json_of(
+        api::api_episode_reruns(State(state.clone()), Path(id), h().await)
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(list["can_edit"], false);
+    let refused = api::api_add_rerun(State(state.clone()), Path(id), h().await, None).await;
+    assert!(matches!(refused, Err(AppError::Forbidden(_))));
+    // Assigned as a host, the admin can.
+    sqlx::query("INSERT INTO episode_hosts (show_id, user_id) VALUES (?, ?)")
+        .bind(id)
+        .bind(admin)
+        .execute(&state.db)
+        .await
+        .unwrap();
+    let added = json_of(
+        api::api_add_rerun(State(state.clone()), Path(id), h().await, None)
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(added["reruns"].as_array().unwrap().len(), 1);
 }
 
 #[tokio::test]

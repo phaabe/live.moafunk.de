@@ -13,7 +13,7 @@ use chrono_tz::Europe::Berlin;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::api::{require_show_creator, require_show_editor, require_show_viewer};
+use super::api::{require_show_creator, require_show_viewer};
 use crate::reruns::{self, Airing};
 use crate::{hosts, AppError, AppState, Result};
 
@@ -74,17 +74,32 @@ async fn episode_reruns(state: &AppState, show_id: i64, can_edit: bool) -> Resul
 }
 
 /// GET /api/shows/:id/reruns — the episode's reruns. Every host may read
-/// them; its hosts and admins also get free times to move one to.
+/// them; its hosts also get free times to move one to.
 pub async fn api_episode_reruns(
     State(state): State<Arc<AppState>>,
     Path(id): Path<i64>,
     headers: HeaderMap,
 ) -> Result<impl IntoResponse> {
     let (user, show) = require_show_viewer(&state, &headers, id).await?;
-    let can_edit = hosts::episode_access(&state.db, &user, &show)
-        .await?
-        .is_some();
+    let can_edit = hosts::host_access(&state.db, &user, &show).await?.is_some();
     Ok(Json(episode_reruns(&state, id, can_edit).await?))
+}
+
+/// Only the episode's hosts set its reruns, admins too: to set a rerun of
+/// another host's episode, an admin adds themselves as a host first.
+async fn require_rerun_host(
+    state: &Arc<AppState>,
+    headers: &HeaderMap,
+    id: i64,
+) -> Result<crate::models::User> {
+    let (user, show) = require_show_viewer(state, headers, id).await?;
+    if hosts::host_access(&state.db, &user, &show).await?.is_none() {
+        return Err(AppError::Forbidden(
+            "Only the episode's hosts can set its reruns. Add yourself as a host first."
+                .to_string(),
+        ));
+    }
+    Ok(user)
 }
 
 async fn editable(state: &AppState, show_id: i64, rerun_id: i64) -> Result<Airing> {
@@ -155,7 +170,7 @@ pub async fn api_change_rerun(
     headers: HeaderMap,
     Json(req): Json<RerunTimeRequest>,
 ) -> Result<impl IntoResponse> {
-    let (user, _) = require_show_editor(&state, &headers, id).await?;
+    let user = require_rerun_host(&state, &headers, id).await?;
     let a = editable(&state, id, rerun_id).await?;
     let (at, ends) = hand_time(&state, id, &req, Some(a.id)).await?;
     sqlx::query("UPDATE episode_airings SET starts_at = ?, ends_at = ?, set_by = ? WHERE id = ?")
@@ -175,7 +190,7 @@ pub async fn api_remove_rerun(
     Path((id, rerun_id)): Path<(i64, i64)>,
     headers: HeaderMap,
 ) -> Result<impl IntoResponse> {
-    require_show_editor(&state, &headers, id).await?;
+    require_rerun_host(&state, &headers, id).await?;
     let a = editable(&state, id, rerun_id).await?;
     sqlx::query("UPDATE episode_airings SET status = 'removed' WHERE id = ?")
         .bind(a.id)
@@ -193,7 +208,7 @@ pub async fn api_add_rerun(
     headers: HeaderMap,
     time: Option<Json<RerunTimeRequest>>,
 ) -> Result<impl IntoResponse> {
-    let (user, _) = require_show_editor(&state, &headers, id).await?;
+    let user = require_rerun_host(&state, &headers, id).await?;
     let rows = reruns::airings_of(&state.db, id).await?;
     if rows.iter().filter(|a| active(a)).count() >= reruns::RERUNS as usize {
         return Err(AppError::Conflict(
@@ -365,8 +380,8 @@ fn fit_json(busy: &reruns::Busy, at: DateTime<Utc>, len: Duration, except: Optio
 }
 
 /// GET /api/reruns/candidates?date=YYYY-MM-DD&start_time=HH:MM — the episodes
-/// the caller may set a rerun of at this hour (Timetable · Rerun): hosts their
-/// own, admins all, newest first. Each says if its premiere is after the hour,
+/// the caller may set a rerun of at this hour (Timetable · Rerun): the ones
+/// they host, also for admins, newest first. Each says if its premiere is after the hour,
 /// its reruns, and where a new or moved rerun would end (`fit`, null when the
 /// time is taken; `cut` when a premiere stops it early).
 pub async fn api_rerun_candidates(
@@ -396,8 +411,8 @@ pub async fn api_rerun_candidates(
     let now = Utc::now();
     let mut episodes = Vec::new();
     for row in rows {
-        // shortcut: one access check per episode for hosts; fine for a few hundred episodes.
-        if hosts::episode_access(&state.db, &user, &row.show)
+        // shortcut: one access check per episode; fine for a few hundred episodes.
+        if hosts::host_access(&state.db, &user, &row.show)
             .await?
             .is_none()
         {
