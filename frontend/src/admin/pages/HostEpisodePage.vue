@@ -494,14 +494,21 @@ watch(liveEnded, (e) => {
   if (e && e.showId === show.value?.id) void endedHere();
 });
 
-async function cancelBooking() {
-  if (!show.value || !window.confirm('Cancel this booking?')) return;
+/** The question names what goes: the date before the start, else the recording too. */
+function deleteQuestion(): string {
+  if (phase.value === 'pre') return 'Delete this episode? Its date is free again.';
+  if (!show.value?.latest_recording) return 'Delete this episode? It has no recording.';
+  return 'Delete this episode with its recording and reruns? Sent Instagram posts and the SoundCloud track stay.';
+}
+
+async function deleteEpisode() {
+  if (!show.value || !window.confirm(deleteQuestion())) return;
   busy.value = true;
   try {
     const result = await seriesApi.cancelBooking(show.value.id);
     await router.push(result.series_slug ? `/shows/${result.series_slug}` : '/shows');
   } catch (e) {
-    error.value = e instanceof Error ? e.message : 'Could not cancel the booking';
+    error.value = e instanceof Error ? e.message : 'Could not delete the episode';
   } finally {
     busy.value = false;
   }
@@ -534,11 +541,17 @@ function replaceFile() {
       @hosts="show.hosts = $event"
       @left="router.push('/dashboard')"
     >
-      <!-- Only an episode that has not started can be cancelled (the backend refuses later). -->
-      <template v-if="show.can_manage && phase === 'pre'" #danger>
-        <BaseButton variant="danger" class="quiet-danger" :disabled="busy" @click="cancelBooking">
-          <BoardIcon name="close" :size="16" />Cancel booking
+      <!-- Delete episode in every phase; greyed while on air (the backend refuses too). -->
+      <template v-if="show.can_manage" #danger>
+        <BaseButton
+          variant="danger"
+          class="quiet-danger"
+          :disabled="busy || !!show.on_air"
+          @click="deleteEpisode"
+        >
+          <BoardIcon name="close" :size="16" />Delete episode
         </BaseButton>
+        <p v-if="show.on_air">End Episode first.</p>
       </template>
       <template v-if="!listening" #side>
         <EpisodeTabs instagram v-bind="tabsProps" @select="toggleInstagram" />

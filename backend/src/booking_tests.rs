@@ -1112,7 +1112,7 @@ async fn expired_uploads_are_removed_with_their_files() {
 }
 
 #[tokio::test]
-async fn cancel_frees_the_slot_only_before_the_start() {
+async fn delete_episode_works_in_every_phase_but_not_on_air() {
     let (state, _temp, _r2) = booking_state().await;
     let host = add_user(&state, "host", "host").await;
     let (series_id, slug) = series(&state, host).await;
@@ -1123,16 +1123,62 @@ async fn cancel_frees_the_slot_only_before_the_start() {
         .as_i64()
         .unwrap();
 
+    // Before the start: the slot is free again.
     cancel(&state, host, id).await.unwrap();
     assert!(episode(&state, id).await.is_none());
     assert_eq!(slots(&state, host, &slug).await.unwrap(), free);
 
-    let started = insert_episode(&state, series_id, host, "2020-01-05").await;
+    // After the end, with a recording: the recording rows go with it. No
+    // on-air mark, so a finalize elsewhere in the test run can't block it.
+    let past = insert_episode(&state, series_id, host, "2020-01-05").await;
+    sqlx::query("INSERT INTO recording_versions (show_id, version) VALUES (?, 'v1')")
+        .bind(past)
+        .execute(&state.db)
+        .await
+        .unwrap();
+    cancel(&state, host, past).await.unwrap();
+    assert!(episode(&state, past).await.is_none());
+    let rows: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM recording_versions WHERE show_id = ?")
+        .bind(past)
+        .fetch_one(&state.db)
+        .await
+        .unwrap();
+    assert_eq!(rows, 0);
+
+    // On air: refused.
+    let live = insert_episode(&state, series_id, host, "2020-01-12").await;
+    state
+        .recording_manager
+        .lock()
+        .await
+        .start(live)
+        .await
+        .unwrap();
     assert!(matches!(
-        cancel(&state, host, started).await,
-        Err(AppError::BadRequest(_))
+        cancel(&state, host, live).await,
+        Err(AppError::Conflict(_))
     ));
-    assert!(episode(&state, started).await.is_some());
+    assert!(episode(&state, live).await.is_some());
+}
+
+#[tokio::test]
+async fn an_aired_episode_is_not_deleted_while_a_recording_is_saved() {
+    let (state, _temp, _r2) = booking_state().await;
+    let host = add_user(&state, "host", "host").await;
+    let (series_id, _) = series(&state, host).await;
+    let aired = insert_episode(&state, series_id, host, "2020-01-05").await;
+    sqlx::query("UPDATE shows SET live_ended_at = '2020-01-05T12:40:00+00:00' WHERE id = ?")
+        .bind(aired)
+        .execute(&state.db)
+        .await
+        .unwrap();
+
+    let _saving = crate::metrics::busy(crate::metrics::Work::Finalize);
+    assert!(matches!(
+        cancel(&state, host, aired).await,
+        Err(AppError::Conflict(_))
+    ));
+    assert!(episode(&state, aired).await.is_some());
 }
 
 #[tokio::test]
