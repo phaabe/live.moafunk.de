@@ -229,7 +229,7 @@ async fn hosts_change_remove_and_add_reruns() {
     assert_eq!(removed["can_add"], true);
 
     let added = json_of(
-        api::api_add_rerun(State(state.clone()), Path(id), h().await)
+        api::api_add_rerun(State(state.clone()), Path(id), h().await, None)
             .await
             .unwrap(),
     )
@@ -237,8 +237,98 @@ async fn hosts_change_remove_and_add_reruns() {
     assert_eq!(added["reruns"].as_array().unwrap().len(), 3);
     assert_eq!(added["reruns"][2]["number"], 3);
     assert_eq!(added["can_add"], false);
-    let full = api::api_add_rerun(State(state.clone()), Path(id), h().await).await;
+    let full = api::api_add_rerun(State(state.clone()), Path(id), h().await, None).await;
     assert!(matches!(full, Err(AppError::Conflict(_))));
+}
+
+#[tokio::test]
+async fn a_rerun_set_on_the_timetable_plays_then_and_a_premiere_cuts_it() {
+    let (state, _t) = state_with(json!({})).await;
+    let host = add_user(&state, "lena", "host").await;
+    let other = add_user(&state, "jonas", "host").await;
+    let admin = add_user(&state, "admin", "admin").await;
+    let day = sunday();
+    let id = show(&state, host, day, "12:00", "14:00").await;
+    reruns::after_booking(&state.db, id).await;
+    let later = day + Duration::days(3);
+    let premiere = show(&state, other, later, "21:00", "23:00").await;
+    let h = || headers(&state, host);
+    let list = json_of(
+        api::api_episode_reruns(State(state.clone()), Path(id), h().await)
+            .await
+            .unwrap(),
+    )
+    .await;
+    let second = list["reruns"][1]["id"].as_i64().unwrap();
+    api::api_remove_rerun(State(state.clone()), Path((id, second)), h().await)
+        .await
+        .unwrap();
+
+    let candidates = |user: i64| {
+        let state = state.clone();
+        async move {
+            let query =
+                serde_json::from_value(json!({ "date": ymd(later), "start_time": "20:00" }))
+                    .unwrap();
+            json_of(
+                api::api_rerun_candidates(
+                    State(state.clone()),
+                    headers(&state, user).await,
+                    Query(query),
+                )
+                .await
+                .unwrap(),
+            )
+            .await["episodes"]
+                .clone()
+        }
+    };
+    // Hosts see their own episodes, admins all, newest first.
+    let mine = candidates(host).await;
+    assert_eq!(mine.as_array().unwrap().len(), 1);
+    assert_eq!(mine[0]["show_id"], id);
+    assert_eq!(mine[0]["after"], false);
+    assert_eq!(mine[0]["can_add"], true);
+    assert_eq!(mine[0]["minutes"], 120);
+    assert_eq!(mine[0]["fit"], json!({ "end_time": "21:00", "cut": true }));
+    assert_eq!(mine[0]["reruns"][0]["fit"]["cut"], true);
+    let theirs = candidates(other).await;
+    assert_eq!(theirs.as_array().unwrap().len(), 1);
+    assert_eq!(theirs[0]["show_id"], premiere);
+    assert_eq!(theirs[0]["after"], true);
+    assert!(theirs[0]["fit"].is_null());
+    let all = candidates(admin).await;
+    assert_eq!(all[0]["show_id"], premiere);
+    assert_eq!(all[1]["show_id"], id);
+
+    let at = |cut: bool| {
+        Some(axum::Json(
+            serde_json::from_value(
+                json!({ "date": ymd(later), "start_time": "20:00", "cut": cut }),
+            )
+            .unwrap(),
+        ))
+    };
+    // The premiere at 21:00 would stop it: only with cut.
+    let refused = api::api_add_rerun(State(state.clone()), Path(id), h().await, at(false)).await;
+    assert!(matches!(refused, Err(AppError::Conflict(_))));
+    let added = json_of(
+        api::api_add_rerun(State(state.clone()), Path(id), h().await, at(true))
+            .await
+            .unwrap(),
+    )
+    .await;
+    let new = &added["reruns"][2];
+    assert_eq!(
+        (&new["date"], &new["start_time"], &new["end_time"]),
+        (&json!(ymd(later)), &json!("20:00"), &json!("21:00"))
+    );
+    assert_eq!(new["set_by_host"], true);
+    assert_eq!(added["can_add"], false);
+    // Its time is taken now.
+    let again = candidates(host).await;
+    assert!(again[0]["fit"].is_null());
+    assert!(again[0]["reruns"][0]["fit"].is_null());
 }
 
 #[tokio::test]

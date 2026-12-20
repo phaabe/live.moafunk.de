@@ -1,21 +1,13 @@
 {
   "screen": "schedule",
-  "hash": "a3ab0797",
-  "status": "drift",
+  "hash": "dab350a6",
+  "status": "ok",
   "leftOut": [
     {
       "item": "nav: Pool",
       "release": "UNHEARD"
     }
   ],
-  "missing": [
-    "button: Filter"
-  ],
-  "extra": [
-    "button: Add to the week",
-    "check: Premieres",
-    "check: Reruns",
-    "check: Playlist times",
-    "check: Only mine"
-  ]
+  "missing": [],
+  "extra": []
 }

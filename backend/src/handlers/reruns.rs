@@ -106,6 +106,45 @@ pub struct RerunTimeRequest {
     /// Berlin date and start: "2026-10-26", "13:00".
     date: String,
     start_time: String,
+    /// A premiere after it may cut it short (Timetable): it then ends there.
+    #[serde(default)]
+    cut: bool,
+}
+
+/// Start and end of a rerun of `show_id` set by hand at `req`: after the
+/// show, in the future, on a time no premiere or other rerun (not `except`)
+/// has. Its end is the episode's length later, or with `cut` where a premiere
+/// starts.
+async fn hand_time(
+    state: &AppState,
+    show_id: i64,
+    req: &RerunTimeRequest,
+    except: Option<i64>,
+) -> Result<(DateTime<Utc>, DateTime<Utc>)> {
+    let at = crate::scheduler::show_start_utc(&req.date, &req.start_time).ok_or_else(|| {
+        AppError::BadRequest("date and start_time must be YYYY-MM-DD and HH:MM".into())
+    })?;
+    let (start, end) = reruns::episode_interval(&state.db, show_id)
+        .await?
+        .ok_or_else(|| AppError::BadRequest("The episode has no time".to_string()))?;
+    if at < end || at <= Utc::now() {
+        return Err(AppError::BadRequest(
+            "A rerun starts after the show and in the future.".to_string(),
+        ));
+    }
+    let len = end - start;
+    let busy = reruns::Busy::load(
+        &state.db,
+        at - Duration::days(1),
+        at + len + Duration::days(1),
+    )
+    .await?;
+    busy.fit(at, len, except)
+        .filter(|&ends| req.cut || ends == at + len)
+        .map(|ends| (at, ends))
+        .ok_or_else(|| {
+            AppError::Conflict("That time is taken by another episode or rerun.".to_string())
+        })
 }
 
 /// PUT /api/shows/:id/reruns/:rid — a host moves a planned rerun. Any time
@@ -118,26 +157,10 @@ pub async fn api_change_rerun(
 ) -> Result<impl IntoResponse> {
     let (user, _) = require_show_editor(&state, &headers, id).await?;
     let a = editable(&state, id, rerun_id).await?;
-    let at = crate::scheduler::show_start_utc(&req.date, &req.start_time).ok_or_else(|| {
-        AppError::BadRequest("date and start_time must be YYYY-MM-DD and HH:MM".into())
-    })?;
-    let (start, end) = reruns::episode_interval(&state.db, id)
-        .await?
-        .ok_or_else(|| AppError::BadRequest("The episode has no time".to_string()))?;
-    if at < end || at <= Utc::now() {
-        return Err(AppError::BadRequest(
-            "A rerun starts after the show and in the future.".to_string(),
-        ));
-    }
-    let len = end - start;
-    if !reruns::is_free(&state.db, at, len, Some(a.id)).await? {
-        return Err(AppError::Conflict(
-            "That time is taken by another episode or rerun.".to_string(),
-        ));
-    }
+    let (at, ends) = hand_time(&state, id, &req, Some(a.id)).await?;
     sqlx::query("UPDATE episode_airings SET starts_at = ?, ends_at = ?, set_by = ? WHERE id = ?")
         .bind(reruns::ts(at))
-        .bind(reruns::ts(at + len))
+        .bind(reruns::ts(ends))
         .bind(user.id)
         .bind(a.id)
         .execute(&state.db)
@@ -163,36 +186,49 @@ pub async fn api_remove_rerun(
 
 /// POST /api/shows/:id/reruns — "Add a rerun": the next free rerun time, at
 /// least 12 hours after the show, while fewer than 2 are planned or aired.
+/// With a date and start (Timetable) it plays then, set by the host.
 pub async fn api_add_rerun(
     State(state): State<Arc<AppState>>,
     Path(id): Path<i64>,
     headers: HeaderMap,
+    time: Option<Json<RerunTimeRequest>>,
 ) -> Result<impl IntoResponse> {
-    require_show_editor(&state, &headers, id).await?;
+    let (user, _) = require_show_editor(&state, &headers, id).await?;
     let rows = reruns::airings_of(&state.db, id).await?;
     if rows.iter().filter(|a| active(a)).count() >= reruns::RERUNS as usize {
         return Err(AppError::Conflict(
             "This episode already has 2 reruns.".to_string(),
         ));
     }
-    let (start, end) = reruns::episode_interval(&state.db, id)
-        .await?
-        .ok_or_else(|| AppError::BadRequest("The episode has no time".to_string()))?;
-    let after = (end + Duration::hours(12)).max(Utc::now());
-    let at = *reruns::free_for(&state.db, id, after, None, 1)
-        .await?
-        .first()
-        .ok_or_else(|| {
-            AppError::Conflict("No rerun time is free in the next 14 days.".to_string())
-        })?;
+    let (at, ends, set_by) = match time {
+        Some(Json(req)) => {
+            let (at, ends) = hand_time(&state, id, &req, None).await?;
+            (at, ends, Some(user.id))
+        }
+        None => {
+            let (start, end) = reruns::episode_interval(&state.db, id)
+                .await?
+                .ok_or_else(|| AppError::BadRequest("The episode has no time".to_string()))?;
+            let after = (end + Duration::hours(12)).max(Utc::now());
+            let at = *reruns::free_for(&state.db, id, after, None, 1)
+                .await?
+                .first()
+                .ok_or_else(|| {
+                    AppError::Conflict("No rerun time is free in the next 14 days.".to_string())
+                })?;
+            (at, at + (end - start), None)
+        }
+    };
     let number = rows.iter().map(|a| a.number).max().unwrap_or(0) + 1;
     sqlx::query(
-        "INSERT INTO episode_airings (show_id, number, starts_at, ends_at) VALUES (?, ?, ?, ?)",
+        "INSERT INTO episode_airings (show_id, number, starts_at, ends_at, set_by) \
+         VALUES (?, ?, ?, ?, ?)",
     )
     .bind(id)
     .bind(number)
     .bind(reruns::ts(at))
-    .bind(reruns::ts(at + (end - start)))
+    .bind(reruns::ts(ends))
+    .bind(set_by)
     .execute(&state.db)
     .await?;
     Ok(Json(episode_reruns(&state, id, true).await?))
@@ -302,4 +338,129 @@ pub async fn api_week_reruns(
         })
         .collect();
     Ok(Json(json!({ "reruns": items })))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct HourQuery {
+    /// Berlin date and start: "2026-12-17", "18:00".
+    date: String,
+    start_time: String,
+}
+
+#[derive(sqlx::FromRow)]
+struct CandidateRow {
+    #[sqlx(flatten)]
+    show: crate::models::Show,
+    name: String,
+    start: Option<String>,
+    end: Option<String>,
+}
+
+/// Where a rerun at `at` would end, if it can play there.
+fn fit_json(busy: &reruns::Busy, at: DateTime<Utc>, len: Duration, except: Option<i64>) -> Value {
+    busy.fit(at, len, except).map_or(
+        Value::Null,
+        |ends| json!({ "end_time": local(ends).1, "cut": ends < at + len }),
+    )
+}
+
+/// GET /api/reruns/candidates?date=YYYY-MM-DD&start_time=HH:MM — the episodes
+/// the caller may set a rerun of at this hour (Timetable · Rerun): hosts their
+/// own, admins all, newest first. Each says if its premiere is after the hour,
+/// its reruns, and where a new or moved rerun would end (`fit`, null when the
+/// time is taken; `cut` when a premiere stops it early).
+pub async fn api_rerun_candidates(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Query(query): Query<HourQuery>,
+) -> Result<impl IntoResponse> {
+    let user = require_show_creator(&state, &headers).await?;
+    let at = crate::scheduler::show_start_utc(&query.date, &query.start_time).ok_or_else(|| {
+        AppError::BadRequest("date and start_time must be YYYY-MM-DD and HH:MM".into())
+    })?;
+    // Later premieres cannot rerun in reach of this hour anyway.
+    let last = (at + Duration::days(reruns::LOOKAHEAD_DAYS))
+        .with_timezone(&Berlin)
+        .format("%Y-%m-%d")
+        .to_string();
+    let rows: Vec<CandidateRow> = sqlx::query_as(
+        "SELECT s.*, COALESCE(t.name, s.title) AS name, COALESCE(s.start_time, t.start_time) AS start, \
+                COALESCE(s.end_time, t.end_time) AS end \
+         FROM shows s LEFT JOIN show_templates t ON t.id = s.template_id \
+         WHERE s.date <= ? ORDER BY s.date DESC, start DESC",
+    )
+    .bind(last)
+    .fetch_all(&state.db)
+    .await?;
+    let airings = reruns::all_airings(&state.db).await?;
+    let now = Utc::now();
+    let mut episodes = Vec::new();
+    for row in rows {
+        // shortcut: one access check per episode for hosts; fine for a few hundred episodes.
+        if hosts::episode_access(&state.db, &user, &row.show)
+            .await?
+            .is_none()
+        {
+            continue;
+        }
+        let Some((start, end)) =
+            reruns::interval(&row.show.date, row.start.as_deref(), row.end.as_deref())
+        else {
+            continue;
+        };
+        episodes.push((row, start, end));
+    }
+    let longest = episodes
+        .iter()
+        .map(|(_, s, e)| *e - *s)
+        .max()
+        .unwrap_or_default();
+    let busy = reruns::Busy::load(
+        &state.db,
+        at - Duration::days(1),
+        at + longest + Duration::days(1),
+    )
+    .await?;
+    let items: Vec<Value> = episodes
+        .into_iter()
+        .map(|(row, start, end)| {
+            let len = end - start;
+            let after = at < end;
+            let own: Vec<&Airing> = airings
+                .iter()
+                .filter(|a| a.show_id == row.show.id)
+                .collect();
+            let reruns: Vec<Value> = own
+                .iter()
+                .map(|a| {
+                    let mut item = airing_json(a, now);
+                    if !after && a.state(now) == "planned" {
+                        item["fit"] = fit_json(&busy, at, len, Some(a.id));
+                    }
+                    item
+                })
+                .collect();
+            let can_add = own.iter().filter(|a| active(a)).count() < reruns::RERUNS as usize;
+            let cover = format!("shows/{}/cover.png", row.show.id);
+            json!({
+                "show_id": row.show.id,
+                "name": row.name,
+                "title": row.show.title,
+                "date": row.show.date,
+                "start_time": local(start).1,
+                "end_time": local(end).1,
+                "minutes": len.num_minutes(),
+                "cover_srcset": row
+                    .show
+                    .cover_generated_at
+                    .as_ref()
+                    .map(|_| crate::thumbs::srcset(&state, &cover)),
+                "after": after,
+                "can_add": can_add,
+                "fit": if after || !can_add { Value::Null } else { fit_json(&busy, at, len, None) },
+                "reruns": reruns,
+            })
+        })
+        .collect();
+    Ok(Json(json!({ "episodes": items })))
 }

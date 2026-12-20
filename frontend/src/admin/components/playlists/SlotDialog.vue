@@ -44,6 +44,8 @@ const props = defineProps<{
   mode?: 'book' | 'change';
   /** For "book": the free hours around the click, "10:00" to "12:00". */
   free?: { from: string; to: string };
+  /** In a card instead of a popup (Schedule, rev 129): the card shows the title. */
+  inline?: boolean;
 }>();
 const emit = defineEmits<{
   close: [];
@@ -188,7 +190,7 @@ function toggle(day: number) {
 </script>
 
 <template>
-  <PlaylistDialog :title="title" @close="emit('close')">
+  <PlaylistDialog :title="title" :inline="inline" @close="emit('close')">
     <p v-if="context" class="context">{{ context }}</p>
     <form @submit.prevent="save">
       <label class="pl-field"

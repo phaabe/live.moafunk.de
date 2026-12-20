@@ -3825,6 +3825,15 @@ pub async fn api_update_show(
     if req.date.is_some() || req.start_time.is_some() || req.end_time.is_some() {
         crate::reruns::after_move(&state.db, id).await;
     }
+    // A new date or start: the booked post times no longer fit. A new end keeps them.
+    let start_moved = req.date.as_deref().is_some_and(|d| d != existing.date)
+        || req
+            .start_time
+            .as_deref()
+            .is_some_and(|t| Some(t) != existing.start_time.as_deref());
+    if start_moved {
+        crate::announcement_send::unset_after_move(&state.db, id).await?;
+    }
 
     // Return updated show
     let show: models::Show = sqlx::query_as("SELECT * FROM shows WHERE id = ?")

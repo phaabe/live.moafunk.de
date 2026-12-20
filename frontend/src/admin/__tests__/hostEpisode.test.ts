@@ -1128,6 +1128,27 @@ describe('Episode', () => {
     );
   });
 
+  it('warns before a new date unsets the booked Instagram times', async () => {
+    announcements = [
+      announcement('pre', { scheduled_at: FR_2310_1800 }),
+      announcement('onair'),
+      announcement('post', { state: 'sent', sent_at: FR_2310_1800 }),
+    ];
+    await mount();
+    await openEdit();
+    const notice = () => root.querySelector('.ep-edit .notice');
+    expect(notice()).toBeNull();
+    const [dateSelect] = [...root.querySelectorAll('select')] as HTMLSelectElement[];
+    await vi.waitFor(() => expect(dateSelect.options).toHaveLength(2));
+    dateSelect.value = '2099-01-11';
+    dateSelect.dispatchEvent(new Event('change'));
+    await settle();
+    expect([...root.querySelectorAll('.ep-edit .notice')].map((n) => n.textContent)).toEqual([
+      'Moving it unsets 1 booked Instagram time: Pre-announcement Fr 23.10. · 18:00. The posts stay; book new times on the episode under Instagram.',
+      'The post-announcement already went out with the old date.',
+    ]);
+  });
+
   it('locks Edit on air', async () => {
     current = episode({ on_air: true });
     await mount();

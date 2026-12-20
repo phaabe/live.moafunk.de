@@ -1,13 +1,36 @@
 {
   "screen": "playlists",
-  "hash": "72e07a37",
-  "status": "ok",
+  "hash": "a3c6de0a",
+  "status": "drift",
   "leftOut": [
     {
       "item": "nav: Pool",
       "release": "UNHEARD"
     }
   ],
-  "missing": [],
-  "extra": []
+  "missing": [
+    "row: Tracks | 25",
+    "row: Duration | 2 h 05 min",
+    "row: Variants | 3",
+    "row: This week | 2 times · 8 h",
+    "button: Add tracks",
+    "button: Book schedule",
+    "row: Tracks | 42",
+    "row: Duration | 3 h 10 min",
+    "row: Variants | 0",
+    "row: This week | Not this week",
+    "button: Add tracks",
+    "button: Book schedule"
+  ],
+  "extra": [
+    "button: Skip track",
+    "button: Tracks",
+    "button: When it plays",
+    "link: Jingles",
+    "row: Next track | Slow Tide – Artist B",
+    "row: After Dub | House · from 22:00",
+    "row: Next show | Work Life Balance · So 10:00",
+    "row: Plays | Mi 18:00, Fr 20:00",
+    "row: Plays | When nothing is planned"
+  ]
 }

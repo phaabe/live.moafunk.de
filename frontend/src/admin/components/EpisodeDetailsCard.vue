@@ -1,10 +1,19 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { BaseButton } from '@shared/components';
-import { seriesApi, showsApi, type SeriesHost, type SeriesSlot, type ShowDetail } from '../api';
+import {
+  announcementsApi,
+  seriesApi,
+  showsApi,
+  type AnnouncementStatus,
+  type SeriesHost,
+  type SeriesSlot,
+  type ShowDetail,
+} from '../api';
 import { slotDate, slotTime } from '../episodeRow';
 import { lengthBetween, MAX_LENGTH, MIN_LENGTH, parseHhmm } from '../bookSlot';
 import { berlinToUtcDate } from '../showTime';
+import { moveWarning } from '../promotion';
 import BoardIcon from './BoardIcon.vue';
 import HostsField from './HostsField.vue';
 import EpisodeIcon from './episode/EpisodeIcon.vue';
@@ -34,6 +43,8 @@ const freeEnd = ref('');
 const slots = ref<SeriesSlot[] | null>(null);
 const saving = ref(false);
 const error = ref<string | null>(null);
+/** The Instagram slots, for the warning when a new date or start unsets their times. */
+const posts = ref<AnnouncementStatus[]>([]);
 
 const current = computed<SeriesSlot | null>(() =>
   props.show.start_time && props.show.end_time
@@ -82,6 +93,14 @@ const slot = computed<SeriesSlot | null>(() => {
   return choices.value.find((s) => s.date === date.value && slotTime(s) === time.value) ?? null;
 });
 
+/** A new date or start unsets the booked post times (flow rev 134); a new end alone does not. */
+const moved = computed(
+  () =>
+    !!slot.value &&
+    (slot.value.date !== props.show.date || slot.value.start_time !== props.show.start_time)
+);
+const warning = computed(() => (moved.value && !started.value ? moveWarning(posts.value) : []));
+
 function reset() {
   const s = props.show;
   title.value = s.title;
@@ -104,6 +123,11 @@ watch(
   () => {
     reset();
     loadChoices().catch((e) => (error.value = e instanceof Error ? e.message : String(e)));
+    // shortcut: without the list there is no warning; the move itself still works.
+    announcementsApi
+      .status(props.show.id)
+      .then((list) => (posts.value = list))
+      .catch(() => (posts.value = []));
   },
   { immediate: true }
 );
@@ -253,6 +277,7 @@ async function save() {
           Date and Time offer the same free choices as Book Slot. Save refuses a time that clashes
           with another show.
         </p>
+        <p v-for="line in warning" :key="line" class="notice wide" role="alert">{{ line }}</p>
       </div>
     </div>
     <p v-if="error" class="field-error edit-error" role="alert">{{ error }}</p>
@@ -382,6 +407,16 @@ textarea.input {
 
 .edit-error {
   padding: 0 var(--spacing-lg) var(--spacing-md);
+}
+
+/* Amber, as the notices of the Instagram composer. */
+.notice {
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid #6b5a1e;
+  border-radius: var(--radius-lg);
+  color: #f3d77a;
+  font-size: var(--font-size-sm);
 }
 
 .danger {

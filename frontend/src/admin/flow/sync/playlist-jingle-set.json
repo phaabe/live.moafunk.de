@@ -1,8 +1,11 @@
 {
   "screen": "playlist-jingle-set",
-  "hash": "a6740376",
-  "status": "ok",
+  "hash": "358e8082",
+  "status": "drift",
   "leftOut": [],
-  "missing": [],
+  "missing": [
+    "button: Remove Moafunk ID 1",
+    "button: Pick files"
+  ],
   "extra": []
 }

@@ -72,6 +72,31 @@ export const SLOT_NAMES: Record<AnnouncementSlot, string> = {
   post: 'Post-announcement',
 };
 
+/**
+ * The warning before a premiere gets a new date or start: the backend then unsets the
+ * booked pre- and post-announcement times that are not sent yet (flow rev 134).
+ */
+export function moveWarning(list: SlotReading[]): string[] {
+  const kept = list.filter((a) => a.slot === 'pre' || a.slot === 'post');
+  const unset = kept.filter(
+    (a) => a.scheduled_at && ['draft', 'scheduled', 'pending_approval'].includes(a.state)
+  );
+  const sent = kept.filter((a) => a.state === 'sent');
+  const lines: string[] = [];
+  if (unset.length) {
+    const times = unset.map((a) => `${SLOT_NAMES[a.slot]} ${postTime(a.scheduled_at ?? '')}`);
+    const n =
+      unset.length === 1 ? '1 booked Instagram time' : `${unset.length} booked Instagram times`;
+    lines.push(
+      `Moving it unsets ${n}: ${times.join(', ')}. The posts stay; book new times on the episode under Instagram.`
+    );
+  }
+  for (const a of sent) {
+    lines.push(`The ${SLOT_NAMES[a.slot].toLowerCase()} already went out with the old date.`);
+  }
+  return lines;
+}
+
 /** One day of the composer's slot picker: "Fr 23.10." and its times ("18:00"). */
 export interface TimeDay {
   day: string;

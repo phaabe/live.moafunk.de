@@ -296,7 +296,7 @@ pub async fn episode_interval(
     Ok(row.and_then(|(date, start, end)| interval(&date, start.as_deref(), end.as_deref())))
 }
 
-fn interval(
+pub fn interval(
     date: &str,
     start: Option<&str>,
     end: Option<&str>,
@@ -306,6 +306,81 @@ fn interval(
     Some((from, to))
 }
 
+/// Premieres and planned or aired reruns around a time.
+pub struct Busy {
+    premieres: Vec<(DateTime<Utc>, DateTime<Utc>)>,
+    airings: Vec<Airing>,
+}
+
+impl Busy {
+    /// What plays between `from` and `to`.
+    pub async fn load(db: &SqlitePool, from: DateTime<Utc>, to: DateTime<Utc>) -> Result<Self> {
+        let first = berlin_date(from).pred_opt().unwrap_or(berlin_date(from));
+        let shows: Vec<(String, Option<String>, Option<String>)> = sqlx::query_as(
+            "SELECT s.date, COALESCE(s.start_time, t.start_time), COALESCE(s.end_time, t.end_time) \
+             FROM shows s LEFT JOIN show_templates t ON t.id = s.template_id \
+             WHERE s.date BETWEEN ? AND ?",
+        )
+        .bind(first.format("%Y-%m-%d").to_string())
+        .bind(berlin_date(to).format("%Y-%m-%d").to_string())
+        .fetch_all(db)
+        .await?;
+        let airings: Vec<Airing> = sqlx::query_as(&format!(
+            "{AIRING} WHERE a.status IN ('planned', 'aired') AND a.ends_at > ? AND a.starts_at < ?"
+        ))
+        .bind(ts(from))
+        .bind(ts(to))
+        .fetch_all(db)
+        .await?;
+        Ok(Self {
+            premieres: shows
+                .iter()
+                .filter_map(|(d, s, e)| interval(d, s.as_deref(), e.as_deref()))
+                .collect(),
+            airings,
+        })
+    }
+
+    /// Every busy time, without the airing `except`.
+    fn times(&self, except: Option<i64>) -> Vec<(DateTime<Utc>, DateTime<Utc>)> {
+        let mut out = self.premieres.clone();
+        out.extend(
+            self.airings
+                .iter()
+                .filter(|a| Some(a.id) != except)
+                .filter_map(|a| Some((a.start()?, a.end()?))),
+        );
+        out
+    }
+
+    /// Where a rerun set by hand at `at` ends: after `len`, or where a
+    /// premiere starts, as a premiere stops a rerun. `None` when a premiere
+    /// or another rerun (not `except`) has that time.
+    pub fn fit(
+        &self,
+        at: DateTime<Utc>,
+        len: Duration,
+        except: Option<i64>,
+    ) -> Option<DateTime<Utc>> {
+        if self.premieres.iter().any(|&(s, e)| s <= at && at < e) {
+            return None;
+        }
+        let end = self
+            .premieres
+            .iter()
+            .map(|&(s, _)| s)
+            .filter(|&s| at < s && s < at + len)
+            .min()
+            .unwrap_or(at + len);
+        let clash = self
+            .airings
+            .iter()
+            .filter(|a| Some(a.id) != except)
+            .any(|a| a.start().is_some_and(|s| s < end) && a.end().is_some_and(|e| at < e));
+        (!clash).then_some(end)
+    }
+}
+
 /// Premieres and reruns between `from` and `to`, without the airing `except`.
 async fn busy(
     db: &SqlitePool,
@@ -313,34 +388,7 @@ async fn busy(
     to: DateTime<Utc>,
     except: Option<i64>,
 ) -> Result<Vec<(DateTime<Utc>, DateTime<Utc>)>> {
-    let first = berlin_date(from).pred_opt().unwrap_or(berlin_date(from));
-    let shows: Vec<(String, Option<String>, Option<String>)> = sqlx::query_as(
-        "SELECT s.date, COALESCE(s.start_time, t.start_time), COALESCE(s.end_time, t.end_time) \
-         FROM shows s LEFT JOIN show_templates t ON t.id = s.template_id \
-         WHERE s.date BETWEEN ? AND ?",
-    )
-    .bind(first.format("%Y-%m-%d").to_string())
-    .bind(berlin_date(to).format("%Y-%m-%d").to_string())
-    .fetch_all(db)
-    .await?;
-    let mut out: Vec<_> = shows
-        .iter()
-        .filter_map(|(d, s, e)| interval(d, s.as_deref(), e.as_deref()))
-        .collect();
-    let airings: Vec<Airing> = sqlx::query_as(&format!(
-        "{AIRING} WHERE a.status IN ('planned', 'aired') AND a.ends_at > ? AND a.starts_at < ?"
-    ))
-    .bind(ts(from))
-    .bind(ts(to))
-    .fetch_all(db)
-    .await?;
-    out.extend(
-        airings
-            .iter()
-            .filter(|a| Some(a.id) != except)
-            .filter_map(|a| Some((a.start()?, a.end()?))),
-    );
-    Ok(out)
+    Ok(Busy::load(db, from, to).await?.times(except))
 }
 
 /// The next `n` free starts for a rerun of `show_id` from `after`, within
@@ -368,23 +416,6 @@ pub async fn free_for(
         None,
         n,
     ))
-}
-
-/// Is `[at, at + len)` free of premieres and other reruns?
-pub async fn is_free(
-    db: &SqlitePool,
-    at: DateTime<Utc>,
-    len: Duration,
-    except: Option<i64>,
-) -> Result<bool> {
-    let busy = busy(
-        db,
-        at - Duration::days(1),
-        at + len + Duration::days(1),
-        except,
-    )
-    .await?;
-    Ok(!busy.iter().any(|&(s, e)| s < at + len && at < e))
 }
 
 /// Plans the reruns of `show_id` that it does not have yet. Removed reruns
@@ -528,13 +559,18 @@ pub struct Brief {
     pub reason: Option<String>,
 }
 
+/// Every rerun that is not removed, by show and number.
 // shortcut: loads every rerun; fine for a few hundred rows, filter by show ids when it grows.
-pub async fn briefs(db: &SqlitePool, now: DateTime<Utc>) -> Result<HashMap<i64, Vec<Brief>>> {
-    let rows: Vec<Airing> = sqlx::query_as(&format!(
+pub async fn all_airings(db: &SqlitePool) -> Result<Vec<Airing>> {
+    Ok(sqlx::query_as(&format!(
         "{AIRING} WHERE a.status <> 'removed' ORDER BY a.show_id, a.number"
     ))
     .fetch_all(db)
-    .await?;
+    .await?)
+}
+
+pub async fn briefs(db: &SqlitePool, now: DateTime<Utc>) -> Result<HashMap<i64, Vec<Brief>>> {
+    let rows = all_airings(db).await?;
     let mut out: HashMap<i64, Vec<Brief>> = HashMap::new();
     for a in rows {
         let Some(start) = a.start() else { continue };

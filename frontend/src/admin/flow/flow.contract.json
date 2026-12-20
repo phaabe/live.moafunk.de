@@ -2,7 +2,7 @@
   "format": "flow-contract",
   "version": 1,
   "flow": "moafunk",
-  "rev": 130,
+  "rev": 134,
   "screens": [
     {
       "id": "dashboard",
@@ -460,69 +460,12 @@
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/playlists",
-      "hash": "72e07a37",
-      "notesHash": "e61ec36b",
+      "hash": "a3c6de0a",
+      "notesHash": "476df2b2",
       "elements": [
         {
           "k": "h1",
           "text": "Playlists"
-        },
-        {
-          "k": "nav",
-          "text": "Playlists",
-          "to": "playlists"
-        },
-        {
-          "k": "nav",
-          "text": "Jingles",
-          "to": "playlist-jingles"
-        },
-        {
-          "k": "pill",
-          "tone": "",
-          "text": "Playing now"
-        },
-        {
-          "k": "text",
-          "text": "from Dub · random: Late night"
-        },
-        {
-          "k": "text",
-          "text": "**Night Bus – Artist A**"
-        },
-        {
-          "k": "row",
-          "text": "Next track",
-          "meta": "Slow Tide – Artist B",
-          "to": null
-        },
-        {
-          "k": "row",
-          "text": "After Dub",
-          "meta": "House · from 22:00",
-          "to": null
-        },
-        {
-          "k": "row",
-          "text": "Next show",
-          "meta": "Work Life Balance · So 10:00",
-          "to": null
-        },
-        {
-          "k": "button",
-          "text": "Skip track",
-          "to": null,
-          "primary": false
-        },
-        {
-          "k": "text",
-          "text": "Today · Mi 16.12. · now 20:24"
-        },
-        {
-          "k": "button",
-          "text": "Timetable",
-          "to": "schedule",
-          "primary": false
         },
         {
           "k": "h2",
@@ -551,28 +494,42 @@
         },
         {
           "k": "text",
-          "text": "25 tracks · 2 h 05 min · jens"
+          "text": "Shuffle · jingles every 20 min"
         },
         {
           "k": "row",
-          "text": "Plays",
-          "meta": "Mi 18:00, Fr 20:00",
+          "text": "Tracks",
+          "meta": "25",
           "to": null
         },
         {
-          "k": "text",
-          "text": "Shuffle · Jingles"
+          "k": "row",
+          "text": "Duration",
+          "meta": "2 h 05 min",
+          "to": null
+        },
+        {
+          "k": "row",
+          "text": "Variants",
+          "meta": "3",
+          "to": null
+        },
+        {
+          "k": "row",
+          "text": "This week",
+          "meta": "2 times · 8 h",
+          "to": null
         },
         {
           "k": "button",
-          "text": "Tracks",
-          "to": "playlist",
-          "primary": false
+          "text": "Add tracks",
+          "to": "playlist-add",
+          "primary": true
         },
         {
           "k": "button",
-          "text": "When it plays",
-          "to": "playlist-when",
+          "text": "Book schedule",
+          "to": "playlist-slot",
           "primary": false
         },
         {
@@ -588,28 +545,42 @@
         },
         {
           "k": "text",
-          "text": "42 tracks · 3 h 10 min · anton"
+          "text": "In order · no jingles"
         },
         {
           "k": "row",
-          "text": "Plays",
-          "meta": "When nothing is planned",
+          "text": "Tracks",
+          "meta": "42",
           "to": null
         },
         {
-          "k": "text",
-          "text": "Shuffle · Jingles"
+          "k": "row",
+          "text": "Duration",
+          "meta": "3 h 10 min",
+          "to": null
+        },
+        {
+          "k": "row",
+          "text": "Variants",
+          "meta": "0",
+          "to": null
+        },
+        {
+          "k": "row",
+          "text": "This week",
+          "meta": "Not this week",
+          "to": null
         },
         {
           "k": "button",
-          "text": "Tracks",
-          "to": "playlist",
-          "primary": false
+          "text": "Add tracks",
+          "to": "playlist-add",
+          "primary": true
         },
         {
           "k": "button",
-          "text": "When it plays",
-          "to": "playlist-when",
+          "text": "Book schedule",
+          "to": "playlist-slot",
           "primary": false
         },
         {
@@ -716,8 +687,8 @@
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/playlists/1",
-      "hash": "65ac9d36",
-      "notesHash": "7a8d7847",
+      "hash": "68e253ed",
+      "notesHash": "95278f5d",
       "elements": [
         {
           "k": "back",
@@ -765,7 +736,7 @@
         },
         {
           "k": "button",
-          "text": "Change",
+          "text": "Manage jingles",
           "to": "playlist-jingle-set",
           "primary": false
         },
@@ -947,7 +918,7 @@
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/playlists/1/when",
       "hash": "b9577a8e",
-      "notesHash": "d8f53258",
+      "notesHash": "921f3491",
       "elements": [
         {
           "k": "back",
@@ -1475,8 +1446,8 @@
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/timetable",
-      "hash": "a3ab0797",
-      "notesHash": "6d13031e",
+      "hash": "dab350a6",
+      "notesHash": "d021f65a",
       "elements": [
         {
           "k": "h1",
@@ -1565,13 +1536,125 @@
         {
           "k": "button",
           "text": "Edit",
-          "to": "playlist-slot",
+          "to": "schedule-edit-playlist",
           "primary": false
         },
         {
           "k": "button",
           "text": "Remove",
           "to": null,
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Open playlist",
+          "to": "playlist-when",
+          "primary": false
+        },
+        {
+          "k": "h2",
+          "text": "Premiere"
+        },
+        {
+          "k": "text",
+          "text": "**Brunchtime #31**"
+        },
+        {
+          "k": "row",
+          "text": "Plays",
+          "meta": "Do · 12:00–14:00",
+          "to": null
+        },
+        {
+          "k": "row",
+          "text": "Mode",
+          "meta": "Live",
+          "to": null
+        },
+        {
+          "k": "row",
+          "text": "Hosts",
+          "meta": "lena, phil",
+          "to": null
+        },
+        {
+          "k": "button",
+          "text": "Edit",
+          "to": "schedule-edit-premiere",
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Open episode",
+          "to": "episode",
+          "primary": false
+        },
+        {
+          "k": "h2",
+          "text": "Rerun"
+        },
+        {
+          "k": "text",
+          "text": "**Night Bus Radio #8**"
+        },
+        {
+          "k": "row",
+          "text": "Plays",
+          "meta": "Fr · 14:00–17:00",
+          "to": null
+        },
+        {
+          "k": "row",
+          "text": "Rerun",
+          "meta": "1 of 2 · planned by the app",
+          "to": null
+        },
+        {
+          "k": "row",
+          "text": "First aired",
+          "meta": "Mi 16.12. · 12:00",
+          "to": null
+        },
+        {
+          "k": "button",
+          "text": "Edit",
+          "to": "schedule-edit-rerun",
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Open episode",
+          "to": "episode",
+          "primary": false
+        },
+        {
+          "k": "h2",
+          "text": "Plan this hour"
+        },
+        {
+          "k": "text",
+          "text": "**Do 17.12. · 18:00**"
+        },
+        {
+          "k": "text",
+          "text": "Free until 00:00 · 6 h"
+        },
+        {
+          "k": "button",
+          "text": "Premiere",
+          "to": "schedule-premiere",
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Rerun",
+          "to": "schedule-rerun",
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Playlist",
+          "to": "schedule-playlist",
           "primary": false
         },
         {
@@ -1637,13 +1720,545 @@
       ]
     },
     {
+      "id": "schedule-premiere",
+      "title": "Timetable · Premiere",
+      "who": "host",
+      "lane": "plan",
+      "path": "admin.live.moafunk.de/#/timetable",
+      "hash": "4abefbbb",
+      "notesHash": "53567d72",
+      "elements": [
+        {
+          "k": "button",
+          "text": "‹ Back",
+          "to": "schedule",
+          "primary": false
+        },
+        {
+          "k": "h2",
+          "text": "Plan this hour"
+        },
+        {
+          "k": "text",
+          "text": "**Do 17.12. · 18:00**"
+        },
+        {
+          "k": "text",
+          "text": "Free until 00:00 · 6 h"
+        },
+        {
+          "k": "field",
+          "text": "Length",
+          "value": "2 h · 18:00–20:00"
+        },
+        {
+          "k": "h2",
+          "text": "Show"
+        },
+        {
+          "k": "choice",
+          "text": "Brunchtime",
+          "to": null,
+          "on": true
+        },
+        {
+          "k": "choice",
+          "text": "Night Bus Radio",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "choice",
+          "text": "Sunday Service",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "choice",
+          "text": "Dub Diaries",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "choice",
+          "text": "Live",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "choice",
+          "text": "Pre-recorded",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "button",
+          "text": "Cancel",
+          "to": "schedule",
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Book · 18:00–20:00",
+          "to": "episode-booked",
+          "primary": true
+        }
+      ]
+    },
+    {
+      "id": "schedule-rerun",
+      "title": "Timetable · Rerun",
+      "who": "host",
+      "lane": "plan",
+      "path": "admin.live.moafunk.de/#/timetable",
+      "hash": "ded72c7d",
+      "notesHash": "b3caf609",
+      "elements": [
+        {
+          "k": "button",
+          "text": "‹ Back",
+          "to": "schedule",
+          "primary": false
+        },
+        {
+          "k": "h2",
+          "text": "Plan this hour"
+        },
+        {
+          "k": "text",
+          "text": "**Do 17.12. · 18:00**"
+        },
+        {
+          "k": "text",
+          "text": "Free until 00:00 · 6 h"
+        },
+        {
+          "k": "field",
+          "text": "Find an episode",
+          "value": ""
+        },
+        {
+          "k": "button",
+          "text": "All",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Brunchtime",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Sunday Service",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "h2",
+          "text": "Adds a rerun"
+        },
+        {
+          "k": "row",
+          "text": "Brunchtime #31 · So 13.12. · 2 h",
+          "meta": "Becomes rerun 2.",
+          "to": null
+        },
+        {
+          "k": "row",
+          "text": "Sunday Service #12 · Sa 12.12. · 8 h",
+          "meta": "Becomes rerun 1. Needs 8 h; it gets cut at 00:00.",
+          "to": null
+        },
+        {
+          "k": "button",
+          "text": "Cancel",
+          "to": "schedule",
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Rerun here · 18:00–20:00",
+          "to": "schedule",
+          "primary": true
+        }
+      ]
+    },
+    {
+      "id": "schedule-playlist",
+      "title": "Timetable · Playlist",
+      "who": "host",
+      "lane": "plan",
+      "path": "admin.live.moafunk.de/#/timetable",
+      "hash": "30cd7e52",
+      "notesHash": "4a90f027",
+      "elements": [
+        {
+          "k": "button",
+          "text": "‹ Back",
+          "to": "schedule",
+          "primary": false
+        },
+        {
+          "k": "h2",
+          "text": "Plan this hour"
+        },
+        {
+          "k": "text",
+          "text": "**Do 17.12. · 18:00**"
+        },
+        {
+          "k": "text",
+          "text": "Free until 00:00 · 6 h"
+        },
+        {
+          "k": "field",
+          "text": "Length",
+          "value": "2 h · 18:00–20:00"
+        },
+        {
+          "k": "h2",
+          "text": "Playlist"
+        },
+        {
+          "k": "choice",
+          "text": "Dub",
+          "to": null,
+          "on": true
+        },
+        {
+          "k": "choice",
+          "text": "House",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "choice",
+          "text": "Ambient",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "choice",
+          "text": "Disco Edits",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "h2",
+          "text": "What plays"
+        },
+        {
+          "k": "choice",
+          "text": "All tracks · 16",
+          "to": null,
+          "on": true
+        },
+        {
+          "k": "choice",
+          "text": "Late night · 4",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "choice",
+          "text": "Peak time · 12",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "choice",
+          "text": "Random variant",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "h2",
+          "text": "Repeat"
+        },
+        {
+          "k": "choice",
+          "text": "No rhythm",
+          "to": null,
+          "on": true
+        },
+        {
+          "k": "choice",
+          "text": "1 week",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "choice",
+          "text": "2 weeks",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "choice",
+          "text": "4 weeks",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "button",
+          "text": "Cancel",
+          "to": "schedule",
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Add · 18:00–20:00",
+          "to": "schedule",
+          "primary": true
+        }
+      ]
+    },
+    {
+      "id": "schedule-edit-premiere",
+      "title": "Timetable · Edit premiere",
+      "who": "host",
+      "lane": "plan",
+      "path": "admin.live.moafunk.de/#/timetable",
+      "hash": "03249a7b",
+      "notesHash": "3fed46a9",
+      "elements": [
+        {
+          "k": "button",
+          "text": "‹ Back",
+          "to": "schedule",
+          "primary": false
+        },
+        {
+          "k": "h2",
+          "text": "Edit premiere"
+        },
+        {
+          "k": "text",
+          "text": "**Brunchtime #31**"
+        },
+        {
+          "k": "field",
+          "text": "Date",
+          "value": "Do 17.12.2026 ▾"
+        },
+        {
+          "k": "field",
+          "text": "Time",
+          "value": "18:00–20:00 ▾"
+        },
+        {
+          "k": "notice",
+          "text": "Moving it unsets 2 booked Instagram times: Pre-announcement Mi 16.12. · 18:00, Post-announcement Sa 19.12. · 12:00. The posts stay; book new times on the episode under Instagram."
+        },
+        {
+          "k": "button",
+          "text": "Cancel",
+          "to": "schedule",
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Save · Fr 18.12. 18:00–20:00",
+          "to": "schedule",
+          "primary": true
+        }
+      ]
+    },
+    {
+      "id": "schedule-edit-rerun",
+      "title": "Timetable · Edit rerun",
+      "who": "host",
+      "lane": "plan",
+      "path": "admin.live.moafunk.de/#/timetable",
+      "hash": "30a47a7f",
+      "notesHash": "007df541",
+      "elements": [
+        {
+          "k": "button",
+          "text": "‹ Back",
+          "to": "schedule",
+          "primary": false
+        },
+        {
+          "k": "h2",
+          "text": "Edit rerun"
+        },
+        {
+          "k": "text",
+          "text": "**Night Bus Radio #8 · Rerun 1 of 2**"
+        },
+        {
+          "k": "field",
+          "text": "Date",
+          "value": "Fr 18.12.2026 ▾"
+        },
+        {
+          "k": "field",
+          "text": "Start",
+          "value": "14:00 ▾"
+        },
+        {
+          "k": "row",
+          "text": "Length",
+          "meta": "3 h · 14:00–17:00",
+          "to": null
+        },
+        {
+          "k": "button",
+          "text": "Cancel",
+          "to": "schedule",
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Save · Fr 18.12. 14:00–17:00",
+          "to": "schedule",
+          "primary": true
+        }
+      ]
+    },
+    {
+      "id": "schedule-edit-playlist",
+      "title": "Timetable · Edit playlist time",
+      "who": "host",
+      "lane": "plan",
+      "path": "admin.live.moafunk.de/#/timetable",
+      "hash": "e050f57e",
+      "notesHash": "eac0f803",
+      "elements": [
+        {
+          "k": "button",
+          "text": "‹ Back",
+          "to": "schedule",
+          "primary": false
+        },
+        {
+          "k": "h2",
+          "text": "Edit playlist time"
+        },
+        {
+          "k": "field",
+          "text": "Day",
+          "value": "Do ▾"
+        },
+        {
+          "k": "field",
+          "text": "Start",
+          "value": "18:00 ▾"
+        },
+        {
+          "k": "field",
+          "text": "Length",
+          "value": "4 h · 18:00–22:00"
+        },
+        {
+          "k": "h2",
+          "text": "Playlist"
+        },
+        {
+          "k": "choice",
+          "text": "Dub",
+          "to": null,
+          "on": true
+        },
+        {
+          "k": "choice",
+          "text": "House",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "choice",
+          "text": "Ambient",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "choice",
+          "text": "Disco Edits",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "h2",
+          "text": "What plays"
+        },
+        {
+          "k": "choice",
+          "text": "All tracks · 16",
+          "to": null,
+          "on": true
+        },
+        {
+          "k": "choice",
+          "text": "Late night · 4",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "choice",
+          "text": "Peak time · 12",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "choice",
+          "text": "Random variant",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "h2",
+          "text": "Repeat"
+        },
+        {
+          "k": "choice",
+          "text": "No rhythm",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "choice",
+          "text": "1 week",
+          "to": null,
+          "on": true
+        },
+        {
+          "k": "choice",
+          "text": "2 weeks",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "choice",
+          "text": "4 weeks",
+          "to": null,
+          "on": false
+        },
+        {
+          "k": "button",
+          "text": "Cancel",
+          "to": "schedule",
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Save · Do 18:00–22:00",
+          "to": "schedule",
+          "primary": true
+        }
+      ]
+    },
+    {
       "id": "playlist-slot",
       "title": "Add to the week",
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/playlists/week",
       "hash": "ba05d15c",
-      "notesHash": "1cee3a0a",
+      "notesHash": "dc8c3927",
       "elements": [
         {
           "k": "h2",
@@ -1952,180 +2567,13 @@
       ]
     },
     {
-      "id": "playlist-jingles",
-      "title": "Jingles",
-      "who": "host",
-      "lane": "plan",
-      "path": "admin.live.moafunk.de/#/playlists/jingles",
-      "hash": "5efada02",
-      "notesHash": "a7462f6b",
-      "elements": [
-        {
-          "k": "h1",
-          "text": "Playlists"
-        },
-        {
-          "k": "nav",
-          "text": "Playlists",
-          "to": "playlists"
-        },
-        {
-          "k": "nav",
-          "text": "Jingles",
-          "to": "playlist-jingles"
-        },
-        {
-          "k": "h2",
-          "text": "All jingles"
-        },
-        {
-          "k": "text",
-          "text": "5 jingles · 56 s"
-        },
-        {
-          "k": "text",
-          "text": "Drop jingles here. One file is one jingle."
-        },
-        {
-          "k": "button",
-          "text": "Pick files",
-          "to": null,
-          "primary": false
-        },
-        {
-          "k": "button",
-          "text": "Remove Moafunk ID 1",
-          "to": "playlist-remove-track",
-          "primary": false
-        },
-        {
-          "k": "button",
-          "text": "Remove Moafunk ID 2",
-          "to": "playlist-remove-track",
-          "primary": false
-        },
-        {
-          "k": "text",
-          "text": "Drag a jingle to move it. Playlists with Shuffle off play the jingles in this order."
-        },
-        {
-          "k": "h2",
-          "text": "Jingles in"
-        },
-        {
-          "k": "button",
-          "text": "Dub",
-          "to": "playlist",
-          "primary": false
-        },
-        {
-          "k": "text",
-          "text": "After 20+ minutes · 3 jingles"
-        },
-        {
-          "k": "button",
-          "text": "Jingles in Dub",
-          "to": null,
-          "primary": false
-        },
-        {
-          "k": "button",
-          "text": "Jingle settings of Dub",
-          "to": "playlist-jingle-set",
-          "primary": false
-        },
-        {
-          "k": "button",
-          "text": "House",
-          "to": "playlist",
-          "primary": false
-        },
-        {
-          "k": "text",
-          "text": "After 20+ minutes · all jingles"
-        },
-        {
-          "k": "button",
-          "text": "Jingles in House",
-          "to": null,
-          "primary": false
-        },
-        {
-          "k": "button",
-          "text": "Jingle settings of House",
-          "to": "playlist-jingle-set",
-          "primary": false
-        },
-        {
-          "k": "nav",
-          "text": "Admin",
-          "to": "dashboard"
-        },
-        {
-          "k": "nav",
-          "text": "Dashboard",
-          "to": "dashboard"
-        },
-        {
-          "k": "nav",
-          "text": "Timetable",
-          "to": "schedule"
-        },
-        {
-          "k": "nav",
-          "text": "Shows",
-          "to": "my-shows"
-        },
-        {
-          "k": "nav",
-          "text": "Playlists",
-          "to": "playlists"
-        },
-        {
-          "k": "nav",
-          "text": "Pool",
-          "to": "unheard-pool"
-        },
-        {
-          "k": "nav",
-          "text": "Now playing",
-          "to": "now-playing"
-        },
-        {
-          "k": "nav",
-          "text": "Help for this page",
-          "to": null
-        },
-        {
-          "k": "nav",
-          "text": "lena",
-          "to": null
-        },
-        {
-          "k": "nav",
-          "text": "Profile",
-          "to": "profile"
-        },
-        {
-          "k": "nav",
-          "text": "Change Password",
-          "to": "set-password"
-        },
-        {
-          "k": "nav",
-          "text": "Logout",
-          "to": "login"
-        }
-      ]
-    },
-    {
       "id": "playlist-jingle-set",
       "title": "Jingles in a playlist",
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/playlists/1",
-      "hash": "a6740376",
-      "notesHash": "18083beb",
+      "hash": "358e8082",
+      "notesHash": "9a34dd8d",
       "elements": [
         {
           "k": "h2",
@@ -2205,6 +2653,26 @@
         },
         {
           "k": "button",
+          "text": "Remove Moafunk ID 1",
+          "to": "playlist-remove-track",
+          "primary": false
+        },
+        {
+          "k": "text",
+          "text": "Drop jingles here. One file is one jingle."
+        },
+        {
+          "k": "button",
+          "text": "Pick files",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "text",
+          "text": "Jingles are one list for all playlists."
+        },
+        {
+          "k": "button",
           "text": "Cancel",
           "to": "playlist",
           "primary": false
@@ -2223,8 +2691,8 @@
       "who": "admin",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/playlist-settings",
-      "hash": "5661d275",
-      "notesHash": "4e9d75e8",
+      "hash": "904788a6",
+      "notesHash": "a0c98f76",
       "elements": [
         {
           "k": "h1",
@@ -2266,6 +2734,66 @@
           "text": "Mixes the tracks and jingles."
         },
         {
+          "k": "h2",
+          "text": "Jingles"
+        },
+        {
+          "k": "text",
+          "text": "Short clips between the tracks"
+        },
+        {
+          "k": "text",
+          "text": "**Jingles in**"
+        },
+        {
+          "k": "button",
+          "text": "Dub",
+          "to": "playlist",
+          "primary": false
+        },
+        {
+          "k": "text",
+          "text": "After 20+ minutes · 3 jingles"
+        },
+        {
+          "k": "button",
+          "text": "Jingles in Dub",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Jingle settings of Dub",
+          "to": "playlist-jingle-set",
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "House",
+          "to": "playlist",
+          "primary": false
+        },
+        {
+          "k": "text",
+          "text": "No jingles"
+        },
+        {
+          "k": "button",
+          "text": "Jingles in House",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Jingle settings of House",
+          "to": "playlist-jingle-set",
+          "primary": false
+        },
+        {
+          "k": "text",
+          "text": "**New playlists**"
+        },
+        {
           "k": "button",
           "text": "Jingles in new playlists",
           "to": null,
@@ -2294,6 +2822,30 @@
         {
           "k": "text",
           "text": "Then the running track ends first."
+        },
+        {
+          "k": "h2",
+          "text": "All jingles"
+        },
+        {
+          "k": "text",
+          "text": "5 jingles · 56 s"
+        },
+        {
+          "k": "button",
+          "text": "Move Moafunk ID 1",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Remove Moafunk ID 1",
+          "to": "playlist-remove-track",
+          "primary": false
+        },
+        {
+          "k": "text",
+          "text": "Drag a jingle to move it. Playlists with Shuffle off play the jingles in this order."
         },
         {
           "k": "h2",
@@ -3438,7 +3990,7 @@
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/shows/42",
       "hash": "48d9bbe2",
-      "notesHash": "5d083e3c",
+      "notesHash": "924da04f",
       "elements": [
         {
           "k": "back",
@@ -3657,7 +4209,7 @@
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/shows/42",
       "hash": "e56b5de9",
-      "notesHash": "06aabb7b",
+      "notesHash": "4bbcde34",
       "elements": [
         {
           "k": "h2",
