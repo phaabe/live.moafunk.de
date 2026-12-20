@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { useRouter } from 'vue-router';
 import { BaseButton } from '@shared/components';
 import { seriesApi, type SeriesOverviewItem } from '../../api';
 import { useAuthStore } from '../../stores/auth';
@@ -12,7 +11,7 @@ import { firstLength, lengths, spanText, type Draft, type PlanHour } from './pla
 // Flow screen `schedule-premiere` (rev 131, draft P1): Length, the Shows as
 // covers 2 per row (only the list scrolls), Live or Pre-recorded, Book. Hosts
 // see their own Shows (also co-hosted ones), admins every Show. Book books
-// the episode and opens it with the calendar dialog, as Book Slot does.
+// the episode; the Timetable stays and asks about the calendar.
 // With a draft (the new item in the week) Length follows it, so a drag in
 // the week sets it; `keep` starts with the length set there.
 const props = defineProps<{
@@ -22,14 +21,13 @@ const props = defineProps<{
   /** Start with the draft's length: it was set in the week. */
   keep?: boolean;
 }>();
-const emit = defineEmits<{ cancel: []; length: [minutes: number] }>();
+const emit = defineEmits<{ cancel: []; length: [minutes: number]; booked: [id: number] }>();
 const draft = defineModel<Draft | null>('draft', { default: null });
 /** The picked Show. */
 const slug = ref<string | null>(null);
 
 type Show = Pick<SeriesOverviewItem, 'id' | 'slug' | 'name' | 'cover_url' | 'cover_srcset'>;
 const auth = useAuthStore();
-const router = useRouter();
 const shows = ref<Show[] | null>(null);
 const loadError = ref<string | null>(null);
 async function load() {
@@ -87,7 +85,7 @@ async function book() {
       end_time: clock(from + length.value),
       mode: mode.value,
     });
-    await router.push({ path: `/shows/${episode.id}`, state: { episodeBooked: episode.id } });
+    emit('booked', episode.id);
   } catch (e) {
     error.value = e instanceof Error ? e.message : 'Could not book the episode';
   } finally {

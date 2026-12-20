@@ -95,6 +95,8 @@ let seriesList: { id: number; slug: string; name: string; cover_url: null }[];
 let candidates: RerunCandidate[];
 /** GET /api/shows/:id/announcements/status, per episode. */
 let postStatus: Record<number, AnnouncementStatus[]>;
+/** GET /api/calendar: ask "Save this episode to your calendar?" after Book. */
+let askAfterBooking: boolean;
 
 let uploaded = 40;
 let app: App | undefined;
@@ -185,6 +187,7 @@ beforeEach(() => {
   );
   candidates = [];
   postStatus = {};
+  askAfterBooking = true;
   library = [
     libraryTrack(1, 'Night Bus', ['Dub · Late night', 'Groove']),
     libraryTrack(2, 'Slow Tide', ['Dub']),
@@ -227,13 +230,25 @@ beforeEach(() => {
         return Response.json({ id: 30 }, { status: 201 });
       if (method === 'POST' && path === '/api/playlists')
         return Response.json({ id: 7 }, { status: 201 });
-      if (method === 'POST' && /^\/api\/series\/[\w-]+\/episodes$/.test(path))
-        return Response.json({ id: 80, ...JSON.parse(String(init!.body)) }, { status: 201 });
+      if (method === 'POST' && /^\/api\/series\/[\w-]+\/episodes$/.test(path)) {
+        const slot = JSON.parse(String(init!.body));
+        booked.push({ id: 80, ...slot, name: 'Night Bus Radio', mine: true });
+        return Response.json({ id: 80, ...slot }, { status: 201 });
+      }
       if (method === 'POST' && path.endsWith('/share'))
         return Response.json({ id: 31 }, { status: 201 });
       if (method !== 'GET') return new Response(null, { status: 204 });
       if (path === '/api/reruns') return Response.json({ reruns: weekReruns });
       if (path === '/api/reruns/candidates') return Response.json({ episodes: candidates });
+      if (path === '/api/calendar')
+        return Response.json({
+          feed_url: 'https://x/feed.ics',
+          ask_after_booking: askAfterBooking,
+        });
+      if (path === '/api/shows/80') {
+        const b = booked.find((t) => t.id === 80)!;
+        return Response.json({ ...b, title: 'Night Bus Radio #3', series_name: b.name });
+      }
       const posts = path.match(/^\/api\/shows\/(\d+)\/announcements\/status$/)?.[1];
       if (posts) return Response.json(postStatus[Number(posts)] ?? []);
       if (path === '/api/series' || path === '/api/series-overview')
@@ -1260,7 +1275,7 @@ describe('Schedule', () => {
     expect(markOf()).toBeNull();
   });
 
-  it('books a premiere from a free hour and opens the episode', async () => {
+  it('books a premiere from a free hour, stays and asks about the calendar', async () => {
     freeDo();
     await open('/timetable');
     await click('Standard: House, Do 18:00–00:00');
@@ -1273,8 +1288,28 @@ describe('Schedule', () => {
     expect(calls).toEqual([
       'POST /api/series/night-bus-radio/episodes {"date":"2026-12-17","start_time":"18:00","end_time":"20:00","mode":"prerecorded"}',
     ]);
-    expect(router.currentRoute.value.path).toBe('/shows/80');
-    expect(router.options.history.state.episodeBooked).toBe(80);
+    expect(router.currentRoute.value.path).toBe('/timetable');
+    // The card shows the new premiere.
+    expect(side()).toContain('Night Bus Radio');
+    expect(button('Open episode', card()!)).toBeTruthy();
+    expect(text(dialog())).toContain('Save this episode to your calendar?');
+    expect(text(dialog())).toContain('Booked: Do 17.12. · 18:00–20:00 · Night Bus Radio');
+    await click('Not now');
+    expect(dialog()).toBeNull();
+    expect(router.currentRoute.value.path).toBe('/timetable');
+  });
+
+  it('does not ask about the calendar after Don’t ask again', async () => {
+    askAfterBooking = false;
+    freeDo();
+    await open('/timetable');
+    await click('Standard: House, Do 18:00–00:00');
+    await click('Premiere', card()!);
+    await click('Night Bus Radio', card()!);
+    await choose('Live');
+    await click('Book · 18:00–20:00', card()!);
+    expect(side()).toContain('Night Bus Radio');
+    expect(dialog()).toBeNull();
   });
 
   it('lists every Show for admins, without a way out to Book Slot', async () => {

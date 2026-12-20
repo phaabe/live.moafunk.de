@@ -42,6 +42,8 @@ const emit = defineEmits<{
   /** What the mark in the week shows: the form's kind and length. */
   mark: [kind: PlanKind | null, minutes: number];
   rerun: [];
+  /** A premiere was booked: the new episode. */
+  booked: [id: number];
   slot: [slot: SlotSave];
   cancel: [];
   /** An edited premiere or rerun was saved. */
@@ -153,6 +155,7 @@ const readOnly = (k: PlanKind) =>
           :read-only="readOnly('premiere')"
           @length="length = $event"
           @cancel="emit('cancel')"
+          @booked="emit('booked', $event)"
         />
         <PlanRerun
           v-else-if="kind === 'rerun'"

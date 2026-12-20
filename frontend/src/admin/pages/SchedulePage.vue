@@ -2,18 +2,23 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { BaseButton } from '@shared/components';
 import {
+  calendarApi,
   playlistsApi,
   rerunsApi,
   seriesApi,
+  showsApi,
   type BookedTime,
   type PlaylistSlot,
+  type ShowDetail,
   type WeekRerun,
 } from '../api';
 import { lengthBetween } from '../bookSlot';
 import { episodeDay } from '../episodeRow';
 import { useAuthStore } from '../stores/auth';
+import { useTourStore } from '../stores/tour';
 import { usePlaylists } from '../composables/usePlaylists';
 import BoardIcon from '../components/BoardIcon.vue';
+import CalendarAskDialog from '../components/calendar/CalendarAskDialog.vue';
 import type { SlotSave } from '../components/playlists/SlotDialog.vue';
 import WeekGrid from '../components/playlists/WeekGrid.vue';
 import PlanHourCard from '../components/timetable/PlanHour.vue';
@@ -558,6 +563,25 @@ function endDrag() {
 }
 
 /** A rerun was set: the card shows it. */
+/** Book on Premiere: the week shows the new premiere, picked, and asks about the calendar. */
+async function premiereBooked(id: number) {
+  // A premiere cuts a rerun at its time.
+  await Promise.all([loadShows(monday.value), loadReruns(monday.value), askCalendar(id)]);
+  const set = fullDays.value.flat().find((b) => b.show?.id === id);
+  pickedKey.value = set ? blockKey(set) : null;
+  creating.value = null;
+}
+/** "Save this episode to your calendar?" (flow rev 113), unless the host said Don't ask again. */
+const asking = ref<ShowDetail | null>(null);
+const tourStore = useTourStore();
+async function askCalendar(id: number) {
+  try {
+    if ((await calendarApi.get()).ask_after_booking) asking.value = await showsApi.get(id);
+  } catch {
+    // No question then: Add to calendar stays on the Episode page.
+  }
+}
+
 async function rerunSet() {
   const p = planned.value!;
   await loadReruns(monday.value);
@@ -777,6 +801,7 @@ async function addSlot(slot: SlotSave) {
             :sized="!!creating?.sized"
             @mark="onMark"
             @rerun="rerunSet"
+            @booked="premiereBooked"
             @slot="addSlot"
             @saved="editSaved"
             @bad="editBad = $event"
@@ -876,6 +901,8 @@ async function addSlot(slot: SlotSave) {
         </section>
       </div>
     </div>
+    <!-- Not over a running help tour: on a first visit the tour opens by itself. -->
+    <CalendarAskDialog v-if="asking && !tourStore.step" :show="asking" @close="asking = null" />
   </div>
 </template>
 
