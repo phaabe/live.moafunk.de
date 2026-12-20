@@ -1872,6 +1872,8 @@ export interface Playlist {
   jingle_picks: number[] | null;
   /** Plays when nothing is planned. At most one is; none = off air then. */
   standard: boolean;
+  /** The last change to its tracks, variants, links or settings: SQLite's "2026-12-15 23:30:00", UTC. */
+  updated_at: string;
   can_delete: boolean;
   variants: PlaylistVariant[];
   /** Other playlists or variants it includes, after its own tracks. */

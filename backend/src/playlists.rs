@@ -274,6 +274,8 @@ pub struct Playlist {
     /// The ids of the jingles it plays as JSON, `None` = all.
     jingle_picks: Option<String>,
     pub is_standard: bool,
+    /// The last change to its tracks, variants, links or settings (SQLite, UTC).
+    pub updated: String,
 }
 
 impl Playlist {
@@ -479,6 +481,87 @@ pub async fn migrate(pool: &sqlx::SqlitePool) -> std::result::Result<(), sqlx::E
         }
         tx.commit().await?;
     }
+    if !has_column(pool, "playlists", "updated_at").await? {
+        let mut tx = pool.begin().await?;
+        for step in [
+            // SQLite's datetime('now'), UTC. NULL until the first change: then `created_at`.
+            "ALTER TABLE playlists ADD COLUMN updated_at TEXT",
+            // Removals before this column have no time: the newest addition we know.
+            "UPDATE playlists SET updated_at = MAX(created_at, \
+             IFNULL((SELECT MAX(added_at) FROM playlist_tracks WHERE playlist_id = playlists.id), ''), \
+             IFNULL((SELECT MAX(added_at) FROM playlist_links WHERE playlist_id = playlists.id), ''), \
+             IFNULL((SELECT MAX(created_at) FROM playlist_variants WHERE playlist_id = playlists.id), ''))",
+        ] {
+            sqlx::query(step).execute(&mut *tx).await?;
+        }
+        tx.commit().await?;
+    }
+    // `updated_at` moves on every change to the tracks, their order, the
+    // variants, the links or the settings, whichever handler makes it.
+    // Planning a time does not count.
+    for (name, on, id) in [
+        ("tracks_add", "INSERT ON playlist_tracks", "NEW.playlist_id"),
+        (
+            "tracks_remove",
+            "DELETE ON playlist_tracks",
+            "OLD.playlist_id",
+        ),
+        (
+            "tracks_move",
+            "UPDATE OF position ON playlist_tracks WHEN OLD.position IS NOT NEW.position",
+            "NEW.playlist_id",
+        ),
+        ("links_add", "INSERT ON playlist_links", "NEW.playlist_id"),
+        (
+            "links_remove",
+            "DELETE ON playlist_links",
+            "OLD.playlist_id",
+        ),
+        (
+            "links_move",
+            "UPDATE OF position ON playlist_links WHEN OLD.position IS NOT NEW.position",
+            "NEW.playlist_id",
+        ),
+        (
+            "variants_add",
+            "INSERT ON playlist_variants",
+            "NEW.playlist_id",
+        ),
+        (
+            "variants_remove",
+            "DELETE ON playlist_variants",
+            "OLD.playlist_id",
+        ),
+        (
+            "variants_rename",
+            "UPDATE OF name ON playlist_variants WHEN OLD.name IS NOT NEW.name",
+            "NEW.playlist_id",
+        ),
+        (
+            "variant_tracks_add",
+            "INSERT ON variant_tracks",
+            "(SELECT playlist_id FROM playlist_variants WHERE id = NEW.variant_id)",
+        ),
+        (
+            "variant_tracks_remove",
+            "DELETE ON variant_tracks",
+            "(SELECT playlist_id FROM playlist_variants WHERE id = OLD.variant_id)",
+        ),
+        (
+            "settings",
+            "UPDATE OF name, shuffle, jingles, jingle_minutes, jingle_picks ON playlists \
+             WHEN OLD.name IS NOT NEW.name OR OLD.shuffle IS NOT NEW.shuffle \
+             OR OLD.jingles IS NOT NEW.jingles OR OLD.jingle_minutes IS NOT NEW.jingle_minutes \
+             OR OLD.jingle_picks IS NOT NEW.jingle_picks",
+            "NEW.id",
+        ),
+    ] {
+        let trigger = format!(
+            "CREATE TRIGGER IF NOT EXISTS playlist_touch_{name} AFTER {on} BEGIN \
+             UPDATE playlists SET updated_at = datetime('now') WHERE id = {id}; END"
+        );
+        sqlx::query(&trigger).execute(pool).await?;
+    }
     reset_old(pool).await
 }
 
@@ -529,7 +612,8 @@ async fn reset_old(pool: &sqlx::SqlitePool) -> std::result::Result<(), sqlx::Err
 
 pub async fn all(state: &AppState) -> Result<Vec<Playlist>> {
     Ok(sqlx::query_as(
-        "SELECT p.*, u.username AS created_by_name FROM playlists p \
+        "SELECT p.*, u.username AS created_by_name, \
+         COALESCE(p.updated_at, p.created_at) AS updated FROM playlists p \
          LEFT JOIN users u ON u.id = p.created_by ORDER BY p.created_at, p.id",
     )
     .fetch_all(&state.db)

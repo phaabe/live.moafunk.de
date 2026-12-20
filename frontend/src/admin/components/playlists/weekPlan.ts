@@ -379,11 +379,18 @@ export function playsLine(p: Playlist, slots: PlaylistSlot[]): string {
 }
 
 /** A card's This week: "3 times · 9 h", "1 time · 1 h 30 min", "Not this week". */
-export function weekText(monday: string, slots: PlaylistSlot[], id: number): string {
+/** How often and how many minutes playlist `id` plays in the week of `monday`. */
+export function weekMinutes(monday: string, slots: PlaylistSlot[], id: number) {
   const mine = slots.filter((s) => s.playlist_id === id && playsInWeek(s, monday));
-  const times = mine.reduce((n, s) => n + s.days.length, 0);
+  return {
+    times: mine.reduce((n, s) => n + s.days.length, 0),
+    min: mine.reduce((n, s) => n + s.days.length * lengthOf(s.start, s.end), 0),
+  };
+}
+
+export function weekText(monday: string, slots: PlaylistSlot[], id: number): string {
+  const { times, min } = weekMinutes(monday, slots, id);
   if (!times) return 'Not this week';
-  const min = mine.reduce((n, s) => n + s.days.length * lengthOf(s.start, s.end), 0);
   const hours = `${Math.floor(min / 60)} h${min % 60 ? ` ${pad(min % 60)} min` : ''}`;
   return `${countText(times, 'time')} · ${min < 60 ? `${min} min` : hours}`;
 }

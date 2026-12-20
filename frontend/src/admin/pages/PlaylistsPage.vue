@@ -2,16 +2,17 @@
 import { computed, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { BaseButton } from '@shared/components';
-import { playlistsApi } from '../api';
+import { playlistsApi, type Playlist } from '../api';
 import { usePlaylists } from '../composables/usePlaylists';
 import BoardIcon from '../components/BoardIcon.vue';
 import NameDialog from '../components/playlists/NameDialog.vue';
 import PlaylistCard from '../components/playlists/PlaylistCard.vue';
-import { mondayOf } from '../components/playlists/weekPlan';
+import { mondayOf, weekMinutes } from '../components/playlists/weekPlan';
 
-// Flow screen `playlists` (rev 118, 132): the music when no show is live. One
-// playlist plays at a time, by the Timetable. One card per playlist, the size
-// of a Show card. What plays now is in the nav's Now playing.
+// Flow screen `playlists` (rev 118, 132, 135): the music when no show is live.
+// One playlist plays at a time, by the Timetable. One card per playlist, the
+// size of a Show card, sorted by one of the card rows. What plays now is in
+// the nav's Now playing.
 
 const router = useRouter();
 const { info, error, change, berlin, canChange } = usePlaylists();
@@ -19,6 +20,34 @@ const monday = computed(() => mondayOf(berlin.value.date));
 
 const naming = ref(false);
 const busy = ref(false);
+
+type SortKey = 'tracks' | 'duration' | 'variants' | 'week' | 'updated';
+const SORTS: { key: SortKey; label: string }[] = [
+  { key: 'tracks', label: 'Tracks' },
+  { key: 'duration', label: 'Duration' },
+  { key: 'variants', label: 'Variants' },
+  { key: 'week', label: 'This week' },
+  { key: 'updated', label: 'Last updated' },
+];
+const sortKey = ref<SortKey>('updated');
+const descending = ref(true);
+function sortValue(p: Playlist, key: SortKey): number | string {
+  if (key === 'tracks') return p.tracks;
+  if (key === 'duration') return p.seconds;
+  if (key === 'variants') return p.variants.length;
+  if (key === 'week') return weekMinutes(monday.value, info.value?.slots ?? [], p.id).min;
+  // SQLite's "2026-12-15 23:30:00" sorts as text.
+  return p.updated_at;
+}
+/** By the picked row; same values by name. */
+const sorted = computed(() => {
+  const dir = descending.value ? -1 : 1;
+  return [...(info.value?.playlists ?? [])].sort((a, b) => {
+    const [x, y] = [sortValue(a, sortKey.value), sortValue(b, sortKey.value)];
+    const by = typeof x === 'number' ? x - (y as number) : String(x).localeCompare(String(y));
+    return by * dir || a.name.localeCompare(b.name);
+  });
+});
 
 async function create(name: string) {
   let id = 0;
@@ -56,13 +85,29 @@ async function create(name: string) {
               The Timetable says which one plays. The standard playlist fills the empty hours.
             </p>
           </div>
-          <BaseButton :disabled="!canChange" data-tour="pl-new" @click="naming = true"
-            ><BoardIcon name="plus" :size="16" />New playlist</BaseButton
-          >
+          <div class="tools">
+            <label class="sort"
+              ><span class="label">Sort by</span
+              ><select v-model="sortKey">
+                <option v-for="s in SORTS" :key="s.key" :value="s.key">{{ s.label }}</option>
+              </select></label
+            >
+            <BaseButton
+              variant="secondary"
+              class="dir"
+              :aria-label="descending ? 'Descending' : 'Ascending'"
+              :title="descending ? 'Descending' : 'Ascending'"
+              @click="descending = !descending"
+              ><BoardIcon name="next" :size="18" :class="descending ? 'down' : 'up'"
+            /></BaseButton>
+            <BaseButton :disabled="!canChange" data-tour="pl-new" @click="naming = true"
+              ><BoardIcon name="plus" :size="16" />New playlist</BaseButton
+            >
+          </div>
         </div>
         <div class="grid">
           <PlaylistCard
-            v-for="p in info.playlists"
+            v-for="p in sorted"
             :key="p.id"
             :playlist="p"
             :slots="info.slots"
@@ -140,6 +185,55 @@ async function create(name: string) {
   font: 700 15px/1.4 var(--font-family);
   letter-spacing: 0.12em;
   text-transform: uppercase;
+}
+
+/* Right, also on its own line under the heading. */
+.tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-left: auto;
+}
+
+.sort {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.sort .label {
+  font: 700 11px var(--font-ui);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #a8a8bc;
+}
+
+.sort select {
+  height: 44px;
+  padding: 0 12px;
+  border: 1px solid #34344c;
+  border-radius: var(--radius-lg);
+  background: #06060f;
+  color: #fff;
+  color-scheme: dark;
+  font: 700 15px var(--font-family);
+}
+
+.tools :deep(.base-button.dir) {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  justify-content: center;
+}
+
+.dir .down {
+  transform: rotate(90deg);
+}
+
+.dir .up {
+  transform: rotate(-90deg);
 }
 
 .sr-only {

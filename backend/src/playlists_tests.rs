@@ -1572,6 +1572,120 @@ async fn variants_hold_only_all_tracks_and_lose_what_leaves_them() {
     );
 }
 
+const OLD: &str = "2020-01-01 00:00:00";
+
+/// Puts every playlist's Last updated back to `OLD`.
+async fn age(state: &Arc<AppState>) {
+    sqlx::query("UPDATE playlists SET updated_at = ?")
+        .bind(OLD)
+        .execute(&state.db)
+        .await
+        .unwrap();
+}
+
+/// Per playlist: did Last updated move since `age`?
+async fn moved(state: &Arc<AppState>, h: &HeaderMap) -> Vec<bool> {
+    let list = listed(state, h).await;
+    let all = list["playlists"].as_array().unwrap().iter();
+    all.map(|p| p["updated_at"] != OLD).collect()
+}
+
+#[tokio::test]
+async fn last_updated_moves_with_tracks_variants_links_and_settings_not_with_times() {
+    let (state, _fake, _temp) = setup().await;
+    let (h, ids) = with_playlists(&state, &["Dub", "Mix"]).await;
+    let (dub, mix) = (ids[0], ids[1]);
+    let new = listed(&state, &h).await["playlists"][0]["updated_at"].clone();
+    assert!(new.as_str().is_some_and(|at| at.len() == 19), "{new}");
+
+    age(&state).await;
+    assert_eq!(
+        change(&state, &h, dub, json!({"shuffle": false})).await,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(moved(&state, &h).await, [true, false], "a setting");
+    age(&state).await;
+    assert_eq!(
+        change(&state, &h, dub, json!({"shuffle": false})).await,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        moved(&state, &h).await,
+        [false, false],
+        "the same setting again"
+    );
+
+    age(&state).await;
+    let d = uploads(&state, &h, dub, &["a.mp3", "b.mp3"]).await;
+    assert_eq!(moved(&state, &h).await, [true, false], "tracks added");
+    age(&state).await;
+    let order = body(json!({"tracks": [d[1], d[0]]}));
+    api::set_order(
+        State(state.clone()),
+        h.clone(),
+        Path(dub.to_string()),
+        order,
+    )
+    .await
+    .unwrap();
+    assert_eq!(moved(&state, &h).await, [true, false], "the order");
+
+    age(&state).await;
+    assert_eq!(
+        variant(&state, &h, dub, "Night", &[d[0]]).await.0,
+        StatusCode::CREATED
+    );
+    assert_eq!(moved(&state, &h).await, [true, false], "a variant");
+    age(&state).await;
+    assert_eq!(
+        link(&state, &h, mix, json!({"source_playlist_id": dub}))
+            .await
+            .0,
+        StatusCode::CREATED
+    );
+    assert_eq!(moved(&state, &h).await, [false, true], "a link");
+
+    age(&state).await;
+    let slot =
+        json!({"playlist_id": mix, "days": [5], "start": "18:00", "end": "22:00", "week": null});
+    assert_eq!(plan(&state, &h, slot).await.0, StatusCode::OK);
+    assert_eq!(moved(&state, &h).await, [false, false], "a planned time");
+
+    age(&state).await;
+    let gone = Path((dub.to_string(), d[1]));
+    let removed = api::delete_track(State(state.clone()), h.clone(), gone, force(true)).await;
+    assert_eq!(reply(removed).await.0, StatusCode::NO_CONTENT);
+    assert_eq!(moved(&state, &h).await, [true, false], "a track removed");
+}
+
+#[tokio::test]
+async fn last_updated_of_older_playlists_starts_at_their_newest_addition() {
+    let (state, _fake, _temp) = setup().await;
+    let (h, ids) = with_playlists(&state, &["Dub", "Mix"]).await;
+    uploads(&state, &h, ids[0], &["a.mp3"]).await;
+    let triggers: Vec<String> = sqlx::query_scalar(
+        "SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'playlist_touch_%'",
+    )
+    .fetch_all(&state.db)
+    .await
+    .unwrap();
+    assert_eq!(triggers.len(), 12);
+    // The database before Last updated.
+    let drops = triggers.iter().map(|t| format!("DROP TRIGGER {t}"));
+    for step in drops.chain([
+        "ALTER TABLE playlists DROP COLUMN updated_at".to_string(),
+        "UPDATE playlists SET created_at = '2026-01-01 10:00:00'".to_string(),
+        "UPDATE playlist_tracks SET added_at = '2026-03-04 05:06:07'".to_string(),
+    ]) {
+        sqlx::query(&step).execute(&state.db).await.unwrap();
+    }
+    playlists::migrate(&state.db).await.unwrap();
+    playlists::migrate(&state.db).await.unwrap();
+    let list = listed(&state, &h).await;
+    assert_eq!(list["playlists"][0]["updated_at"], "2026-03-04 05:06:07");
+    assert_eq!(list["playlists"][1]["updated_at"], "2026-01-01 10:00:00");
+}
+
 #[tokio::test]
 async fn a_linked_variant_follows_live_and_what_is_used_stays() {
     let (state, _fake, _temp) = setup().await;

@@ -141,6 +141,8 @@ struct PlaylistItem {
     #[serde(flatten)]
     jingle_set: JingleSet,
     standard: bool,
+    /// SQLite's "2026-12-15 23:30:00", UTC.
+    updated_at: String,
     can_delete: bool,
     variants: Vec<VariantItem>,
     /// In their order, after the own tracks.
@@ -220,6 +222,7 @@ pub async fn list(
                 shuffle: p.shuffle,
                 jingles: p.jingles,
                 standard: p.is_standard,
+                updated_at: p.updated,
             }
         })
         .collect();

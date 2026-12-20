@@ -137,6 +137,8 @@ beforeEach(() => {
         seconds: 7500,
         jingle_picks: [8, 9, 10],
         standard: false,
+        // 08:12 in Berlin on the day the tests run.
+        updated_at: '2026-12-16 07:12:00',
         ...list,
       },
       {
@@ -147,6 +149,7 @@ beforeEach(() => {
         seconds: 11400,
         jingle_picks: null,
         standard: true,
+        updated_at: '2026-12-10 10:00:00',
         ...list,
       },
     ],
@@ -883,6 +886,7 @@ describe('Playlists', () => {
       'Duration2 h 05 min',
       'Variants2',
       'This week2 times · 8 h',
+      'Last updatedToday, 08:12',
     ]);
     expect(text(card('House').querySelector('.count'))).toBe('In order · no jingles');
     expect(text(card('House').querySelector('.tags'))).toBe('Standard');
@@ -891,9 +895,31 @@ describe('Playlists', () => {
       'Duration0 min',
       'Variants0',
       'This weekNot this week',
+      'Last updated6 days ago',
     ]);
     expect(text(card('Dub'))).not.toContain('jens');
     expect(root.querySelector('.pl-item [role="switch"]')).toBeNull();
+  });
+
+  it('sorts the cards by a row, newest change first at the start', async () => {
+    info.playlists.push({ ...info.playlists[1], id: 3, name: 'Ambient', standard: false });
+    Object.assign(info.playlists[2], { tracks: 25, updated_at: '2026-12-01 09:00:00' });
+    await open('/playlists');
+    const order = () =>
+      [...root.querySelectorAll('.pl-item')].map((c) => c.getAttribute('aria-label'));
+    const sortBy = root.querySelector<HTMLSelectElement>('.sort select')!;
+    expect(sortBy.value).toBe('updated');
+    expect(order()).toEqual(['Dub', 'House', 'Ambient']);
+    await click('Descending');
+    expect(order()).toEqual(['Ambient', 'House', 'Dub']);
+
+    // Same values by name, in both directions.
+    await type(sortBy, 'tracks', 'change');
+    expect(order()).toEqual(['Ambient', 'Dub', 'House']);
+    await click('Ascending');
+    expect(order()).toEqual(['House', 'Ambient', 'Dub']);
+    await type(sortBy, 'week', 'change');
+    expect(order()).toEqual(['Dub', 'Ambient', 'House']);
   });
 
   it('opens Add tracks and Book schedule from a card, once', async () => {
