@@ -1463,8 +1463,8 @@
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/timetable",
-      "hash": "dab350a6",
-      "notesHash": "f1dd75ec",
+      "hash": "d4090185",
+      "notesHash": "63079381",
       "elements": [
         {
           "k": "h1",
@@ -1523,31 +1523,53 @@
           "text": "Playlist"
         },
         {
+          "k": "button",
+          "text": "Dub",
+          "to": "playlist",
+          "primary": false
+        },
+        {
+          "k": "pill",
+          "tone": "",
+          "text": "Playing now"
+        },
+        {
+          "k": "pill",
+          "tone": "",
+          "text": "Playlist"
+        },
+        {
           "k": "text",
-          "text": "**Dub · Late night**"
+          "text": "Shuffle · jingles every 20 min"
         },
         {
           "k": "row",
-          "text": "Plays",
-          "meta": "Do · 12:00–16:00",
-          "to": null
-        },
-        {
-          "k": "row",
-          "text": "Picks from",
-          "meta": "Late night or Warm-up",
+          "text": "This time",
+          "meta": "Now · 12:00–16:00 · 2 h 50 min left",
           "to": null
         },
         {
           "k": "row",
           "text": "Repeats",
-          "meta": "Every week",
+          "meta": "Every week · Do",
           "to": null
         },
         {
           "k": "row",
-          "text": "Start",
-          "meta": "When the current track ends",
+          "text": "Plays",
+          "meta": "Late night · 9 tracks · 41 min",
+          "to": null
+        },
+        {
+          "k": "row",
+          "text": "Tracks",
+          "meta": "16 · 1 h 19 min",
+          "to": null
+        },
+        {
+          "k": "row",
+          "text": "This week",
+          "meta": "1 time · 4 h",
           "to": null
         },
         {
@@ -1558,13 +1580,7 @@
         },
         {
           "k": "button",
-          "text": "Remove",
-          "to": null,
-          "primary": false
-        },
-        {
-          "k": "button",
-          "text": "Open playlist",
+          "text": "Go to playlist",
           "to": "playlist-when",
           "primary": false
         },
@@ -1573,13 +1589,34 @@
           "text": "Premiere"
         },
         {
+          "k": "button",
+          "text": "Brunchtime",
+          "to": "show",
+          "primary": false
+        },
+        {
+          "k": "pill",
+          "tone": "",
+          "text": "In 2 days"
+        },
+        {
+          "k": "pill",
+          "tone": "",
+          "text": "Premiere"
+        },
+        {
+          "k": "pill",
+          "tone": "",
+          "text": "Live"
+        },
+        {
           "k": "text",
-          "text": "**Brunchtime #31**"
+          "text": "#31 · Winter Warmers"
         },
         {
           "k": "row",
-          "text": "Plays",
-          "meta": "Do · 12:00–14:00",
+          "text": "When",
+          "meta": "Do 17.12. · 12:00–14:00",
           "to": null
         },
         {
@@ -1595,6 +1632,18 @@
           "to": null
         },
         {
+          "k": "row",
+          "text": "Reruns",
+          "meta": "Fr 18.12. 14:00 · Di 22.12. 01:00",
+          "to": null
+        },
+        {
+          "k": "row",
+          "text": "Posts",
+          "meta": "Story Mi 16.12. 12:00",
+          "to": null
+        },
+        {
           "k": "button",
           "text": "Edit",
           "to": "schedule-edit-premiere",
@@ -1602,7 +1651,7 @@
         },
         {
           "k": "button",
-          "text": "Open episode",
+          "text": "Go to episode",
           "to": "episode",
           "primary": false
         },
@@ -1611,25 +1660,53 @@
           "text": "Rerun"
         },
         {
+          "k": "button",
+          "text": "Night Bus Radio",
+          "to": "show",
+          "primary": false
+        },
+        {
+          "k": "pill",
+          "tone": "",
+          "text": "Tomorrow"
+        },
+        {
+          "k": "pill",
+          "tone": "",
+          "text": "Rerun 1 of 2"
+        },
+        {
           "k": "text",
-          "text": "**Night Bus Radio #8**"
+          "text": "#8 · Snow Lines"
         },
         {
           "k": "row",
-          "text": "Plays",
-          "meta": "Fr · 14:00–17:00",
-          "to": null
-        },
-        {
-          "k": "row",
-          "text": "Rerun",
-          "meta": "1 of 2 · planned by the app",
+          "text": "When",
+          "meta": "Fr 18.12. · 14:00–17:00",
           "to": null
         },
         {
           "k": "row",
           "text": "First aired",
           "meta": "Mi 16.12. · 12:00",
+          "to": null
+        },
+        {
+          "k": "row",
+          "text": "Set by",
+          "meta": "The app",
+          "to": null
+        },
+        {
+          "k": "row",
+          "text": "Rerun 2",
+          "meta": "Mo 21.12. · 00:00",
+          "to": null
+        },
+        {
+          "k": "row",
+          "text": "Plays",
+          "meta": "SoundCloud file · 2 h 58 min",
           "to": null
         },
         {
@@ -1640,7 +1717,7 @@
         },
         {
           "k": "button",
-          "text": "Open episode",
+          "text": "Go to episode",
           "to": "episode",
           "primary": false
         },
@@ -2228,8 +2305,8 @@
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/timetable",
-      "hash": "1c53f9c7",
-      "notesHash": "a7a66226",
+      "hash": "b9fad95a",
+      "notesHash": "348ee8b8",
       "elements": [
         {
           "k": "button",
@@ -2360,6 +2437,12 @@
           "text": "Random variant",
           "to": null,
           "on": false
+        },
+        {
+          "k": "button",
+          "text": "Remove",
+          "to": "schedule",
+          "primary": false
         },
         {
           "k": "button",
