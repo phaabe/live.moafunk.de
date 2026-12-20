@@ -55,5 +55,7 @@ onUnmounted(() => clearInterval(checkIn));
   max-width: var(--page-lane);
   margin: 0 auto;
   padding: var(--spacing-lg);
+  /* Room for the Now playing bar, so it hides nothing at the end of a page. */
+  padding-bottom: calc(var(--spacing-lg) + var(--now-bar-h, 0px));
 }
 </style>

@@ -10,8 +10,8 @@
       "who": "host",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/dashboard",
-      "hash": "f8e61447",
-      "notesHash": "15065527",
+      "hash": "1e52d7e1",
+      "notesHash": "963e3074",
       "elements": [
         {
           "k": "h1",
@@ -174,11 +174,6 @@
         },
         {
           "k": "nav",
-          "text": "Now playing",
-          "to": "now-playing"
-        },
-        {
-          "k": "nav",
           "text": "Help for this page",
           "to": null
         },
@@ -201,6 +196,16 @@
           "k": "nav",
           "text": "Logout",
           "to": "login"
+        },
+        {
+          "k": "nav",
+          "text": "Now playing",
+          "to": null
+        },
+        {
+          "k": "nav",
+          "text": "Listen live",
+          "to": null
         }
       ]
     },
@@ -343,8 +348,8 @@
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/shows",
-      "hash": "9f490f8b",
-      "notesHash": "25f97298",
+      "hash": "9ed422f7",
+      "notesHash": "63fa8159",
       "elements": [
         {
           "k": "h1",
@@ -424,11 +429,6 @@
         },
         {
           "k": "nav",
-          "text": "Now playing",
-          "to": "now-playing"
-        },
-        {
-          "k": "nav",
           "text": "Help for this page",
           "to": null
         },
@@ -451,6 +451,11 @@
           "k": "nav",
           "text": "Logout",
           "to": "login"
+        },
+        {
+          "k": "nav",
+          "text": "Now playing",
+          "to": null
         }
       ]
     },
@@ -460,8 +465,8 @@
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/playlists",
-      "hash": "58ca5660",
-      "notesHash": "1000e5da",
+      "hash": "2a7fc16e",
+      "notesHash": "fa0d9a28",
       "elements": [
         {
           "k": "h1",
@@ -638,11 +643,6 @@
         },
         {
           "k": "nav",
-          "text": "Now playing",
-          "to": "now-playing"
-        },
-        {
-          "k": "nav",
           "text": "Help for this page",
           "to": null
         },
@@ -665,6 +665,11 @@
           "k": "nav",
           "text": "Logout",
           "to": "login"
+        },
+        {
+          "k": "nav",
+          "text": "Now playing",
+          "to": null
         }
       ]
     },
@@ -710,7 +715,7 @@
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/playlists/1",
-      "hash": "fdab03e8",
+      "hash": "148a1746",
       "notesHash": "c1b71f48",
       "elements": [
         {
@@ -893,11 +898,6 @@
         },
         {
           "k": "nav",
-          "text": "Now playing",
-          "to": "now-playing"
-        },
-        {
-          "k": "nav",
           "text": "Help for this page",
           "to": null
         },
@@ -920,6 +920,11 @@
           "k": "nav",
           "text": "Logout",
           "to": "login"
+        },
+        {
+          "k": "nav",
+          "text": "Now playing",
+          "to": null
         }
       ]
     },
@@ -929,7 +934,7 @@
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/playlists/1/when",
-      "hash": "3a12e36f",
+      "hash": "9740b82b",
       "notesHash": "0e9167b8",
       "elements": [
         {
@@ -1092,11 +1097,6 @@
         },
         {
           "k": "nav",
-          "text": "Now playing",
-          "to": "now-playing"
-        },
-        {
-          "k": "nav",
           "text": "Help for this page",
           "to": null
         },
@@ -1119,6 +1119,11 @@
           "k": "nav",
           "text": "Logout",
           "to": "login"
+        },
+        {
+          "k": "nav",
+          "text": "Now playing",
+          "to": null
         }
       ]
     },
@@ -1463,7 +1468,7 @@
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/timetable",
-      "hash": "d4090185",
+      "hash": "300e4f25",
       "notesHash": "63079381",
       "elements": [
         {
@@ -1783,11 +1788,6 @@
         },
         {
           "k": "nav",
-          "text": "Now playing",
-          "to": "now-playing"
-        },
-        {
-          "k": "nav",
           "text": "Help for this page",
           "to": null
         },
@@ -1810,6 +1810,11 @@
           "k": "nav",
           "text": "Logout",
           "to": "login"
+        },
+        {
+          "k": "nav",
+          "text": "Now playing",
+          "to": null
         }
       ]
     },
@@ -2779,7 +2784,7 @@
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/playlists/1/jingles",
-      "hash": "fd9f53e6",
+      "hash": "be6e43e8",
       "notesHash": "d243cab0",
       "elements": [
         {
@@ -2957,11 +2962,6 @@
         },
         {
           "k": "nav",
-          "text": "Now playing",
-          "to": "now-playing"
-        },
-        {
-          "k": "nav",
           "text": "Help for this page",
           "to": null
         },
@@ -2984,6 +2984,11 @@
           "k": "nav",
           "text": "Logout",
           "to": "login"
+        },
+        {
+          "k": "nav",
+          "text": "Now playing",
+          "to": null
         }
       ]
     },
@@ -2993,7 +2998,7 @@
       "who": "admin",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/playlist-settings",
-      "hash": "136a79e1",
+      "hash": "b14e4513",
       "notesHash": "578097a7",
       "elements": [
         {
@@ -3280,11 +3285,6 @@
         },
         {
           "k": "nav",
-          "text": "Now playing",
-          "to": "now-playing"
-        },
-        {
-          "k": "nav",
           "text": "Help for this page",
           "to": null
         },
@@ -3307,6 +3307,11 @@
           "k": "nav",
           "text": "Logout",
           "to": "login"
+        },
+        {
+          "k": "nav",
+          "text": "Now playing",
+          "to": null
         }
       ]
     },
@@ -3316,7 +3321,7 @@
       "who": "admin",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/track-library",
-      "hash": "c71c241a",
+      "hash": "40d28b32",
       "notesHash": "b764fb32",
       "elements": [
         {
@@ -3431,11 +3436,6 @@
         },
         {
           "k": "nav",
-          "text": "Now playing",
-          "to": "now-playing"
-        },
-        {
-          "k": "nav",
           "text": "Help for this page",
           "to": null
         },
@@ -3458,6 +3458,11 @@
           "k": "nav",
           "text": "Logout",
           "to": "login"
+        },
+        {
+          "k": "nav",
+          "text": "Now playing",
+          "to": null
         }
       ]
     },
@@ -6589,8 +6594,8 @@
       "who": "host",
       "lane": "unheard",
       "path": "admin.live.moafunk.de/#/artists",
-      "hash": "18e2f3f5",
-      "notesHash": "70e29443",
+      "hash": "625892ad",
+      "notesHash": "fc5cca4c",
       "elements": [
         {
           "k": "back",
@@ -6684,11 +6689,6 @@
         },
         {
           "k": "nav",
-          "text": "Now playing",
-          "to": "now-playing"
-        },
-        {
-          "k": "nav",
           "text": "lena",
           "to": null
         },
@@ -6706,6 +6706,11 @@
           "k": "nav",
           "text": "Logout",
           "to": "login"
+        },
+        {
+          "k": "nav",
+          "text": "Now playing",
+          "to": null
         }
       ]
     },
@@ -8013,9 +8018,9 @@
       "title": "Now playing",
       "who": "host",
       "lane": "account",
-      "path": "admin.live.moafunk.de (every admin page, panel under Now playing)",
-      "hash": "d9f0a006",
-      "notesHash": "9c7d1839",
+      "path": "admin.live.moafunk.de (every admin page, bar at the bottom)",
+      "hash": "915a1271",
+      "notesHash": "4114db1d",
       "elements": [
         {
           "k": "nav",
@@ -8049,11 +8054,6 @@
         },
         {
           "k": "nav",
-          "text": "Now playing",
-          "to": "now-playing"
-        },
-        {
-          "k": "nav",
           "text": "Help for this page",
           "to": null
         },
@@ -8078,29 +8078,14 @@
           "to": "login"
         },
         {
-          "k": "pill",
-          "tone": "live",
-          "text": "On air"
+          "k": "nav",
+          "text": "Now playing",
+          "to": null
         },
         {
-          "k": "h2",
-          "text": "Brunchtime"
-        },
-        {
-          "k": "text",
-          "text": "lena"
-        },
-        {
-          "k": "button",
+          "k": "nav",
           "text": "Listen live",
-          "to": null,
-          "primary": true
-        },
-        {
-          "k": "button",
-          "text": "Timetable",
-          "to": "schedule",
-          "primary": false
+          "to": null
         }
       ]
     }

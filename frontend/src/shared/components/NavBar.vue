@@ -207,8 +207,6 @@ watch(
       </div>
 
       <div class="nav-end">
-        <!-- Hosts and admins: what plays now (flow screen now-playing). -->
-        <NowPlaying v-if="hasProfile" />
         <button
           v-if="tour"
           type="button"
@@ -336,6 +334,8 @@ watch(
       </div>
     </div>
   </nav>
+  <!-- Hosts and admins: what plays now, a bar at the bottom (flow screen now-playing). -->
+  <NowPlaying v-if="hasProfile" />
 </template>
 
 <style scoped>

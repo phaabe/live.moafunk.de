@@ -12,7 +12,7 @@ import { mondayOf, weekMinutes } from '../components/playlists/weekPlan';
 // Flow screen `playlists` (rev 118, 132, 135): the music when no show is live.
 // One playlist plays at a time, by the Timetable. One card per playlist, the
 // size of a Show card, sorted by one of the card rows. What plays now is in
-// the nav's Now playing.
+// the Now playing bar at the bottom.
 
 const router = useRouter();
 const { info, error, change, berlin, canChange } = usePlaylists();
