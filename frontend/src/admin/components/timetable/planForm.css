@@ -101,3 +101,28 @@ h2.pl-label {
 .ro :deep(.stepper) {
   opacity: 0.55;
 }
+
+/* Edit premiere and Edit rerun (flow rev 134). */
+.picked-name {
+  overflow-wrap: anywhere;
+  color: #fff;
+  font: 700 24px/1.15 var(--font-family);
+}
+
+.notice {
+  padding: 12px 14px;
+  border: 1px solid #6b5a1e;
+  border-radius: var(--radius-lg);
+  color: #f3d77a;
+  font-size: var(--font-size-sm);
+}
+
+.time-range {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-xs);
+}
+
+.time-range .input {
+  min-width: 0;
+}

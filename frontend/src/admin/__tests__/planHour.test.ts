@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
+  draftAt,
+  dragged,
   firstLength,
   hoursText,
   lengths,
   markParts,
   snapHour,
   spanText,
+  weekMinute,
 } from '../components/timetable/plan';
 import { moveWarning } from '../promotion';
 
@@ -47,6 +50,26 @@ describe('Plan this hour helpers', () => {
     ]);
     // Not past Sunday.
     expect(markParts(6 * 1440 + 1380, 7 * 1440 + 60)).toEqual([{ day: 6, from: 1380, to: 1440 }]);
+  });
+
+  it('drags a draft by whole days and hours, keeping its minutes', () => {
+    // Do 18:30 for 2 h.
+    const d = { start: 3 * 1440 + 1110, length: 120 };
+    expect(dragged(d, null, 1, 2)).toEqual({ start: 4 * 1440 + 1230, length: 120 });
+    // The top edge moves the start, the bottom one the end.
+    expect(dragged(d, 'top', 5, -1)).toEqual({ start: 3 * 1440 + 1050, length: 180 });
+    expect(dragged(d, 'bottom', 5, 3)).toEqual({ start: 3 * 1440 + 1110, length: 300 });
+    // No length left, or out of the week: no move.
+    expect(dragged(d, 'top', 0, 2)).toBeNull();
+    expect(dragged(d, null, -4, 0)).toBeNull();
+    expect(dragged(d, null, 4, 0)).toBeNull();
+  });
+
+  it('reads week minutes as dates and clocks', () => {
+    expect(weekMinute('2026-12-14', '2026-12-17', '18:30')).toBe(3 * 1440 + 1110);
+    expect(weekMinute('2026-12-14', '2026-12-13', '23:00')).toBe(-60);
+    expect(draftAt('2026-12-14', 3 * 1440 + 1110)).toEqual({ date: '2026-12-17', time: '18:30' });
+    expect(draftAt('2026-12-14', -60)).toEqual({ date: '2026-12-13', time: '23:00' });
   });
 
   it('names the booked post times a move unsets', () => {

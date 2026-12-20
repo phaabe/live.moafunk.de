@@ -9,6 +9,7 @@ import {
   type PlaylistSlot,
   type WeekRerun,
 } from '../api';
+import { lengthBetween } from '../bookSlot';
 import { episodeDay } from '../episodeRow';
 import { useAuthStore } from '../stores/auth';
 import { usePlaylists } from '../composables/usePlaylists';
@@ -16,7 +17,16 @@ import BoardIcon from '../components/BoardIcon.vue';
 import type { SlotSave } from '../components/playlists/SlotDialog.vue';
 import WeekGrid from '../components/playlists/WeekGrid.vue';
 import PlanHourCard from '../components/timetable/PlanHour.vue';
-import { markParts, snapHour, type PlanHour, type PlanKind } from '../components/timetable/plan';
+import {
+  dragged,
+  markParts,
+  snapHour,
+  weekMinute,
+  type Draft,
+  type Edge,
+  type PlanHour,
+  type PlanKind,
+} from '../components/timetable/plan';
 import {
   blockStart,
   listText,
@@ -44,9 +54,11 @@ import {
 // own premieres and reruns have a yellow outline. Filter (rev 128) opens four
 // switches that say what the week shows. A click on a block shows it in the
 // card on the right; a click on a free spot marks its full hour and the card
-// shows Plan this hour (rev 131). Edit on a playlist time changes it in the
-// same card, Open playlist goes to its page. Past hours and blocks are less
-// bright and read-only. On phones one day as a list. On a computer the week fits the window.
+// shows Plan this hour (rev 131). Edit on a premiere, a rerun or a playlist
+// time changes it in the same card (rev 134); only then can it be dragged in
+// the week, in steps of 1 h. Open playlist goes to its page. Past hours and
+// blocks are less bright and read-only. On phones one day as a list. On a
+// computer the week fits the window.
 
 const auth = useAuthStore();
 /** Without playlists on the server: no Playlist times switch, no playlist in the week. */
@@ -110,22 +122,25 @@ async function loadReruns(from: string) {
     rerunsError.value = true;
   }
 }
+async function loadShows(from: string) {
+  try {
+    // One day more in front: a show can end after midnight.
+    const { times } = await seriesApi.bookedTimes(addDays(from, -1), addDays(from, 6));
+    if (from !== monday.value) return;
+    shows.value = times;
+    showsError.value = false;
+  } catch (e) {
+    console.error('Failed to load the booked shows:', e);
+    showsError.value = true;
+  }
+}
 watch(
   monday,
-  async (from) => {
+  (from) => {
     shows.value = [];
     reruns.value = [];
     void loadReruns(from);
-    try {
-      // One day more in front: a show can end after midnight.
-      const { times } = await seriesApi.bookedTimes(addDays(from, -1), addDays(from, 6));
-      if (from !== monday.value) return;
-      shows.value = times;
-      showsError.value = false;
-    } catch (e) {
-      console.error('Failed to load the booked shows:', e);
-      showsError.value = true;
-    }
+    void loadShows(from);
   },
   { immediate: true }
 );
@@ -222,12 +237,15 @@ onBeforeUnmount(() => {
   window.removeEventListener('resize', fit);
   resized?.disconnect();
   listenFilter(false);
+  listenDrag(false);
 });
 
 // ---------- selection ----------
 const pickedKey = ref<string | null>(null);
 /** The free hour that was clicked; then the card shows Plan this hour. */
 const planned = ref<PlanHour | null>(null);
+/** The item Edit changes: where it was and where it will be. Only it can be dragged. */
+const editing = ref<{ block: Block; was: Draft; draft: Draft } | null>(null);
 const mark = ref<{ kind: PlanKind | null; minutes: number }>({ kind: null, minutes: 60 });
 const day = ref(0);
 const all = computed(() => [...days.value.flatMap((d) => d.items), ...fullDays.value.flat()]);
@@ -241,14 +259,14 @@ function selectStart() {
   const now = blockNow();
   day.value = Math.max(today.value, 0);
   pickedKey.value = now && now.kind !== 'standard' ? blockKey(now) : null;
-  planned.value = null;
+  closeCard();
 }
 watch([() => !!info.value, weeks], selectStart, { immediate: true });
 
 function openDay(i: number) {
   day.value = i;
   pickedKey.value = null;
-  planned.value = null;
+  closeCard();
 }
 
 // ---------- Plan this hour ----------
@@ -258,6 +276,7 @@ function openDay(i: number) {
  * (switched off in Filter) shows that block.
  */
 function pickBlock(b: Block, e?: MouseEvent) {
+  editing.value = null;
   if (b.kind !== 'standard') {
     pickedKey.value = blockKey(b);
     planned.value = null;
@@ -294,26 +313,146 @@ const markStyle = (m: { from: number; to: number }) => ({
   top: `${(m.from / 60) * hour.value + 1}px`,
   height: `${((m.to - m.from) / 60) * hour.value - 2}px`,
 });
-/** The playlist time Edit changes in the card: Plan this hour from its start. */
-const editing = ref<PlaylistSlot | null>(null);
-watch(planned, (p) => {
-  if (!p) editing.value = null;
+// ---------- edit mode (flow rev 134) ----------
+/** The draft's time may not be taken: the week shows it red, a drop there jumps back. */
+const editBad = ref(false);
+const draft = computed<Draft | null>({
+  get: () => editing.value?.draft ?? null,
+  set: (d) => {
+    if (editing.value && d) editing.value.draft = d;
+  },
 });
+const span = (start: string, end: string | null) =>
+  end ? lengthBetween(minutes(start), minutes(end)) : 60;
 function startEdit(b: Block) {
-  const s = b.slot!;
-  const from = minutes(s.start);
-  const length = (minutes(s.end) - from + 1440) % 1440 || 1440;
-  // The part after midnight starts the day before; a premiere can cut the start.
-  const day = b.from < from ? b.day - 1 : b.day;
-  const next = fullDays.value[b.day].find((x) => x.from === b.to);
-  const free = (next?.kind === 'standard' ? next.to : b.to) + (b.day - day) * 1440;
-  planned.value = {
+  let was: Draft;
+  if (b.show) {
+    const s = b.show;
+    was = {
+      start: weekMinute(monday.value, s.date, s.start_time),
+      length: span(s.start_time, s.end_time),
+    };
+  } else if (b.rerun) {
+    const r = b.rerun;
+    was = {
+      start: weekMinute(monday.value, r.date, r.start_time),
+      length: span(r.start_time, r.end_time),
+    };
+  } else {
+    const s = b.slot!;
+    const from = minutes(s.start);
+    // The part after midnight starts the day before; a premiere can cut the start.
+    const day = b.from < from ? b.day - 1 : b.day;
+    was = { start: day * 1440 + from, length: span(s.start, s.end) || 1440 };
+  }
+  planned.value = null;
+  editBad.value = false;
+  editing.value = { block: b, was, draft: { ...was } };
+}
+/** One block of the edited item, where it was: hidden while the draft shows. */
+function isEdited(b: Block) {
+  const e = editing.value;
+  if (!e) return false;
+  const same = e.block.show
+    ? b.show?.id === e.block.show.id
+    : e.block.rerun
+      ? b.rerun?.id === e.block.rerun.id
+      : b.slot?.id === e.block.slot?.id;
+  const at = b.day * 1440 + b.from;
+  return same && at >= e.was.start && at < e.was.start + e.was.length;
+}
+/** The card's hour in edit mode: the draft's start, free up to the next premiere or playlist. */
+const editHour = computed<PlanHour | null>(() => {
+  const d = editing.value?.draft;
+  if (!d) return null;
+  const day = Math.floor(d.start / 1440);
+  const from = ((d.start % 1440) + 1440) % 1440;
+  const next = (fullDays.value[day] ?? []).find(
+    (x) => x.from > from && x.kind !== 'standard' && !isEdited(x)
+  );
+  return {
     day,
     date: addDays(monday.value, day),
     from,
-    until: Math.max(from + length, free),
+    until: Math.max(next?.from ?? 1440, from + d.length),
   };
-  editing.value = s;
+});
+const GHOST = { show: 'premiere', rerun: 'rerun', plan: 'playlist', standard: '' } as const;
+/** The draft's parts in a day column; the first has the top edge, the last the bottom one. */
+const ghostIn = (d: number) => {
+  const e = editing.value;
+  if (!e) return [];
+  const parts = markParts(e.draft.start, e.draft.start + e.draft.length);
+  return parts
+    .map((m, i) => ({ ...m, first: i === 0, last: i === parts.length - 1 }))
+    .filter((m) => m.day === d);
+};
+/** Who may change it: admins any time, its hosts while upcoming; playlists need the right. */
+function canEdit(b: Block) {
+  if (isPast(b)) return false;
+  const start = b.day * 1440 + b.from;
+  if (b.show) return auth.isAdmin || (!!b.show.mine && start > nowInWeek.value);
+  if (b.rerun) {
+    return (auth.isAdmin || b.rerun.mine) && b.rerun.state === 'planned' && start > nowInWeek.value;
+  }
+  return !!b.slot;
+}
+function closeCard() {
+  planned.value = null;
+  editing.value = null;
+}
+/** A moved premiere or rerun was saved: the card shows it at its new time. */
+async function editSaved() {
+  const e = editing.value!.block;
+  editing.value = null;
+  await Promise.all([loadShows(monday.value), loadReruns(monday.value)]);
+  const moved = fullDays.value
+    .flat()
+    .find((x) => (e.show ? x.show?.id === e.show.id : x.rerun?.id === e.rerun?.id));
+  pickedKey.value = moved ? blockKey(moved) : null;
+}
+
+// Drag in edit mode: the body moves the draft by days and hours, an edge
+// changes its start or end. Window listeners, as the draft changes columns.
+let drag: { x: number; y: number; edge: Edge; from: Draft; width: number; moved: boolean } | null =
+  null;
+function listenDrag(on: boolean) {
+  for (const type of ['pointermove', 'pointerup', 'pointercancel'] as const) {
+    const fn = type === 'pointermove' ? moveDrag : endDrag;
+    if (on) window.addEventListener(type, fn);
+    else window.removeEventListener(type, fn);
+  }
+}
+function grab(e: PointerEvent) {
+  const ed = editing.value;
+  if (!ed || e.button !== 0) return;
+  e.preventDefault();
+  const col = (e.currentTarget as HTMLElement).parentElement;
+  drag = {
+    x: e.clientX,
+    y: e.clientY,
+    edge: ((e.target as HTMLElement).dataset.edge ?? null) as Edge,
+    from: ed.draft,
+    width: col?.getBoundingClientRect().width ?? 0,
+    moved: false,
+  };
+  listenDrag(true);
+}
+function moveDrag(e: PointerEvent) {
+  const ed = editing.value;
+  if (!drag || !ed) return;
+  const dx = e.clientX - drag.x;
+  const dy = e.clientY - drag.y;
+  if (!drag.moved && Math.hypot(dx, dy) < 4) return;
+  drag.moved = true;
+  const days = drag.edge || !drag.width ? 0 : Math.round(dx / drag.width);
+  const next = dragged(drag.from, drag.edge, days, Math.round(dy / hour.value));
+  if (next) ed.draft = next;
+}
+function endDrag() {
+  listenDrag(false);
+  if (drag?.moved && editBad.value && editing.value) editing.value.draft = drag.from;
+  drag = null;
 }
 
 /** A rerun was set: the card shows it. */
@@ -359,9 +498,7 @@ const pickedName = computed(() => {
   return nameOf(b) || 'Nothing plays';
 });
 const firstAired = (r: WeekRerun) =>
-  [episodeDay(r.first.date), r.first.start_time && `${r.first.start_time}–${r.first.end_time}`]
-    .filter(Boolean)
-    .join(' · ');
+  [episodeDay(r.first.date), r.first.start_time].filter(Boolean).join(' · ');
 const episodeOf = (b: Block) => b.show?.id ?? b.rerun?.show_id;
 
 // ---------- changes ----------
@@ -376,13 +513,13 @@ async function remove(id: number) {
 const canAdd = computed(() => withPlaylists && canChange.value && !!info.value?.playlists.length);
 /** Add or Save in the card: then the card shows the time. */
 async function addSlot(slot: SlotSave) {
-  const day = planned.value!.day;
+  const day = (editHour.value ?? planned.value)!.day;
   busy.value = true;
   if (await change(() => playlistsApi.saveSlot(slot))) {
     const from = minutes(slot.start);
     const added = fullDays.value[day]?.find((b) => b.kind === 'plan' && b.from === from);
     pickedKey.value = added ? blockKey(added) : null;
-    planned.value = null;
+    closeCard();
   }
   busy.value = false;
 }
@@ -444,7 +581,13 @@ async function addSlot(slot: SlotSave) {
               :class="[
                 'block',
                 b.kind,
-                { tight: px(b) < 56, mine: mine(b), off: isOff(b), past: isPast(b) },
+                {
+                  tight: px(b) < 56,
+                  mine: mine(b),
+                  off: isOff(b),
+                  past: isPast(b),
+                  moving: isEdited(b),
+                },
               ]"
               :style="style"
               :aria-label="labelOf(b)"
@@ -479,6 +622,20 @@ async function addSlot(slot: SlotSave) {
                 clock(m.from)
               }}</small></span
             >
+            <span
+              v-for="g in ghostIn(d)"
+              :key="`g${g.from}`"
+              :class="['hour-mark', 'ghost', GHOST[editing!.block.kind], { bad: editBad }]"
+              :style="markStyle(g)"
+              aria-hidden="true"
+              @pointerdown="grab"
+              ><i v-if="g.first && !editing!.block.rerun" class="edge top" data-edge="top"></i
+              ><small v-if="g.first"
+                >{{ clock(g.from) }}–{{
+                  clock(editing!.draft.start + editing!.draft.length)
+                }}</small
+              ><i v-if="g.last && !editing!.block.rerun" class="edge bottom" data-edge="bottom"></i
+            ></span>
           </template>
         </WeekGrid>
 
@@ -496,26 +653,31 @@ async function addSlot(slot: SlotSave) {
       <div class="side">
         <section class="board-card picked" aria-live="polite" data-tour="pl-add">
           <PlanHourCard
-            v-if="planned"
-            :key="`${planned.date}-${planned.from}-${editing?.id ?? ''}`"
-            :hour="planned"
-            :past="plannedPast && !editing"
+            v-if="planned || editHour"
+            :key="editing ? `edit-${blockKey(editing.block)}` : `${planned!.date}-${planned!.from}`"
+            v-model:draft="draft"
+            :hour="(editHour ?? planned)!"
+            :past="!editing && plannedPast"
             :now-plays="nowPlays"
             :can-add-playlist="canAdd"
             :playlists="info?.playlists ?? []"
             :slots="info?.slots ?? []"
             :now="berlin"
             :busy="busy"
-            :edit="editing"
+            :edit="editing?.block ?? null"
+            :monday="monday"
+            :booked="shows"
             @mark="(kind, minutes) => (mark = { kind, minutes })"
             @rerun="rerunSet"
             @slot="addSlot"
-            @cancel="planned = null"
+            @saved="editSaved"
+            @bad="editBad = $event"
+            @cancel="closeCard"
           />
           <div v-else-if="picked" class="board-card-head">
             <h2 class="board-card-title">{{ head }}</h2>
           </div>
-          <div v-if="!planned" class="pl-col">
+          <div v-if="!planned && !editing" class="pl-col">
             <p v-if="!picked" class="pl-text">Pick a block to see it here.</p>
             <template v-else>
               <p class="picked-name">{{ pickedName }}</p>
@@ -593,12 +755,14 @@ async function addSlot(slot: SlotSave) {
                     : 'Nothing is planned, so the station is off air.'
                 }}
               </p>
-              <template v-else-if="episodeOf(picked)">
+              <div v-else-if="episodeOf(picked)" class="acts">
+                <BaseButton v-if="canEdit(picked)" variant="secondary" @click="startEdit(picked)"
+                  ><BoardIcon name="pencil" :size="16" />Edit</BaseButton
+                >
                 <BaseButton variant="secondary" @click="$router.push(`/shows/${episodeOf(picked)}`)"
                   ><BoardIcon name="eye" :size="16" />Open episode</BaseButton
                 >
-                <p v-if="picked.rerun" class="pl-text">Reruns change on their episode page.</p>
-              </template>
+              </div>
             </template>
           </div>
         </section>
@@ -825,6 +989,50 @@ async function addSlot(slot: SlotSave) {
   opacity: 0.55;
 }
 
+/* Edit mode: the item as it will be, white dashed; it can be dragged. */
+.hour-mark.ghost {
+  z-index: 3;
+  border: 2px dashed #fff;
+  box-shadow: none;
+  cursor: grab;
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+}
+
+/* A premiere is light: its white line goes around it. */
+.hour-mark.ghost.premiere {
+  border-color: #10101e;
+  outline: 2px dashed #fff;
+  outline-offset: 1px;
+}
+
+.hour-mark.ghost.bad {
+  border-color: var(--color-danger, #f87171);
+  background: rgb(248 113 113 / 30%);
+}
+
+.ghost .edge {
+  position: absolute;
+  right: 0;
+  left: 0;
+  height: 8px;
+  cursor: ns-resize;
+}
+
+.ghost .edge.top {
+  top: 0;
+}
+
+.ghost .edge.bottom {
+  bottom: 0;
+}
+
+/* The edited item where it was: hidden while its draft shows. */
+.block.moving {
+  visibility: hidden;
+}
+
 .hour-mark small {
   display: block;
   margin: 3px 6px;
@@ -916,6 +1124,14 @@ async function addSlot(slot: SlotSave) {
 .two {
   display: grid;
   grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+/* Edit and Open episode share the row; alone, Open episode takes it. */
+.acts {
+  display: grid;
+  grid-auto-columns: 1fr;
+  grid-auto-flow: column;
   gap: 10px;
 }
 

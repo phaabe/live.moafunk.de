@@ -1,20 +1,23 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue';
-import type { Playlist, PlaylistSlot } from '../../api';
+import type { BookedTime, Playlist, PlaylistSlot } from '../../api';
 import { episodeDay } from '../../episodeRow';
 import type { SlotSave } from '../playlists/SlotDialog.vue';
-import { clock } from '../playlists/weekPlan';
+import { clock, type Block } from '../playlists/weekPlan';
+import EditPremiere from './EditPremiere.vue';
+import EditRerun from './EditRerun.vue';
 import PlanPlaylist from './PlanPlaylist.vue';
 import PlanPremiere from './PlanPremiere.vue';
 import PlanRerun from './PlanRerun.vue';
-import { hoursText, type PlanHour, type PlanKind } from './plan';
+import { hoursText, type Draft, type PlanHour, type PlanKind } from './plan';
 
 // Plan this hour on the Timetable (flow rev 131, draft A): the clicked full
 // hour, how long it stays free, what plays there now, and three tiles. A
 // tile opens its short form in the card; ‹ Back in the head brings the tiles
 // back, Cancel at the bottom closes the card. A past hour, and a playlist for
 // someone who may not add one, open read-only. With `edit` the card changes
-// that playlist time in the Playlist form; ‹ Back and Cancel leave it as it was.
+// that premiere, rerun or playlist time (rev 134): Edit premiere, Edit rerun
+// or the Playlist form; ‹ Back and Cancel leave it as it was.
 const props = defineProps<{
   hour: PlanHour;
   past: boolean;
@@ -26,8 +29,11 @@ const props = defineProps<{
   slots: PlaylistSlot[];
   now: { date: string; minute: number };
   busy: boolean;
-  /** A playlist time to change instead of a free hour to plan. */
-  edit?: PlaylistSlot | null;
+  /** A premiere, rerun or playlist time to change instead of a free hour to plan. */
+  edit?: Block | null;
+  /** This Monday, and the week's premieres for a premiere's clash. */
+  monday: string;
+  booked: BookedTime[];
 }>();
 const emit = defineEmits<{
   /** What the mark in the week shows: the form's kind and length. */
@@ -35,7 +41,14 @@ const emit = defineEmits<{
   rerun: [];
   slot: [slot: SlotSave];
   cancel: [];
+  /** An edited premiere or rerun was saved. */
+  saved: [];
+  /** The edit's time may not be taken: the week shows it red. */
+  bad: [bad: boolean];
 }>();
+/** Edit mode: where the item will be. */
+const draft = defineModel<Draft | null>('draft', { default: null });
+const EDIT_TITLE = { show: 'Edit premiere', rerun: 'Edit rerun', plan: 'Edit playlist time' };
 
 const kind = ref<PlanKind | null>(props.edit ? 'playlist' : null);
 const length = ref(60);
@@ -74,63 +87,90 @@ const readOnly = (k: PlanKind) =>
       >
         ‹ Back
       </button>
-      <h2 class="board-card-title">{{ edit ? 'Edit playlist time' : 'Plan this hour' }}</h2>
+      <h2 class="board-card-title">
+        {{ edit ? EDIT_TITLE[edit.kind as keyof typeof EDIT_TITLE] : 'Plan this hour' }}
+      </h2>
     </div>
     <div class="pl-col plan-body">
-      <div :class="{ ro: past }">
-        <p class="when">{{ episodeDay(hour.date) }} · {{ clock(hour.from) }}</p>
-        <p class="free">
-          Free until {{ clock(hour.until) }} · {{ hoursText(hour.until - hour.from) }}
-        </p>
-      </div>
-      <template v-if="!kind">
-        <p class="pl-text">{{ nowPlays }}</p>
-        <div class="tiles">
-          <button
-            v-for="t in TILES"
-            :key="t.kind"
-            type="button"
-            :class="['tile', t.kind, { ro: readOnly(t.kind) }]"
-            :aria-label="t.name"
-            :aria-describedby="`tile-${t.kind}`"
-            @click="open(t.kind)"
-          >
-            <i aria-hidden="true"></i
-            ><span
-              ><b>{{ t.name }}</b
-              ><small :id="`tile-${t.kind}`">{{ t.hint }}</small></span
-            >
-          </button>
-        </div>
-      </template>
-      <PlanPremiere
-        v-else-if="kind === 'premiere'"
-        :hour="hour"
-        :read-only="readOnly('premiere')"
-        @length="length = $event"
-        @cancel="emit('cancel')"
-      />
-      <PlanRerun
-        v-else-if="kind === 'rerun'"
-        :hour="hour"
-        :read-only="readOnly('rerun')"
-        @length="length = $event"
-        @cancel="emit('cancel')"
-        @saved="emit('rerun')"
-      />
-      <PlanPlaylist
-        v-else
-        :hour="hour"
-        :playlists="playlists"
-        :slots="slots"
+      <EditPremiere
+        v-if="edit?.show && draft"
+        v-model:draft="draft"
+        :show="edit.show"
+        :monday="monday"
+        :booked="booked"
         :now="now"
-        :busy="busy"
-        :edit="edit"
-        :read-only="readOnly('playlist')"
-        @length="length = $event"
         @cancel="emit('cancel')"
-        @save="emit('slot', $event)"
+        @saved="emit('saved')"
+        @bad="emit('bad', $event)"
       />
+      <EditRerun
+        v-else-if="edit?.rerun && draft"
+        v-model:draft="draft"
+        :rerun="edit.rerun"
+        :monday="monday"
+        :now="now"
+        @cancel="emit('cancel')"
+        @saved="emit('saved')"
+        @bad="emit('bad', $event)"
+      />
+      <template v-else>
+        <div v-if="!edit" :class="{ ro: past }">
+          <p class="when">{{ episodeDay(hour.date) }} · {{ clock(hour.from) }}</p>
+          <p class="free">
+            Free until {{ clock(hour.until) }} · {{ hoursText(hour.until - hour.from) }}
+          </p>
+        </div>
+        <template v-if="!kind">
+          <p class="pl-text">{{ nowPlays }}</p>
+          <div class="tiles">
+            <button
+              v-for="t in TILES"
+              :key="t.kind"
+              type="button"
+              :class="['tile', t.kind, { ro: readOnly(t.kind) }]"
+              :aria-label="t.name"
+              :aria-describedby="`tile-${t.kind}`"
+              @click="open(t.kind)"
+            >
+              <i aria-hidden="true"></i
+              ><span
+                ><b>{{ t.name }}</b
+                ><small :id="`tile-${t.kind}`">{{ t.hint }}</small></span
+              >
+            </button>
+          </div>
+        </template>
+        <PlanPremiere
+          v-else-if="kind === 'premiere'"
+          :hour="hour"
+          :read-only="readOnly('premiere')"
+          @length="length = $event"
+          @cancel="emit('cancel')"
+        />
+        <PlanRerun
+          v-else-if="kind === 'rerun'"
+          :hour="hour"
+          :read-only="readOnly('rerun')"
+          @length="length = $event"
+          @cancel="emit('cancel')"
+          @saved="emit('rerun')"
+        />
+        <PlanPlaylist
+          v-else
+          v-model:draft="draft"
+          :hour="hour"
+          :playlists="playlists"
+          :slots="slots"
+          :now="now"
+          :busy="busy"
+          :edit="edit?.slot"
+          :read-only="readOnly('playlist')"
+          @length="length = $event"
+          @cancel="emit('cancel')"
+          @save="emit('slot', $event)"
+          @bad="emit('bad', $event)"
+        />
+      </template>
     </div>
   </div>
 </template>

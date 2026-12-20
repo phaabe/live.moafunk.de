@@ -93,11 +93,6 @@
       "items": ["nav: Pool"]
     },
     {
-      "screen": "playlist-jingles",
-      "release": "UNHEARD",
-      "items": ["nav: Pool"]
-    },
-    {
       "screen": "admin-playlist-settings",
       "release": "UNHEARD",
       "items": ["nav: Pool"]
@@ -273,11 +268,6 @@
       "why": "The flow note says the nav folds into a menu on phones."
     },
     {
-      "screen": "playlist-jingles",
-      "items": ["button: Toggle menu", "button: Close menu"],
-      "why": "The flow note says the nav folds into a menu on phones."
-    },
-    {
       "screen": "schedule",
       "items": [
         "button: Standard: House, Mo 00:00–00:00",
@@ -286,9 +276,12 @@
         "button: Playlist: Dub, Mi 18:00–22:00",
         "button: Standard: House, Mi 22:00–00:00",
         "button: Standard: House, Do 00:00–12:00",
-        "button: Playlist: Dub · Late night, Do 12:00–16:00",
+        "button: Premiere: Brunchtime, Do 12:00–14:00",
+        "button: Playlist: Dub · Late night, Do 14:00–16:00",
         "button: Standard: House, Do 16:00–00:00",
-        "button: Standard: House, Fr 00:00–20:00",
+        "button: Standard: House, Fr 00:00–14:00",
+        "button: Rerun: Night Bus Radio, Fr 14:00–17:00",
+        "button: Standard: House, Fr 17:00–20:00",
         "button: Playlist: Dub · Late night + Peak time, Fr 20:00–00:00",
         "button: Standard: House, Sa 00:00–00:00",
         "button: Standard: House, So 00:00–10:00",
@@ -324,6 +317,11 @@
       "screen": "schedule-playlist",
       "items": ["button: Shorter", "button: Longer"],
       "why": "The flow note says Length is the stepper of Timetable · Premiere."
+    },
+    {
+      "screen": "schedule-edit-playlist",
+      "items": ["button: Shorter", "button: Longer"],
+      "why": "The flow note says Length is the stepper of Timetable · Playlist."
     },
     {
       "screen": "playlist-new",
@@ -363,25 +361,6 @@
         "button: Listen to Warm Air"
       ],
       "why": "The flow note (rev 120) says each row has a listen button; linked rows too."
-    },
-    {
-      "screen": "playlist-jingles",
-      "items": [
-        "button: Move Moafunk ID 1",
-        "button: Listen to Moafunk ID 1",
-        "button: Move Moafunk ID 2",
-        "button: Listen to Moafunk ID 2",
-        "button: Move You hear Moafunk Radio",
-        "button: Listen to You hear Moafunk Radio",
-        "button: Remove You hear Moafunk Radio",
-        "button: Move Brunchtime every Sunday",
-        "button: Listen to Brunchtime every Sunday",
-        "button: Remove Brunchtime every Sunday",
-        "button: Move Live from Moabit",
-        "button: Listen to Live from Moabit",
-        "button: Remove Live from Moabit"
-      ],
-      "why": "The flow note (rev 120) says each row has a handle, a listen button and ×; the flow names only the first rows."
     },
     {
       "screen": "playlist-jingle-set",
@@ -465,47 +444,6 @@
     }
   ],
   "drift": [
-    {
-      "screen": "schedule-premiere",
-      "items": ["button: Cancel", "button: Book Slot ›"],
-      "why": "Anton (2026-12-19): ‹ Back sits in the Plan this hour row, Cancel at the bottom closes the card, no Book Slot › in the card. Change both in Flow Lab, then pin the new rev."
-    },
-    {
-      "screen": "schedule",
-      "items": ["button: Open playlist"],
-      "why": "Anton (2026-12-19): a playlist time changes in the card (Edit opens the Playlist form there, no popup); Open playlist goes to its page. Add it in Flow Lab, then pin the new rev."
-    },
-    {
-      "screen": "schedule-rerun",
-      "items": ["button: Cancel"],
-      "why": "Anton (2026-12-19): ‹ Back sits in the Plan this hour row, Cancel at the bottom closes the card. Add Cancel in Flow Lab, then pin the new rev."
-    },
-    {
-      "screen": "schedule-rerun",
-      "items": [
-        "h2: Moves a planned rerun",
-        "row: Brunchtime #30 · So 06.12. · 2 h | Rerun 2 moves here from Mo 21.12. 13:00.",
-        "row: Night Bus Radio #8 · Mi 16.12. · 3 h | Rerun 1 moves here from Fr 18.12. 14:00.",
-        "row: Night Bus Radio #8 · Mi 16.12. · 3 h | Rerun 2 moves here from Di 22.12. 00:00.",
-        "button: Not possible · 2",
-        "button: Night Bus Radio"
-      ],
-      "why": "Anton (2026-12-20): Rerun in Plan this hour only adds a rerun. Moving a planned rerun is done on the episode page, so no Moves a planned rerun and no Not possible. Chips list only Shows with a row (Night Bus Radio has none here). Remove both groups in Flow Lab, then pin the new rev."
-    },
-    {
-      "screen": "schedule-playlist",
-      "items": [
-        "button: Mo",
-        "button: Di",
-        "button: Mi",
-        "button: Do",
-        "button: Fr",
-        "button: Sa",
-        "button: So",
-        "button: Cancel"
-      ],
-      "why": "Anton (2026-12-19): no day buttons. A rhythm repeats only the clicked day and time; Edit time can add days later. ‹ Back sits in the Plan this hour row, Cancel at the bottom closes the card. Change both in Flow Lab, then pin the new rev."
-    },
     {
       "screen": "studio-ready",
       "items": ["button: Continue to On air"],
@@ -794,6 +732,59 @@
       "screen": "show-edit",
       "items": ["button: Remove lena"],
       "why": "Anton (2026-12-15): the owner (or an admin) removes the owner when the Show has a co-host. A dialog picks the new owner and warns that the old owner loses ownership. Update the flow in Flow Lab, then pin the new rev."
+    },
+    {
+      "screen": "playlists",
+      "items": [
+        "row: Tracks | 25",
+        "row: Duration | 2 h 05 min",
+        "row: Variants | 3",
+        "row: This week | 2 times · 8 h",
+        "button: Add tracks",
+        "button: Book schedule",
+        "row: Tracks | 42",
+        "row: Duration | 3 h 10 min",
+        "row: Variants | 0",
+        "row: This week | Not this week",
+        "button: Add tracks",
+        "button: Book schedule",
+        "button: Skip track",
+        "button: Tracks",
+        "button: When it plays",
+        "link: Jingles",
+        "row: Next track | Slow Tide – Artist B",
+        "row: After Dub | House · from 22:00",
+        "row: Next show | Work Life Balance · So 10:00",
+        "row: Plays | Mi 18:00, Fr 20:00",
+        "row: Plays | When nothing is planned"
+      ],
+      "why": "Flow rev 132/133 (Anton, 2026-12-19/20): playlist cards like Show cards, jingles per playlist. That build is on its own branch, not on this one yet. Pin the rev that has both once they meet."
+    },
+    {
+      "screen": "playlist",
+      "items": ["button: Manage jingles", "button: Change"],
+      "why": "Flow rev 132/133 (Anton, 2026-12-19/20): playlist cards like Show cards, jingles per playlist. That build is on its own branch, not on this one yet. Pin the rev that has both once they meet."
+    },
+    {
+      "screen": "admin-playlist-settings",
+      "items": [
+        "h2: Jingles",
+        "button: Dub",
+        "button: Jingles in Dub",
+        "button: Jingle settings of Dub",
+        "button: House",
+        "button: Jingles in House",
+        "button: Jingle settings of House",
+        "h2: All jingles",
+        "button: Move Moafunk ID 1",
+        "button: Remove Moafunk ID 1"
+      ],
+      "why": "Flow rev 132/133 (Anton, 2026-12-19/20): playlist cards like Show cards, jingles per playlist. That build is on its own branch, not on this one yet. Pin the rev that has both once they meet."
+    },
+    {
+      "screen": "playlist-jingle-set",
+      "items": ["button: Remove Moafunk ID 1", "button: Pick files"],
+      "why": "Flow rev 132/133 (Anton, 2026-12-19/20): playlist cards like Show cards, jingles per playlist. That build is on its own branch, not on this one yet. Pin the rev that has both once they meet."
     }
   ]
 }

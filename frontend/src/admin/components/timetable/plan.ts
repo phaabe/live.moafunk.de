@@ -1,4 +1,4 @@
-import { clock } from '../playlists/weekPlan';
+import { addDays, clock, minutes } from '../playlists/weekPlan';
 
 /** The three things a free hour can get (flow rev 131). */
 export type PlanKind = 'premiere' | 'rerun' | 'playlist';
@@ -59,3 +59,40 @@ export function markParts(start: number, end: number): { day: number; from: numb
   }
   return out;
 }
+
+/** Edit mode (flow rev 134): where the edited item will be, in minutes from this Monday 00:00, and how long. */
+export interface Draft {
+  start: number;
+  length: number;
+}
+
+/** Which part of the item a drag holds: the edges change the start or the end. */
+export type Edge = 'top' | 'bottom' | null;
+
+const WEEK = 7 * 1440;
+
+/**
+ * The draft after a drag of whole `days` and `hours`: the item moves and keeps
+ * its minutes (18:30 becomes 19:30); an edge moves only the start or the end.
+ * Null when the start leaves the week or the item would have no length.
+ */
+export function dragged(d: Draft, edge: Edge, days: number, hours: number): Draft | null {
+  const by = hours * 60;
+  const next =
+    edge === 'top'
+      ? { start: d.start + by, length: d.length - by }
+      : edge === 'bottom'
+        ? { start: d.start, length: d.length + by }
+        : { start: d.start + days * 1440 + by, length: d.length };
+  return next.start >= 0 && next.start < WEEK && next.length > 0 ? next : null;
+}
+
+/** Minutes from `monday` 00:00 to `date` at `time` ("HH:MM"). */
+export const weekMinute = (monday: string, date: string, time: string) =>
+  Math.round((Date.parse(date) - Date.parse(monday)) / 86_400_000) * 1440 + minutes(time);
+
+/** The Berlin date and clock of a week minute. */
+export const draftAt = (monday: string, start: number) => ({
+  date: addDays(monday, Math.floor(start / 1440)),
+  time: clock(((start % 1440) + 1440) % 1440),
+});

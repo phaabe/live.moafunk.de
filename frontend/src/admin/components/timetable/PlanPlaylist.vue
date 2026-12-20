@@ -2,13 +2,22 @@
 import { computed, ref, watch } from 'vue';
 import { BaseButton } from '@shared/components';
 import type { Playlist, PlaylistSlot } from '../../api';
+import { episodeDay } from '../../episodeRow';
 import BoardIcon from '../BoardIcon.vue';
 import PatternCover from '../playlists/PatternCover.vue';
 import type { SlotSave } from '../playlists/SlotDialog.vue';
 import { variantColor } from '../playlists/variants';
-import { clock, lengthText, minutes, mondayOf, nextDate, takenBy } from '../playlists/weekPlan';
+import {
+  addDays,
+  clock,
+  lengthText,
+  mondayOf,
+  nextDate,
+  takenBy,
+  DAYS,
+} from '../playlists/weekPlan';
 import LengthStepper from './LengthStepper.vue';
-import { firstLength, lengths, spanText, type PlanHour } from './plan';
+import { firstLength, lengths, spanText, type Draft, type PlanHour } from './plan';
 
 // Flow screen `schedule-playlist` (rev 131, draft L1a): Length up to the free
 // time ("Until 00:00"), the playlists as covers 2 per row, What plays (all
@@ -16,7 +25,8 @@ import { firstLength, lengths, spanText, type PlanHour } from './plan';
 // the name next to them (No rhythm by default: only this day). A new time
 // repeats this day and time only and starts when the current track ends; more
 // days and Start are set on the playlist page. With `edit` the form starts
-// with that time and keeps its days, its Start and a set of variants.
+// with that time and keeps its days, its Start and a set of variants; Day
+// and Start move it (rev 134), and the draft keeps it in step with the week.
 const props = defineProps<{
   hour: PlanHour;
   playlists: Playlist[];
@@ -27,16 +37,34 @@ const props = defineProps<{
   readOnly: string | null;
   edit?: PlaylistSlot | null;
 }>();
-const emit = defineEmits<{ cancel: []; length: [minutes: number]; save: [slot: SlotSave] }>();
+const emit = defineEmits<{
+  cancel: [];
+  length: [minutes: number];
+  save: [slot: SlotSave];
+  bad: [bad: boolean];
+}>();
+/** Edit mode: where the time will be; the page draws it in the week and drags it. */
+const draft = defineModel<Draft | null>('draft', { default: null });
 
 const edit = props.edit;
-const editLength = edit ? (minutes(edit.end) - minutes(edit.start) + 1440) % 1440 || 1440 : 0;
+const own = ref(0);
+const length = computed({
+  get: () => draft.value?.length ?? own.value,
+  set: (l) => (draft.value ? (draft.value = { ...draft.value, length: l }) : (own.value = l)),
+});
 const steps = computed(() => {
   const s = lengths(props.hour.until - props.hour.from, true);
-  return editLength && !s.includes(editLength) ? [...s, editLength].sort((a, b) => a - b) : s;
+  return length.value && !s.includes(length.value) ? [...s, length.value].sort((a, b) => a - b) : s;
 });
-const length = ref(editLength || firstLength(steps.value));
+if (!draft.value) own.value = firstLength(steps.value);
 watch(length, (l) => emit('length', l), { immediate: true });
+
+/** The clicked day moves; the time's other days stay (1 = Monday). */
+const clickedDay = props.hour.day + 1;
+const moveTo = (day: number, from: number) => {
+  if (draft.value) draft.value = { ...draft.value, start: day * 1440 + from };
+};
+const QUARTERS = Array.from({ length: 96 }, (_, i) => i * 15);
 
 const playlistId = ref(edit?.playlist_id ?? props.playlists[0]?.id);
 const playlist = computed(() => props.playlists.find((p) => p.id === playlistId.value));
@@ -79,7 +107,9 @@ const slot = computed<SlotSave>(() => {
   return {
     ...(edit ? { id: edit.id } : {}),
     playlist_id: playlistId.value!,
-    days: edit ? edit.days : [day.value],
+    days: edit
+      ? [...new Set(edit.days.map((d) => (d === clickedDay ? day.value : d)))]
+      : [day.value],
     start: clock(props.hour.from),
     end: clock(props.hour.from + length.value),
     every: every.value,
@@ -110,10 +140,36 @@ const clash = computed(() => {
   return `${taken.when} is taken by ${name}. Only one playlist can play at a time.`;
 });
 const ready = computed(() => !!playlist.value && !clash.value && !props.busy);
+watch(clash, (c) => emit('bad', !!c), { immediate: true });
 </script>
 
 <template>
   <div :class="['plan-form', { ro: readOnly }]">
+    <div v-if="edit" class="when-fields">
+      <label class="pl-field">
+        <span class="label">Day</span>
+        <select
+          class="input"
+          :value="hour.day"
+          @change="moveTo(Number(($event.target as HTMLSelectElement).value), hour.from)"
+        >
+          <option v-for="(d, i) in DAYS" :key="d" :value="i">
+            {{ every ? d : episodeDay(addDays(hour.date, i - hour.day)) }}
+          </option>
+        </select>
+      </label>
+      <label class="pl-field">
+        <span class="label">Start</span>
+        <select
+          class="input"
+          :value="hour.from"
+          @change="moveTo(hour.day, Number(($event.target as HTMLSelectElement).value))"
+        >
+          <option v-for="q in QUARTERS" :key="q" :value="q">{{ clock(q) }}</option>
+          <option v-if="hour.from % 15" :value="hour.from">{{ clock(hour.from) }}</option>
+        </select>
+      </label>
+    </div>
     <LengthStepper v-model="length" :steps="steps" :from="hour.from" until :disabled="!!readOnly" />
     <h2 class="pl-label">Playlist</h2>
     <p v-if="!playlists.length" class="pl-text">There is no playlist yet.</p>
@@ -207,7 +263,8 @@ const ready = computed(() => !!playlist.value && !clash.value && !props.busy);
       <div class="pl-actions">
         <BaseButton variant="secondary" @click="emit('cancel')">Cancel</BaseButton>
         <BaseButton v-if="!readOnly" :disabled="!ready" @click="emit('save', slot)"
-          >{{ edit ? 'Save' : 'Add' }} · {{ spanText(hour.from, length) }}</BaseButton
+          >{{ edit ? `Save · ${DAYS[hour.day]}` : 'Add ·' }}
+          {{ spanText(hour.from, length) }}</BaseButton
         >
       </div>
     </div>
@@ -217,6 +274,13 @@ const ready = computed(() => !!playlist.value && !clash.value && !props.busy);
 <style scoped src="./planForm.css"></style>
 
 <style scoped>
+/* Day and Start side by side. */
+.when-fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
 /* Covers stay small: the list scrolls under What plays and Repeat. */
 .covers {
   min-height: 96px;

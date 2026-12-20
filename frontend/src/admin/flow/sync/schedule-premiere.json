@@ -1,12 +1,8 @@
 {
   "screen": "schedule-premiere",
-  "hash": "6b0c5b79",
-  "status": "drift",
+  "hash": "4abefbbb",
+  "status": "ok",
   "leftOut": [],
-  "missing": [
-    "button: Book Slot ›"
-  ],
-  "extra": [
-    "button: Cancel"
-  ]
+  "missing": [],
+  "extra": []
 }
