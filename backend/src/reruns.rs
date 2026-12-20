@@ -1,7 +1,8 @@
 //! Reruns: the app plays a finished episode again at rerun times.
 //!
 //! Admins set the rerun times (`rerun_times`): days and hours in Berlin time.
-//! When an episode is booked, the app plans 2 reruns of it (`episode_airings`):
+//! Once an episode's premiere ran (it was on air and its end passed), the app
+//! plans 2 reruns of it (`episode_airings`):
 //! rerun 1 in the first free rerun time at least 12 hours after the show ends,
 //! rerun 2 in the first free rerun time of the other kind (day or night) at
 //! least 2 days after rerun 1. Free means no premiere and no other rerun then.
@@ -33,6 +34,8 @@ pub const LOOKAHEAD_DAYS: i64 = 14;
 pub const LATE_MINUTES: i64 = 15;
 /// Reruns per episode.
 pub const RERUNS: i64 = 2;
+/// An aired episode gets its reruns planned within this long after its end.
+const PLAN_HOURS: i64 = 24;
 
 pub async fn migrate(pool: &SqlitePool) -> std::result::Result<(), sqlx::Error> {
     let new: bool = sqlx::query_scalar(
@@ -76,6 +79,14 @@ pub async fn migrate(pool: &SqlitePool) -> std::result::Result<(), sqlx::Error> 
         .execute(pool)
         .await?;
     }
+    // Reruns used to be planned at booking: the app's reruns of an episode
+    // that never was on air go. They come again after its premiere.
+    sqlx::query(
+        "DELETE FROM episode_airings WHERE status = 'planned' AND set_by IS NULL \
+         AND show_id IN (SELECT id FROM shows WHERE on_air_at IS NULL AND live_ended_at IS NULL)",
+    )
+    .execute(pool)
+    .await?;
     Ok(())
 }
 
@@ -469,24 +480,56 @@ pub async fn plan_episode(db: &SqlitePool, show_id: i64, now: DateTime<Utc>) -> 
     Ok(())
 }
 
-/// The episode got another date or time: the reruns the app planned move to
-/// the next free rerun time, a host's stays unless it is now before the show.
-/// An episode without reruns (booked before reruns came) gets none.
-async fn replan_episode(db: &SqlitePool, show_id: i64, now: DateTime<Utc>) -> Result<()> {
+/// The episode got another date or time: the reruns the app planned go (it
+/// plans them again after the premiere), a host's stays unless it is now
+/// before the show.
+async fn drop_moved_reruns(db: &SqlitePool, show_id: i64, now: DateTime<Utc>) -> Result<()> {
     let rows = airings_of(db, show_id).await?;
     let Some((_, end)) = episode_interval(db, show_id).await? else {
         return Ok(());
     };
-    if rows.is_empty() {
-        return Ok(());
-    }
     for a in &rows {
         let ahead = a.status == "planned" && a.start().is_some_and(|s| s > now);
         if ahead && (a.set_by.is_none() || a.start().is_some_and(|s| s < end)) {
             delete(db, a.id).await?;
         }
     }
-    plan_episode(db, show_id, now).await
+    Ok(())
+}
+
+/// Plans the reruns of each episode whose premiere ran: it was on air, is not
+/// on air now, and its end passed less than [`PLAN_HOURS`] ago. Before its
+/// premiere an episode gets none, and one that never went on air gets none.
+async fn plan_aired(state: &AppState, now: DateTime<Utc>) -> Result<()> {
+    // Berlin dates: an episode may end the day after its date.
+    let from = berlin_date(now - Duration::hours(PLAN_HOURS))
+        .pred_opt()
+        .unwrap_or(berlin_date(now));
+    let ids: Vec<i64> = sqlx::query_scalar(
+        "SELECT s.id FROM shows s \
+         WHERE (s.on_air_at IS NOT NULL OR s.live_ended_at IS NOT NULL) \
+         AND s.date >= ? AND s.date <= ? \
+         AND (SELECT COUNT(*) FROM episode_airings a WHERE a.show_id = s.id) < ?",
+    )
+    .bind(from.format("%Y-%m-%d").to_string())
+    .bind(berlin_date(now).format("%Y-%m-%d").to_string())
+    .bind(RERUNS)
+    .fetch_all(&state.db)
+    .await?;
+    if ids.is_empty() {
+        return Ok(());
+    }
+    let on_air = crate::handlers::series::on_air_show_id(state).await;
+    for id in ids {
+        let Some((_, end)) = episode_interval(&state.db, id).await? else {
+            continue;
+        };
+        if on_air == Some(id) || now < end || now >= end + Duration::hours(PLAN_HOURS) {
+            continue;
+        }
+        plan_episode(&state.db, id, now).await?;
+    }
+    Ok(())
 }
 
 /// A premiere on a planned rerun's time moves that rerun, also one a host set.
@@ -521,17 +564,12 @@ async fn delete(db: &SqlitePool, id: i64) -> Result<()> {
     Ok(())
 }
 
-/// After an episode is booked: it gets its reruns, and reruns on its time move.
-/// A failure is logged; the booking stands.
+/// After an episode is booked: reruns on its time move. Its own reruns come
+/// after its premiere ([`tick`]). A failure is logged; the booking stands.
 pub async fn after_booking(db: &SqlitePool, show_id: i64) {
     let now = Utc::now();
-    let result = async {
-        make_room(db, show_id, now).await?;
-        plan_episode(db, show_id, now).await
-    }
-    .await;
-    if let Err(e) = result {
-        tracing::error!(show_id, "Reruns: planning after booking failed: {e}");
+    if let Err(e) = make_room(db, show_id, now).await {
+        tracing::error!(show_id, "Reruns: moving reruns after booking failed: {e}");
     }
 }
 
@@ -540,7 +578,7 @@ pub async fn after_move(db: &SqlitePool, show_id: i64) {
     let now = Utc::now();
     let result = async {
         make_room(db, show_id, now).await?;
-        replan_episode(db, show_id, now).await
+        drop_moved_reruns(db, show_id, now).await
     }
     .await;
     if let Err(e) = result {
@@ -587,9 +625,13 @@ pub async fn briefs(db: &SqlitePool, now: DateTime<Utc>) -> Result<HashMap<i64, 
 
 // ── Player ──────────────────────────────────────────────────────────────────
 
-/// Starts a due rerun when nothing else is on air and its file is ready;
-/// marks one missed that could not start within [`LATE_MINUTES`].
+/// Plans the reruns of episodes whose premiere just ran. Starts a due rerun
+/// when nothing else is on air and its file is ready; marks one missed that
+/// could not start within [`LATE_MINUTES`].
 pub async fn tick(state: &Arc<AppState>, now: DateTime<Utc>) {
+    if let Err(e) = plan_aired(state, now).await {
+        tracing::error!("Reruns: planning after the premiere failed: {e}");
+    }
     if let Err(e) = play_due(state, now).await {
         tracing::error!("Reruns: {e}");
     }
