@@ -13,12 +13,12 @@ import { timeRange, type EpisodePhase } from './phase';
 
 // Heading box of the episode page (#1052): cover, date and time, title,
 // description, status, mode and hosts as read-only text. Edit (the episode's
-// hosts, not while on air) turns it into the form.
+// hosts, in every phase) turns it into the form; read-only during Show time.
 
 const props = defineProps<{
   show: ShowDetail;
   phase: EpisodePhase;
-  /** One of the episode's hosts: may edit, except while on air. */
+  /** One of the episode's hosts: may edit (only the danger zone during Show time). */
   canEdit?: boolean;
 }>();
 const emit = defineEmits<{ saved: []; hosts: [hosts: SeriesHost[]]; left: [] }>();
@@ -66,9 +66,6 @@ const pill = computed(() => {
   return { tone: 'idle', text };
 });
 
-/** Why Edit is locked: not on air. After the show, title, description and hosts still change. */
-const locked = computed(() => (props.phase === 'live' ? 'locked on air' : null));
-
 function saved() {
   editing.value = false;
   emit('saved');
@@ -83,6 +80,7 @@ function saved() {
     <EpisodeDetailsCard
       v-if="editing && canEdit"
       :show="show"
+      :read-only="phase === 'live'"
       @saved="saved"
       @cancel="editing = false"
       @hosts="emit('hosts', $event)"
@@ -136,16 +134,8 @@ function saved() {
         </div>
         <!-- Edit (or Read only), then the Instagram box (flow rev 73) -->
         <div class="side">
-          <BaseButton
-            v-if="canEdit"
-            variant="secondary"
-            class="edit"
-            :disabled="!!locked"
-            @click="editing = true"
-          >
-            <EpisodeIcon :name="locked ? 'lock' : 'edit'" />{{
-              locked ? `Edit · ${locked}` : 'Edit'
-            }}
+          <BaseButton v-if="canEdit" variant="secondary" class="edit" @click="editing = true">
+            <EpisodeIcon name="edit" />Edit
           </BaseButton>
           <span v-else class="read-only"
             ><BoardIcon name="eye" :size="16" />Read only · only its hosts can edit</span

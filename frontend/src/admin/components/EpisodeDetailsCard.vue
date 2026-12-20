@@ -21,10 +21,11 @@ import EpisodeIcon from './episode/EpisodeIcon.vue';
 // Edit mode of the episode's heading box (#1052): Title, Description, Date,
 // Time and Mode, saved with one Save. Date and Time offer Book Slot's free
 // choices. Date, Time and Mode change only before the start (the backend
-// refuses later). The default slot holds the danger zone (Cancel booking).
+// refuses later). The default slot holds the danger zone (Delete episode).
 // Hosts are added, removed and left at once, apart from Save (#1047).
+// During Show time (readOnly) only the danger zone and Leave episode work.
 
-const props = defineProps<{ show: ShowDetail }>();
+const props = defineProps<{ show: ShowDetail; readOnly?: boolean }>();
 const emit = defineEmits<{
   saved: [];
   cancel: [];
@@ -173,7 +174,7 @@ async function save() {
     <div class="ebar">
       <b><EpisodeIcon name="edit" />Editing episode details</b>
       <BaseButton variant="secondary" :disabled="saving" @click="emit('cancel')">Cancel</BaseButton>
-      <BaseButton type="submit" :loading="saving">Save</BaseButton>
+      <BaseButton v-if="!readOnly" type="submit" :loading="saving">Save</BaseButton>
     </div>
     <div class="top">
       <div class="cover ep-edit-cover">
@@ -189,11 +190,11 @@ async function save() {
       <div class="form">
         <label class="field wide">
           <span class="label">Title</span>
-          <input v-model="title" class="input big" type="text" />
+          <input v-model="title" class="input big" type="text" :disabled="readOnly" />
         </label>
         <label class="field wide">
           <span class="label">Description</span>
-          <textarea v-model="description" class="input" rows="2"></textarea>
+          <textarea v-model="description" class="input" rows="2" :disabled="readOnly"></textarea>
         </label>
 
         <template v-if="slots === null">
@@ -268,12 +269,13 @@ async function save() {
           class="wide"
           :target="{ showId: show.id }"
           :hosts="show.hosts"
-          :manage="!!show.can_manage"
+          :manage="!!show.can_manage && !readOnly"
           @changed="emit('hosts', $event)"
           @left="emit('left')"
         />
 
-        <p class="help wide">
+        <p v-if="readOnly" class="help wide">During Show time the details are read-only.</p>
+        <p v-else class="help wide">
           Date and Time offer the same free choices as Book Slot. Save refuses a time that clashes
           with another show.
         </p>
@@ -281,9 +283,11 @@ async function save() {
       </div>
     </div>
     <p v-if="error" class="field-error edit-error" role="alert">{{ error }}</p>
-    <!-- Cancel booking sits apart from Save. -->
+    <!-- Delete episode sits apart from Save. -->
     <div v-if="$slots.default" class="danger">
-      <p>Cancel booking frees the date. It asks once to confirm, then opens the Show page.</p>
+      <p>
+        Delete episode deletes the whole episode. It asks once to confirm, then opens the Show page.
+      </p>
       <slot />
     </div>
   </form>

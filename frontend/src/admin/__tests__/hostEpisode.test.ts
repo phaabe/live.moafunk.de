@@ -735,7 +735,7 @@ describe('Episode', () => {
     expect(tabs().map((t) => t.selected)).toEqual([false, false, true, false]);
     // Read-only details: no form until Edit.
     expect(detailsInputs('input[type="text"], textarea, select')).toEqual([]);
-    expect(text()).not.toContain('Cancel booking');
+    expect(text()).not.toContain('Delete episode');
     // On air is the live panel without values; Go Live waits for air time.
     expect(panel()).toContain('Not on air · --:--:--');
     expect(button('Go Live').disabled).toBe(true);
@@ -1149,14 +1149,42 @@ describe('Episode', () => {
     ]);
   });
 
-  it('locks Edit on air', async () => {
+  it('opens Edit on air read-only, with Delete episode greyed', async () => {
     current = episode({ on_air: true });
     await mount();
-    expect(editButton().textContent?.trim()).toBe('Edit · locked on air');
-    expect(editButton().disabled).toBe(true);
+    expect(editButton().textContent?.trim()).toBe('Edit');
+    expect(editButton().disabled).toBe(false);
+    await openEdit();
+    expect(text()).toContain('During Show time the details are read-only.');
+    expect((root.querySelector('.ep-edit input[type="text"]') as HTMLInputElement).disabled).toBe(
+      true
+    );
+    expect(
+      [...root.querySelectorAll('.ep-edit button')].map((b) => b.textContent?.trim())
+    ).not.toContain('Save');
+    expect(button('Delete episode').disabled).toBe(true);
+    expect(text()).toContain('End Episode first.');
   });
 
-  it('edits a finished episode: title yes, but not mode and no Cancel booking', async () => {
+  it('deletes an episode in Show time that is not on air', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      // 12:10 in Berlin on the show day (winter time): started, nobody live.
+      vi.setSystemTime(new Date(`${FUTURE}T11:10:00Z`));
+      const router = await mount();
+      await openEdit();
+      expect(text()).toContain('During Show time the details are read-only.');
+      const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(true);
+      button('Delete episode').click();
+      await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/shows/brunchtime'));
+      expect(confirm).toHaveBeenCalledWith('Delete this episode? It has no recording.');
+      expect(requests.find((r) => r.url.endsWith('/booking'))?.method).toBe('DELETE');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('edits a finished episode: title yes, but not mode; Delete episode stays', async () => {
     current = episode({ date: PAST, episode_status: 'finished' });
     await mount();
     expect(editButton().textContent?.trim()).toBe('Edit');
@@ -1166,7 +1194,7 @@ describe('Episode', () => {
     expect((root.querySelector('input[value="prerecorded"]') as HTMLInputElement).disabled).toBe(
       true
     );
-    expect(text()).not.toContain('Cancel booking');
+    expect(button('Delete episode').disabled).toBe(false);
     const input = root.querySelector('input[type="text"]') as HTMLInputElement;
     input.value = 'Brunchtime #31 · Replay';
     input.dispatchEvent(new Event('input'));
@@ -1194,19 +1222,20 @@ describe('Episode', () => {
     );
   });
 
-  it('asks once before it cancels the booking, then opens the Show page', async () => {
+  it('asks once before it deletes the episode, then opens the Show page', async () => {
     const router = await mount();
     await openEdit();
-    expect(text()).toContain('Cancel booking frees the date.');
+    expect(text()).toContain('Delete episode deletes the whole episode.');
     const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false);
-    button('Cancel booking').click();
+    button('Delete episode').click();
     await settle();
     expect(requests.some((r) => r.url.endsWith('/booking'))).toBe(false);
 
     confirm.mockReturnValueOnce(true);
-    button('Cancel booking').click();
+    button('Delete episode').click();
     await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/shows/brunchtime'));
     expect(confirm).toHaveBeenCalledTimes(2);
+    expect(confirm).toHaveBeenCalledWith('Delete this episode? Its date is free again.');
     expect(requests.find((r) => r.url.endsWith('/booking'))?.method).toBe('DELETE');
   });
 });
@@ -1610,7 +1639,7 @@ describe('Episode · Pre-recorded', () => {
       expect(text()).toContain(part);
     }
     const leftOut = LEFT_OUT.filter((p) => p !== 'SoundCloud' && p !== 'Instagram');
-    for (const part of [...leftOut, 'Cancel booking', 'Open Studio']) {
+    for (const part of [...leftOut, 'Delete episode', 'Open Studio']) {
       expect(text()).not.toContain(part);
     }
     expect(cardStatus('Soundcheck')).toBe('Set uploaded');
@@ -3487,7 +3516,7 @@ describe('co-hosts (#1047)', () => {
     await vi.waitFor(() => expect(root.querySelector('.hosts-row')).not.toBeNull());
     expect(hostsRow()).toBe('Hosts | lena, jonas · mira');
     expect(removes()).toEqual(['Remove mira']);
-    expect(text()).toContain('Cancel booking');
+    expect(text()).toContain('Delete episode');
 
     (root.querySelector('[role="combobox"]') as HTMLInputElement).focus();
     await nextTick();
@@ -3505,7 +3534,7 @@ describe('co-hosts (#1047)', () => {
     expect(hostRequests().at(-1)).toMatchObject({ url: '/api/shows/42/hosts/3', method: 'DELETE' });
   });
 
-  it('gives an episode co-host Edit and Leave episode, but no Cancel booking or Add host', async () => {
+  it('gives an episode co-host Edit and Leave episode, but no Delete episode or Add host', async () => {
     current = episode({ hosts: HOSTS, can_edit: true, can_manage: false });
     const router = await mount('host', 3);
     await vi.waitFor(() => expect(text()).toContain('Hosts: lena, jonas · mira'));
@@ -3513,7 +3542,7 @@ describe('co-hosts (#1047)', () => {
     await vi.waitFor(() => expect(root.querySelector('.hosts-row')).not.toBeNull());
     expect(removes()).toEqual([]);
     expect(text()).not.toContain('Add host');
-    expect(text()).not.toContain('Cancel booking');
+    expect(text()).not.toContain('Delete episode');
 
     vi.spyOn(window, 'confirm').mockReturnValueOnce(true);
     button('Leave episode').click();
