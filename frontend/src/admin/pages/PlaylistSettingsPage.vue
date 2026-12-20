@@ -3,17 +3,24 @@ import { computed, onMounted, ref, watch } from 'vue';
 import { BaseButton } from '@shared/components';
 import { playlistsApi, type Playlist, type PlaylistSettings } from '../api';
 import { useFlash } from '../composables/useFlash';
+import { usePlaylists } from '../composables/usePlaylists';
 import BoardIcon from '../components/BoardIcon.vue';
 import OnOffSwitch from '../components/playlists/OnOffSwitch.vue';
+import PatternCover from '../components/playlists/PatternCover.vue';
 import StepButtons from '../components/playlists/StepButtons.vue';
+import TrackList from '../components/playlists/TrackList.vue';
 import { variantColor } from '../components/playlists/variants';
+import { jingleText } from '../components/playlists/weekPlan';
 
-// Flow screen `admin-playlist-settings` (rev 122, admins only): the standard
-// playlist (whole, or some of its variants together, never random), how new
-// playlists start, and what counts for every playlist.
+// Flow screen `admin-playlist-settings` (rev 122, 132, 136, admins only): the
+// standard playlist (whole, or some of its variants together, never random),
+// how new playlists start, the jingles of every playlist and their order, and
+// what counts for every playlist. The pencil opens the Jingles tab of that
+// playlist. The jingle switches and the order act at once; the rest waits for Save.
 
 const flash = useFlash();
-const playlists = ref<Playlist[]>([]);
+const { info, change, canChange } = usePlaylists();
+const playlists = computed(() => info.value?.playlists ?? []);
 const saved = ref<PlaylistSettings | null>(null);
 const draft = ref<PlaylistSettings | null>(null);
 const error = ref<string | null>(null);
@@ -21,8 +28,7 @@ const busy = ref(false);
 
 async function load() {
   try {
-    const [info, settings] = await Promise.all([playlistsApi.info(), playlistsApi.settings()]);
-    playlists.value = info.playlists;
+    const settings = await playlistsApi.settings();
     saved.value = { ...settings, standard_variants: settings.standard_variants ?? [] };
     draft.value = { ...saved.value, standard_variants: [...saved.value.standard_variants] };
     variantsMode.value = draft.value.standard_variants.length > 0;
@@ -69,6 +75,15 @@ const restart = computed(
       draft.value.same_loudness !== saved.value!.same_loudness)
 );
 const off = (n: number, unit: string) => (n ? `${n} ${unit}` : 'Off');
+
+// ---------- jingles of every playlist ----------
+function toggleJingles(p: Playlist) {
+  const jingles = !p.jingles;
+  void change(
+    () => playlistsApi.update(p.id, { jingles }),
+    () => (p.jingles = jingles)
+  );
+}
 
 async function save() {
   if (same.value || busy.value || !draft.value || noVariant.value) return;
@@ -167,8 +182,45 @@ async function save() {
               @toggle="draft.shuffle = !draft.shuffle"
             />
           </div>
+        </div>
+      </section>
+
+      <section class="board-card" data-tour="pl-set-jingles">
+        <div class="board-card-head">
+          <h2 class="board-card-title"><BoardIcon name="jingle" :size="16" />Jingles</h2>
+          <span class="head-text">Short clips between the tracks</span>
+        </div>
+        <template v-if="playlists.length">
+          <h3 class="sub">Jingles in</h3>
+          <ul class="lists">
+            <li v-for="p in playlists" :key="p.id">
+              <PatternCover :id="p.id" :name="p.name" class="cover" />
+              <span class="list-text"
+                ><router-link :to="{ name: 'playlist', params: { id: p.id } }">{{
+                  p.name
+                }}</router-link
+                ><small>{{ p.jingles ? jingleText(p) : 'No jingles' }}</small></span
+              >
+              <OnOffSwitch
+                :label="`Jingles in ${p.name}`"
+                :on="p.jingles"
+                :disabled="!canChange"
+                @toggle="toggleJingles(p)"
+              />
+              <router-link
+                :to="{ name: 'playlist-jingles', params: { id: p.id } }"
+                class="pl-icon-button"
+                ><BoardIcon name="pencil" /><span class="sr-only"
+                  >Jingle settings of {{ p.name }}</span
+                ></router-link
+              >
+            </li>
+          </ul>
+        </template>
+        <h3 class="sub">New playlists</h3>
+        <div class="rows">
           <div class="row">
-            <span class="text">Jingles<small>All jingles play.</small></span>
+            <span class="text">Jingles<small>All jingles are ticked, new ones too.</small></span>
             <OnOffSwitch
               label="Jingles in new playlists"
               :on="draft.jingles"
@@ -192,6 +244,25 @@ async function save() {
           </div>
         </div>
       </section>
+
+      <TrackList
+        v-if="info"
+        owner="jingles"
+        title="All jingles"
+        noun="jingle"
+        drop-text=""
+        :size="info.jingles"
+        :can-change="canChange"
+        sortable
+        no-upload
+        :change="change"
+      >
+        <template #empty>Add them on a playlist: Jingles tab.</template>
+        <template #foot
+          >Drag a jingle to move it. Playlists with Shuffle off play the jingles in this
+          order.</template
+        >
+      </TrackList>
 
       <section class="board-card" data-tour="pl-set-all">
         <div class="board-card-head">
@@ -255,6 +326,15 @@ async function save() {
 </template>
 
 <style scoped>
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
 .settings {
   width: 100%;
   max-width: 720px;
@@ -359,6 +439,55 @@ async function save() {
   background: #1d1d36;
   color: #fff;
   box-shadow: inset 0 0 0 1px var(--c);
+}
+
+.sub {
+  margin: 0;
+  padding: 12px 20px 0;
+  color: #a8a8bc;
+  font: 700 11px var(--font-ui);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.lists {
+  margin: 0;
+  padding: 4px 8px 8px 20px;
+  list-style: none;
+}
+
+.lists li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 64px;
+}
+
+.lists .cover {
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-lg);
+}
+
+.list-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.list-text a {
+  display: block;
+  overflow-wrap: anywhere;
+  color: #fff;
+  font-weight: 700;
+  line-height: 1.3;
+  text-decoration: none;
+}
+
+.list-text small {
+  display: block;
+  color: #a8a8bc;
+  font-size: 13px;
+  line-height: 1.35;
 }
 
 .save {

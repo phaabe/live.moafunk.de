@@ -355,33 +355,15 @@ export const TOURS: Record<string, Tour> = {
     steps: [
       intro('The music between the shows. One playlist plays at a time, when nobody is live.'),
       {
-        target: at('pl-now'),
-        title: 'Now on the stream',
-        text: 'What listeners hear right now, the next track and the next playlist. Skip track starts the next one after a few seconds.',
-        side: 'bottom',
-      },
-      {
-        target: at('pl-today'),
-        title: 'Today',
-        text: 'Which playlist plays when today. Violet is planned, dashed is the standard playlist.',
-        side: 'bottom',
-      },
-      {
         target: at('pl-card'),
         title: 'A playlist',
-        text: 'Tracks adds tracks and changes Shuffle and Jingles; When it plays shows its times. The labels show what is on.',
+        text: 'How it plays, what it holds and how much it plays this week. Add tracks puts music in, Book schedule gives it a time in the week. A click on the card opens it.',
         side: 'right',
       },
       {
         target: at('pl-new'),
         title: 'New playlist',
         text: 'Make a playlist and add your tracks. Every host can do this.',
-        side: 'bottom',
-      },
-      {
-        target: at('pl-tabs'),
-        title: 'Timetable and Jingles',
-        text: 'The Timetable says which playlist plays when. Jingles has the short clips between the tracks.',
         side: 'bottom',
       },
       HELP,
@@ -392,15 +374,9 @@ export const TOURS: Record<string, Tour> = {
     steps: [
       intro('One playlist: its tracks, how they play and when.'),
       {
-        target: at('pl-how'),
-        title: 'Shuffle and Jingles',
-        text: 'Shuffle on: mixed. Off: from top to bottom, in the order you drag them. Change sets how often and which jingles play here.',
-        side: 'bottom',
-      },
-      {
         target: at('pl-tabs'),
-        title: 'Two tabs',
-        text: 'Tracks has the music, When it plays the week. The line beside them says when it plays next.',
+        title: 'Three tabs',
+        text: 'Tracks has the music, When it plays the week, Jingles the clips between the tracks. The line beside them says when it plays next.',
         side: 'bottom',
       },
       {
@@ -410,9 +386,40 @@ export const TOURS: Record<string, Tour> = {
         side: 'right',
       },
       {
+        target: at('pl-shuffle'),
+        title: 'Shuffle',
+        text: 'Each tab has its own Shuffle. On: mixed. Off: from top to bottom; in All tracks you drag them into order.',
+        side: 'bottom',
+      },
+      {
         target: at('pl-add-tracks'),
         title: 'Add tracks',
         text: 'Upload files or whole folders, add tracks from the track library, or link another playlist.',
+        side: 'bottom',
+      },
+      HELP,
+    ],
+  },
+  'playlist-jingles': {
+    page: 'Playlist',
+    steps: [
+      intro('The jingles of this playlist: if, how often and which ones play.'),
+      {
+        target: at('pl-jingles-how'),
+        title: 'How jingles play',
+        text: 'Jingles on or off here, how often, and if new jingles get a tick here by themselves. Every change acts at once.',
+        side: 'bottom',
+      },
+      {
+        target: at('pl-jingles-all'),
+        title: 'All jingles',
+        text: 'One list for all playlists. A tick says if a jingle plays here. × deletes it for every playlist.',
+        side: 'top',
+      },
+      {
+        target: at('pl-jingles-add'),
+        title: 'Add jingles',
+        text: 'Pick audio files or drop them on the table. One file is one jingle.',
         side: 'bottom',
       },
       HELP,
@@ -464,25 +471,6 @@ export const TOURS: Record<string, Tour> = {
       HELP,
     ],
   },
-  'playlist-jingles': {
-    page: 'Jingles',
-    steps: [
-      intro('Short clips between the tracks, like the station name.'),
-      {
-        target: at('pl-tracks'),
-        title: 'All jingles',
-        text: 'Drop your clips here. One file is one jingle. Drag them into the order for playlists with Shuffle off.',
-        side: 'right',
-      },
-      {
-        target: at('pl-jingle-in'),
-        title: 'Jingles in',
-        text: 'Turn jingles on or off for each playlist. The pencil sets how often and which jingles play.',
-        side: 'left',
-      },
-      HELP,
-    ],
-  },
   'admin-playlist-settings': {
     page: 'Playlist settings',
     steps: [
@@ -498,6 +486,18 @@ export const TOURS: Record<string, Tour> = {
         title: 'New playlists',
         text: 'How a new playlist starts. Each playlist can change it later.',
         side: 'bottom',
+      },
+      {
+        target: at('pl-set-jingles'),
+        title: 'Jingles',
+        text: 'Turn jingles on or off for each playlist; the pencil opens its Jingles tab. Below: how new playlists start.',
+        side: 'bottom',
+      },
+      {
+        target: at('pl-tracks'),
+        title: 'All jingles',
+        text: 'One list for all playlists, in the order for playlists with Shuffle off. Hosts add jingles on a playlist.',
+        side: 'top',
       },
       {
         target: at('pl-set-all'),

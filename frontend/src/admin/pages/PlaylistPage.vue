@@ -6,12 +6,11 @@ import { conflictUses, playlistsApi, seriesApi, type BookedTime, type Use } from
 import { usePlaylists } from '../composables/usePlaylists';
 import BoardIcon from '../components/BoardIcon.vue';
 import ConfirmDialog from '../components/playlists/ConfirmDialog.vue';
-import JingleDialog from '../components/playlists/JingleDialog.vue';
 import NameDialog from '../components/playlists/NameDialog.vue';
 import PatternCover from '../components/playlists/PatternCover.vue';
 import PlaylistDialog from '../components/playlists/PlaylistDialog.vue';
-import PlaySetting from '../components/playlists/PlaySetting.vue';
 import SlotDialog, { type SlotDraft } from '../components/playlists/SlotDialog.vue';
+import PlaylistJingles from '../components/playlists/PlaylistJingles.vue';
 import PlaylistTracks from '../components/playlists/PlaylistTracks.vue';
 import PlaylistWhen from '../components/playlists/PlaylistWhen.vue';
 import TakenDialog from '../components/playlists/TakenDialog.vue';
@@ -22,7 +21,6 @@ import {
   clock,
   countText,
   dateText,
-  jingleText,
   mondayOf,
   nextOnAir,
   sizeText,
@@ -30,14 +28,21 @@ import {
   type Block,
 } from '../components/playlists/weekPlan';
 
-// Flow screens `playlist` and `playlist-when` (rev 123): one playlist. The
-// info card on top has Shuffle and Jingles. Under it two tabs: Tracks with
-// the variants, links and who links it, and When it plays with its week.
+// Flow screens `playlist`, `playlist-when` and `playlist-jingles` (rev 136):
+// one playlist. The info card on top, under it three tabs: Tracks with the
+// variants (each with its own Shuffle), links and who links it, When it plays
+// with its week, and Jingles. From a Playlists card, ?add=tracks opens Add
+// tracks and ?book=time opens Add to the week.
 
 const route = useRoute();
 const router = useRouter();
 const id = Number(route.params.id);
 const when = route.name === 'playlist-when';
+const jingleTab = route.name === 'playlist-jingles';
+const startAdding = route.name === 'playlist' && route.query.add === 'tracks';
+const startBooking = when && route.query.book === 'time';
+// Only once: a reload or Back does not open the popup again.
+if (route.query.add || route.query.book) void router.replace({ query: {} });
 const { info, error, change, berlin, plan, canChange } = usePlaylists();
 
 const playlist = computed(() => info.value?.playlists.find((p) => p.id === id));
@@ -55,7 +60,7 @@ const until = computed(() =>
   plan.value.playlist?.id === id && plan.value.next ? ` · until ${plan.value.next.from}` : ''
 );
 
-const open = ref<'edit' | 'delete' | 'jingles' | null>(null);
+const open = ref<'edit' | 'delete' | null>(null);
 /** Add to the week, Book Dub here? or Change this Dub time. */
 const slotOpen = ref<{
   draft: SlotDraft;
@@ -132,6 +137,7 @@ const weekday = (date: string) => (Date.parse(date) - Date.parse(mondayOf(date))
 function addTime() {
   slotOpen.value = { draft: { playlist_id: id } };
 }
+if (startBooking) addTime();
 function changeTime(slot: SlotDraft, date: string) {
   slotOpen.value = { draft: { ...slot, date }, mode: 'change' };
 }
@@ -141,15 +147,6 @@ function bookHere(date: string, from: number, to: number, free: { from: number; 
     mode: 'book',
     free: { from: clock(free.from), to: clock(free.to) },
   };
-}
-
-function toggle(key: 'shuffle' | 'jingles') {
-  const p = playlist.value!;
-  const on = !p[key];
-  void change(
-    () => playlistsApi.update(id, { [key]: on }),
-    () => (p[key] = on)
-  );
 }
 
 /** Other playlists that link this one or one of its variants. */
@@ -214,12 +211,12 @@ const deleteText = computed(() => {
     .join(' ');
 });
 
-const shuffleText = computed(() => {
-  const { shuffle, jingles } = playlist.value!;
-  const what = jingles ? 'Tracks and jingles' : 'Tracks';
-  return shuffle
-    ? `${what} are mixed. Each track plays once before it starts again.`
-    : `${what} play from top to bottom. Drag a track to move it.`;
+/** "3 of 5", "Off", or nothing without jingles. */
+const jingleCount = computed(() => {
+  const p = playlist.value!;
+  const all = info.value?.jingles.tracks ?? 0;
+  if (!p.jingles) return ' · Off';
+  return all ? ` · ${Math.min(p.jingle_picks?.length ?? all, all)} of ${all}` : '';
 });
 </script>
 
@@ -245,39 +242,20 @@ const shuffleText = computed(() => {
             ><BoardIcon name="pencil" :size="16" />Edit</BaseButton
           >
         </div>
-        <div class="pl-how" data-tour="pl-how">
-          <PlaySetting
-            icon="shuffle"
-            title="Shuffle"
-            :on="playlist.shuffle"
-            :disabled="!canChange"
-            @toggle="toggle('shuffle')"
-            >{{ shuffleText }}</PlaySetting
-          >
-          <div class="pl-rule"></div>
-          <PlaySetting
-            icon="jingle"
-            title="Jingles"
-            :on="playlist.jingles"
-            :disabled="!canChange"
-            @toggle="toggle('jingles')"
-            ><template v-if="playlist.jingles"
-              >{{ jingleText(playlist) }}.
-              <button type="button" class="change" :disabled="!canChange" @click="open = 'jingles'">
-                Change
-              </button></template
-            ><template v-else>No jingles while this playlist plays.</template></PlaySetting
-          >
-        </div>
       </section>
 
       <div class="pl-tabs-row">
-        <nav class="pl-tabs" aria-label="Tracks and times" data-tour="pl-tabs">
-          <router-link :to="{ name: 'playlist', params: { id } }" :class="{ on: !when }"
+        <nav class="pl-tabs" aria-label="Tracks, times and jingles" data-tour="pl-tabs">
+          <router-link
+            :to="{ name: 'playlist', params: { id } }"
+            :class="{ on: !when && !jingleTab }"
             >Tracks · {{ playlist.tracks }}</router-link
           >
           <router-link :to="{ name: 'playlist-when', params: { id } }" :class="{ on: when }"
             >When it plays{{ timesNow ? ` · ${timesNow}× a week` : '' }}</router-link
+          >
+          <router-link :to="{ name: 'playlist-jingles', params: { id } }" :class="{ on: jingleTab }"
+            >Jingles{{ jingleCount }}</router-link
           >
         </nav>
         <p class="next">{{ nextText }}</p>
@@ -300,6 +278,13 @@ const shuffleText = computed(() => {
         @book="bookHere"
         @taken="(block, date) => (taken = { block, date })"
       />
+      <PlaylistJingles
+        v-else-if="jingleTab"
+        :playlist="playlist"
+        :playlists="info.playlists"
+        :can-change="canChange"
+        :change="change"
+      />
       <template v-else>
         <PlaylistTracks
           :playlist="playlist"
@@ -307,7 +292,7 @@ const shuffleText = computed(() => {
           :slots="info.slots"
           :standard-variants="info.standard_variants ?? []"
           :can-change="canChange"
-          :sortable="!playlist.shuffle"
+          :start-adding="startAdding"
           :playing="playing && !info.now?.jingle ? info.now?.song_id : null"
           :change="change"
         >
@@ -336,13 +321,6 @@ const shuffleText = computed(() => {
         @close="open = null"
         @save="(name) => run(() => playlistsApi.update(id, { name }))"
         @remove="askDelete"
-      />
-      <JingleDialog
-        v-else-if="open === 'jingles'"
-        :playlist="playlist"
-        :busy="busy"
-        @close="open = null"
-        @save="(jingle_set) => run(() => playlistsApi.update(id, { jingle_set }))"
       />
       <PlaylistDialog
         v-else-if="open === 'delete' && deleteBlocked"
@@ -414,33 +392,6 @@ const shuffleText = computed(() => {
   align-items: center;
   gap: 16px 20px;
   padding: 20px;
-}
-
-.pl-how {
-  flex: 1 1 340px;
-  min-width: 0;
-  box-sizing: border-box;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 10px;
-  /* The line sits on top when it wraps, on the left when side by side. */
-  margin: -1px 0 0 -1px;
-  padding: 14px 20px;
-  border-top: 1px solid #2a2a42;
-  border-left: 1px solid #2a2a42;
-}
-
-.change {
-  min-height: 24px;
-  padding: 0 4px;
-  border: 0;
-  background: none;
-  color: var(--color-playlist-text);
-  font: inherit;
-  font-weight: 600;
-  text-decoration: underline;
-  cursor: pointer;
 }
 
 .cover {

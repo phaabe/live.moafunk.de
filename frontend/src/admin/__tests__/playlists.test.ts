@@ -17,7 +17,6 @@ import type {
 } from '../api';
 import { useFlash } from '../composables/useFlash';
 import { expectFlow } from '../flow/expectFlow';
-import PlaylistJinglesPage from '../pages/PlaylistJinglesPage.vue';
 import PlaylistPage from '../pages/PlaylistPage.vue';
 import PlaylistSettingsPage from '../pages/PlaylistSettingsPage.vue';
 import PlaylistsPage from '../pages/PlaylistsPage.vue';
@@ -137,7 +136,10 @@ beforeEach(() => {
         tracks: 25,
         seconds: 7500,
         jingle_picks: [8, 9, 10],
+        jingle_new: false,
         standard: false,
+        // 08:12 in Berlin on the day the tests run.
+        updated_at: '2026-12-16 07:12:00',
         ...list,
       },
       {
@@ -147,7 +149,9 @@ beforeEach(() => {
         tracks: 42,
         seconds: 11400,
         jingle_picks: null,
+        jingle_new: true,
         standard: true,
+        updated_at: '2026-12-10 10:00:00',
         ...list,
       },
     ],
@@ -303,9 +307,10 @@ async function open(path: string, nav = false, role: 'host' | 'admin' = 'host', 
       { path: '/playlists', name: 'playlists', component: PlaylistsPage },
       { path: '/timetable', name: 'schedule', component: SchedulePage },
       { path: '/playlists/week', redirect: '/timetable' },
-      { path: '/playlists/jingles', name: 'playlist-jingles', component: PlaylistJinglesPage },
+      { path: '/playlists/jingles', redirect: '/playlists' },
       { path: '/playlists/:id(\\d+)', name: 'playlist', component: PlaylistPage },
       { path: '/playlists/:id(\\d+)/when', name: 'playlist-when', component: PlaylistPage },
+      { path: '/playlists/:id(\\d+)/jingles', name: 'playlist-jingles', component: PlaylistPage },
       {
         path: '/playlist-settings',
         name: 'admin-playlist-settings',
@@ -353,6 +358,13 @@ async function type(el: HTMLInputElement | HTMLSelectElement, value: string, eve
   el.dispatchEvent(new Event(event));
   await settle();
 }
+/** Clicks the checkbox of a label on the page. */
+async function check(name: string) {
+  const label = [...root.querySelectorAll('label')].find((l) => text(l) === name);
+  if (!label) throw new Error(`No checkbox "${name}"`);
+  label.querySelector('input')!.click();
+  await settle();
+}
 /** Clicks the radio of a label in the popup, else on the page. */
 async function choose(name: string) {
   const label = [...(dialog() ?? root).querySelectorAll('label')].find((l) => text(l) === name);
@@ -368,7 +380,9 @@ async function drop(...names: string[]) {
       arrayBuffer: async () => new TextEncoder().encode('x').buffer,
     });
   event.dataTransfer = { files: names.map(file) };
-  document.querySelector('.drop')!.dispatchEvent(event);
+  // The Jingles tab takes files anywhere on its table.
+  (document.querySelector('.drop') ??
+    document.querySelector('[data-tour="pl-jingles-all"]'))!.dispatchEvent(event);
   await settle();
 }
 
@@ -380,6 +394,7 @@ const variant = (id: number, name: string, n: number): Variant => ({
   seconds: n * 300,
   created_by: 'jens',
   can_edit: true,
+  shuffle: true,
 });
 /** Dub has 3 variants and links House · Warm-up; Groove links Dub · Late night. */
 function withVariants() {
@@ -514,6 +529,13 @@ const candidate = (
 
 describe('flow screens', () => {
   it('shows Playlists, and the nav item', async () => {
+    // The flow shows Dub with 3 variants, House in order and without jingles.
+    info.playlists[0].variants = [
+      variant(11, 'Late night', 9),
+      variant(12, 'Warm-up', 7),
+      variant(13, 'Peak time', 6),
+    ];
+    Object.assign(info.playlists[1], { shuffle: false, jingles: false });
     await open('/playlists', true);
     await expectFlow('playlists', root);
   });
@@ -798,11 +820,10 @@ describe('flow screens', () => {
     await expectFlow('admin-playlist-settings', root);
   });
 
-  it('shows the jingles of one playlist', async () => {
-    await open('/playlists/1');
-    await click('Change');
-    const popup = dialog()!;
-    await expectFlow('playlist-jingle-set', popup);
+  it('shows the Jingles tab of one playlist', async () => {
+    withVariants();
+    await open('/playlists/1/jingles', true);
+    await expectFlow('playlist-jingles', root);
   });
 
   it('shows the popups', async () => {
@@ -841,15 +862,6 @@ describe('flow screens', () => {
   });
 });
 
-describe('today bar', () => {
-  it('marks a part without room for a name as short', async () => {
-    info.slots = [{ ...info.slots[0], days: [1, 2, 3, 4, 5, 6, 7], start: '23:58', end: '00:00' }];
-    await open('/playlists');
-    const parts = [...root.querySelectorAll('.today .part')];
-    expect(parts.map((p) => p.classList.contains('short'))).toEqual([false, true]);
-  });
-});
-
 describe('nav', () => {
   it('has Playlists only where the server has them', async () => {
     await open('/playlists', true);
@@ -862,53 +874,89 @@ describe('nav', () => {
 });
 
 describe('Playlists', () => {
-  const strip = () => text(root.querySelector('.now-strip .now'));
+  const card = (name: string) => root.querySelector(`section[aria-label="${name}"]`)!;
 
-  it('says what plays, what comes next and how today looks', async () => {
-    await open('/playlists');
-    expect(strip()).toBe(
-      'Playing nowfrom DubNight Bus – Artist A2:145:36' +
-        'Next trackSlow Tide – Artist BAfter DubHouse · from 22:00Next showWork Life Balance · So 10:00Skip track'
-    );
-    expect(text(root.querySelector('.today'))).toContain('Today · Mi 16.12. · now 20:24');
-    expect([...root.querySelectorAll('.part')].map((p) => p.getAttribute('title'))).toEqual([
-      'House 00:00–18:00',
-      'Dub 18:00–22:00',
-      'House 22:00–00:00',
-    ]);
-    expect([...root.querySelectorAll('.marks span')].map(text)).toEqual(['00', '18', '22', '24']);
-  });
-
-  it('starts with the tabs and opens a playlist on either tab from its card', async () => {
+  it('starts with All playlists: no tabs, no Now strip, cards three per row', async () => {
     await open('/playlists');
     expect(root.querySelector('h1')!.className).toBe('sr-only');
-    expect(text(root)).not.toContain('One playlist plays at a time');
-    await click('When it plays', root.querySelector('section[aria-label="House"]')!);
-    expect(router.currentRoute.value.name).toBe('playlist-when');
-    expect(router.currentRoute.value.params.id).toBe(String(info.playlists[1].id));
-    await router.push('/playlists');
-    await settle();
-    await click('Tracks', root.querySelector('section[aria-label="Dub"]')!);
-    expect(router.currentRoute.value.name).toBe('playlist');
-    expect(router.currentRoute.value.params.id).toBe(String(info.playlists[0].id));
+    expect(root.querySelector('.pl-tabs, .now-strip, .today')).toBeNull();
+    expect(() => button('Skip track')).toThrow();
+    expect(root.querySelector('.grid')!.children).toHaveLength(2);
+    expect(card('Dub').querySelector('svg.pattern-cover')).not.toBeNull();
   });
 
-  it('shows Shuffle and Jingles on a card only when they are on', async () => {
-    info.playlists[0].shuffle = false;
-    info.playlists[1].jingles = false;
+  it('says on a card how it plays, what it has and this week', async () => {
+    info.playlists[0].variants = [variant(11, 'Late night', 9), variant(12, 'Warm-up', 7)];
+    Object.assign(info.playlists[1], { shuffle: false, jingles: false, tracks: 0, seconds: 0 });
     await open('/playlists');
-    const labels = [...root.querySelectorAll('.pl-item')].map((c) =>
-      text(c.querySelector('.labels'))
-    );
-    expect(labels).toEqual(['Jingles', 'Shuffle']);
+    const facts = (name: string) =>
+      [...card(name).querySelectorAll('.facts > div')].map((row) => text(row));
+    expect(text(card('Dub').querySelector('.count'))).toBe('Shuffle · jingles every 20 min');
+    expect(text(card('Dub').querySelector('.tags'))).toBe('Playing now');
+    expect(facts('Dub')).toEqual([
+      'Tracks25',
+      'Duration2 h 05 min',
+      'Variants2',
+      'This week2 times · 8 h',
+      'Last updatedToday, 08:12',
+    ]);
+    expect(text(card('House').querySelector('.count'))).toBe('In order · no jingles');
+    expect(text(card('House').querySelector('.tags'))).toBe('Standard');
+    expect(facts('House')).toEqual([
+      'Tracks0',
+      'Duration0 min',
+      'Variants0',
+      'This weekNot this week',
+      'Last updated6 days ago',
+    ]);
+    expect(text(card('Dub'))).not.toContain('jens');
     expect(root.querySelector('.pl-item [role="switch"]')).toBeNull();
   });
 
-  it('skips a track and waits for the next one', async () => {
+  it('sorts the cards by a row, newest change first at the start', async () => {
+    info.playlists.push({ ...info.playlists[1], id: 3, name: 'Ambient', standard: false });
+    Object.assign(info.playlists[2], { tracks: 25, updated_at: '2026-12-01 09:00:00' });
     await open('/playlists');
-    await click('Skip track');
-    expect(calls).toEqual(['POST /api/playlists/skip']);
-    expect(button('Skip track').disabled).toBe(true);
+    const order = () =>
+      [...root.querySelectorAll('.pl-item')].map((c) => c.getAttribute('aria-label'));
+    const sortBy = root.querySelector<HTMLSelectElement>('.sort select')!;
+    expect(sortBy.value).toBe('updated');
+    expect(order()).toEqual(['Dub', 'House', 'Ambient']);
+    await click('Descending');
+    expect(order()).toEqual(['Ambient', 'House', 'Dub']);
+
+    // Same values by name, in both directions.
+    await type(sortBy, 'tracks', 'change');
+    expect(order()).toEqual(['Ambient', 'Dub', 'House']);
+    await click('Ascending');
+    expect(order()).toEqual(['House', 'Ambient', 'Dub']);
+    await type(sortBy, 'week', 'change');
+    expect(order()).toEqual(['Dub', 'Ambient', 'House']);
+  });
+
+  it('opens Add tracks and Book schedule from a card, once', async () => {
+    await open('/playlists');
+    await click('Add tracks', card('Dub'));
+    expect(router.currentRoute.value.name).toBe('playlist');
+    expect(router.currentRoute.value.params.id).toBe(String(info.playlists[0].id));
+    expect(router.currentRoute.value.query).toEqual({});
+    expect(text(dialog()!.querySelector('.modal-title'))).toBe('Add tracks to Dub');
+    await click('Close');
+    await router.push('/playlists');
+    await settle();
+    await click('Book schedule', card('House'));
+    expect(router.currentRoute.value.name).toBe('playlist-when');
+    expect(router.currentRoute.value.params.id).toBe(String(info.playlists[1].id));
+    expect(router.currentRoute.value.query).toEqual({});
+    expect(text(dialog()!.querySelector('.modal-title'))).toBe('Add to the week');
+  });
+
+  it('opens the playlist from the rest of the card', async () => {
+    await open('/playlists');
+    card('Dub').querySelector<HTMLAnchorElement>('.name-link')!.click();
+    await settle();
+    expect(router.currentRoute.value.name).toBe('playlist');
+    expect(dialog()).toBeNull();
   });
 
   it('makes a playlist and opens it, a used name is refused', async () => {
@@ -926,51 +974,19 @@ describe('Playlists', () => {
     expect(router.currentRoute.value.path).toBe('/playlists/7');
   });
 
-  it.each([
-    [
-      'a live show',
-      { live: { name: 'BRUNCHTIME' }, now: null },
-      'On air now BRUNCHTIME A show is live, so no playlist plays. After the show: Dub.',
-    ],
-    [
-      'a jingle',
-      { now: { ...PLAYING, jingle: 'Moafunk ID 1' } },
-      'Jingle Moafunk ID 1 Dub goes on after it. Next track: Slow Tide – Artist B',
-    ],
-    [
-      'playlists that are down',
-      { state: 'down' as const, now: null },
-      'Playlists down The backup track plays Live shows still work. You can still see the playlists, but not change them.',
-    ],
-  ])('shows %s without Skip track', async (_, change, expected) => {
-    Object.assign(info, change);
+  it('greys New playlist while the playlists are down', async () => {
+    info.state = 'down';
+    info.now = null;
     await open('/playlists');
-    const main = root.querySelector('.now-strip .main')!;
-    expect([...main.children].map(text).join(' ')).toBe(expected);
-    expect(root.querySelector('.now-strip button')).toBeNull();
-    const down = info.state === 'down';
-    expect(button('New playlist').disabled).toBe(down);
+    expect(button('New playlist').disabled).toBe(true);
+    expect(button('Add tracks', card('Dub')).disabled).toBe(false);
   });
 
-  it('says off air when nothing is planned and there is no standard', async () => {
-    info.now = null;
-    info.slots = [];
-    info.playlists.forEach((p) => (p.standard = false));
-    await open('/playlists');
-    expect(strip()).toBe('Off airNothing is planned now.');
-  });
-
-  it('asks for the first playlist, then for tracks', async () => {
-    info.now = null;
-    info.playlists.forEach((p) => (p.tracks = 0));
-    await open('/playlists');
-    expect(strip()).toBe('Off airAdd tracks to a playlist.');
-    app!.unmount();
+  it('asks for the first playlist', async () => {
     info.playlists = [];
     info.slots = [];
     await open('/playlists');
     expect(text(root)).toContain('No playlist yet');
-    expect(root.querySelector('.now-strip')).toBeNull();
     expect(button('New playlist').disabled).toBe(false);
   });
 });
@@ -1043,54 +1059,111 @@ describe('one playlist', () => {
     expect(calls).toEqual(['PUT /api/playlists/1/order {"tracks":[2,1]}']);
   });
 
-  it('switches shuffle at once and takes it back when the server says no', async () => {
+  it('has a Shuffle per tab that acts at once', async () => {
+    withVariants();
+    info.playlists[0].variants[0].shuffle = false;
     await open('/playlists/1');
-    const how = () => text(root.querySelector('.pl-how'));
-    expect(how()).toBe(
-      'ShuffleOnTracks and jingles are mixed. Each track plays once before it starts again.' +
-        'JinglesOnAfter 20+ minutes · 3 jingles. Change'
+    const line = () => text(root.querySelector('.shuffle-text'));
+    expect(line()).toBe(
+      'All tracks: tracks are mixed. Each track plays once before it starts again.'
     );
-    info.playlists[0].shuffle = false;
-    await click('Shuffle');
-    expect(calls).toEqual(['PUT /api/playlists/1 {"shuffle":false}']);
-    expect(how()).toContain('Tracks and jingles play from top to bottom. Drag a track to move it.');
+    expect(button('Shuffle in All tracks').getAttribute('aria-checked')).toBe('true');
+    // A tab that shuffles shows the shuffle icon: all but Late night.
+    expect(
+      [...root.querySelectorAll('[role="tab"]')].filter((t) => t.querySelector('svg')).map(text)
+    ).toEqual(['All tracks · 29', 'Warm-up · 7', 'Peak time · 6']);
+    await click('Late night · 9');
+    expect(line()).toBe('Late night: tracks play in the order of All tracks.');
+    expect(root.querySelector('.number')).not.toBeNull();
+    expect(root.querySelector('.grip')).toBeNull();
+    await click('Shuffle in Late night');
     failing['/api/playlists/1'] = 'The playlists are down.';
-    await click('Jingles');
-    expect(button('Jingles').getAttribute('aria-checked')).toBe('true');
+    await click('All tracks · 29');
+    await click('Shuffle in All tracks');
+    expect(calls).toEqual([
+      'PUT /api/playlist-variants/11 {"shuffle":true}',
+      'PUT /api/playlists/1 {"shuffle":false}',
+    ]);
     expect(useFlash().messages.value.map((m) => m.message)).toEqual(['The playlists are down.']);
   });
 
-  it('says how it plays without jingles', async () => {
+  it('has an info card without switches, and says when Jingles are off', async () => {
     info.playlists[0].jingles = false;
-    info.playlists[0].shuffle = false;
     await open('/playlists/1');
-    expect(text(root.querySelector('.pl-how'))).toBe(
-      'ShuffleOffTracks play from top to bottom. Drag a track to move it.' +
-        'JinglesOffNo jingles while this playlist plays.'
-    );
-    expect(() => button('Change')).toThrow();
+    expect(root.querySelector('.pl-info [role="switch"]')).toBeNull();
+    expect(text(root.querySelectorAll('.pl-tabs a')[2])).toBe('Jingles · Off');
   });
 
-  it('sets the minutes and picks the jingles of this playlist', async () => {
-    await open('/playlists/1');
-    await click('Change');
-    expect(text(dialog())).toContain('3 of 5 picked');
+  it('sets the minutes, the ticks and new jingles of a playlist at once', async () => {
+    await open('/playlists/1/jingles');
+    expect(text(root.querySelector('.head-text'))).toBe('3 of 5 play here · one after 20 min');
+    expect(text(root)).toContain('Jingles play while Dub plays.');
+    expect(text(root)).toContain('Only uploads made here get a tick.');
     await click('More minutes between jingles');
-    for (const name of ['Moafunk ID 1', 'Moafunk ID 2', 'You hear Moafunk Radio']) {
-      const box = [...dialog()!.querySelectorAll('label')].find((l) => text(l) === name);
-      box!.querySelector('input')!.click();
-      await settle();
-    }
-    expect(text(dialog())).toContain('Pick a jingle');
-    expect(button('Save').disabled).toBe(true);
-    dialog()!.querySelector<HTMLInputElement>('input[type="radio"]')!.click();
-    await settle();
-    expect(dialog()!.querySelector('.picks')).toBeNull();
-    await click('Save');
+    await check('Brunchtime every Sunday');
+    await check('Moafunk ID 1');
+    await check('Pick all jingles');
+    await check('Tick new jingles here by themselves');
+    await click('Jingles in Dub');
+    const set = (minutes: number, picks: number[] | null, isNew: boolean) =>
+      `PUT /api/playlists/1 {"jingle_set":{"jingle_minutes":${minutes},"jingle_picks":${JSON.stringify(picks)},"jingle_new":${isNew}}}`;
     expect(calls).toEqual([
-      'PUT /api/playlists/1 {"jingle_set":{"jingle_minutes":25,"jingle_picks":null}}',
+      set(25, [8, 9, 10], false),
+      set(20, [8, 9, 10, 11], false),
+      set(20, [9, 10], false),
+      set(20, [8, 9, 10, 11, 12], false),
+      set(20, [8, 9, 10], true),
+      'PUT /api/playlists/1 {"jingles":false}',
     ]);
-    expect(dialog()).toBeNull();
+  });
+
+  it('keeps all jingles of a playlist without a pick list until a tick', async () => {
+    await open('/playlists/2/jingles');
+    expect(text(root.querySelector('.head-text'))).toBe('5 of 5 play here · one after 20 min');
+    await click('More minutes between jingles');
+    await check('Tick new jingles here by themselves');
+    await check('Pick all jingles');
+    const set = (minutes: number, picks: number[] | null, isNew: boolean) =>
+      `PUT /api/playlists/2 {"jingle_set":{"jingle_minutes":${minutes},"jingle_picks":${JSON.stringify(picks)},"jingle_new":${isNew}}}`;
+    expect(calls).toEqual([
+      set(25, null, true),
+      set(20, [8, 9, 10, 11, 12], false),
+      set(20, [], true),
+    ]);
+  });
+
+  it('says when no jingle is ticked or Jingles are off', async () => {
+    info.playlists[0].jingle_picks = [];
+    await open('/playlists/1/jingles');
+    const head = root.querySelector('.head-text')!;
+    expect(text(head)).toBe('0 of 5 play here · one after 20 min');
+    expect(head.classList.contains('bad')).toBe(true);
+    expect(text(root.querySelector('[role="alert"]'))).toBe(
+      'Tick a jingle, or switch Jingles off.'
+    );
+    app!.unmount();
+    info.playlists[0].jingles = false;
+    await open('/playlists/1/jingles');
+    expect(text(root.querySelector('.head-text'))).toBe('0 of 5 ticked · Jingles off');
+    expect(text(root)).toContain('No jingles while Dub plays.');
+    expect(root.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it('shows per jingle its plays here, the other playlists and who added it', async () => {
+    tracks.jingles[0].plays_in = { 1: 4, 2: 9 };
+    tracks.jingles[0].added_by = 'lena';
+    await open('/playlists/1/jingles');
+    const row = (name: string) =>
+      [...root.querySelectorAll('tbody tr')].find(
+        (r) => r.querySelector('label')?.textContent === name
+      )!;
+    const cells = (name: string) => [...row(name).querySelectorAll('td')].map(text).slice(1, 4);
+    expect(cells('Moafunk ID 1')).toEqual(['4', 'House', 'lena']);
+    expect(row('Live from Moabit').classList.contains('off')).toBe(true);
+    app!.unmount();
+    info.playlists[1].jingles = false;
+    await open('/playlists/1/jingles');
+    expect(cells('Moafunk ID 2')).toEqual(['0', 'No other playlist', 'jens']);
   });
 
   it('plays a track only here, with Plays in the table', async () => {
@@ -2049,43 +2122,97 @@ describe('Schedule', () => {
 });
 
 describe('jingles', () => {
-  it('orders the jingles with the arrow keys', async () => {
-    await open('/playlists/jingles');
+  it('adds a jingle on the Jingles tab and ticks it there', async () => {
+    await open('/playlists/1/jingles');
+    tracks.jingles.push(track(40, 'New ID', '', { length: 7 }));
+    info.jingles.tracks = 6;
+    await drop('new-id.mp3');
+    expect(calls).toEqual([
+      'POST /api/playlists/jingles/tracks',
+      'PUT /api/playlists/1 {"jingle_set":{"jingle_minutes":20,"jingle_picks":[8,9,10,40]}}',
+    ]);
+    expect(root.querySelectorAll('tbody tr')).toHaveLength(6);
+  });
+
+  it('adds a jingle to a playlist without a pick list as it is', async () => {
+    await open('/playlists/2/jingles');
+    await drop('new-id.mp3');
+    expect(calls).toEqual(['POST /api/playlists/jingles/tracks']);
+  });
+
+  it('names an upload that failed', async () => {
+    failing['/api/playlists/jingles/tracks'] = 'Not an audio file.';
+    await open('/playlists/1/jingles');
+    await drop('cover.jpg');
+    expect(text(root.querySelector('.failed'))).toBe('cover.jpg: Not an audio file.');
+    await click('Close this message');
+    expect(root.querySelector('.failed')).toBeNull();
+  });
+
+  it('removes a jingle for every playlist after asking', async () => {
+    tracks.jingles[1].can_remove = false;
+    await open('/playlists/1/jingles');
+    expect(() => button('Remove Moafunk ID 2')).toThrow();
+    await click('Remove Moafunk ID 1');
+    expect(text(dialog())).toContain(
+      'Moafunk ID 1 is deleted for every playlist. This cannot be undone.'
+    );
+    expect(calls).toEqual([]);
+    await click('Remove');
+    expect(calls).toEqual(['DELETE /api/playlists/jingles/tracks/8']);
+    expect(dialog()).toBeNull();
+    expect(root.querySelectorAll('tbody tr')).toHaveLength(4);
+  });
+
+  it('orders the jingles with the arrow keys on Playlist settings, without upload', async () => {
+    await open('/playlist-settings', false, 'admin');
+    const all = root.querySelector('[data-tour="pl-tracks"]')!;
+    expect(all.querySelector('.drop')).toBeNull();
     button('Move Moafunk ID 2').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp' }));
     await settle();
     await vi.waitFor(
       () => expect(calls).toEqual(['PUT /api/playlists/jingles/order {"tracks":[9,8,10,11,12]}']),
       2000
     );
-    expect(text(root.querySelector('.foot'))).toBe(
+    expect(text(all.querySelector('.foot'))).toBe(
       'Drag a jingle to move it. Playlists with Shuffle off play the jingles in this order.'
     );
   });
 
-  it('says per playlist how jingles play, switches and sets them', async () => {
+  it('says per playlist how jingles play, switches and sets them on Playlist settings', async () => {
     info.playlists[1].jingles = false;
-    await open('/playlists/jingles');
-    expect([...root.querySelectorAll('.lists .text')].map(text)).toEqual([
-      'DubAfter 20+ minutes3 jingles',
+    await open('/playlist-settings', false, 'admin');
+    expect([...root.querySelectorAll('.lists .list-text')].map(text)).toEqual([
+      'DubAfter 20+ minutes · 3 jingles',
       'HouseNo jingles',
     ]);
     await click('Jingles in House');
-    await click('Jingle settings of Dub');
+    const pencil = [...root.querySelectorAll('a')].find(
+      (a) => text(a) === 'Jingle settings of Dub'
+    )!;
+    pencil.click();
+    await settle();
+    expect(router.currentRoute.value.fullPath).toBe('/playlists/1/jingles');
     await click('Fewer minutes between jingles');
-    await click('Save');
     expect(calls).toEqual([
       'PUT /api/playlists/2 {"jingles":true}',
-      'PUT /api/playlists/1 {"jingle_set":{"jingle_minutes":15,"jingle_picks":[8,9,10]}}',
+      'PUT /api/playlists/1 {"jingle_set":{"jingle_minutes":15,"jingle_picks":[8,9,10],"jingle_new":false}}',
     ]);
   });
 
   it('says when there are none', async () => {
     info.jingles.tracks = 0;
     tracks.jingles = [];
-    await open('/playlists/jingles');
+    await open('/playlist-settings', false, 'admin');
     expect(text(root.querySelector('.none'))).toBe(
-      'No jingles yetAdd some, then they play between the tracks.'
+      'No jingles yetAdd them on a playlist: Jingles tab.'
     );
+    app!.unmount();
+    await open('/playlists/1/jingles');
+    expect(text(root.querySelector('.none-yet'))).toBe(
+      'No jingles yetAdd the first one: Add jingles.'
+    );
+    expect(text(root.querySelector('.pl-tabs a:last-child'))).toBe('Jingles');
   });
 });
 
@@ -2471,19 +2598,6 @@ describe('week plan with variants', () => {
     await click('Add');
     expect(calls.pop()).toMatch(/"target":"random","variant_ids":\[11,12\]/);
   });
-
-  it('says the random pick in the Now strip', async () => {
-    withVariants();
-    info.now = { ...PLAYING, variant: 'Late night', random: true };
-    await open('/playlists');
-    expect(text(root.querySelector('.now-strip .now'))).toContain('from Dub · random: Late night');
-    app!.unmount();
-    info.now = { ...PLAYING, variant: 'Late night, Peak time', random: false };
-    await open('/playlists');
-    expect(text(root.querySelector('.now-strip .now'))).toContain(
-      'from Dub · Late night + Peak time'
-    );
-  });
 });
 
 describe('Track library', () => {
@@ -2552,12 +2666,13 @@ describe('Track library', () => {
 describe('playlist tabs', () => {
   const cells = (name: string) => [...root.querySelectorAll(`tbody td.${name}`)].map(text);
 
-  it('has two tabs and says when it plays next', async () => {
+  it('has three tabs and says when it plays next', async () => {
     await open('/playlists/1');
     expect(text(root.querySelector('.pl-top p'))).toBe('25 tracks · 2 h 05 min');
     expect([...root.querySelectorAll('.pl-tabs a')].map(text)).toEqual([
       'Tracks · 25',
       'When it plays · 2× a week',
+      'Jingles · 3 of 5',
     ]);
     expect(text(root.querySelector('.next'))).toBe('Next on air: Fr 20:00–00:00 · Whole playlist');
     root.querySelectorAll<HTMLElement>('.pl-tabs a')[1].click();
@@ -2565,13 +2680,18 @@ describe('playlist tabs', () => {
     expect(router.currentRoute.value.name).toBe('playlist-when');
     expect(root.querySelector('[data-tour="pl-when-week"]')).not.toBeNull();
     expect(root.querySelector('[data-tour="pl-tracks"]')).toBeNull();
+    root.querySelectorAll<HTMLElement>('.pl-tabs a')[2].click();
+    await settle();
+    expect(router.currentRoute.value.name).toBe('playlist-jingles');
+    expect(root.querySelector('[data-tour="pl-jingles-all"]')).not.toBeNull();
+    expect(root.querySelector('[data-tour="pl-when-week"]')).toBeNull();
   });
 
   it('says Not planned without times', async () => {
     info.slots = [];
     await open('/playlists/1/when');
     expect(text(root.querySelector('.next'))).toBe('Not planned');
-    expect(text(root.querySelector('.pl-tabs a:last-child'))).toBe('When it plays');
+    expect(text(root.querySelectorAll('.pl-tabs a')[1])).toBe('When it plays');
     expect(text(root.querySelector('.foot'))).toContain(
       'Dub is not planned yet. Click a free spot or Add time.'
     );

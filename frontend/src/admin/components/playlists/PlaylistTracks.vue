@@ -14,6 +14,7 @@ import { setLength } from '../../episodeRow';
 import BoardIcon from '../BoardIcon.vue';
 import AddTracksDialog from './AddTracksDialog.vue';
 import ListenButton from './ListenButton.vue';
+import OnOffSwitch from './OnOffSwitch.vue';
 import PlaylistDialog from './PlaylistDialog.vue';
 import { stopListening } from './listen';
 import { linksInto, listText, usesText, variantColor, variantUses } from './variants';
@@ -30,10 +31,10 @@ const props = defineProps<{
   /** The variants the standard plays in the empty hours. */
   standardVariants: number[];
   canChange: boolean;
-  /** Shuffle is off: own tracks get numbers and handles. */
-  sortable: boolean;
   /** The song on the stream, when it comes from this playlist. */
   playing?: string | null;
+  /** Add tracks is open at first (Add tracks on a Playlists card). */
+  startAdding?: boolean;
   change: (run: () => Promise<unknown>, show?: () => void) => Promise<boolean>;
 }>();
 
@@ -73,6 +74,30 @@ watch(
     if (tab.value !== null && !variant.value) tab.value = null;
   }
 );
+/** Every tab has its own Shuffle: All tracks has the playlist's. */
+const shuffles = (v: number | null) =>
+  v === null
+    ? props.playlist.shuffle
+    : (props.playlist.variants.find((x) => x.id === v)?.shuffle ?? props.playlist.shuffle);
+/** Shuffle is off in the open tab: rows get numbers, in All tracks handles too. */
+const ordered = computed(() => !shuffles(tab.value));
+const tabName = computed(() => variant.value?.name ?? 'All tracks');
+/** "All tracks: tracks are mixed. …" */
+const shuffleText = computed(() => {
+  if (!ordered.value)
+    return `${tabName.value}: tracks are mixed. Each track plays once before it starts again.`;
+  return variant.value
+    ? `${tabName.value}: tracks play in the order of All tracks.`
+    : 'All tracks: tracks play from top to bottom. Drag a track to move it.';
+});
+function toggleShuffle() {
+  const v = variant.value;
+  const on = !shuffles(tab.value);
+  void run(() =>
+    v ? playlistsApi.shuffleVariant(v.id, on) : playlistsApi.update(id.value, { shuffle: on })
+  );
+}
+
 function openTab(v: number | null) {
   tab.value = v;
   picking.value = null;
@@ -176,15 +201,12 @@ type SortKey = 'title' | 'artist' | 'plays' | 'played' | 'added' | 'length';
 const DOWN: SortKey[] = ['plays', 'played', 'added'];
 // Shuffle on: by Plays, most first. Shuffle off: in play order, so the handles work.
 const sort = ref<{ key: SortKey; dir: number } | null>(
-  props.sortable ? null : { key: 'plays', dir: -1 }
+  ordered.value ? null : { key: 'plays', dir: -1 }
 );
-// Shuffle off: the play order again, with the handles.
-watch(
-  () => props.sortable,
-  (on) => {
-    if (on) sort.value = null;
-  }
-);
+// Shuffle off: the play order again, with the numbers.
+watch(ordered, (on) => {
+  if (on) sort.value = null;
+});
 function sortBy(key: SortKey) {
   const on = sort.value?.key === key;
   sort.value = { key, dir: on ? -sort.value!.dir : DOWN.includes(key) ? -1 : 1 };
@@ -309,11 +331,11 @@ const tags = (t: TrackItem) =>
   props.playlist.variants
     .filter((v) => t.variants?.includes(v.id))
     .map((v) => ({ id: v.id, name: v.name, color: variantColor(props.playlist, v.id) }));
-const movable = computed(
-  () => props.sortable && tab.value === null && !sort.value && !picking.value && !query.value
-);
-/** The first column: the handle and the listen button. */
-const lead = computed(() => movable.value || shows('listen'));
+/** In play order: no sort, search or picking. */
+const numbered = computed(() => ordered.value && !sort.value && !picking.value && !query.value);
+const movable = computed(() => numbered.value && tab.value === null);
+/** The first column: the handle, the number and the listen button. */
+const lead = computed(() => numbered.value || shows('listen'));
 /** Title and the last column always show. */
 const width = computed(
   () => 2 + (lead.value ? 1 : 0) + COLUMNS.filter((c) => c.key !== 'listen' && shows(c.key)).length
@@ -464,7 +486,7 @@ async function deleteVariant() {
 }
 
 // ---------- add tracks ----------
-const adding = ref(false);
+const adding = ref(props.startAdding ?? false);
 
 onUnmounted(() => {
   stopListening();
@@ -500,7 +522,9 @@ onUnmounted(() => {
           style="--c: var(--color-primary)"
           @click="openTab(null)"
         >
-          All tracks<span class="n"> · {{ playlist.tracks }}</span>
+          <BoardIcon v-if="shuffles(null)" name="shuffle" :size="14" />All tracks<span class="n">
+            · {{ playlist.tracks }}</span
+          >
         </button>
         <button
           v-for="v in playlist.variants"
@@ -512,7 +536,9 @@ onUnmounted(() => {
           :style="{ '--c': variantColor(playlist, v.id) }"
           @click="openTab(v.id)"
         >
-          <i class="dot" aria-hidden="true"></i>{{ v.name }}<span class="n"> · {{ v.tracks }}</span>
+          <i class="dot" aria-hidden="true"></i
+          ><BoardIcon v-if="shuffles(v.id)" name="shuffle" :size="14" />{{ v.name
+          }}<span class="n"> · {{ v.tracks }}</span>
         </button>
         <button
           type="button"
@@ -523,6 +549,17 @@ onUnmounted(() => {
           <BoardIcon name="plus" :size="14" />New variant
         </button>
       </div>
+      <div class="shuffle" data-tour="pl-shuffle">
+        <BoardIcon name="shuffle" :size="16" />
+        <span>Shuffle</span>
+        <OnOffSwitch
+          :label="`Shuffle in ${tabName}`"
+          :on="!ordered"
+          :disabled="!canChange || busy"
+          @toggle="toggleShuffle"
+        />
+      </div>
+      <p class="shuffle-text">{{ shuffleText }}</p>
       <div class="tools">
         <label class="search"
           ><BoardIcon name="search" :size="16" /><span class="label sr-only">Search tracks</span
@@ -669,8 +706,9 @@ onUnmounted(() => {
             >
               <td v-if="lead" class="lead">
                 <div class="track">
-                  <template v-if="movable">
+                  <template v-if="numbered">
                     <button
+                      v-if="movable"
                       type="button"
                       class="grip"
                       :aria-label="`Move ${t.title}`"
@@ -951,11 +989,32 @@ onUnmounted(() => {
 }
 
 .tabs {
-  flex: 1 1 320px;
+  /* Its own width: the search wraps first, then the tabs scroll. */
+  flex: 0 1 auto;
   min-width: 0;
   display: flex;
   gap: 6px;
   overflow-x: auto;
+}
+
+.shuffle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #e4e4ee;
+  font-weight: 700;
+}
+
+.shuffle > svg {
+  color: #b7a3ff;
+}
+
+.shuffle-text {
+  flex: 1 1 100%;
+  order: 9;
+  margin: 0;
+  color: #c8c8d4;
+  font-size: 14px;
 }
 
 .tools {

@@ -273,13 +273,22 @@ pub struct Playlist {
     pub jingle_minutes: i64,
     /// The ids of the jingles it plays as JSON, `None` = all.
     jingle_picks: Option<String>,
+    /// A new jingle is ticked here by itself. Always true with all jingles.
+    pub jingle_new: bool,
     pub is_standard: bool,
+    /// The last change to its tracks, variants, links or settings (SQLite, UTC).
+    pub updated: String,
 }
 
 impl Playlist {
     /// The jingles it plays, `None` = all.
     pub fn picks(&self) -> Option<Vec<i64>> {
         serde_json::from_str(self.jingle_picks.as_deref()?).ok()
+    }
+
+    /// Jingles on, and at least one of them ticked.
+    pub fn plays_jingles(&self) -> bool {
+        self.jingles && self.picks().is_none_or(|picks| !picks.is_empty())
     }
 }
 
@@ -375,6 +384,13 @@ pub async fn migrate(pool: &sqlx::SqlitePool) -> std::result::Result<(), sqlx::E
         "CREATE TABLE IF NOT EXISTS track_plays (
             song_id TEXT PRIMARY KEY,
             plays INTEGER NOT NULL
+        )",
+        // A jingle's starts per playlist: the one whose track played before it.
+        "CREATE TABLE IF NOT EXISTS jingle_plays (
+            song_id TEXT NOT NULL,
+            playlist_id INTEGER NOT NULL REFERENCES playlists(id) ON DELETE CASCADE,
+            plays INTEGER NOT NULL,
+            PRIMARY KEY (song_id, playlist_id)
         )",
         "CREATE TABLE IF NOT EXISTS playlist_tracks (
             playlist_id INTEGER NOT NULL REFERENCES playlists(id) ON DELETE CASCADE,
@@ -479,6 +495,120 @@ pub async fn migrate(pool: &sqlx::SqlitePool) -> std::result::Result<(), sqlx::E
         }
         tx.commit().await?;
     }
+    if !has_column(pool, "playlists", "updated_at").await? {
+        let mut tx = pool.begin().await?;
+        for step in [
+            // SQLite's datetime('now'), UTC. NULL until the first change: then `created_at`.
+            "ALTER TABLE playlists ADD COLUMN updated_at TEXT",
+            // Removals before this column have no time: the newest addition we know.
+            "UPDATE playlists SET updated_at = MAX(created_at, \
+             IFNULL((SELECT MAX(added_at) FROM playlist_tracks WHERE playlist_id = playlists.id), ''), \
+             IFNULL((SELECT MAX(added_at) FROM playlist_links WHERE playlist_id = playlists.id), ''), \
+             IFNULL((SELECT MAX(created_at) FROM playlist_variants WHERE playlist_id = playlists.id), ''))",
+        ] {
+            sqlx::query(step).execute(&mut *tx).await?;
+        }
+        tx.commit().await?;
+    }
+    if !has_column(pool, "playlist_variants", "shuffle").await? {
+        let mut tx = pool.begin().await?;
+        for step in [
+            "ALTER TABLE playlist_variants ADD COLUMN shuffle INTEGER NOT NULL DEFAULT 1",
+            // Variants played with the playlist's Shuffle before.
+            "UPDATE playlist_variants SET shuffle = \
+             (SELECT shuffle FROM playlists WHERE id = playlist_variants.playlist_id)",
+        ] {
+            sqlx::query(step).execute(&mut *tx).await?;
+        }
+        tx.commit().await?;
+    }
+    if !has_column(pool, "playlists", "jingle_new").await? {
+        let mut tx = pool.begin().await?;
+        for step in [
+            "ALTER TABLE playlists ADD COLUMN jingle_new INTEGER NOT NULL DEFAULT 1",
+            // "Only some" ticked a new jingle only where it was uploaded.
+            "UPDATE playlists SET jingle_new = (jingle_picks IS NULL)",
+        ] {
+            sqlx::query(step).execute(&mut *tx).await?;
+        }
+        tx.commit().await?;
+    }
+    // `updated_at` moves on every change to the tracks, their order, the
+    // variants, the links or the settings, whichever handler makes it.
+    // Planning a time does not count.
+    for (name, on, id) in [
+        ("tracks_add", "INSERT ON playlist_tracks", "NEW.playlist_id"),
+        (
+            "tracks_remove",
+            "DELETE ON playlist_tracks",
+            "OLD.playlist_id",
+        ),
+        (
+            "tracks_move",
+            "UPDATE OF position ON playlist_tracks WHEN OLD.position IS NOT NEW.position",
+            "NEW.playlist_id",
+        ),
+        ("links_add", "INSERT ON playlist_links", "NEW.playlist_id"),
+        (
+            "links_remove",
+            "DELETE ON playlist_links",
+            "OLD.playlist_id",
+        ),
+        (
+            "links_move",
+            "UPDATE OF position ON playlist_links WHEN OLD.position IS NOT NEW.position",
+            "NEW.playlist_id",
+        ),
+        (
+            "variants_add",
+            "INSERT ON playlist_variants",
+            "NEW.playlist_id",
+        ),
+        (
+            "variants_remove",
+            "DELETE ON playlist_variants",
+            "OLD.playlist_id",
+        ),
+        (
+            "variants_rename",
+            "UPDATE OF name ON playlist_variants WHEN OLD.name IS NOT NEW.name",
+            "NEW.playlist_id",
+        ),
+        (
+            "variants_shuffle",
+            "UPDATE OF shuffle ON playlist_variants WHEN OLD.shuffle IS NOT NEW.shuffle",
+            "NEW.playlist_id",
+        ),
+        (
+            "variant_tracks_add",
+            "INSERT ON variant_tracks",
+            "(SELECT playlist_id FROM playlist_variants WHERE id = NEW.variant_id)",
+        ),
+        (
+            "variant_tracks_remove",
+            "DELETE ON variant_tracks",
+            "(SELECT playlist_id FROM playlist_variants WHERE id = OLD.variant_id)",
+        ),
+        (
+            "settings",
+            "UPDATE OF name, shuffle, jingles, jingle_minutes, jingle_picks ON playlists \
+             WHEN OLD.name IS NOT NEW.name OR OLD.shuffle IS NOT NEW.shuffle \
+             OR OLD.jingles IS NOT NEW.jingles OR OLD.jingle_minutes IS NOT NEW.jingle_minutes \
+             OR OLD.jingle_picks IS NOT NEW.jingle_picks",
+            "NEW.id",
+        ),
+        (
+            "jingle_new",
+            "UPDATE OF jingle_new ON playlists WHEN OLD.jingle_new IS NOT NEW.jingle_new",
+            "NEW.id",
+        ),
+    ] {
+        let trigger = format!(
+            "CREATE TRIGGER IF NOT EXISTS playlist_touch_{name} AFTER {on} BEGIN \
+             UPDATE playlists SET updated_at = datetime('now') WHERE id = {id}; END"
+        );
+        sqlx::query(&trigger).execute(pool).await?;
+    }
     reset_old(pool).await
 }
 
@@ -529,7 +659,8 @@ async fn reset_old(pool: &sqlx::SqlitePool) -> std::result::Result<(), sqlx::Err
 
 pub async fn all(state: &AppState) -> Result<Vec<Playlist>> {
     Ok(sqlx::query_as(
-        "SELECT p.*, u.username AS created_by_name FROM playlists p \
+        "SELECT p.*, u.username AS created_by_name, \
+         COALESCE(p.updated_at, p.created_at) AS updated FROM playlists p \
          LEFT JOIN users u ON u.id = p.created_by ORDER BY p.created_at, p.id",
     )
     .fetch_all(&state.db)
@@ -589,6 +720,19 @@ pub async fn save_settings(state: &AppState, settings: &Settings) -> Result<()> 
 }
 
 /// How often each song played, in all playlists together, see [`count_plays`].
+/// Starts of each jingle per playlist: song id, then playlist id.
+pub async fn jingle_plays(state: &AppState) -> Result<HashMap<String, HashMap<i64, i64>>> {
+    let rows: Vec<(String, i64, i64)> =
+        sqlx::query_as("SELECT song_id, playlist_id, plays FROM jingle_plays")
+            .fetch_all(&state.db)
+            .await?;
+    let mut plays: HashMap<String, HashMap<i64, i64>> = HashMap::new();
+    for (song, playlist, n) in rows {
+        plays.entry(song).or_default().insert(playlist, n);
+    }
+    Ok(plays)
+}
+
 pub async fn plays(state: &AppState) -> Result<HashMap<String, i64>> {
     let rows: Vec<(String, i64)> = sqlx::query_as("SELECT song_id, plays FROM track_plays")
         .fetch_all(&state.db)
@@ -806,6 +950,8 @@ pub struct Variant {
     pub playlist_id: i64,
     pub name: String,
     pub created_by: Option<i64>,
+    /// Every variant has its own Shuffle; All tracks has the playlist's.
+    pub shuffle: bool,
 }
 
 /// A playlist includes another playlist, or one of its variants, read-only.
@@ -855,7 +1001,8 @@ impl Library {
             own.entry(playlist).or_default().push((track, by));
         }
         let variants = sqlx::query_as(
-            "SELECT id, playlist_id, name, created_by FROM playlist_variants ORDER BY name, id",
+            "SELECT id, playlist_id, name, created_by, shuffle FROM playlist_variants \
+             ORDER BY name, id",
         )
         .fetch_all(&state.db)
         .await?;
@@ -1039,6 +1186,20 @@ impl Library {
         }
     }
 
+    /// Whether a target shuffles, `None` = it is gone: the whole playlist with
+    /// the Shuffle of All tracks, variants with their own. Several variants
+    /// together shuffle if one of them does.
+    pub fn shuffles(&self, target: &Target) -> Option<bool> {
+        let owner = self.owner(target)?;
+        match target {
+            Target::Playlist(_) => Some(owner.shuffle),
+            Target::Variants(ids) => Some(
+                ids.iter()
+                    .any(|v| self.variant(*v).is_some_and(|v| v.shuffle)),
+            ),
+        }
+    }
+
     /// AzuraCast's name of a target, `None` = it is gone. Now playing reports
     /// it, so it must be unique: playlist names cannot have " · ".
     pub fn name(&self, target: &Target) -> Option<String> {
@@ -1049,18 +1210,19 @@ impl Library {
         }
     }
 
-    /// What listeners and admins see for a target: the playlist's name, and
-    /// the variants' names for admins.
-    pub fn shown(&self, target: &Target) -> Option<(String, Option<String>)> {
-        let playlist = self.owner(target)?.name.clone();
+    /// What listeners and admins see for a target: the playlist's id and
+    /// name, and the variants' names for admins.
+    pub fn shown(&self, target: &Target) -> Option<Shown> {
+        let owner = self.owner(target)?;
+        let playlist = (owner.id, owner.name.clone());
         let Target::Variants(ids) = target else {
-            return Some((playlist, None));
+            return Some((playlist.0, playlist.1, None));
         };
         let names: Vec<&str> = ids
             .iter()
             .filter_map(|v| Some(self.variant(*v)?.name.as_str()))
             .collect();
-        Some((playlist, Some(names.join(", "))))
+        Some((playlist.0, playlist.1, Some(names.join(", "))))
     }
 
     /// The target of the standard: its variants, else the whole playlist.
@@ -1678,8 +1840,8 @@ impl Station<'_> {
     }
 
     /// Passes one part of a jingle on. The last part answers with all
-    /// jingles, the new one included.
-    pub async fn upload(&self, playlist: i64, part: Part<'_>) -> Result<Option<Vec<Track>>> {
+    /// jingles and the id of the new one.
+    pub async fn upload(&self, playlist: i64, part: Part<'_>) -> Result<Option<(Vec<Track>, i64)>> {
         let dir = format!("moafunk/{playlist}/{}-{}", part.user, part.upload);
         let sent = self.send_part(&dir, Some(playlist), &part).await;
         if part.number < part.count {
@@ -1698,7 +1860,8 @@ impl Station<'_> {
             .position(|t| t.path.starts_with(&dir) && t.length > 0.0);
         if let Some(at) = added {
             self.keep_capitals(&mut tracks[at], part.filename).await;
-            return Ok(Some(tracks));
+            let id = tracks[at].id;
+            return Ok(Some((tracks, id)));
         }
         if let Err(e) = self.delete_dir(dir.trim_end_matches('/')).await {
             tracing::warn!("Playlists: could not delete a refused upload: {e}");
@@ -1846,6 +2009,9 @@ impl From<&Song> for Title {
     }
 }
 
+/// A target as shown: playlist id, playlist name, variant names for admins.
+pub type Shown = (i64, String, Option<String>);
+
 /// What listeners hear while no show is live.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct OnStream {
@@ -1854,6 +2020,9 @@ pub struct OnStream {
     pub song_id: String,
     /// The name of our playlist.
     pub playlist: String,
+    /// Its id, for the pattern cover; `None` for a name AzuraCast sent that we
+    /// do not know.
+    pub playlist_id: Option<i64>,
     /// The variants that play, for admins; listeners see only the playlist.
     pub variant: Option<String>,
     /// The variant was picked at random for this time, see [`random_on_air`].
@@ -1888,7 +2057,7 @@ struct Seen {
     skipped: Option<(i64, i64)>,
     next_show: Option<NextShow>,
     /// AzuraCast's names of our targets: playlist and variants as shown.
-    shown: HashMap<String, (String, Option<String>)>,
+    shown: HashMap<String, Shown>,
     /// AzuraCast's names of what is on now and soon, see [`follow_plan`].
     fits: Option<[Option<String>; 2]>,
     /// Since when they are on, 0 = since before the first poll.
@@ -1931,15 +2100,15 @@ fn on_stream(seen: &Seen, now: i64) -> Option<OnStream> {
     let play = np.now_playing.as_ref()?;
     let show = |play: &Play, from: i64, jingle: Option<String>, next: Option<&Play>| {
         let source = play.playlist.clone().unwrap_or_default();
-        let (playlist, variant) = seen
-            .shown
-            .get(&source)
-            .cloned()
-            .unwrap_or((source.clone(), None));
+        let (playlist_id, playlist, variant) = match seen.shown.get(&source).cloned() {
+            Some((id, name, variant)) => (Some(id), name, variant),
+            None => (None, source.clone(), None),
+        };
         OnStream {
             track: Title::from(&play.song),
             song_id: play.song.id.clone(),
             playlist,
+            playlist_id,
             variant,
             random: false,
             source,
@@ -2234,7 +2403,7 @@ fn wanted(lib: &Library, slots: &[Slot], now: NaiveDateTime) -> BTreeMap<Target,
         .into_iter()
         .filter_map(|(target, items)| {
             let name = lib.name(&target)?;
-            let shuffle = lib.owner(&target)?.shuffle;
+            let shuffle = lib.shuffles(&target)?;
             let want = json!({
                 "name": name, "type": "default", "order": order(shuffle),
                 "is_enabled": true, "schedule_items": items,
@@ -2378,7 +2547,7 @@ pub async fn sync(state: &AppState, pushed: &mut HashMap<i64, Value>) -> Result<
     let mut plan_changed = Vec::new();
     for (t, target) in &targets {
         let playlist = want.get(target).cloned().unwrap_or_else(|| {
-            let shuffle = lib.owner(target).is_none_or(|p| p.shuffle);
+            let shuffle = lib.shuffles(target).unwrap_or(true);
             json!({"name": t.name, "type": "default", "order": order(shuffle),
                    "is_enabled": false, "schedule_items": []})
         });
@@ -2412,7 +2581,7 @@ pub async fn sync(state: &AppState, pushed: &mut HashMap<i64, Value>) -> Result<
         // AzuraCast keeps a planned track whose file only left the playlist.
         let had: Vec<i64> = serde_json::from_value(had.clone()).unwrap_or_default();
         lost |= on.as_ref() == Some(target) && had.iter().any(|h| !tracks.contains(h));
-        let shuffle = lib.owner(target).is_none_or(|p| p.shuffle);
+        let shuffle = lib.shuffles(target).unwrap_or(true);
         if !shuffle && !tracks.is_empty() {
             station.set_order(t.az_id, tracks).await?;
         }
@@ -2420,7 +2589,7 @@ pub async fn sync(state: &AppState, pushed: &mut HashMap<i64, Value>) -> Result<
             sent["tracks"] = json!(tracks);
         }
     }
-    let on = on.and_then(|t| lib.owner(&t));
+    let on = on.and_then(|t| Some((lib.owner(&t)?, lib.shuffles(&t)?)));
     let jingles_changed = sync_jingles(state, &station, pushed, on).await?;
     if !plan_changed.is_empty() || lost || jingles_changed {
         station.clear_queue().await?;
@@ -2432,14 +2601,15 @@ pub async fn sync(state: &AppState, pushed: &mut HashMap<i64, Value>) -> Result<
     Ok(())
 }
 
-/// Gives [`JINGLES_ON_AIR`] the jingles, the minutes and the order of the
-/// playlist that is on now. One playlist for all of them, so the minutes since
-/// the last jingle go on when the next playlist starts. True = changed.
+/// Gives [`JINGLES_ON_AIR`] the jingles and the minutes of the playlist that is
+/// on now, with the Shuffle of what it plays. One playlist for all of them, so
+/// the minutes since the last jingle go on when the next playlist starts.
+/// True = changed.
 async fn sync_jingles(
     state: &AppState,
     station: &Station<'_>,
     pushed: &mut HashMap<i64, Value>,
-    on: Option<&Playlist>,
+    on: Option<(&Playlist, bool)>,
 ) -> Result<bool> {
     let mut jingles = jingles(state).await?;
     let Some(library) = jingles.id else {
@@ -2454,16 +2624,16 @@ async fn sync_jingles(
             id
         }
     };
-    let on = on.filter(|p| p.jingles);
+    let on = on.filter(|(p, _)| p.plays_jingles());
     let want = match on {
-        Some(p) => json!({
+        Some((p, shuffle)) => json!({
             "name": JINGLES_ON_AIR, "type": "once_per_x_minutes", "play_per_minutes": p.jingle_minutes,
-            "is_jingle": true, "order": order(p.shuffle), "is_enabled": true,
+            "is_jingle": true, "order": order(shuffle), "is_enabled": true,
         }),
         None => json!({"name": JINGLES_ON_AIR, "is_enabled": false}),
     };
-    let picks = on.and_then(Playlist::picks);
-    let sorted = on.filter(|p| !p.shuffle).map(|_| &jingles.order);
+    let picks = on.and_then(|(p, _)| p.picks());
+    let sorted = on.filter(|(_, shuffle)| !shuffle).map(|_| &jingles.order);
     let all = json!({"playlist": want, "picks": picks, "sorted": sorted});
     if pushed.get(&on_air) == Some(&all) {
         return Ok(false);
@@ -2634,15 +2804,24 @@ async fn count_plays(state: &AppState, now: DateTime<Utc>) -> Result<()> {
         .into_iter()
         .filter_map(|t| Some((t.name, lib.owner(&Target::parse(&t.key)?)?.id)))
         .collect();
-    // Oldest first: the last one played is saved last.
-    let mut new: Vec<(&(i64, i64), &Play)> = rows.iter().filter(|(row, _)| **row > seen).collect();
-    new.sort_by_key(|(row, _)| **row);
+    // Oldest first: the last one played is saved last. The rows counted
+    // before only say which playlist played before the first new jingle.
+    let mut all: Vec<(&(i64, i64), &Play)> = rows.iter().collect();
+    all.sort_by_key(|(row, _)| **row);
+    let mut here: Option<i64> = None;
     let mut tx = state.db.begin().await?;
-    for (_, play) in new {
+    for (row, play) in all {
         // A row without a playlist is AzuraCast's own filler.
         let Some(name) = play.playlist.as_deref().filter(|n| !n.is_empty()) else {
             continue;
         };
+        let jingle = name == JINGLES_ON_AIR;
+        if !jingle {
+            here = ours.get(name).copied();
+        }
+        if *row <= seen {
+            continue;
+        }
         let at = DateTime::from_timestamp(play.played_at, 0)
             .map(|t| t.to_rfc3339_opts(chrono::SecondsFormat::Secs, true));
         sqlx::query(
@@ -2655,6 +2834,16 @@ async fn count_plays(state: &AppState, now: DateTime<Utc>) -> Result<()> {
         .bind(ours.get(name))
         .execute(&mut *tx)
         .await?;
+        if let (true, Some(playlist)) = (jingle, here) {
+            sqlx::query(
+                "INSERT INTO jingle_plays (song_id, playlist_id, plays) VALUES (?, ?, 1) \
+                 ON CONFLICT (song_id, playlist_id) DO UPDATE SET plays = plays + 1",
+            )
+            .bind(&play.song.id)
+            .bind(playlist)
+            .execute(&mut *tx)
+            .await?;
+        }
     }
     // In the same transaction: no row is counted twice or lost.
     sqlx::query("UPDATE app_settings SET value = ? WHERE key = ?")
