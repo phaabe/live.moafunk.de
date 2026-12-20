@@ -22,6 +22,8 @@ const props = defineProps<{
   size: { tracks: number; seconds: number };
   canChange: boolean;
   sortable?: boolean;
+  /** No drop field: the jingles on Playlist settings are added on a playlist. */
+  noUpload?: boolean;
   /** The song on the stream, when it comes from this list. */
   playing?: string | null;
   change: (run: () => Promise<unknown>, show?: () => void) => Promise<boolean>;
@@ -188,6 +190,7 @@ onUnmounted(() => {
     </div>
 
     <div
+      v-if="!noUpload"
       :class="['drop', { over: dragging }]"
       data-tour="pl-drop"
       @dragover.prevent="dragging = canChange"

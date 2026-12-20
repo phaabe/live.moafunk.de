@@ -1814,6 +1814,8 @@ export interface PlaylistTrack {
   song_id: string;
   /** The playlist's name. */
   playlist: string;
+  /** Its id, for the pattern cover; null for a name the server does not know. */
+  playlist_id?: number | null;
   /** The variants that play, ", "-joined; null = the whole playlist. Admins only. */
   variant?: string | null;
   /** The variant was picked at random for this week plan entry. */
@@ -1866,10 +1868,14 @@ export interface Playlist {
   jingles: boolean;
   /** One jingle after this many minutes. */
   jingle_minutes: number;
-  /** The jingles it plays, null = all. */
+  /** The jingles it plays, null = all; empty = none. */
   jingle_picks: number[] | null;
+  /** A new jingle is ticked here by itself. Always true with all jingles. */
+  jingle_new: boolean;
   /** Plays when nothing is planned. At most one is; none = off air then. */
   standard: boolean;
+  /** The last change to its tracks, variants, links or settings: SQLite's "2026-12-15 23:30:00", UTC. */
+  updated_at: string;
   can_delete: boolean;
   variants: PlaylistVariant[];
   /** Other playlists or variants it includes, after its own tracks. */
@@ -1883,6 +1889,8 @@ export interface PlaylistVariant {
   tracks: number;
   seconds: number;
   created_by: string | null;
+  /** Every variant has its own Shuffle; All tracks has the playlist's. */
+  shuffle: boolean;
   /** Rename and delete. */
   can_edit: boolean;
 }
@@ -1898,8 +1906,9 @@ export interface PlaylistLink {
   can_remove: boolean;
 }
 
-/** How the jingles play in one playlist. */
-export type JingleSet = Pick<Playlist, 'jingle_minutes' | 'jingle_picks'>;
+/** How the jingles play in one playlist. Without `jingle_new` the playlist keeps it. */
+export type JingleSet = Pick<Playlist, 'jingle_minutes' | 'jingle_picks'> &
+  Partial<Pick<Playlist, 'jingle_new'>>;
 
 /** Playlist settings for the whole station, admins only. */
 export interface PlaylistSettings {
@@ -1964,6 +1973,8 @@ export interface TrackItem {
   can_remove: boolean;
   /** How often it played. */
   plays: number;
+  /** Jingles only: how often it played per playlist id. */
+  plays_in?: Record<string, number>;
   /** Playlist tracks only: own, or through a link (read only). */
   source?: { own: true; added_by: string | null; can_remove: boolean } | TrackLinkSource;
   /** Playlist tracks only: the ids of its variants that have it. */
@@ -2108,6 +2119,9 @@ export const playlistsApi = {
     api.post<{ id: number }>(`/api/playlists/${playlist}/variants`, { name }),
   renameVariant: (id: number, name: string) =>
     api.put<void>(`/api/playlist-variants/${id}`, { name }),
+  /** Shuffle of one variant: how it plays, so every host may set it. */
+  shuffleVariant: (id: number, shuffle: boolean) =>
+    api.put<void>(`/api/playlist-variants/${id}`, { shuffle }),
   /** A 409 names who uses it (`used_by`). */
   removeVariant: (id: number) => api.delete<void>(`/api/playlist-variants/${id}`),
   /** Replaces its tracks. */

@@ -1572,6 +1572,122 @@ async fn variants_hold_only_all_tracks_and_lose_what_leaves_them() {
     );
 }
 
+const OLD: &str = "2020-01-01 00:00:00";
+
+/// Puts every playlist's Last updated back to `OLD`.
+async fn age(state: &Arc<AppState>) {
+    sqlx::query("UPDATE playlists SET updated_at = ?")
+        .bind(OLD)
+        .execute(&state.db)
+        .await
+        .unwrap();
+}
+
+/// Per playlist: did Last updated move since `age`?
+async fn moved(state: &Arc<AppState>, h: &HeaderMap) -> Vec<bool> {
+    let list = listed(state, h).await;
+    let all = list["playlists"].as_array().unwrap().iter();
+    all.map(|p| p["updated_at"] != OLD).collect()
+}
+
+#[tokio::test]
+async fn last_updated_moves_with_tracks_variants_links_and_settings_not_with_times() {
+    let (state, _fake, _temp) = setup().await;
+    let (h, ids) = with_playlists(&state, &["Dub", "Mix"]).await;
+    let (dub, mix) = (ids[0], ids[1]);
+    let new = listed(&state, &h).await["playlists"][0]["updated_at"].clone();
+    assert!(new.as_str().is_some_and(|at| at.len() == 19), "{new}");
+
+    age(&state).await;
+    assert_eq!(
+        change(&state, &h, dub, json!({"shuffle": false})).await,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(moved(&state, &h).await, [true, false], "a setting");
+    age(&state).await;
+    assert_eq!(
+        change(&state, &h, dub, json!({"shuffle": false})).await,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        moved(&state, &h).await,
+        [false, false],
+        "the same setting again"
+    );
+
+    age(&state).await;
+    let d = uploads(&state, &h, dub, &["a.mp3", "b.mp3"]).await;
+    assert_eq!(moved(&state, &h).await, [true, false], "tracks added");
+    age(&state).await;
+    let order = body(json!({"tracks": [d[1], d[0]]}));
+    api::set_order(
+        State(state.clone()),
+        h.clone(),
+        Path(dub.to_string()),
+        order,
+    )
+    .await
+    .unwrap();
+    assert_eq!(moved(&state, &h).await, [true, false], "the order");
+
+    age(&state).await;
+    assert_eq!(
+        variant(&state, &h, dub, "Night", &[d[0]]).await.0,
+        StatusCode::CREATED
+    );
+    assert_eq!(moved(&state, &h).await, [true, false], "a variant");
+    age(&state).await;
+    assert_eq!(
+        link(&state, &h, mix, json!({"source_playlist_id": dub}))
+            .await
+            .0,
+        StatusCode::CREATED
+    );
+    assert_eq!(moved(&state, &h).await, [false, true], "a link");
+
+    age(&state).await;
+    let slot =
+        json!({"playlist_id": mix, "days": [5], "start": "18:00", "end": "22:00", "week": null});
+    assert_eq!(plan(&state, &h, slot).await.0, StatusCode::OK);
+    assert_eq!(moved(&state, &h).await, [false, false], "a planned time");
+
+    age(&state).await;
+    let gone = Path((dub.to_string(), d[1]));
+    let removed = api::delete_track(State(state.clone()), h.clone(), gone, force(true)).await;
+    assert_eq!(reply(removed).await.0, StatusCode::NO_CONTENT);
+    assert_eq!(moved(&state, &h).await, [true, false], "a track removed");
+}
+
+#[tokio::test]
+async fn last_updated_of_older_playlists_starts_at_their_newest_addition() {
+    let (state, _fake, _temp) = setup().await;
+    let (h, ids) = with_playlists(&state, &["Dub", "Mix"]).await;
+    uploads(&state, &h, ids[0], &["a.mp3"]).await;
+    let triggers: Vec<String> = sqlx::query_scalar(
+        "SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'playlist_touch_%'",
+    )
+    .fetch_all(&state.db)
+    .await
+    .unwrap();
+    assert_eq!(triggers.len(), 14);
+    // The database before Last updated.
+    let drops = triggers.iter().map(|t| format!("DROP TRIGGER {t}"));
+    for step in drops.chain([
+        "ALTER TABLE playlists DROP COLUMN updated_at".to_string(),
+        // Back in the same order: cached statements know the old columns.
+        "ALTER TABLE playlists DROP COLUMN jingle_new".to_string(),
+        "UPDATE playlists SET created_at = '2026-01-01 10:00:00'".to_string(),
+        "UPDATE playlist_tracks SET added_at = '2026-03-04 05:06:07'".to_string(),
+    ]) {
+        sqlx::query(&step).execute(&state.db).await.unwrap();
+    }
+    playlists::migrate(&state.db).await.unwrap();
+    playlists::migrate(&state.db).await.unwrap();
+    let list = listed(&state, &h).await;
+    assert_eq!(list["playlists"][0]["updated_at"], "2026-03-04 05:06:07");
+    assert_eq!(list["playlists"][1]["updated_at"], "2026-01-01 10:00:00");
+}
+
 #[tokio::test]
 async fn a_linked_variant_follows_live_and_what_is_used_stays() {
     let (state, _fake, _temp) = setup().await;
@@ -1762,7 +1878,7 @@ async fn each_playlist_has_its_own_jingles_and_minutes() {
     let dub = listed(&state, &h).await["playlists"][1].clone();
     assert_eq!(
         (&dub["jingles"], &dub["jingle_picks"]),
-        (&json!(false), &Value::Null)
+        (&json!(false), &json!([]))
     );
     assert_eq!(on_air(&fake).0["is_enabled"], false);
     assert_eq!(track_list(&state, &h, "jingles").await[0]["id"], id1);
@@ -1770,7 +1886,6 @@ async fn each_playlist_has_its_own_jingles_and_minutes() {
     for bad in [
         json!({"jingle_minutes": 4, "jingle_picks": null}),
         json!({"jingle_minutes": 121, "jingle_picks": null}),
-        json!({"jingle_minutes": 20, "jingle_picks": []}),
     ] {
         let bad = json!({ "jingle_set": bad });
         assert_eq!(
@@ -1811,6 +1926,112 @@ async fn shuffle_of_a_playlist_counts_for_its_jingles_too() {
     let sent = calls(&fake, &format!("PUT /station/moafunk_playlist{path}"));
     let key = |i: usize| (id(&list, i) + 100).to_string();
     assert_eq!(sent, [json!({ "order": {key(1): 1, key(0): 2} })]);
+}
+
+#[tokio::test]
+async fn jingles_are_ticked_one_by_one_and_new_ones_by_themselves() {
+    let (state, fake, _temp) = setup().await;
+    let (h, ids) = with_playlists(&state, &["House", "Dub", "Jazz"]).await;
+    let added = |reply: (StatusCode, Value)| reply.1["track_id"].as_i64().unwrap();
+    let id1 = added(upload(&state, &h, "jingles", "id1.mp3").await);
+    let set = |picks: Value, new: bool| json!({"jingle_set": {"jingle_minutes": 20, "jingle_picks": picks, "jingle_new": new}});
+    for (playlist, new) in [(ids[1], true), (ids[2], false)] {
+        let status = change(&state, &h, playlist, set(json!([id1]), new)).await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+    }
+    let id2 = added(upload(&state, &h, "jingles", "id2.mp3").await);
+    let list = listed(&state, &h).await["playlists"].clone();
+    let ticks = |i: usize| {
+        (
+            list[i]["jingle_picks"].clone(),
+            list[i]["jingle_new"].clone(),
+        )
+    };
+    assert_eq!(ticks(0), (Value::Null, json!(true)), "House: all jingles");
+    assert_eq!(
+        ticks(1),
+        (json!([id1, id2]), json!(true)),
+        "Dub ticks new ones"
+    );
+    assert_eq!(
+        ticks(2),
+        (json!([id1]), json!(false)),
+        "Jazz keeps its ticks"
+    );
+
+    // Nothing ticked: House, which is on, plays no jingles, with Jingles still on.
+    let status = change(&state, &h, ids[0], set(json!([]), false)).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let house = listed(&state, &h).await["playlists"][0].clone();
+    assert_eq!(
+        (&house["jingles"], &house["jingle_picks"]),
+        (&json!(true), &json!([]))
+    );
+    assert_eq!(on_air(&fake).0["is_enabled"], false);
+}
+
+#[tokio::test]
+async fn every_variant_has_its_own_shuffle() {
+    let (state, fake, _temp) = setup().await;
+    let (h, ids) = with_playlists(&state, &["House", "Dub"]).await;
+    let dub = ids[1];
+    let t = uploads(&state, &h, dub, &["a.mp3", "b.mp3", "c.mp3"]).await;
+    change(&state, &h, dub, json!({"shuffle": false})).await;
+    let id = |reply: (StatusCode, Value)| reply.1["id"].as_i64().unwrap();
+    let night = id(variant(&state, &h, dub, "Night", &[t[0], t[1]]).await);
+    let day = id(variant(&state, &h, dub, "Day", &[t[2]]).await);
+    let shown = listed(&state, &h).await["playlists"][1]["variants"].clone();
+    assert_eq!(
+        (&shown[0]["shuffle"], &shown[1]["shuffle"]),
+        (&json!(false), &json!(false)),
+        "a new variant starts with the Shuffle of All tracks"
+    );
+    let on = body(json!({"shuffle": true}));
+    let set = api::rename_variant(State(state.clone()), h.clone(), Path(night), on).await;
+    assert_eq!(reply(set).await.0, StatusCode::NO_CONTENT);
+    for (day_of_week, target, set) in [
+        (1, "variants", vec![night]),
+        (2, "variants", vec![day]),
+        (3, "variants", vec![night, day]),
+        (4, "all", vec![]),
+    ] {
+        let entry = json!({"playlist_id": dub, "days": [day_of_week], "start": "18:00",
+                           "end": "20:00", "week": null, "target": target, "variant_ids": set});
+        assert_eq!(plan(&state, &h, entry).await.0, StatusCode::OK);
+    }
+    let order = |name: String| named(&fake, &name).unwrap()["order"].clone();
+    assert_eq!(order(format!("Dub · v{night}")), "shuffle");
+    assert_eq!(order(format!("Dub · v{day}")), "sequential");
+    let both = format!("Dub · v{},{}", night.min(day), night.max(day));
+    assert_eq!(order(both), "shuffle", "one of them shuffles");
+    assert_eq!(order("Dub".to_string()), "sequential", "All tracks");
+    let names = listed(&state, &h).await["playlists"][1]["variants"].clone();
+    assert_eq!(names[1]["name"], "Night", "Shuffle alone keeps the name");
+}
+
+#[tokio::test]
+async fn old_playlists_keep_how_their_jingles_and_variants_played() {
+    let (state, _fake, _temp) = setup().await;
+    let (h, ids) = with_playlists(&state, &["House", "Dub"]).await;
+    variant(&state, &h, ids[1], "Night", &[]).await;
+    for step in [
+        "UPDATE playlists SET shuffle = 0, jingle_picks = '[5]' WHERE name = 'Dub'",
+        "DROP TRIGGER playlist_touch_jingle_new",
+        "DROP TRIGGER playlist_touch_variants_shuffle",
+        "ALTER TABLE playlists DROP COLUMN jingle_new",
+        "ALTER TABLE playlist_variants DROP COLUMN shuffle",
+    ] {
+        sqlx::query(step).execute(&state.db).await.unwrap();
+    }
+    playlists::migrate(&state.db).await.unwrap();
+    playlists::migrate(&state.db).await.unwrap();
+    let list = listed(&state, &h).await["playlists"].clone();
+    assert_eq!(
+        (&list[0]["jingle_new"], &list[1]["jingle_new"]),
+        (&json!(true), &json!(false)),
+        "all jingles: new ones in; only some: not"
+    );
+    assert_eq!(list[1]["variants"][0]["shuffle"], false, "as its playlist");
 }
 
 // ── Settings, play counts, listening ────────────────────────────────────────
@@ -1917,6 +2138,42 @@ async fn plays_are_counted_per_track_from_the_first_poll_on() {
         (json!(3), json!(1)),
         "each start once, in any playlist"
     );
+}
+
+#[tokio::test]
+async fn a_jingle_counts_for_the_playlist_that_played_before_it() {
+    let (state, fake, _temp) = setup().await;
+    let (h, ids) = with_playlists(&state, &["House", "Dub"]).await;
+    let house = ids[0].to_string();
+    upload(&state, &h, &house, "a.mp3").await;
+    upload(&state, &h, "jingles", "id.mp3").await;
+    // Only a planned playlist has its own playlist in AzuraCast.
+    let slot =
+        json!({"playlist_id": ids[1], "days": [1], "start": "18:00", "end": "20:00", "week": null});
+    assert_eq!(plan(&state, &h, slot).await.0, StatusCode::OK);
+    let song = |list: &Value| list[0]["song_id"].clone();
+    let track = song(&track_list(&state, &h, &house).await);
+    let jingle = song(&track_list(&state, &h, "jingles").await);
+    let now = Utc::now().timestamp();
+    let started = |id: i64, playlist: &str, song: &Value| {
+        let mut row = play("x", playlist, now - 100 + id, 5);
+        row["sh_id"] = json!(id);
+        row["song"]["id"] = song.clone();
+        fake.lock().unwrap().history.push(row);
+    };
+    started(1, "House", &track);
+    poll(&state, 0).await;
+    // The first jingle follows the House track counted before.
+    started(2, playlists::JINGLES_ON_AIR, &jingle);
+    started(3, "Dub", &track);
+    started(4, playlists::JINGLES_ON_AIR, &jingle);
+    started(5, playlists::JINGLES_ON_AIR, &jingle);
+    poll(&state, 6).await;
+    poll(&state, 12).await;
+    let list = track_list(&state, &h, "jingles").await;
+    let (house, dub) = (ids[0].to_string(), ids[1].to_string());
+    assert_eq!(list[0]["plays_in"], json!({ house: 1, dub: 2 }));
+    assert_eq!(list[0]["plays"], 3);
 }
 
 #[tokio::test]
@@ -2671,10 +2928,11 @@ async fn admins_see_the_variant_on_air_and_listeners_only_the_playlist() {
     poll(&state, 1).await;
     let on = state.playlists.on_stream(Utc::now()).unwrap();
     assert_eq!(
-        (on.playlist.as_str(), on.variant.as_deref()),
-        ("Dub", Some("Night"))
+        (on.playlist.as_str(), on.playlist_id, on.variant.as_deref()),
+        ("Dub", Some(dub), Some("Night"))
     );
     assert_eq!(listed(&state, &h).await["now"]["variant"], "Night");
+    assert_eq!(listed(&state, &h).await["now"]["playlist_id"], dub);
     let (_, status) = reply(Ok(stream_status_handler(State(state.clone())).await)).await;
     assert_eq!(status["playlist"]["playlist"], "Dub");
     assert_eq!(status["playlist"]["variant"], Value::Null);

@@ -113,6 +113,7 @@ struct VariantItem {
     tracks: i64,
     seconds: f64,
     created_by: Option<String>,
+    shuffle: bool,
     /// Rename and delete.
     can_edit: bool,
 }
@@ -140,7 +141,11 @@ struct PlaylistItem {
     jingles: bool,
     #[serde(flatten)]
     jingle_set: JingleSet,
+    /// A new jingle is ticked here by itself.
+    jingle_new: bool,
     standard: bool,
+    /// SQLite's "2026-12-15 23:30:00", UTC.
+    updated_at: String,
     can_delete: bool,
     variants: Vec<VariantItem>,
     /// In their order, after the own tracks.
@@ -152,8 +157,12 @@ struct PlaylistItem {
 struct JingleSet {
     /// One jingle after this many minutes.
     jingle_minutes: i64,
-    /// The ids of the jingles, `None` = all.
+    /// The ids of the jingles, `None` = all. Empty: no jingle plays.
     jingle_picks: Option<Vec<i64>>,
+    /// Tick new jingles here by themselves; `None` keeps it. The list sends
+    /// it on its own, as `jingle_new`.
+    #[serde(default, skip_serializing)]
+    jingle_new: Option<bool>,
 }
 
 fn check_minutes(minutes: i64) -> Result<()> {
@@ -189,6 +198,7 @@ pub async fn list(
                         tracks,
                         seconds,
                         created_by: v.created_by.and_then(|id| names.get(&id).cloned()),
+                        shuffle: v.shuffle,
                         can_edit: may_edit(&user, &p, v.created_by),
                     }
                 })
@@ -213,13 +223,16 @@ pub async fn list(
                 jingle_set: JingleSet {
                     jingle_minutes: p.jingle_minutes,
                     jingle_picks: p.picks(),
+                    jingle_new: None,
                 },
+                jingle_new: p.jingle_new || p.picks().is_none(),
                 id: p.id,
                 name: p.name,
                 created_by: p.created_by_name,
                 shuffle: p.shuffle,
                 jingles: p.jingles,
                 standard: p.is_standard,
+                updated_at: p.updated,
             }
         })
         .collect();
@@ -333,24 +346,25 @@ pub async fn update(
     let set = change.jingle_set.unwrap_or(JingleSet {
         jingle_minutes: old.jingle_minutes,
         jingle_picks: old.picks(),
+        jingle_new: None,
     });
     check_minutes(set.jingle_minutes)?;
-    if set.jingle_picks.as_ref().is_some_and(Vec::is_empty) {
-        return Err(AppError::BadRequest("Pick a jingle".to_string()));
-    }
+    // All jingles: new ones are in by themselves.
+    let jingle_new = set.jingle_picks.is_none() || set.jingle_new.unwrap_or(old.jingle_new);
     let name = match &change.name {
         Some(name) => free_name(&state, name, Some(id)).await?,
         None => old.name.clone(),
     };
     sqlx::query(
         "UPDATE playlists SET name = ?, shuffle = ?, jingles = ?, jingle_minutes = ?, \
-         jingle_picks = ? WHERE id = ?",
+         jingle_picks = ?, jingle_new = ? WHERE id = ?",
     )
     .bind(name)
     .bind(change.shuffle.unwrap_or(old.shuffle))
     .bind(change.jingles.unwrap_or(old.jingles))
     .bind(set.jingle_minutes)
     .bind(set.jingle_picks.map(|picks| json!(picks).to_string()))
+    .bind(jingle_new)
     .bind(id)
     .execute(&state.db)
     .await?;
@@ -460,17 +474,22 @@ pub async fn tracks(
     let plays = playlists::plays(&state).await?;
     let plays = |song: &str| *plays.get(song).unwrap_or(&0);
     let tracks: Vec<Value> = match owner {
-        Owner::Jingles(jingles) => jingle_tracks(&state, &jingles)
-            .await?
-            .iter()
-            .map(|t| {
-                json!({
-                    "id": t.id, "song_id": t.song_id, "title": t.title, "artist": t.artist,
-                    "length": t.length, "added_by": name(t.added_by()), "plays": plays(&t.song_id),
-                    "can_remove": may_remove_jingle(&user, t),
+        Owner::Jingles(jingles) => {
+            let plays_in = playlists::jingle_plays(&state).await?;
+            jingle_tracks(&state, &jingles)
+                .await?
+                .iter()
+                .map(|t| {
+                    json!({
+                        "id": t.id, "song_id": t.song_id, "title": t.title, "artist": t.artist,
+                        "length": t.length, "added_by": name(t.added_by()), "plays": plays(&t.song_id),
+                        // Starts per playlist id, for "Plays here".
+                        "plays_in": plays_in.get(&t.song_id).cloned().unwrap_or_default(),
+                        "can_remove": may_remove_jingle(&user, t),
+                    })
                 })
-            })
-            .collect(),
+                .collect()
+        }
         Owner::Playlist(playlist) => {
             let lib = Library::load(&state).await?;
             let own = lib.own(playlist.id);
@@ -613,12 +632,30 @@ pub async fn upload_track(
         ));
     }
     let playlist = jingles_playlist(&state).await?;
-    let tracks = playlists::station(&state)?.upload(playlist, part).await?;
-    if let Some(tracks) = &tracks {
-        state.playlists.set_size(playlist, tracks);
-        send_jingles(&state).await?;
+    let Some((tracks, added)) = playlists::station(&state)?.upload(playlist, part).await? else {
+        return Ok(Json(json!({ "added": false })));
+    };
+    state.playlists.set_size(playlist, &tracks);
+    tick_new_jingle(&state, added).await?;
+    send_jingles(&state).await?;
+    Ok(Json(json!({ "added": true, "track_id": added })))
+}
+
+/// Playlists with "Tick new jingles here by themselves" and a list of picks get
+/// a new jingle. With all jingles it is in already.
+async fn tick_new_jingle(state: &AppState, jingle: i64) -> Result<()> {
+    for p in playlists::all(state).await?.iter().filter(|p| p.jingle_new) {
+        let Some(mut picks) = p.picks().filter(|picks| !picks.contains(&jingle)) else {
+            continue;
+        };
+        picks.push(jingle);
+        sqlx::query("UPDATE playlists SET jingle_picks = ? WHERE id = ?")
+            .bind(json!(picks).to_string())
+            .bind(p.id)
+            .execute(&state.db)
+            .await?;
     }
-    Ok(Json(json!({ "added": tracks.is_some() })))
+    Ok(())
 }
 
 /// AzuraCast's playlist of the jingles, made on the first upload.
@@ -645,17 +682,16 @@ async fn send_jingles(state: &AppState) -> Result<()> {
 }
 
 /// Takes a deleted jingle out of the picks. A playlist that only had this one
-/// plays no jingles then; it must not start with all the others.
+/// gets Jingles off, with no picks left: it must not start with all the others.
 async fn forget_jingle(state: &AppState, jingle: i64) -> Result<()> {
     for p in playlists::all(state).await? {
         let Some(mut picks) = p.picks().filter(|picks| picks.contains(&jingle)) else {
             continue;
         };
         picks.retain(|id| *id != jingle);
-        let left = (!picks.is_empty()).then(|| json!(picks).to_string());
         sqlx::query("UPDATE playlists SET jingles = ?, jingle_picks = ? WHERE id = ?")
-            .bind(p.jingles && left.is_some())
-            .bind(left)
+            .bind(p.jingles && !picks.is_empty())
+            .bind(json!(picks).to_string())
             .bind(p.id)
             .execute(&state.db)
             .await?;
@@ -1245,12 +1281,15 @@ pub async fn add_variant(
     let name = variant_name(&new.name)?;
     name_taken(&lib, playlist.id, &name, None)?;
     check_tracks(&lib, playlist.id, &new.track_ids)?;
+    // A new variant starts with the Shuffle of All tracks.
     let made: i64 = sqlx::query_scalar(
-        "INSERT INTO playlist_variants (playlist_id, name, created_by) VALUES (?, ?, ?) RETURNING id",
+        "INSERT INTO playlist_variants (playlist_id, name, created_by, shuffle) \
+         VALUES (?, ?, ?, ?) RETURNING id",
     )
     .bind(playlist.id)
     .bind(&name)
     .bind(user.id)
+    .bind(playlist.shuffle)
     .fetch_one(&state.db)
     .await?;
     set_variant_tracks(&state, made, &new.track_ids).await?;
@@ -1284,25 +1323,34 @@ fn may_edit_variant(user: &User, playlist: &Playlist, variant: &playlists::Varia
 }
 
 #[derive(Deserialize)]
-pub struct VariantName {
-    name: String,
+pub struct VariantChange {
+    name: Option<String>,
+    shuffle: Option<bool>,
 }
 
-/// PUT /api/playlist-variants/:id: renames it.
+/// PUT /api/playlist-variants/:id: renames it or sets its Shuffle. Shuffle is
+/// how it plays, so every host may change it, as on the playlist.
 pub async fn rename_variant(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
     Path(id): Path<i64>,
-    Json(change): Json<VariantName>,
+    Json(change): Json<VariantChange>,
 ) -> Result<impl IntoResponse> {
     let user = editor(&state, &headers).await?;
     let mut pushed = state.playlists.lock().await;
     let (lib, variant, playlist) = find_variant(&state, id).await?;
-    may_edit_variant(&user, &playlist, &variant)?;
-    let name = variant_name(&change.name)?;
-    name_taken(&lib, playlist.id, &name, Some(id))?;
-    sqlx::query("UPDATE playlist_variants SET name = ? WHERE id = ?")
+    let name = match &change.name {
+        Some(name) => {
+            may_edit_variant(&user, &playlist, &variant)?;
+            let name = variant_name(name)?;
+            name_taken(&lib, playlist.id, &name, Some(id))?;
+            name
+        }
+        None => variant.name.clone(),
+    };
+    sqlx::query("UPDATE playlist_variants SET name = ?, shuffle = ? WHERE id = ?")
         .bind(&name)
+        .bind(change.shuffle.unwrap_or(variant.shuffle))
         .bind(id)
         .execute(&state.db)
         .await?;

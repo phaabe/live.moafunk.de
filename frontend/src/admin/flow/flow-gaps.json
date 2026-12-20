@@ -93,6 +93,11 @@
       "items": ["nav: Pool"]
     },
     {
+      "screen": "playlist-jingles",
+      "release": "UNHEARD",
+      "items": ["nav: Pool"]
+    },
+    {
       "screen": "admin-playlist-settings",
       "release": "UNHEARD",
       "items": ["nav: Pool"]
@@ -251,7 +256,7 @@
     },
     {
       "screen": "playlist-when",
-      "items": ["button: Edit", "button: Shuffle", "button: Jingles", "button: Change"],
+      "items": ["button: Edit"],
       "why": "The flow note says the info card is the same as on the Tracks tab."
     },
     {
@@ -363,17 +368,30 @@
       "why": "The flow note (rev 120) says each row has a listen button; linked rows too."
     },
     {
-      "screen": "playlist-jingle-set",
+      "screen": "playlist-jingles",
+      "items": ["button: Edit"],
+      "why": "The flow note says the info card is the same as on the Tracks tab."
+    },
+    {
+      "screen": "playlist-jingles",
+      "items": ["button: Toggle menu", "button: Close menu"],
+      "why": "The flow note says the nav folds into a menu on phones."
+    },
+    {
+      "screen": "playlist-jingles",
       "items": [
-        "button: Close",
         "button: Listen to Moafunk ID 2",
+        "button: Remove Moafunk ID 2",
         "button: Listen to You hear Moafunk Radio",
+        "button: Remove You hear Moafunk Radio",
         "button: Listen to Brunchtime every Sunday",
+        "button: Remove Brunchtime every Sunday",
         "button: Listen to Live from Moabit",
+        "button: Remove Live from Moabit",
         "check: Brunchtime every Sunday",
         "check: Live from Moabit"
       ],
-      "why": "Every popup has a × in its corner. The flow note says the list has all jingles, each with a checkbox and a listen button."
+      "why": "The flow note says the table has all jingles, each with a tick, a listen button and × for who may remove it; the flow shows a few rows."
     },
     {
       "screen": "admin-playlist-settings",
@@ -441,6 +459,25 @@
         "button: Delete Click"
       ],
       "why": "The flow shows Delete on one row; every track the admin may delete has it."
+    },
+    {
+      "screen": "admin-playlist-settings",
+      "items": [
+        "button: Listen to Moafunk ID 1",
+        "button: Move Moafunk ID 2",
+        "button: Listen to Moafunk ID 2",
+        "button: Remove Moafunk ID 2",
+        "button: Move You hear Moafunk Radio",
+        "button: Listen to You hear Moafunk Radio",
+        "button: Remove You hear Moafunk Radio",
+        "button: Move Brunchtime every Sunday",
+        "button: Listen to Brunchtime every Sunday",
+        "button: Remove Brunchtime every Sunday",
+        "button: Move Live from Moabit",
+        "button: Listen to Live from Moabit",
+        "button: Remove Live from Moabit"
+      ],
+      "why": "The flow note (rev 132) says All jingles is the table of all jingles: handle, listen button and × in every row."
     }
   ],
   "drift": [
@@ -732,59 +769,6 @@
       "screen": "show-edit",
       "items": ["button: Remove lena"],
       "why": "Anton (2026-12-15): the owner (or an admin) removes the owner when the Show has a co-host. A dialog picks the new owner and warns that the old owner loses ownership. Update the flow in Flow Lab, then pin the new rev."
-    },
-    {
-      "screen": "playlists",
-      "items": [
-        "row: Tracks | 25",
-        "row: Duration | 2 h 05 min",
-        "row: Variants | 3",
-        "row: This week | 2 times · 8 h",
-        "button: Add tracks",
-        "button: Book schedule",
-        "row: Tracks | 42",
-        "row: Duration | 3 h 10 min",
-        "row: Variants | 0",
-        "row: This week | Not this week",
-        "button: Add tracks",
-        "button: Book schedule",
-        "button: Skip track",
-        "button: Tracks",
-        "button: When it plays",
-        "link: Jingles",
-        "row: Next track | Slow Tide – Artist B",
-        "row: After Dub | House · from 22:00",
-        "row: Next show | Work Life Balance · So 10:00",
-        "row: Plays | Mi 18:00, Fr 20:00",
-        "row: Plays | When nothing is planned"
-      ],
-      "why": "Flow rev 132/133 (Anton, 2026-12-19/20): playlist cards like Show cards, jingles per playlist. That build is on its own branch, not on this one yet. Pin the rev that has both once they meet."
-    },
-    {
-      "screen": "playlist",
-      "items": ["button: Manage jingles", "button: Change"],
-      "why": "Flow rev 132/133 (Anton, 2026-12-19/20): playlist cards like Show cards, jingles per playlist. That build is on its own branch, not on this one yet. Pin the rev that has both once they meet."
-    },
-    {
-      "screen": "admin-playlist-settings",
-      "items": [
-        "h2: Jingles",
-        "button: Dub",
-        "button: Jingles in Dub",
-        "button: Jingle settings of Dub",
-        "button: House",
-        "button: Jingles in House",
-        "button: Jingle settings of House",
-        "h2: All jingles",
-        "button: Move Moafunk ID 1",
-        "button: Remove Moafunk ID 1"
-      ],
-      "why": "Flow rev 132/133 (Anton, 2026-12-19/20): playlist cards like Show cards, jingles per playlist. That build is on its own branch, not on this one yet. Pin the rev that has both once they meet."
-    },
-    {
-      "screen": "playlist-jingle-set",
-      "items": ["button: Remove Moafunk ID 1", "button: Pick files"],
-      "why": "Flow rev 132/133 (Anton, 2026-12-19/20): playlist cards like Show cards, jingles per playlist. That build is on its own branch, not on this one yet. Pin the rev that has both once they meet."
     }
   ]
 }
