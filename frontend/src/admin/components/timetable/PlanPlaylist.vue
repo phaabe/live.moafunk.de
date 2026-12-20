@@ -45,6 +45,8 @@ const emit = defineEmits<{
   length: [minutes: number];
   save: [slot: SlotSave];
   bad: [bad: boolean];
+  /** Edit: take the time off the plan, with all its days. */
+  remove: [];
 }>();
 /** Where the time will be; the page draws it in the week and drags it. */
 const draft = defineModel<Draft | null>('draft', { default: null });
@@ -398,6 +400,14 @@ watch(clash, (c) => emit('bad', !!c), { immediate: true });
       </p>
       <p v-if="readOnly" class="pl-text">{{ readOnly }}</p>
       <div class="pl-actions">
+        <BaseButton
+          v-if="edit && !readOnly"
+          variant="secondary"
+          class="remove"
+          :disabled="busy"
+          @click="emit('remove')"
+          ><BoardIcon name="trash" :size="16" />Remove</BaseButton
+        >
         <BaseButton variant="secondary" @click="emit('cancel')">Cancel</BaseButton>
         <BaseButton v-if="!readOnly" :disabled="!ready" @click="emit('save', slot)"
           >{{ edit ? `Save · ${DAYS[hour.day]}` : 'Add ·' }}
@@ -411,6 +421,11 @@ watch(clash, (c) => emit('bad', !!c), { immediate: true });
 <style scoped src="./planForm.css"></style>
 
 <style scoped>
+/* Remove sits on the left, apart from Cancel and Save. */
+.pl-actions .remove {
+  margin-right: auto;
+}
+
 .cover-pick[aria-pressed='true'] {
   border-color: var(--color-primary);
   background: rgb(255 236 68 / 8%);

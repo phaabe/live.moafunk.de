@@ -9,8 +9,12 @@ import {
   snapHour,
   spanned,
   spanText,
+  timeOf,
   weekMinute,
+  whenOf,
 } from '../components/timetable/plan';
+import { editOff, whenTag } from '../components/timetable/timeCard';
+import type { Block } from '../components/playlists/weekPlan';
 import { moveWarning } from '../promotion';
 
 describe('Plan this hour helpers', () => {
@@ -96,5 +100,45 @@ describe('Plan this hour helpers', () => {
       'Moving it unsets 1 booked Instagram time: Post-announcement Mi 16.12. · 18:00. The posts stay; book new times on the episode under Instagram.',
       'The pre-announcement already went out with the old date.',
     ]);
+  });
+
+  it('knows if an item is ahead, on now or over; a premiere cuts a playlist time', () => {
+    const slot = {
+      id: 1,
+      playlist_id: 1,
+      days: [3],
+      start: '22:00',
+      end: '02:00',
+      every: 1 as const,
+      week: null,
+      cut: false,
+      target: 'all' as const,
+      variant_ids: [],
+    };
+    // Mi 22:00–Do 02:00: the part after midnight starts on Wednesday.
+    const after: Block = { kind: 'plan', day: 3, from: 0, to: 120, slot };
+    expect(timeOf(after, '2026-12-14')).toEqual({ start: 2 * 1440 + 1320, length: 240 });
+    // A premiere at 23:00–24:00 cuts the first part to 22:00–23:00.
+    const before: Block = { kind: 'plan', day: 2, from: 1320, to: 1380, slot };
+    const at2330 = 2 * 1440 + 1410;
+    expect(whenOf(before, '2026-12-14', at2330)).toBe('past');
+    expect(whenOf(after, '2026-12-14', at2330)).toBe('ahead');
+    expect(whenOf(after, '2026-12-14', 3 * 1440 + 30)).toBe('now');
+    expect(whenOf(after, '2026-12-14', 3 * 1440 + 120)).toBe('past');
+    expect(editOff(before, 'past', true)).toBe('Played. It can no longer be changed.');
+    expect(editOff(after, 'now', true)).toBeNull();
+    expect(editOff(after, 'ahead', false)).toBe(
+      'Only people who may change playlists can change it.'
+    );
+  });
+
+  it('names how far a time is', () => {
+    expect(whenTag('ahead', '2026-12-16', '2026-12-16')).toBe('Today');
+    expect(whenTag('ahead', '2026-12-17', '2026-12-16')).toBe('Tomorrow');
+    expect(whenTag('ahead', '2026-12-20', '2026-12-16')).toBe('In 4 days');
+    expect(whenTag('past', '2026-12-16', '2026-12-16')).toBe('Earlier today');
+    expect(whenTag('past', '2026-12-15', '2026-12-16')).toBe('Yesterday');
+    expect(whenTag('past', '2026-12-08', '2026-12-16')).toBe('Last week');
+    expect(whenTag('past', '2026-11-25', '2026-12-16')).toBe('3 weeks ago');
   });
 });

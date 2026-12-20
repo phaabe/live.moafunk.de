@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { BaseButton } from '@shared/components';
 import {
   calendarApi,
   playlistsApi,
@@ -12,7 +11,6 @@ import {
   type ShowDetail,
   type WeekRerun,
 } from '../api';
-import { lengthBetween } from '../bookSlot';
 import { episodeDay } from '../episodeRow';
 import { useAuthStore } from '../stores/auth';
 import { useTourStore } from '../stores/tour';
@@ -22,24 +20,21 @@ import CalendarAskDialog from '../components/calendar/CalendarAskDialog.vue';
 import type { SlotSave } from '../components/playlists/SlotDialog.vue';
 import WeekGrid from '../components/playlists/WeekGrid.vue';
 import PlanHourCard from '../components/timetable/PlanHour.vue';
+import TimeCard from '../components/timetable/TimeCard.vue';
+import { editOff } from '../components/timetable/timeCard';
 import {
   dragged,
   markParts,
   snapHour,
   spanned,
-  weekMinute,
+  timeOf,
+  whenOf,
   type Draft,
   type Edge,
   type PlanHour,
   type PlanKind,
 } from '../components/timetable/plan';
-import {
-  blockStart,
-  listText,
-  pickOf,
-  slotLabel,
-  variantsOf,
-} from '../components/playlists/variants';
+import { blockStart, pickOf, slotLabel } from '../components/playlists/variants';
 import {
   addDays,
   blockKey,
@@ -47,8 +42,6 @@ import {
   clock,
   minutes,
   mondayOf,
-  slotDays,
-  slotRepeats,
   weekBlocks,
   DAYS,
   type Block,
@@ -375,29 +368,8 @@ const draft = computed<Draft | null>({
     if (t && d) t.draft = d;
   },
 });
-const span = (start: string, end: string | null) =>
-  end ? lengthBetween(minutes(start), minutes(end)) : 60;
 function startEdit(b: Block) {
-  let was: Draft;
-  if (b.show) {
-    const s = b.show;
-    was = {
-      start: weekMinute(monday.value, s.date, s.start_time),
-      length: span(s.start_time, s.end_time),
-    };
-  } else if (b.rerun) {
-    const r = b.rerun;
-    was = {
-      start: weekMinute(monday.value, r.date, r.start_time),
-      length: span(r.start_time, r.end_time),
-    };
-  } else {
-    const s = b.slot!;
-    const from = minutes(s.start);
-    // The part after midnight starts the day before; a premiere can cut the start.
-    const day = b.from < from ? b.day - 1 : b.day;
-    was = { start: day * 1440 + from, length: span(s.start, s.end) || 1440 };
-  }
+  const was = timeOf(b, monday.value);
   creating.value = null;
   editBad.value = false;
   editing.value = { block: b, was, draft: { ...was } };
@@ -431,16 +403,6 @@ const editHour = computed<PlanHour | null>(() => {
   };
 });
 const GHOST = { show: 'premiere', rerun: 'rerun', plan: 'playlist', standard: '' } as const;
-/** Who may change it: admins any time, its hosts while upcoming; playlists need the right. */
-function canEdit(b: Block) {
-  if (isPast(b)) return false;
-  const start = b.day * 1440 + b.from;
-  if (b.show) return auth.isAdmin || (!!b.show.mine && start > nowInWeek.value);
-  if (b.rerun) {
-    return (auth.isAdmin || b.rerun.mine) && b.rerun.state === 'planned' && start > nowInWeek.value;
-  }
-  return !!b.slot;
-}
 function closeCard() {
   creating.value = null;
   editing.value = null;
@@ -590,49 +552,28 @@ async function rerunSet() {
   creating.value = null;
 }
 
-const head = computed(
-  () =>
-    ({
-      plan: 'Playlist',
-      standard: standard.value ? 'Standard playlist' : 'Off air',
-      show: 'Premiere',
-      rerun: 'Rerun',
-    })[picked.value?.kind ?? 'plan']
-);
-/** Random: the variants it picks from. */
-const pool = computed(() => {
+/** The picked item: still to come, on now or over (flow rev 138). */
+const pickedWhen = computed(() => {
   const b = picked.value;
-  if (b?.slot?.target !== 'random') return null;
-  return listText(
-    variantsOf(playlistOf(b), b.slot.variant_ids).map((v) => v.name),
-    'or'
-  );
+  return b && b.kind !== 'standard' ? whenOf(b, monday.value, nowInWeek.value) : null;
 });
-const plays = computed(() => {
+/** Why Edit is grey: over, on air, or not this person's to change. */
+const pickedOff = computed(() => {
   const b = picked.value;
-  if (!b) return '';
-  return b.slot
-    ? `${slotDays(b.slot)} · ${b.slot.start}–${b.slot.end}`
-    : `${DAYS[b.day]} · ${blockTime(b)}`;
+  if (!b || !pickedWhen.value) return null;
+  return editOff(b, pickedWhen.value, b.slot ? canChange.value : auth.isAdmin || mine(b));
 });
-/** The name on the right: the episode for a premiere and a rerun. */
-const pickedName = computed(() => {
-  const b = picked.value;
-  if (!b) return '';
-  if (b.show) return b.show.title ?? nameOf(b);
-  if (b.rerun) return b.rerun.title;
-  return nameOf(b) || 'Nothing plays';
-});
-const firstAired = (r: WeekRerun) =>
-  [episodeDay(r.first.date), r.first.start_time].filter(Boolean).join(' · ');
-const episodeOf = (b: Block) => b.show?.id ?? b.rerun?.show_id;
 
 // ---------- changes ----------
 const busy = ref(false);
 
+/** Remove in Edit playlist time: the time is gone with all its days, nothing is picked. */
 async function remove(id: number) {
   busy.value = true;
-  await change(() => playlistsApi.removeSlot(id));
+  if (await change(() => playlistsApi.removeSlot(id))) {
+    closeCard();
+    pickedKey.value = null;
+  }
   busy.value = false;
 }
 /** Playlist in Plan this hour: a playlist time. */
@@ -782,7 +723,18 @@ async function addSlot(slot: SlotSave) {
       </section>
 
       <div class="side">
-        <section class="board-card picked" aria-live="polite" data-tour="pl-add">
+        <section
+          :class="[
+            'board-card',
+            'picked',
+            {
+              rerun: !planned && !editing && picked?.kind === 'rerun',
+              'on-air': !planned && !editing && !!picked?.show && pickedWhen === 'now',
+            },
+          ]"
+          aria-live="polite"
+          data-tour="pl-add"
+        >
           <PlanHourCard
             v-if="planned || editHour"
             :key="editing ? `edit-${blockKey(editing.block)}` : `new-${creating!.id}`"
@@ -805,98 +757,32 @@ async function addSlot(slot: SlotSave) {
             @slot="addSlot"
             @saved="editSaved"
             @bad="editBad = $event"
+            @remove="remove(editing!.block.slot!.id)"
             @cancel="closeCard"
           />
-          <div v-else-if="picked" class="board-card-head">
-            <h2 class="board-card-title">{{ head }}</h2>
-          </div>
-          <div v-if="!planned && !editing" class="pl-col">
-            <p v-if="!picked" class="pl-text">Pick a block to see it here.</p>
-            <template v-else>
-              <p class="picked-name">{{ pickedName }}</p>
-              <dl class="pl-facts">
-                <div>
-                  <dt>Plays</dt>
-                  <dd>{{ plays }}</dd>
-                </div>
-                <template v-if="picked.show">
-                  <div v-if="picked.show.mode_label">
-                    <dt>Mode</dt>
-                    <dd>{{ picked.show.mode_label }}</dd>
-                  </div>
-                  <div v-if="picked.show.hosts?.length">
-                    <dt>Hosts</dt>
-                    <dd>{{ picked.show.hosts.join(', ') }}</dd>
-                  </div>
-                </template>
-                <template v-else-if="picked.rerun">
-                  <div>
-                    <dt>Rerun</dt>
-                    <dd>
-                      {{ picked.rerun.number }} of {{ picked.rerun.total }} ·
-                      {{ picked.rerun.set_by_host ? 'set by a host' : 'planned by the app' }}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>First aired</dt>
-                    <dd>{{ firstAired(picked.rerun) }}</dd>
-                  </div>
-                </template>
-                <template v-else-if="picked.slot">
-                  <div v-if="pool">
-                    <dt>Picks from</dt>
-                    <dd>{{ pool }}</dd>
-                  </div>
-                  <div>
-                    <dt>Repeats</dt>
-                    <dd>{{ slotRepeats(picked.slot) }}</dd>
-                  </div>
-                  <div>
-                    <dt>Start</dt>
-                    <dd>
-                      {{
-                        picked.slot.cut
-                          ? 'On time, cuts the current track'
-                          : 'When the current track ends'
-                      }}
-                    </dd>
-                  </div>
-                </template>
-              </dl>
-              <template v-if="picked.slot">
-                <div v-if="!isPast(picked)" class="two">
-                  <BaseButton variant="secondary" :disabled="!canChange" @click="startEdit(picked)"
-                    ><BoardIcon name="pencil" :size="16" />Edit</BaseButton
-                  >
-                  <BaseButton
-                    variant="secondary"
-                    :disabled="!canChange || busy"
-                    @click="remove(picked.slot.id)"
-                    ><BoardIcon name="close" :size="16" />Remove</BaseButton
-                  >
-                </div>
-                <BaseButton
-                  variant="secondary"
-                  @click="$router.push(`/playlists/${picked.slot.playlist_id}/when`)"
-                  ><BoardIcon name="eye" :size="16" />Open playlist</BaseButton
-                >
-              </template>
-              <p v-else-if="picked.kind === 'standard'" class="pl-text">
-                {{
-                  standard
+          <TimeCard
+            v-else-if="picked && pickedWhen"
+            :key="blockKey(picked)"
+            :block="picked"
+            :when="pickedWhen"
+            :monday="monday"
+            :now="nowInWeek"
+            :today="berlin.date"
+            :playlist="picked.slot ? playlistOf(picked) : undefined"
+            :slots="info?.slots ?? []"
+            :edit-off="pickedOff"
+            @edit="startEdit(picked)"
+          />
+          <div v-else class="pl-col">
+            <p class="pl-text">
+              {{
+                !picked
+                  ? 'Pick a block to see it here.'
+                  : standard
                     ? 'Plays because nothing is planned.'
                     : 'Nothing is planned, so the station is off air.'
-                }}
-              </p>
-              <div v-else-if="episodeOf(picked)" class="acts">
-                <BaseButton v-if="canEdit(picked)" variant="secondary" @click="startEdit(picked)"
-                  ><BoardIcon name="pencil" :size="16" />Edit</BaseButton
-                >
-                <BaseButton variant="secondary" @click="$router.push(`/shows/${episodeOf(picked)}`)"
-                  ><BoardIcon name="eye" :size="16" />Open episode</BaseButton
-                >
-              </div>
-            </template>
+              }}
+            </p>
           </div>
         </section>
       </div>
@@ -1254,28 +1140,12 @@ async function addSlot(slot: SlotSave) {
   border-radius: 3px;
 }
 
-.picked-name {
-  margin: 0;
-  overflow-wrap: anywhere;
-  color: #fff;
-  font: 700 24px/1.15 var(--font-family);
+/* The picked block's look: a rerun dashed blue, a premiere on air yellow. */
+.host-page .picked.rerun {
+  border: 1.5px dashed #7ea2ff;
 }
 
-.two {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
-}
-
-/* Edit and Open episode share the row; alone, Open episode takes it. */
-.acts {
-  display: grid;
-  grid-auto-columns: 1fr;
-  grid-auto-flow: column;
-  gap: 10px;
-}
-
-.host-page .two .base-button {
-  padding: 0 8px;
+.host-page .picked.on-air {
+  border-color: var(--color-primary);
 }
 </style>

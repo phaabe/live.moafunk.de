@@ -1,4 +1,5 @@
-import { addDays, clock, minutes } from '../playlists/weekPlan';
+import { lengthBetween } from '../../bookSlot';
+import { addDays, clock, minutes, type Block } from '../playlists/weekPlan';
 
 /** The three things a free hour can get (flow rev 131). */
 export type PlanKind = 'premiere' | 'rerun' | 'playlist';
@@ -105,3 +106,42 @@ export const draftAt = (monday: string, start: number) => ({
   date: addDays(monday, Math.floor(start / 1440)),
   time: clock(((start % 1440) + 1440) % 1440),
 });
+
+const span = (start: string, end: string | null) =>
+  end ? lengthBetween(minutes(start), minutes(end)) : 60;
+
+/** An item's whole time, in minutes from `monday` 00:00: a block can be one day of it. */
+export function timeOf(b: Block, monday: string): Draft {
+  if (b.show) {
+    const s = b.show;
+    return {
+      start: weekMinute(monday, s.date, s.start_time),
+      length: span(s.start_time, s.end_time),
+    };
+  }
+  if (b.rerun) {
+    const r = b.rerun;
+    return {
+      start: weekMinute(monday, r.date, r.start_time),
+      length: span(r.start_time, r.end_time),
+    };
+  }
+  const s = b.slot!;
+  const from = minutes(s.start);
+  // The part after midnight starts the day before; a premiere can cut the start.
+  const day = b.from < from ? b.day - 1 : b.day;
+  return { start: day * 1440 + from, length: span(s.start, s.end) || 1440 };
+}
+
+/** Where an item is at the week minute `now`: still to come, on now, or over. */
+export type When = 'ahead' | 'now' | 'past';
+
+export function whenOf(b: Block, monday: string, now: number): When {
+  const t = timeOf(b, monday);
+  if (t.start + t.length <= now) return 'past';
+  if (t.start > now) return 'ahead';
+  if (!b.slot) return 'now';
+  // A premiere can cut a playlist time: it plays now only in the block of now.
+  const day = b.day * 1440;
+  return day + b.to <= now ? 'past' : day + b.from > now ? 'ahead' : 'now';
+}
