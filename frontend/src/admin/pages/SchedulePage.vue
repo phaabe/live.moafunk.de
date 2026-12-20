@@ -21,6 +21,7 @@ import {
   dragged,
   markParts,
   snapHour,
+  spanned,
   weekMinute,
   type Draft,
   type Edge,
@@ -54,9 +55,10 @@ import {
 // own premieres and reruns have a yellow outline. Filter (rev 128) opens four
 // switches that say what the week shows. A click on a block shows it in the
 // card on the right; a click on a free spot marks its full hour and the card
-// shows Plan this hour (rev 131). Edit on a premiere, a rerun or a playlist
-// time changes it in the same card (rev 134); only then can it be dragged in
-// the week, in steps of 1 h. Open playlist goes to its page. Past hours and
+// shows Plan this hour (rev 131), a drag over free hours marks them. Edit on
+// a premiere, a rerun or a playlist time changes it in the same card (rev
+// 134). The new item and the edited one can be dragged in the week, in steps
+// of 1 h, and the card follows. Open playlist goes to its page. Past hours and
 // blocks are less bright and read-only. On phones one day as a list. On a
 // computer the week fits the window.
 
@@ -242,11 +244,17 @@ onBeforeUnmount(() => {
 
 // ---------- selection ----------
 const pickedKey = ref<string | null>(null);
-/** The free hour that was clicked; then the card shows Plan this hour. */
-const planned = ref<PlanHour | null>(null);
-/** The item Edit changes: where it was and where it will be. Only it can be dragged. */
+/**
+ * The new item on a free hour; the card shows Plan this hour. Its draft can
+ * be dragged like an edited item's. `sized`: its length was set in the week,
+ * so Premiere and Playlist start with it.
+ */
+const creating = ref<{ id: number; draft: Draft; sized: boolean } | null>(null);
+let plans = 0;
+/** The item Edit changes: where it was and where it will be. */
 const editing = ref<{ block: Block; was: Draft; draft: Draft } | null>(null);
-const mark = ref<{ kind: PlanKind | null; minutes: number }>({ kind: null, minutes: 60 });
+/** The form open in Plan this hour: the mark takes its look. */
+const markKind = ref<PlanKind | null>(null);
 const day = ref(0);
 const all = computed(() => [...days.value.flatMap((d) => d.items), ...fullDays.value.flat()]);
 const picked = computed(() => all.value.find((b) => blockKey(b) === pickedKey.value) ?? null);
@@ -276,23 +284,54 @@ function openDay(i: number) {
  * (switched off in Filter) shows that block.
  */
 function pickBlock(b: Block, e?: MouseEvent) {
-  editing.value = null;
+  if (ranged) return; // the click that ends a drag over free hours
+  closeCard();
   if (b.kind !== 'standard') {
     pickedKey.value = blockKey(b);
-    planned.value = null;
     return;
   }
   const el = e?.currentTarget as HTMLElement | undefined;
-  const y = e && el ? e.clientY - el.getBoundingClientRect().top : 0;
+  plan(b, e && el ? e.clientY - el.getBoundingClientRect().top : 0);
+}
+/** Marks the free hour `y` px down in block `b` as a new item; its draft, or null. */
+function plan(b: Block, y: number, sized = false): Draft | null {
   const from = snapHour(b.from, b.to, b.from + (y / hour.value) * 60);
   const there = fullDays.value[b.day].find((x) => x.from <= from && from < x.to);
   if (!there || there.kind !== 'standard') {
     pickedKey.value = there ? blockKey(there) : null;
-    planned.value = null;
-    return;
+    return null;
   }
   pickedKey.value = null;
-  planned.value = { day: b.day, date: addDays(monday.value, b.day), from, until: there.to };
+  editBad.value = false;
+  markKind.value = null;
+  const draft = { start: b.day * 1440 + from, length: Math.min(60, there.to - from) };
+  creating.value = { id: ++plans, draft, sized };
+  return draft;
+}
+/** The new item's hour: its start, free until the next block that plays (none when taken). */
+const planned = computed<PlanHour | null>(() => {
+  const d = creating.value?.draft;
+  if (!d) return null;
+  const day = Math.floor(d.start / 1440);
+  const from = d.start % 1440;
+  const there = fullDays.value[day]?.find((x) => x.from <= from && from < x.to);
+  const until = there?.kind === 'standard' ? there.to : from;
+  return { day, date: addDays(monday.value, day), from, until };
+});
+/** A new item may not start on a taken hour; empty and as a premiere it ends in its free time. */
+const createBad = computed(() => {
+  const p = planned.value;
+  if (!p) return false;
+  const end = p.from + creating.value!.draft.length;
+  return p.until <= p.from || ((!markKind.value || markKind.value === 'premiere') && end > p.until);
+});
+/** The form's kind and length; a length set in the week stays (a rerun is as long as its episode). */
+function onMark(kind: PlanKind | null, minutes: number) {
+  markKind.value = kind;
+  const c = creating.value;
+  if (!c) return;
+  if (kind === 'rerun') c.sized = false;
+  if (!c.sized) c.draft = { ...c.draft, length: minutes };
 }
 const plannedPast = computed(
   () => !!planned.value && planned.value.day * 1440 + planned.value.from < nowInWeek.value
@@ -302,24 +341,33 @@ const nowPlays = computed(() =>
     ? `Standard playlist ${standard.value.name} plays here.`
     : 'Nothing is planned, so the station is off air.'
 );
-/** The mark's parts, per day: yellow, then the look of the form's kind. */
-const markIn = (d: number) => {
-  const p = planned.value;
-  if (!p) return [];
-  const start = p.day * 1440 + p.from;
-  return markParts(start, start + mark.value.minutes).filter((m) => m.day === d);
+/**
+ * A draft's parts in a day column; the first has the top edge, the last the
+ * bottom one. The new item is yellow, then the look of the form's kind.
+ */
+const partsIn = (t: { draft: Draft } | null, d: number) => {
+  if (!t) return [];
+  const parts = markParts(t.draft.start, t.draft.start + t.draft.length);
+  return parts
+    .map((m, i) => ({ ...m, first: i === 0, last: i === parts.length - 1 }))
+    .filter((m) => m.day === d);
 };
 const markStyle = (m: { from: number; to: number }) => ({
   top: `${(m.from / 60) * hour.value + 1}px`,
   height: `${((m.to - m.from) / 60) * hour.value - 2}px`,
 });
 // ---------- edit mode (flow rev 134) ----------
-/** The draft's time may not be taken: the week shows it red, a drop there jumps back. */
+/** The form says the draft's time may not be taken. */
 const editBad = ref(false);
+/** The week shows a taken time red; a drop there jumps back. */
+const bad = computed(() => editBad.value || createBad.value);
+/** The draft a drag changes: the edited item, else the new one. */
+const held = () => editing.value ?? creating.value;
 const draft = computed<Draft | null>({
-  get: () => editing.value?.draft ?? null,
+  get: () => held()?.draft ?? null,
   set: (d) => {
-    if (editing.value && d) editing.value.draft = d;
+    const t = held();
+    if (t && d) t.draft = d;
   },
 });
 const span = (start: string, end: string | null) =>
@@ -345,7 +393,7 @@ function startEdit(b: Block) {
     const day = b.from < from ? b.day - 1 : b.day;
     was = { start: day * 1440 + from, length: span(s.start, s.end) || 1440 };
   }
-  planned.value = null;
+  creating.value = null;
   editBad.value = false;
   editing.value = { block: b, was, draft: { ...was } };
 }
@@ -378,15 +426,6 @@ const editHour = computed<PlanHour | null>(() => {
   };
 });
 const GHOST = { show: 'premiere', rerun: 'rerun', plan: 'playlist', standard: '' } as const;
-/** The draft's parts in a day column; the first has the top edge, the last the bottom one. */
-const ghostIn = (d: number) => {
-  const e = editing.value;
-  if (!e) return [];
-  const parts = markParts(e.draft.start, e.draft.start + e.draft.length);
-  return parts
-    .map((m, i) => ({ ...m, first: i === 0, last: i === parts.length - 1 }))
-    .filter((m) => m.day === d);
-};
 /** Who may change it: admins any time, its hosts while upcoming; playlists need the right. */
 function canEdit(b: Block) {
   if (isPast(b)) return false;
@@ -398,7 +437,7 @@ function canEdit(b: Block) {
   return !!b.slot;
 }
 function closeCard() {
-  planned.value = null;
+  creating.value = null;
   editing.value = null;
 }
 /** A moved premiere or rerun was saved: the card shows it at its new time. */
@@ -412,10 +451,24 @@ async function editSaved() {
   pickedKey.value = moved ? blockKey(moved) : null;
 }
 
-// Drag in edit mode: the body moves the draft by days and hours, an edge
-// changes its start or end. Window listeners, as the draft changes columns.
-let drag: { x: number; y: number; edge: Edge; from: Draft; width: number; moved: boolean } | null =
-  null;
+// Drag in the week: the body moves the draft (the edited item, else the new
+// one) by days and hours, an edge changes its start or end. A drag from a
+// free hour marks the free hours it goes over. Window listeners, as the draft
+// changes columns.
+let drag: {
+  x: number;
+  y: number;
+  edge: Edge;
+  /** Where the draft was: a drop on a taken time goes back there. */
+  from: Draft;
+  width: number;
+  moved: boolean;
+  sized: boolean;
+  /** A drag from a free hour: its block and where in it the press was. */
+  free?: { b: Block; y: number };
+} | null = null;
+/** A drag over free hours just ended: the click after it marks no single hour. */
+let ranged = false;
 function listenDrag(on: boolean) {
   for (const type of ['pointermove', 'pointerup', 'pointercancel'] as const) {
     const fn = type === 'pointermove' ? moveDrag : endDrag;
@@ -424,34 +477,83 @@ function listenDrag(on: boolean) {
   }
 }
 function grab(e: PointerEvent) {
-  const ed = editing.value;
-  if (!ed || e.button !== 0) return;
+  const t = held();
+  if (!t || e.button !== 0) return;
   e.preventDefault();
   const col = (e.currentTarget as HTMLElement).parentElement;
   drag = {
     x: e.clientX,
     y: e.clientY,
     edge: ((e.target as HTMLElement).dataset.edge ?? null) as Edge,
-    from: ed.draft,
+    from: t.draft,
     width: col?.getBoundingClientRect().width ?? 0,
     moved: false,
+    sized: !!creating.value?.sized,
+  };
+  listenDrag(true);
+}
+/** A press on a free hour; by touch the week scrolls instead. */
+function press(b: Block, e: PointerEvent) {
+  if (b.kind !== 'standard' || e.button !== 0 || e.pointerType === 'touch') return;
+  e.preventDefault();
+  const top = (e.currentTarget as HTMLElement).getBoundingClientRect().top;
+  drag = {
+    x: e.clientX,
+    y: e.clientY,
+    edge: null,
+    from: { start: 0, length: 0 },
+    width: 0,
+    moved: false,
+    sized: false,
+    free: { b, y: e.clientY - top },
   };
   listenDrag(true);
 }
 function moveDrag(e: PointerEvent) {
-  const ed = editing.value;
-  if (!drag || !ed) return;
+  if (!drag) return;
   const dx = e.clientX - drag.x;
   const dy = e.clientY - drag.y;
   if (!drag.moved && Math.hypot(dx, dy) < 4) return;
+  const free = drag.free;
+  if (free && !drag.moved) {
+    // The hour under the press, as a click marks it; a hidden block there shows.
+    editing.value = null;
+    const d = plan(free.b, free.y, true);
+    if (!d) {
+      listenDrag(false);
+      drag = null;
+      return;
+    }
+    drag.from = d;
+  }
   drag.moved = true;
-  const days = drag.edge || !drag.width ? 0 : Math.round(dx / drag.width);
-  const next = dragged(drag.from, drag.edge, days, Math.round(dy / hour.value));
-  if (next) ed.draft = next;
+  const t = held();
+  if (!t) return;
+  let next: Draft | null;
+  if (free) {
+    const r = spanned(drag.from.start % 1440, free.b.from + ((free.y + dy) / hour.value) * 60);
+    next = { start: free.b.day * 1440 + r.from, length: r.to - r.from };
+  } else {
+    const days = drag.edge || !drag.width ? 0 : Math.round(dx / drag.width);
+    next = dragged(drag.from, drag.edge, days, Math.round(dy / hour.value));
+  }
+  if (!next) return;
+  t.draft = next;
+  if (drag.edge && creating.value) creating.value.sized = true;
 }
 function endDrag() {
   listenDrag(false);
-  if (drag?.moved && editBad.value && editing.value) editing.value.draft = drag.from;
+  const t = held();
+  if (drag?.moved && t) {
+    if (bad.value) {
+      t.draft = drag.from;
+      if (creating.value) creating.value.sized = drag.sized;
+    }
+    if (drag.free) {
+      ranged = true;
+      setTimeout(() => (ranged = false));
+    }
+  }
   drag = null;
 }
 
@@ -461,7 +563,7 @@ async function rerunSet() {
   await loadReruns(monday.value);
   const set = fullDays.value[p.day].find((b) => b.kind === 'rerun' && b.from === p.from);
   pickedKey.value = set ? blockKey(set) : null;
-  planned.value = null;
+  creating.value = null;
 }
 
 const head = computed(
@@ -592,6 +694,7 @@ async function addSlot(slot: SlotSave) {
               :style="style"
               :aria-label="labelOf(b)"
               :aria-pressed="blockKey(b) === pickedKey"
+              @pointerdown="press(b, $event)"
               @click="pickBlock(b, $event)"
             >
               <span>{{ nameOf(b) }}</span
@@ -613,19 +716,23 @@ async function addSlot(slot: SlotSave) {
           </template>
           <template #col="{ day: d }">
             <span
-              v-for="m in markIn(d)"
+              v-for="m in partsIn(creating, d)"
               :key="m.from"
-              :class="['hour-mark', mark.kind, { past: plannedPast }]"
+              :class="['hour-mark', 'drag', markKind, { past: plannedPast, bad }]"
               :style="markStyle(m)"
               aria-hidden="true"
-              ><small v-if="m.from === planned!.from && m.day === planned!.day">{{
-                clock(m.from)
-              }}</small></span
-            >
+              @pointerdown="grab"
+              ><i v-if="m.first && markKind !== 'rerun'" class="edge top" data-edge="top"></i
+              ><small v-if="m.first"
+                >{{ clock(m.from) }}–{{
+                  clock(creating!.draft.start + creating!.draft.length)
+                }}</small
+              ><i v-if="m.last && markKind !== 'rerun'" class="edge bottom" data-edge="bottom"></i
+            ></span>
             <span
-              v-for="g in ghostIn(d)"
+              v-for="g in partsIn(editing, d)"
               :key="`g${g.from}`"
-              :class="['hour-mark', 'ghost', GHOST[editing!.block.kind], { bad: editBad }]"
+              :class="['hour-mark', 'drag', 'ghost', GHOST[editing!.block.kind], { bad }]"
               :style="markStyle(g)"
               aria-hidden="true"
               @pointerdown="grab"
@@ -654,7 +761,7 @@ async function addSlot(slot: SlotSave) {
         <section class="board-card picked" aria-live="polite" data-tour="pl-add">
           <PlanHourCard
             v-if="planned || editHour"
-            :key="editing ? `edit-${blockKey(editing.block)}` : `${planned!.date}-${planned!.from}`"
+            :key="editing ? `edit-${blockKey(editing.block)}` : `new-${creating!.id}`"
             v-model:draft="draft"
             :hour="(editHour ?? planned)!"
             :past="!editing && plannedPast"
@@ -667,7 +774,8 @@ async function addSlot(slot: SlotSave) {
             :edit="editing?.block ?? null"
             :monday="monday"
             :booked="shows"
-            @mark="(kind, minutes) => (mark = { kind, minutes })"
+            :sized="!!creating?.sized"
+            @mark="onMark"
             @rerun="rerunSet"
             @slot="addSlot"
             @saved="editSaved"
@@ -989,15 +1097,19 @@ async function addSlot(slot: SlotSave) {
   opacity: 0.55;
 }
 
-/* Edit mode: the item as it will be, white dashed; it can be dragged. */
-.hour-mark.ghost {
-  z-index: 3;
-  border: 2px dashed #fff;
-  box-shadow: none;
+/* A new item and an edited one can be dragged. */
+.hour-mark.drag {
   cursor: grab;
   pointer-events: auto;
   touch-action: none;
   user-select: none;
+}
+
+/* Edit mode: the item as it will be, white dashed. */
+.hour-mark.ghost {
+  z-index: 3;
+  border: 2px dashed #fff;
+  box-shadow: none;
 }
 
 /* A premiere is light: its white line goes around it. */
@@ -1007,12 +1119,13 @@ async function addSlot(slot: SlotSave) {
   outline-offset: 1px;
 }
 
+.hour-mark.bad,
 .hour-mark.ghost.bad {
   border-color: var(--color-danger, #f87171);
   background: rgb(248 113 113 / 30%);
 }
 
-.ghost .edge {
+.drag .edge {
   position: absolute;
   right: 0;
   left: 0;
@@ -1020,11 +1133,11 @@ async function addSlot(slot: SlotSave) {
   cursor: ns-resize;
 }
 
-.ghost .edge.top {
+.drag .edge.top {
   top: 0;
 }
 
-.ghost .edge.bottom {
+.drag .edge.bottom {
   bottom: 0;
 }
 

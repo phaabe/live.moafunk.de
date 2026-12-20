@@ -7,18 +7,23 @@ import { useAuthStore } from '../../stores/auth';
 import { initials } from '../show-page/showPage';
 import { clock } from '../playlists/weekPlan';
 import LengthStepper from './LengthStepper.vue';
-import { firstLength, lengths, spanText, type PlanHour } from './plan';
+import { firstLength, lengths, spanText, type Draft, type PlanHour } from './plan';
 
 // Flow screen `schedule-premiere` (rev 131, draft P1): Length, the Shows as
 // covers 2 per row (only the list scrolls), Live or Pre-recorded, Book. Hosts
 // see their own Shows (also co-hosted ones), admins every Show. Book books
 // the episode and opens it with the calendar dialog, as Book Slot does.
+// With a draft (the new item in the week) Length follows it, so a drag in
+// the week sets it; `keep` starts with the length set there.
 const props = defineProps<{
   hour: PlanHour;
   /** Why nothing can be booked here; null = it can. */
   readOnly: string | null;
+  /** Start with the draft's length: it was set in the week. */
+  keep?: boolean;
 }>();
 const emit = defineEmits<{ cancel: []; length: [minutes: number] }>();
+const draft = defineModel<Draft | null>('draft', { default: null });
 /** The picked Show. */
 const slug = ref<string | null>(null);
 
@@ -40,8 +45,16 @@ async function load() {
 }
 void load();
 
-const steps = computed(() => lengths(props.hour.until - props.hour.from));
-const length = ref(firstLength(steps.value));
+const own = ref(0);
+const length = computed({
+  get: () => draft.value?.length ?? own.value,
+  set: (l) => (draft.value ? (draft.value = { ...draft.value, length: l }) : (own.value = l)),
+});
+const steps = computed(() => {
+  const s = lengths(props.hour.until - props.hour.from);
+  return length.value && !s.includes(length.value) ? [...s, length.value].sort((a, b) => a - b) : s;
+});
+if (!props.keep) length.value = firstLength(steps.value);
 watch(length, (l) => emit('length', l), { immediate: true });
 
 const mode = ref<'live' | 'prerecorded' | null>(null);

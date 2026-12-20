@@ -87,6 +87,15 @@ export function dragged(d: Draft, edge: Edge, days: number, hours: number): Draf
   return next.start >= 0 && next.start < WEEK && next.length > 0 ? next : null;
 }
 
+/**
+ * A drag over free hours from the marked hour `from` to the minute `to` of
+ * the same day: from the earlier hour to the end of the later one, 1 h at least.
+ */
+export function spanned(from: number, to: number): { from: number; to: number } {
+  const at = Math.min(Math.max(Math.floor(to / 60) * 60, 0), 1380);
+  return { from: Math.min(from, at), to: Math.max(from, at) + 60 };
+}
+
 /** Minutes from `monday` 00:00 to `date` at `time` ("HH:MM"). */
 export const weekMinute = (monday: string, date: string, time: string) =>
   Math.round((Date.parse(date) - Date.parse(monday)) / 86_400_000) * 1440 + minutes(time);

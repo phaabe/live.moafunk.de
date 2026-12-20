@@ -27,6 +27,7 @@ import { firstLength, lengths, spanText, type Draft, type PlanHour } from './pla
 // days and Start are set on the playlist page. With `edit` the form starts
 // with that time and keeps its days, its Start and a set of variants; Day
 // and Start move it (rev 134), and the draft keeps it in step with the week.
+// A new time has a draft too: a drag in the week moves and sizes it.
 const props = defineProps<{
   hour: PlanHour;
   playlists: Playlist[];
@@ -36,6 +37,8 @@ const props = defineProps<{
   busy: boolean;
   readOnly: string | null;
   edit?: PlaylistSlot | null;
+  /** A new time starts with the draft's length: it was set in the week. */
+  keep?: boolean;
 }>();
 const emit = defineEmits<{
   cancel: [];
@@ -56,7 +59,7 @@ const steps = computed(() => {
   const s = lengths(props.hour.until - props.hour.from, true);
   return length.value && !s.includes(length.value) ? [...s, length.value].sort((a, b) => a - b) : s;
 });
-if (!draft.value) own.value = firstLength(steps.value);
+if (!edit && !props.keep) length.value = firstLength(steps.value);
 watch(length, (l) => emit('length', l), { immediate: true });
 
 /** The clicked day moves; the time's other days stay (1 = Monday). */

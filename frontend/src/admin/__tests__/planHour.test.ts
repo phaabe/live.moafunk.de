@@ -7,6 +7,7 @@ import {
   lengths,
   markParts,
   snapHour,
+  spanned,
   spanText,
   weekMinute,
 } from '../components/timetable/plan';
@@ -63,6 +64,16 @@ describe('Plan this hour helpers', () => {
     expect(dragged(d, 'top', 0, 2)).toBeNull();
     expect(dragged(d, null, -4, 0)).toBeNull();
     expect(dragged(d, null, 4, 0)).toBeNull();
+  });
+
+  it('marks the full hours a drag from a free hour goes over', () => {
+    // Down to 20:30 and up to 16:10 from 18:00; the hour itself at least.
+    expect(spanned(1080, 1230)).toEqual({ from: 1080, to: 1260 });
+    expect(spanned(1080, 970)).toEqual({ from: 960, to: 1140 });
+    expect(spanned(1080, 1100)).toEqual({ from: 1080, to: 1140 });
+    // Never out of the day.
+    expect(spanned(60, -30)).toEqual({ from: 0, to: 120 });
+    expect(spanned(1320, 1500)).toEqual({ from: 1320, to: 1440 });
   });
 
   it('reads week minutes as dates and clocks', () => {

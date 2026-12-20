@@ -17,7 +17,8 @@ import { hoursText, type Draft, type PlanHour, type PlanKind } from './plan';
 // back, Cancel at the bottom closes the card. A past hour, and a playlist for
 // someone who may not add one, open read-only. With `edit` the card changes
 // that premiere, rerun or playlist time (rev 134): Edit premiere, Edit rerun
-// or the Playlist form; ‹ Back and Cancel leave it as it was.
+// or the Playlist form; ‹ Back and Cancel leave it as it was. A new item is a
+// draft too: the forms follow it when it is dragged in the week.
 const props = defineProps<{
   hour: PlanHour;
   past: boolean;
@@ -34,6 +35,8 @@ const props = defineProps<{
   /** This Monday, and the week's premieres for a premiere's clash. */
   monday: string;
   booked: BookedTime[];
+  /** The new item's length was set in the week: Premiere and Playlist keep it. */
+  sized?: boolean;
 }>();
 const emit = defineEmits<{
   /** What the mark in the week shows: the form's kind and length. */
@@ -57,6 +60,8 @@ watch(
   ([k, l]) => emit('mark', k, k ? l : Math.min(60, props.hour.until - props.hour.from)),
   { immediate: true }
 );
+// A form that leaves takes its red with it.
+watch(kind, () => emit('bad', false));
 function open(k: PlanKind) {
   length.value = 60;
   kind.value = k;
@@ -142,7 +147,9 @@ const readOnly = (k: PlanKind) =>
         </template>
         <PlanPremiere
           v-else-if="kind === 'premiere'"
+          v-model:draft="draft"
           :hour="hour"
+          :keep="sized"
           :read-only="readOnly('premiere')"
           @length="length = $event"
           @cancel="emit('cancel')"
@@ -164,6 +171,7 @@ const readOnly = (k: PlanKind) =>
           :now="now"
           :busy="busy"
           :edit="edit?.slot"
+          :keep="sized"
           :read-only="readOnly('playlist')"
           @length="length = $event"
           @cancel="emit('cancel')"

@@ -24,15 +24,22 @@ const emit = defineEmits<{
 
 const episodes = ref<RerunCandidate[] | null>(null);
 const loadError = ref<string | null>(null);
+/** The last ask: an answer for an hour the mark has left is dropped. */
+let asked = 0;
 async function load() {
+  const n = ++asked;
   try {
-    episodes.value = (await rerunsApi.candidates(props.hour.date, clock(props.hour.from))).episodes;
+    const list = (await rerunsApi.candidates(props.hour.date, clock(props.hour.from))).episodes;
+    if (n !== asked) return;
+    episodes.value = list;
+    loadError.value = null;
   } catch (e) {
     console.error('Failed to load the episodes:', e);
-    loadError.value = 'Could not load the episodes.';
+    if (n === asked) loadError.value = 'Could not load the episodes.';
   }
 }
-void load();
+// A drag in the week moves the hour: the list is for the new one.
+watch(() => `${props.hour.date} ${props.hour.from}`, load, { immediate: true });
 
 /** Episodes that can get a new rerun here. */
 const addable = computed(() =>

@@ -1653,8 +1653,7 @@ describe('Schedule', () => {
   const ghost = () => root.querySelector<HTMLElement>('.ghost');
   const column = (i: number) => root.querySelectorAll<HTMLElement>('.day-col')[i];
   /** Drags the draft (or its edge) by pixels; a column is 100 px wide, an hour 28 px. */
-  async function drag(dx: number, dy: number, edge?: 'top' | 'bottom') {
-    const g = ghost()!;
+  async function drag(dx: number, dy: number, edge?: 'top' | 'bottom', g = ghost()!) {
     g.parentElement!.getBoundingClientRect = () => ({ width: 100 }) as DOMRect;
     const at = edge ? g.querySelector(`.edge.${edge}`)! : g;
     at.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0 }));
@@ -1844,6 +1843,68 @@ describe('Schedule', () => {
     expect(button('Save · Do 18:00–22:00', card()!)).toBeTruthy();
     await drag(0, 56, 'bottom');
     expect(button('Save · Do 18:00–00:00', card()!)).toBeTruthy();
+  });
+
+  it('drags a new item by its body and edges, and the form follows', async () => {
+    freeDo();
+    await open('/timetable');
+    await click('Standard: House, Do 18:00–00:00');
+    await click('Premiere', card()!);
+    await drag(0, 28, undefined, markOf()!);
+    expect(markOf()!.style.top).toBe('533px');
+    expect(text(card())).toContain('Free until 00:00');
+    expect(button('Book · 19:00–21:00', card()!)).toBeTruthy();
+    await drag(0, 28, 'bottom', markOf()!);
+    expect(markOf()!.style.height).toBe('82px');
+    expect(button('Book · 19:00–22:00', card()!)).toBeTruthy();
+    // Do 12:00–18:00 is a playlist time: red, and the drop jumps back.
+    markOf()!.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0 }));
+    window.dispatchEvent(new MouseEvent('pointermove', { clientY: -56 }));
+    await settle();
+    expect(markOf()!.classList).toContain('bad');
+    window.dispatchEvent(new MouseEvent('pointerup', {}));
+    await settle();
+    expect(markOf()!.style.top).toBe('533px');
+    expect(markOf()!.classList).not.toContain('bad');
+    // A rerun is as long as its episode: no edges; a move asks for the new hour.
+    await click('‹ Back', card()!);
+    expect(markOf()!.style.height).toBe('82px');
+    await click('Rerun', card()!);
+    expect(markOf()!.querySelector('.edge')).toBeNull();
+    await drag(0, 28, undefined, markOf()!);
+    const asked = vi.mocked(fetch).mock.calls.map(([url]) => String(url));
+    expect(asked).toContain('/api/reruns/candidates?date=2026-12-17&start_time=20%3A00');
+  });
+
+  it('marks the free hours a drag goes over, and the form keeps them', async () => {
+    freeDo();
+    await open('/timetable');
+    const free = button('Standard: House, Do 18:00–00:00');
+    /** Presses 14 px into the free time (18:00) and lets go `dy` px lower. */
+    async function sweep(dy: number) {
+      free.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0, clientY: 14 }));
+      window.dispatchEvent(new MouseEvent('pointermove', { clientY: 14 + dy }));
+      await settle();
+      const red = markOf()!.classList.contains('bad');
+      window.dispatchEvent(new MouseEvent('pointerup', {}));
+      // The click at the end of the drag marks no single hour.
+      free.click();
+      await settle();
+      return red;
+    }
+    expect(await sweep(60)).toBe(false);
+    expect(markOf()!.style.top).toBe('505px');
+    expect(markOf()!.style.height).toBe('82px');
+    await click('Premiere', card()!);
+    expect(button('Book · 18:00–21:00', card()!)).toBeTruthy();
+    await click('‹ Back', card()!);
+    await click('Playlist', card()!);
+    expect(button('Add · 18:00–21:00', card()!)).toBeTruthy();
+    // Up over Do's playlist time: red, and the drop leaves the pressed hour.
+    expect(await sweep(-64)).toBe(true);
+    expect(markOf()!.style.top).toBe('505px');
+    expect(markOf()!.style.height).toBe('26px');
+    expect(text(card()!.querySelector('h2'))).toBe('Plan this hour');
   });
 
   it('works without playlists on the server', async () => {
