@@ -8,8 +8,9 @@ import PatternCover from './PatternCover.vue';
 import { agoText, howText, lengthText, playsLine, weekText } from './weekPlan';
 
 // One playlist on Playlists (flow rev 133, 135): the size and build of a Show card
-// on Shows. A 4:3 pattern cover with the tags, the name, how it plays as a
-// gray line and five fixed rows; the whole card opens the playlist. Add
+// on Shows, but a flat 7:3 pattern cover so the next row peeks in. The tags,
+// the name, how it plays as a gray line and five fixed rows; the whole card
+// opens the playlist. Add
 // tracks and Book schedule open the playlist with that popup open.
 const props = defineProps<{
   playlist: Playlist;
@@ -112,7 +113,7 @@ const open = (name: 'playlist' | 'playlist-when', query: Record<string, string>)
 
 .cover {
   position: relative;
-  aspect-ratio: 4 / 3;
+  aspect-ratio: 7 / 3;
   overflow: hidden;
 }
 
