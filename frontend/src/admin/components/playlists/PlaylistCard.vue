@@ -5,12 +5,12 @@ import { BaseButton } from '@shared/components';
 import type { Playlist, PlaylistSlot } from '../../api';
 import BoardIcon from '../BoardIcon.vue';
 import PatternCover from './PatternCover.vue';
-import { countText, howText, playsLine, sizeText, weekText } from './weekPlan';
+import { howText, lengthText, playsLine, weekText } from './weekPlan';
 
-// One playlist on Playlists (flow rev 132): the size and build of a Show card
-// on Shows. A 4:3 pattern cover with the tags, the name, a gray line and
-// three fixed rows; the whole card opens the playlist. Add tracks and Book
-// schedule open the playlist with that popup open.
+// One playlist on Playlists (flow rev 133): the size and build of a Show card
+// on Shows. A 4:3 pattern cover with the tags, the name, how it plays as a
+// gray line and four fixed rows; the whole card opens the playlist. Add
+// tracks and Book schedule open the playlist with that popup open.
 const props = defineProps<{
   playlist: Playlist;
   slots: PlaylistSlot[];
@@ -21,35 +21,24 @@ const props = defineProps<{
 
 const router = useRouter();
 
-const plays = computed(() => playsLine(props.playlist, props.slots));
-const idle = computed(() => plays.value === 'Not planned');
-/** "29 tracks · 2 h 25 min · 3 variants · 1 link · by jens" */
-const countLine = computed(() => {
+const idle = computed(() => playsLine(props.playlist, props.slots) === 'Not planned');
+const facts = computed(() => {
   const p = props.playlist;
   return [
-    sizeText(p.tracks, p.seconds),
-    p.variants.length && countText(p.variants.length, 'variant'),
-    p.links.length && countText(p.links.length, 'link'),
-    p.created_by && `by ${p.created_by}`,
-  ]
-    .filter(Boolean)
-    .join(' · ');
+    { label: 'Tracks', icon: 'music' as const, value: p.tracks },
+    {
+      label: 'Duration',
+      icon: 'clock' as const,
+      value: p.tracks ? lengthText(p.seconds) : '0 min',
+    },
+    { label: 'Variants', icon: 'grid' as const, value: p.variants.length },
+    {
+      label: 'This week',
+      icon: 'calendar' as const,
+      value: weekText(props.monday, props.slots, p.id),
+    },
+  ];
 });
-const facts = computed(() => [
-  { label: 'Plays', icon: 'clock' as const, value: plays.value, muted: idle.value },
-  {
-    label: 'This week',
-    icon: 'calendar' as const,
-    value: weekText(props.monday, props.slots, props.playlist.id),
-    muted: false,
-  },
-  {
-    label: 'How it plays',
-    icon: props.playlist.shuffle ? ('shuffle' as const) : ('list' as const),
-    value: howText(props.playlist),
-    muted: false,
-  },
-]);
 const open = (name: 'playlist' | 'playlist-when', query: Record<string, string>) =>
   router.push({ name, params: { id: props.playlist.id }, query });
 </script>
@@ -78,10 +67,10 @@ const open = (name: 'playlist' | 'playlist-when', query: Record<string, string>)
             ><BoardIcon name="chevron" :size="22"
           /></router-link>
         </h3>
-        <p class="count">{{ countLine }}</p>
+        <p class="count">{{ howText(playlist) }}</p>
       </hgroup>
       <dl class="facts">
-        <div v-for="f in facts" :key="f.label" :class="{ muted: f.muted }">
+        <div v-for="f in facts" :key="f.label">
           <dt>{{ f.label }}</dt>
           <dd><BoardIcon :name="f.icon" :size="16" />{{ f.value }}</dd>
         </div>
@@ -242,11 +231,6 @@ const open = (name: 'playlist' | 'playlist-when', query: Record<string, string>)
 .facts dd svg {
   flex: none;
   color: #8e8ea4;
-}
-
-.facts .muted dd {
-  color: #a8a8bc;
-  font-weight: 500;
 }
 
 /* Above the card link: quiet yellow (tracks) and quiet violet (times). */

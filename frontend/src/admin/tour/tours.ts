@@ -357,7 +357,7 @@ export const TOURS: Record<string, Tour> = {
       {
         target: at('pl-card'),
         title: 'A playlist',
-        text: 'When it plays and how. Add tracks puts music in, Book schedule gives it a time in the week. A click on the card opens it.',
+        text: 'How it plays, what it holds and how much it plays this week. Add tracks puts music in, Book schedule gives it a time in the week. A click on the card opens it.',
         side: 'right',
       },
       {

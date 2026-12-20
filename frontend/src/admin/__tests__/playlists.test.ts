@@ -513,7 +513,12 @@ const candidate = (
 
 describe('flow screens', () => {
   it('shows Playlists, and the nav item', async () => {
-    // The flow shows House in order and without jingles.
+    // The flow shows Dub with 3 variants, House in order and without jingles.
+    info.playlists[0].variants = [
+      variant(11, 'Late night', 9),
+      variant(12, 'Warm-up', 7),
+      variant(13, 'Peak time', 6),
+    ];
     Object.assign(info.playlists[1], { shuffle: false, jingles: false });
     await open('/playlists', true);
     await expectFlow('playlists', root);
@@ -865,25 +870,29 @@ describe('Playlists', () => {
     expect(card('Dub').querySelector('svg.pattern-cover')).not.toBeNull();
   });
 
-  it('says on a card what it has, when and how it plays', async () => {
-    info.playlists[1].shuffle = false;
-    info.playlists[1].jingles = false;
+  it('says on a card how it plays, what it has and this week', async () => {
+    info.playlists[0].variants = [variant(11, 'Late night', 9), variant(12, 'Warm-up', 7)];
+    Object.assign(info.playlists[1], { shuffle: false, jingles: false, tracks: 0, seconds: 0 });
     await open('/playlists');
     const facts = (name: string) =>
       [...card(name).querySelectorAll('.facts > div')].map((row) => text(row));
-    expect(text(card('Dub').querySelector('.count'))).toBe('25 tracks · 2 h 05 min · by jens');
+    expect(text(card('Dub').querySelector('.count'))).toBe('Shuffle · jingles every 20 min');
     expect(text(card('Dub').querySelector('.tags'))).toBe('Playing now');
     expect(facts('Dub')).toEqual([
-      'PlaysMi 18:00, Fr 20:00',
+      'Tracks25',
+      'Duration2 h 05 min',
+      'Variants2',
       'This week2 times · 8 h',
-      'How it playsShuffle · jingles every 20 min',
     ]);
+    expect(text(card('House').querySelector('.count'))).toBe('In order · no jingles');
     expect(text(card('House').querySelector('.tags'))).toBe('Standard');
     expect(facts('House')).toEqual([
-      'PlaysWhen nothing is planned',
+      'Tracks0',
+      'Duration0 min',
+      'Variants0',
       'This weekNot this week',
-      'How it playsIn order · no jingles',
     ]);
+    expect(text(card('Dub'))).not.toContain('jens');
     expect(root.querySelector('.pl-item [role="switch"]')).toBeNull();
   });
 
