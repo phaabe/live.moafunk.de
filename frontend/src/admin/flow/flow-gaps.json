@@ -769,6 +769,11 @@
       "screen": "show-edit",
       "items": ["button: Remove lena"],
       "why": "Anton (2026-12-15): the owner (or an admin) removes the owner when the Show has a co-host. A dialog picks the new owner and warns that the old owner loses ownership. Update the flow in Flow Lab, then pin the new rev."
+    },
+    {
+      "screen": "schedule-playlist-time",
+      "items": ["choice: Mo 14.12.", "choice: Di 15.12.", "button: Mo 21.12.", "button: Di 22.12."],
+      "why": "The day chips start with today and show the next seven days (Anton, 2026-12-20); the flow shows Mo–So of the week on view. Update the flow in Flow Lab, then pin the new rev."
     }
   ]
 }

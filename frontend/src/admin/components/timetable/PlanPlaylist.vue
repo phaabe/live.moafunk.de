@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { BaseButton } from '@shared/components';
 import type { Playlist, PlaylistSlot } from '../../api';
 import { episodeDay } from '../../episodeRow';
@@ -47,6 +47,8 @@ const emit = defineEmits<{
   bad: [bad: boolean];
   /** Edit: take the time off the plan, with all its days. */
   remove: [];
+  /** With a rhythm, the other picked weekdays (0 = Monday): the week shows copies there. */
+  copies: [days: number[]];
 }>();
 /** Where the time will be; the page draws it in the week and drags it. */
 const draft = defineModel<Draft | null>('draft', { default: null });
@@ -129,12 +131,20 @@ const RHYTHMS = [
 const every = ref<0 | 1 | 2 | 4>(edit?.every ?? 0);
 const rhythmName = computed(() => RHYTHMS.find((r) => r.every === every.value)!.name);
 
-/** The draft's weekday (1 = Monday) and the dates of the week on view. */
+/** The draft's weekday (1 = Monday). */
 const day = computed(() => props.hour.day + 1);
-const monday = computed(() => addDays(props.hour.date, -props.hour.day));
-const dateOf = (d: number) => addDays(monday.value, d - 1);
+// The chips start with today's weekday: seven days in a row that hold the
+// draft's date (this week: today and the next six days).
+const first = computed(() => Math.floor(props.now.minute / 1440));
+const order = computed(() => Array.from({ length: 7 }, (_, i) => ((first.value + i) % 7) + 1));
+/** Days from the draft's chip to weekday `d`'s chip. */
+const fromDraft = (d: number) =>
+  ((d - 1 - first.value + 7) % 7) - ((day.value - 1 - first.value + 7) % 7);
+const dateOf = (d: number) => addDays(props.hour.date, fromDraft(d));
+/** A date in another week moves the draft out of this one: the page follows it. */
 const moveTo = (d: number, from: number) => {
-  if (draft.value) draft.value = { ...draft.value, start: (d - 1) * 1440 + from };
+  if (draft.value)
+    draft.value = { ...draft.value, start: (props.hour.day + fromDraft(d)) * 1440 + from };
 };
 /** Has this day and time begun? A new time, and one without a rhythm, may not go there. */
 const over = (date: string, from: number) =>
@@ -146,15 +156,36 @@ const days = computed(() =>
   every.value ? [...new Set([...others.value, day.value])].sort((a, b) => a - b) : [day.value]
 );
 const isPicked = (d: number) => days.value.includes(d);
-const dayOff = (d: number) =>
-  !!props.readOnly || (!every.value && guarded.value && over(dateOf(d), props.hour.from));
+watch(
+  () => (every.value ? days.value.filter((d) => d !== day.value).map((d) => d - 1) : []),
+  (c) => emit('copies', c),
+  { immediate: true }
+);
+onBeforeUnmount(() => emit('copies', []));
+/**
+ * The start the draft gets on weekday `d`'s date. When that time is over
+ * today, the next full hour; null when that is over too (a past date, or no
+ * full hour left today).
+ */
+function startOn(d: number): number | null {
+  const date = dateOf(d);
+  if (!guarded.value || !over(date, props.hour.from)) return props.hour.from;
+  const next = Math.ceil((props.now.minute % 1440) / 60) * 60;
+  return date === props.now.date && next < 1440 ? next : null;
+}
+const dayOff = (d: number) => !!props.readOnly || (!every.value && startOn(d) === null);
 function pickRhythm(e: 0 | 1 | 2 | 4) {
   // From one date to a rhythm: start with that date's weekday.
   if (e && !every.value) others.value = [];
   every.value = e;
 }
 function pickDay(d: number) {
-  if (!every.value) return moveTo(d, props.hour.from);
+  if (!every.value) {
+    const from = startOn(d) ?? props.hour.from;
+    // A later start fits the length into its free time, like Time does.
+    refit = !edit && from !== props.hour.from;
+    return moveTo(d, from);
+  }
   if (others.value.includes(d)) {
     others.value = others.value.filter((o) => o !== d);
   } else if (d !== day.value) {
@@ -323,7 +354,7 @@ watch(clash, (c) => emit('bad', !!c), { immediate: true });
       </div>
       <div class="days" role="group" :aria-label="every ? 'Weekdays' : 'Date'">
         <button
-          v-for="d in 7"
+          v-for="d in order"
           :key="d"
           type="button"
           :aria-pressed="isPicked(d)"
@@ -332,7 +363,7 @@ watch(clash, (c) => emit('bad', !!c), { immediate: true });
           @click="pickDay(d)"
         >
           <b>{{ DAYS[d - 1] }}</b
-          ><small :class="{ dim: every }">{{ episodeDay(dateOf(d)).slice(3) }}</small>
+          ><small v-if="!every">{{ episodeDay(dateOf(d)).slice(3) }}</small>
         </button>
       </div>
       <p v-if="every" class="pl-text">{{ startsText }}</p>
@@ -577,10 +608,6 @@ watch(clash, (c) => emit('bad', !!c), { immediate: true });
 
 .days small {
   font: 11px var(--font-family);
-}
-
-.days small.dim {
-  opacity: 0.35;
 }
 
 .days button[aria-pressed='true'],

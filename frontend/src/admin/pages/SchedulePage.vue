@@ -251,6 +251,8 @@ const creating = ref<{ id: number; draft: Draft; sized: boolean } | null>(null);
 let plans = 0;
 /** The item Edit changes: where it was and where it will be. */
 const editing = ref<{ block: Block; was: Draft; draft: Draft } | null>(null);
+/** The other weekdays of a playlist time with a rhythm (0 = Monday): the week shows copies there. */
+const copies = ref<number[]>([]);
 /** The form open in Plan this hour: the mark takes its look. */
 const markKind = ref<PlanKind | null>(null);
 const day = ref(0);
@@ -260,8 +262,15 @@ const blockNow = () => {
   const minute = berlin.value.minute % 1440;
   return days.value[today.value]?.items.find((b) => b.from <= minute && minute < b.to);
 };
+/** The week moved with the draft (a day chip in another week): the card stays. */
+let follow = false;
 /** This week starts with what plays now, unless that is a free hour; another week with nothing. */
 function selectStart() {
+  if (follow) {
+    follow = false;
+    day.value = Math.floor((held()?.draft.start ?? 0) / 1440);
+    return;
+  }
   const now = blockNow();
   day.value = Math.max(today.value, 0);
   pickedKey.value = now && now.kind !== 'standard' ? blockKey(now) : null;
@@ -350,6 +359,23 @@ const partsIn = (t: { draft: Draft } | null, d: number) => {
     .map((m, i) => ({ ...m, first: i === 0, last: i === parts.length - 1 }))
     .filter((m) => m.day === d);
 };
+/** The draft on the other weekdays of a playlist time with a rhythm, one part per day. */
+const copyParts = (d: number) => {
+  const t = held();
+  if (!t) return [];
+  const from = ((t.draft.start % 1440) + 1440) % 1440;
+  return copies.value
+    .flatMap((c) => {
+      const start = c * 1440 + from;
+      return markParts(start, start + t.draft.length).map((m, i) => ({
+        ...m,
+        first: i === 0,
+        end: start + t.draft.length,
+        past: start < nowInWeek.value,
+      }));
+    })
+    .filter((m) => m.day === d);
+};
 const markStyle = (m: { from: number; to: number }) => ({
   top: `${(m.from / 60) * hour.value + 1}px`,
   height: `${((m.to - m.from) / 60) * hour.value - 2}px`,
@@ -365,7 +391,14 @@ const draft = computed<Draft | null>({
   get: () => held()?.draft ?? null,
   set: (d) => {
     const t = held();
-    if (t && d) t.draft = d;
+    if (!t || !d) return;
+    const shift = Math.floor(d.start / (7 * 1440));
+    if (shift) {
+      follow = true;
+      weeks.value += shift;
+      d = { ...d, start: d.start - shift * 7 * 1440 };
+    }
+    t.draft = d;
   },
 });
 function startEdit(b: Block) {
@@ -384,7 +417,8 @@ function isEdited(b: Block) {
       ? b.rerun?.id === e.block.rerun.id
       : b.slot?.id === e.block.slot?.id;
   const at = b.day * 1440 + b.from;
-  return same && at >= e.was.start && at < e.was.start + e.was.length;
+  // A playlist time moves with all its days: the copies show the others.
+  return same && (!!e.block.slot || (at >= e.was.start && at < e.was.start + e.was.length));
 }
 /** The card's hour in edit mode: the draft's start, free up to the next premiere or playlist. */
 const editHour = computed<PlanHour | null>(() => {
@@ -404,6 +438,7 @@ const editHour = computed<PlanHour | null>(() => {
 });
 const GHOST = { show: 'premiere', rerun: 'rerun', plan: 'playlist', standard: '' } as const;
 function closeCard() {
+  copies.value = [];
   creating.value = null;
   editing.value = null;
 }
@@ -708,6 +743,19 @@ async function addSlot(slot: SlotSave) {
                 }}</small
               ><i v-if="g.last && !editing!.block.rerun" class="edge bottom" data-edge="bottom"></i
             ></span>
+            <span
+              v-for="c in copyParts(d)"
+              :key="`c${c.from}`"
+              :class="[
+                'hour-mark',
+                'copy',
+                editing ? GHOST[editing.block.kind] : markKind,
+                { past: c.past, bad },
+              ]"
+              :style="markStyle(c)"
+              aria-hidden="true"
+              ><small v-if="c.first">{{ clock(c.from) }}–{{ clock(c.end) }}</small></span
+            >
           </template>
         </WeekGrid>
 
@@ -758,6 +806,7 @@ async function addSlot(slot: SlotSave) {
             @saved="editSaved"
             @bad="editBad = $event"
             @remove="remove(editing!.block.slot!.id)"
+            @copies="copies = $event"
             @cancel="closeCard"
           />
           <TimeCard
@@ -1030,6 +1079,11 @@ async function addSlot(slot: SlotSave) {
   border-color: #10101e;
   outline: 2px dashed #fff;
   outline-offset: 1px;
+}
+
+/* A copy of the draft on another picked weekday: dashed, it does not drag. */
+.hour-mark.copy {
+  border-style: dashed;
 }
 
 .hour-mark.bad,

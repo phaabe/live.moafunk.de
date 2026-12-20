@@ -1282,6 +1282,9 @@ describe('Schedule', () => {
     ]
       .map(text)
       .join(' · ');
+  /** The day chips of the playlist's card, in order. */
+  const chips = () =>
+    [...card()!.querySelectorAll('.days button')].map((b) => b.getAttribute('aria-label'));
   /** The card of a picked block: its tags, and its rows as label → value. */
   const tags = () => [...card()!.querySelectorAll('.tags .pl-tag')].map(text);
   const facts = () =>
@@ -1435,13 +1438,27 @@ describe('Schedule', () => {
     expect(text(card()!.querySelector('.banner'))).toContain('House');
     expect(boxText('Time')).toBe('22:00 · free until 00:00');
     expect(boxText('Length')).toBe('2 h · 22:00–00:00');
-    // No rhythm is the default: one date of the week on view; past days are grey.
+    // No rhythm is the default: one date, from today on for seven days.
     expect(button('No rhythm', card()!).getAttribute('aria-checked')).toBe('true');
+    expect(chips()).toEqual([
+      'Mi 16.12.',
+      'Do 17.12.',
+      'Fr 18.12.',
+      'Sa 19.12.',
+      'So 20.12.',
+      'Mo 21.12.',
+      'Di 22.12.',
+    ]);
     expect(button('Mi 16.12.', card()!).getAttribute('aria-pressed')).toBe('true');
-    expect(button('Di 15.12.', card()!).disabled).toBe(true);
     await click('Do 17.12.', card()!);
     expect(button('Do 17.12.', card()!).getAttribute('aria-pressed')).toBe('true');
+    // A date in the next week: the week follows, the card stays.
+    await click('Mo 21.12.', card()!);
+    expect(text(root.querySelector('.week h2'))).toBe('21.12.–27.12.');
+    expect(button('Mo 21.12.', card()!).getAttribute('aria-pressed')).toBe('true');
+    expect(chips()[0]).toBe('Mi 16.12.');
     await click('Mi 16.12.', card()!);
+    expect(text(root.querySelector('.week h2'))).toBe('14.12.–20.12.');
     // The server has the new time after the save: the card shows it.
     info.slots.push({ ...info.slots[0], id: 9, playlist_id: 2, start: '22:00', end: '00:00' });
     info.slots.at(-1)!.every = 0;
@@ -1453,6 +1470,31 @@ describe('Schedule', () => {
     expect(text(card()!.querySelector('.name'))).toBe('House');
     expect(tags()).toEqual(['Today', 'Standard', 'Playlist']);
     expect(facts()).toMatchObject({ 'This time': 'Mi 16.12. · 22:00–00:00', Repeats: 'Once' });
+  });
+
+  it('moves to the next full hour when today is picked and its time is over', async () => {
+    vi.setSystemTime(new Date('2026-12-16T21:30:00Z')); // Mi 22:30
+    await open('/timetable');
+    await click('Standard: House, Sa 00:00–00:00');
+    await click('Playlist', card()!);
+    await click('House', card()!);
+    expect(boxText('Time')).toBe('00:00 · free until 00:00');
+    // Mi 00:00 is over: Mi starts at 23:00, and 2 h fit into its free hour.
+    expect(button('Mi 16.12.', card()!).disabled).toBe(false);
+    await click('Mi 16.12.', card()!);
+    expect(button('Mi 16.12.', card()!).getAttribute('aria-pressed')).toBe('true');
+    expect(boxText('Time')).toBe('23:00 · free until 00:00');
+    expect(boxText('Length')).toBe('1 h · 23:00–00:00');
+  });
+
+  it('keeps today off when no full hour of it is left', async () => {
+    vi.setSystemTime(new Date('2026-12-16T22:30:00Z')); // Mi 23:30
+    await open('/timetable');
+    await click('Standard: House, Sa 00:00–00:00');
+    await click('Playlist', card()!);
+    await click('House', card()!);
+    expect(button('Mi 16.12.', card()!).disabled).toBe(true);
+    expect(button('Sa 19.12.', card()!).getAttribute('aria-pressed')).toBe('true');
   });
 
   it('plans a playlist every 2 weeks from the clicked date on', async () => {
@@ -1478,6 +1520,9 @@ describe('Schedule', () => {
     await click('House', card()!);
     await click('1 week', card()!);
     expect(text(card()).includes('one or more')).toBe(true);
+    // Weekdays from today on, without dates.
+    expect(chips()).toEqual(['Mi', 'Do', 'Fr', 'Sa', 'So', 'Mo', 'Di']);
+    expect(card()!.querySelector('.days small')).toBeNull();
     // Fr 20:00–00:00 is Dub's: one playlist at a time.
     await click('Fr', card()!);
     expect(text(card()!.querySelector('[role="alert"]'))).toBe(
@@ -1488,6 +1533,11 @@ describe('Schedule', () => {
     await click('Do', card()!);
     await click('So', card()!);
     expect(side()).toContain('Every week from Mi 16.12.');
+    // The week shows copies of the time on the other picked days.
+    const cols = [...root.querySelectorAll('.day-col')];
+    const copyCols = () =>
+      [...root.querySelectorAll('.hour-mark.copy')].map((c) => cols.indexOf(c.parentElement!));
+    expect(copyCols()).toEqual([3, 6]);
     // Taking off Mi, the clicked day, moves the card to the next picked day.
     await click('Mi', card()!);
     expect(side()).toContain('Every week from Do 17.12.');
@@ -1500,6 +1550,7 @@ describe('Schedule', () => {
     expect(calls).toEqual([
       'POST /api/playlist-slots {"playlist_id":2,"days":[4,7],"start":"22:00","end":"00:00","every":1,"week":null,"cut":false,"target":"all","variant_ids":[]}',
     ]);
+    expect(copyCols()).toEqual([]);
   });
 
   it('moves the start with Time, keeps it after now and fits the length', async () => {
@@ -2204,6 +2255,11 @@ describe('Schedule', () => {
     await click('Mi', card()!);
     await click('Later', card()!);
     expect(ghost()!.parentElement).toBe(column(3));
+    // Mo stays: a copy of the new time shows there, the old Mo block hides.
+    const copy = root.querySelector('.hour-mark.copy')!;
+    expect(copy.parentElement).toBe(column(0));
+    expect(text(copy)).toBe('19:00–23:00');
+    expect(root.querySelectorAll('.hour-mark.copy')).toHaveLength(1);
     await click('Save · Do 19:00–23:00', card()!);
     expect(calls.pop()).toBe(
       'PUT /api/playlist-slots/1 {"playlist_id":1,"days":[1,4],"start":"19:00","end":"23:00","every":1,"week":null,"cut":false,"target":"all","variant_ids":[]}'

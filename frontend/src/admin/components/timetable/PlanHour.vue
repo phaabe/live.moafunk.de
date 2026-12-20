@@ -54,6 +54,8 @@ const emit = defineEmits<{
   bad: [bad: boolean];
   /** Remove in Edit playlist time. */
   remove: [];
+  /** The other weekdays of a playlist time with a rhythm (0 = Monday). */
+  copies: [days: number[]];
 }>();
 /** Edit mode: where the item will be. */
 const draft = defineModel<Draft | null>('draft', { default: null });
@@ -188,6 +190,7 @@ const readOnly = (k: PlanKind) =>
           @save="emit('slot', $event)"
           @bad="emit('bad', $event)"
           @remove="emit('remove')"
+          @copies="emit('copies', $event)"
         />
       </template>
     </div>
