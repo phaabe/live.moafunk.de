@@ -592,11 +592,13 @@ const pickedWhen = computed(() => {
   const b = picked.value;
   return b && b.kind !== 'standard' ? whenOf(b, monday.value, nowInWeek.value) : null;
 });
-/** Why Edit is grey: over, on air, or not this person's to change. */
+/** Why Edit is grey: over, on air, or not this person's to change. A rerun
+ *  only its hosts change, admins too (they add themselves as a host first). */
 const pickedOff = computed(() => {
   const b = picked.value;
   if (!b || !pickedWhen.value) return null;
-  return editOff(b, pickedWhen.value, b.slot ? canChange.value : auth.isAdmin || mine(b));
+  const may = b.slot ? canChange.value : b.rerun ? mine(b) : auth.isAdmin || mine(b);
+  return editOff(b, pickedWhen.value, may);
 });
 
 // ---------- changes ----------

@@ -2207,6 +2207,19 @@ describe('Schedule', () => {
     expect(button('Edit', card()!).disabled).toBe(false);
   });
 
+  it('lets admins edit only the reruns of episodes they host', async () => {
+    weekReruns = [
+      rerun({ id: 6, date: '2026-12-18' }),
+      rerun({ id: 7, date: '2026-12-19', mine: true }),
+    ];
+    await open('/timetable', false, 'admin');
+    await click('Rerun: Brunchtime, Fr 14:00–16:00');
+    expect(button('Edit', card()!).disabled).toBe(true);
+    expect(text(card()!.querySelector('.why'))).toBe('Only its hosts can change it.');
+    await click('Rerun: Brunchtime, Sa 14:00–16:00');
+    expect(button('Edit', card()!).disabled).toBe(false);
+  });
+
   it('moves a rerun in the card; its length stays and a premiere cuts it', async () => {
     weekReruns = [rerun({ id: 6, date: '2026-12-18', mine: true })];
     candidates = [moveFit({ end_time: '16:00', cut: false })];

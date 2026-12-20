@@ -48,9 +48,8 @@ export function editOff(b: Block, when: When, may: boolean): string | null {
     return 'On air now. It can no longer be changed.';
   }
   if (may) return null;
-  return b.slot
-    ? 'Only people who may change playlists can change it.'
-    : 'Only its hosts and admins can change it.';
+  if (b.slot) return 'Only people who may change playlists can change it.';
+  return b.rerun ? 'Only its hosts can change it.' : 'Only its hosts and admins can change it.';
 }
 
 // ---------- premieres and reruns ----------
