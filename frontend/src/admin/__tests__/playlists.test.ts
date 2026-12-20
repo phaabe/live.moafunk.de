@@ -1173,7 +1173,7 @@ describe('Schedule', () => {
     expect(() => button('Book Slot ›', card()!)).toThrow();
   });
 
-  it('sets a rerun at a free hour and shows it', async () => {
+  it('sets a new rerun at a free hour and shows it; moves stay on the episode page', async () => {
     freeDo();
     candidates = [
       candidate('Sunday Service #12', '2026-12-12', 480, {
@@ -1182,9 +1182,17 @@ describe('Schedule', () => {
       }),
       candidate('Night Bus Radio #8', '2026-12-16', 180, {
         name: 'Night Bus Radio',
-        can_add: false,
-        reruns: [planned(1, '2026-12-18', '14:00')],
+        fit: { end_time: '21:00', cut: false },
+        reruns: [aired(1)],
       }),
+      // A planned rerun that could move here, an episode before its premiere
+      // and one with no rerun left: none of them is in the card.
+      candidate('Night Bus Radio #7', '2026-12-09', 180, {
+        name: 'Night Bus Radio',
+        can_add: false,
+        reruns: [aired(1), planned(2, '2026-12-18', '14:00')],
+      }),
+      candidate('Night Bus Radio #9', '2026-12-20', 180, { name: 'Night Bus Radio', after: true }),
       candidate('Brunchtime #29', '2026-11-29', 120, {
         can_add: false,
         reruns: [aired(1), aired(2)],
@@ -1194,30 +1202,25 @@ describe('Schedule', () => {
     await click('Standard: House, Do 18:00–00:00');
     await click('Rerun', card()!);
     expect(button('Rerun here · 18:00–19:00', card()!).disabled).toBe(true);
+    for (const gone of ['Moves a planned rerun', 'Not possible', '#7', '#9', '#29'])
+      expect(text(card())).not.toContain(gone);
+    expect(() => button('Brunchtime', card()!)).toThrow();
     const cut =
       'Sunday Service #12 · Sa 12.12. · 8 h Becomes rerun 1. Needs 8 h; it gets cut at 00:00.';
     await click(cut, card()!);
     expect(markOf()!.classList).toContain('rerun');
     expect(markOf()!.style.height).toBe('166px');
-    expect(text(card())).not.toContain('Both reruns aired.');
-    await click('Not possible · 1', card()!);
-    expect(text(card())).toContain(
-      'Brunchtime #29 · So 29.11. · 2 hBoth reruns aired. No rerun left.'
-    );
     // Find an episode and the chips filter the list.
     await type(card()!.querySelector('input[type="search"]')!, '#8');
     expect(() => button(cut, card()!)).toThrow();
-    await click(
-      'Night Bus Radio #8 · Mi 16.12. · 3 h Rerun 1 moves here from Fr 18.12. 14:00.',
-      card()!
-    );
+    await click('Night Bus Radio #8 · Mi 16.12. · 3 h Becomes rerun 2.', card()!);
     weekReruns = [
       {
-        ...planned(1, '2026-12-17', '18:00'),
+        ...planned(2, '2026-12-17', '18:00'),
         end_time: '21:00',
         set_by_host: true,
         show_id: 8,
-        total: 1,
+        total: 2,
         name: 'Night Bus Radio',
         title: 'Night Bus Radio #8',
         mine: true,
@@ -1232,11 +1235,25 @@ describe('Schedule', () => {
     ];
     await click('Rerun here · 18:00–21:00', card()!);
     expect(calls).toEqual([
-      'PUT /api/shows/8/reruns/101 {"date":"2026-12-17","start_time":"18:00","cut":false}',
+      'POST /api/shows/8/reruns {"date":"2026-12-17","start_time":"18:00","cut":false}',
     ]);
     expect(side()).toContain(
-      'RerunNight Bus Radio #8PlaysDo · 18:00–21:00Rerun1 of 1 · set by a host'
+      'RerunNight Bus Radio #8PlaysDo · 18:00–21:00Rerun2 of 2 · set by a host'
     );
+  });
+
+  it('says so when no episode can get a new rerun here', async () => {
+    freeDo();
+    candidates = [
+      candidate('Brunchtime #29', '2026-11-29', 120, {
+        can_add: false,
+        reruns: [aired(1), planned(2, '2026-12-18', '14:00')],
+      }),
+    ];
+    await open('/timetable');
+    await click('Standard: House, Do 18:00–00:00');
+    await click('Rerun', card()!);
+    expect(text(card())).toContain('No episode of yours can rerun here.');
   });
 
   it('adds a rerun that a premiere cuts', async () => {

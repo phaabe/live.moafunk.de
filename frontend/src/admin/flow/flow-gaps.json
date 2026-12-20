@@ -481,6 +481,18 @@
       "why": "Anton (2026-12-19): ‹ Back sits in the Plan this hour row, Cancel at the bottom closes the card. Add Cancel in Flow Lab, then pin the new rev."
     },
     {
+      "screen": "schedule-rerun",
+      "items": [
+        "h2: Moves a planned rerun",
+        "row: Brunchtime #30 · So 06.12. · 2 h | Rerun 2 moves here from Mo 21.12. 13:00.",
+        "row: Night Bus Radio #8 · Mi 16.12. · 3 h | Rerun 1 moves here from Fr 18.12. 14:00.",
+        "row: Night Bus Radio #8 · Mi 16.12. · 3 h | Rerun 2 moves here from Di 22.12. 00:00.",
+        "button: Not possible · 2",
+        "button: Night Bus Radio"
+      ],
+      "why": "Anton (2026-12-20): Rerun in Plan this hour only adds a rerun. Moving a planned rerun is done on the episode page, so no Moves a planned rerun and no Not possible. Chips list only Shows with a row (Night Bus Radio has none here). Remove both groups in Flow Lab, then pin the new rev."
+    },
+    {
       "screen": "schedule-playlist",
       "items": [
         "button: Mo",

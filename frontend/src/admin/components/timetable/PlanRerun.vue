@@ -6,11 +6,12 @@ import { episodeDay } from '../../episodeRow';
 import { clock, minutes } from '../playlists/weekPlan';
 import { hoursText, spanText, type PlanHour } from './plan';
 
-// Flow screen `schedule-rerun` (rev 131, draft R2): the episodes this person
-// may change, in three groups: Adds a rerun (fewer than 2 planned or aired),
-// Moves a planned rerun (one row per planned rerun) and Not possible (folded).
-// A rerun is as long as its episode; a premiere after the hour cuts it, and
-// the row says so in amber. Rerun here saves at once.
+// Flow screen `schedule-rerun` (rev 131, draft R2): the episodes of this
+// person that can get one more rerun at this hour (Adds a rerun). Moving a
+// planned rerun is done on the episode page, so the card shows no Moves a
+// planned rerun and no Not possible. A rerun is as long as its episode; a
+// premiere after the hour cuts it, and the row says so in amber. Rerun here
+// saves at once.
 const props = defineProps<{
   hour: PlanHour;
   readOnly: string | null;
@@ -33,13 +34,17 @@ async function load() {
 }
 void load();
 
+/** Episodes that can get a new rerun here. */
+const addable = computed(() =>
+  (episodes.value ?? []).filter((e) => !e.after && e.can_add && e.fit)
+);
 const query = ref('');
 const show = ref<string | null>(null);
 /** One chip per Show, in list order. */
-const names = computed(() => [...new Set((episodes.value ?? []).map((e) => e.name))]);
+const names = computed(() => [...new Set(addable.value.map((e) => e.name))]);
 const shown = computed(() => {
   const q = query.value.trim().toLowerCase();
-  return (episodes.value ?? []).filter(
+  return addable.value.filter(
     (e) =>
       (!show.value || e.name === show.value) &&
       (!q || `${e.name} ${e.title}`.toLowerCase().includes(q))
@@ -51,9 +56,7 @@ interface Row {
   episode: RerunCandidate;
   text: string;
   meta: string;
-  /** The rerun that moves; none = a new one. */
-  rerun?: number;
-  fit?: RerunFit;
+  fit: RerunFit;
 }
 /** No line break inside: "· 3" and "h" on two lines read badly. */
 const nobreak = (s: string) => s.replace(/ /g, '\u00a0');
@@ -61,52 +64,25 @@ const what = (e: RerunCandidate) =>
   `${e.title} · ${nobreak(episodeDay(e.date) + ' · ' + hoursText(e.minutes))}`;
 const cutText = (e: RerunCandidate, fit: RerunFit) =>
   fit.cut ? ` Needs ${hoursText(e.minutes)}; it gets cut at ${fit.end_time}.` : '';
-const groups = computed(() => {
-  const adds: Row[] = [];
-  const moves: Row[] = [];
-  const no: Row[] = [];
-  for (const e of shown.value) {
-    const row = (key: string, meta: string, extra: Partial<Row> = {}) => ({
-      key: `${e.show_id}-${key}`,
+const rows = computed<Row[]>(() =>
+  shown.value.map((e) => {
+    const number = e.reruns.filter((r) => r.state !== 'missed').length + 1;
+    return {
+      key: String(e.show_id),
       episode: e,
       text: what(e),
-      meta,
-      ...extra,
-    });
-    if (e.after) {
-      no.push(row('after', `Premiere is ${episodeDay(e.date)}. Reruns come after it.`));
-      continue;
-    }
-    const planned = e.reruns.filter((r) => r.state === 'planned');
-    if (e.can_add) {
-      const number = e.reruns.filter((r) => r.state !== 'missed').length + 1;
-      if (e.fit)
-        adds.push(row('add', `Becomes rerun ${number}.${cutText(e, e.fit)}`, { fit: e.fit }));
-      else no.push(row('taken', `Needs ${hoursText(e.minutes)}; another rerun plays then.`));
-    } else if (!planned.length) no.push(row('done', 'Both reruns aired. No rerun left.'));
-    for (const r of planned) {
-      if (!r.fit) continue;
-      const from = `${episodeDay(r.date)} ${r.start_time}`;
-      moves.push(
-        row(`move-${r.id}`, `Rerun ${r.number} moves here from ${from}.${cutText(e, r.fit)}`, {
-          rerun: r.id,
-          fit: r.fit,
-        })
-      );
-    }
-  }
-  return { adds, moves, no };
-});
-const folded = ref(true);
+      meta: `Becomes rerun ${number}.${cutText(e, e.fit!)}`,
+      fit: e.fit!,
+    };
+  })
+);
 
 const pickedKey = ref<string | null>(null);
-const picked = computed(
-  () => [...groups.value.adds, ...groups.value.moves].find((r) => r.key === pickedKey.value) ?? null
-);
+const picked = computed(() => rows.value.find((r) => r.key === pickedKey.value) ?? null);
 /** How long it plays here: to its cut, else its episode's length. */
 const length = computed(() => {
   const r = picked.value;
-  if (!r?.fit) return 60;
+  if (!r) return 60;
   return r.fit.cut
     ? (minutes(r.fit.end_time) - props.hour.from + 1440) % 1440 || 1440
     : r.episode.minutes;
@@ -117,13 +93,12 @@ const saving = ref(false);
 const error = ref<string | null>(null);
 async function save() {
   const r = picked.value;
-  if (!r?.fit || saving.value) return;
+  if (!r || saving.value) return;
   saving.value = true;
   error.value = null;
   const time = { date: props.hour.date, start_time: clock(props.hour.from), cut: r.fit.cut };
   try {
-    if (r.rerun) await rerunsApi.change(r.episode.show_id, r.rerun, time);
-    else await rerunsApi.add(r.episode.show_id, time);
+    await rerunsApi.add(r.episode.show_id, time);
     emit('saved');
   } catch (e) {
     error.value = e instanceof Error ? e.message : 'Could not set the rerun';
@@ -153,46 +128,33 @@ async function save() {
     </div>
     <div class="list">
       <p v-if="loadError" class="field-error" role="alert">{{ loadError }}</p>
-      <p v-else-if="episodes && !episodes.length" class="pl-text">
+      <p v-else-if="episodes && !addable.length" class="pl-text">
         No episode of yours can rerun here.
       </p>
-      <template v-for="g in ['adds', 'moves'] as const" :key="g">
-        <template v-if="groups[g].length">
-          <h2 class="pl-label">{{ g === 'adds' ? 'Adds a rerun' : 'Moves a planned rerun' }}</h2>
-          <ul class="rows">
-            <li v-for="r in groups[g]" :key="r.key">
-              <button
-                type="button"
-                class="row"
-                :aria-pressed="pickedKey === r.key"
-                :disabled="!!readOnly"
-                @click="pickedKey = r.key"
+      <template v-if="rows.length">
+        <h2 class="pl-label">Adds a rerun</h2>
+        <ul class="rows">
+          <li v-for="r in rows" :key="r.key">
+            <button
+              type="button"
+              class="row"
+              :aria-pressed="pickedKey === r.key"
+              :disabled="!!readOnly"
+              @click="pickedKey = r.key"
+            >
+              <img
+                v-if="r.episode.cover_srcset"
+                class="thumb"
+                :srcset="r.episode.cover_srcset"
+                sizes="40px"
+                alt=""
+                loading="lazy"
+              /><span v-else class="thumb" aria-hidden="true"></span
+              ><span class="row-text"
+                ><b>{{ r.text }}</b
+                >{{ ' ' }}<small :class="{ cut: r.fit.cut }">{{ r.meta }}</small></span
               >
-                <img
-                  v-if="r.episode.cover_srcset"
-                  class="thumb"
-                  :srcset="r.episode.cover_srcset"
-                  sizes="40px"
-                  alt=""
-                  loading="lazy"
-                /><span v-else class="thumb" aria-hidden="true"></span
-                ><span class="row-text"
-                  ><b>{{ r.text }}</b
-                  >{{ ' ' }}<small :class="{ cut: r.fit?.cut }">{{ r.meta }}</small></span
-                >
-              </button>
-            </li>
-          </ul>
-        </template>
-      </template>
-      <template v-if="groups.no.length">
-        <button type="button" class="fold" :aria-expanded="!folded" @click="folded = !folded">
-          Not possible · {{ groups.no.length }}
-        </button>
-        <ul v-if="!folded" class="rows no">
-          <li v-for="r in groups.no" :key="r.key">
-            <span>{{ r.text }}</span
-            ><small>{{ r.meta }}</small>
+            </button>
           </li>
         </ul>
       </template>
@@ -301,34 +263,12 @@ async function save() {
   font-size: 14px;
 }
 
-.row-text small,
-.no small {
+.row-text small {
   color: #c8c8d4;
   font-size: 12px;
 }
 
 .row-text small.cut {
   color: #fbbf24;
-}
-
-.fold {
-  align-self: flex-start;
-  min-height: 36px;
-  padding: 0 12px;
-  border: 1px solid #2a2a42;
-  border-radius: var(--radius-lg);
-  background: none;
-  color: #c8c8d4;
-  font: 700 13px var(--font-ui);
-  cursor: pointer;
-}
-
-.no li {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 6px 8px;
-  color: #a0a0b4;
-  font-size: 13px;
 }
 </style>
