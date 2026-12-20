@@ -3924,8 +3924,8 @@
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/shows/brunchtime/book",
-      "hash": "5265a3c0",
-      "notesHash": "0e8b1080",
+      "hash": "745ea398",
+      "notesHash": "b1c36c79",
       "elements": [
         {
           "k": "back",
@@ -3974,25 +3974,25 @@
         },
         {
           "k": "choice",
-          "text": "Mi 28.10. · 19:00–21:00 · Often on air",
+          "text": "Mi 28.10. · 19:00 · Often on air",
           "to": null,
           "on": false
         },
         {
           "k": "choice",
-          "text": "So 01.11. · 12:00–14:00 · Rhythm",
+          "text": "So 01.11. · 12:00 · Rhythm",
           "to": null,
           "on": true
         },
         {
           "k": "choice",
-          "text": "So 08.11. · 15:00–17:00 · 12:00 taken",
+          "text": "So 08.11. · 15:00 · 12:00 taken",
           "to": null,
           "on": false
         },
         {
           "k": "choice",
-          "text": "So 15.11. · 12:00–14:00 · Rhythm",
+          "text": "So 15.11. · 12:00 · Rhythm",
           "to": null,
           "on": false
         },
@@ -4001,6 +4001,11 @@
           "text": "More days",
           "to": "book-calendar",
           "primary": false
+        },
+        {
+          "k": "field",
+          "text": "Length",
+          "value": ""
         },
         {
           "k": "choice",
@@ -4028,8 +4033,8 @@
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/shows/brunchtime/book",
-      "hash": "107f7ed3",
-      "notesHash": "8b5c8eba",
+      "hash": "ae572033",
+      "notesHash": "3b10edc0",
       "elements": [
         {
           "k": "back",
@@ -4093,11 +4098,6 @@
           "value": "12:00 PM"
         },
         {
-          "k": "field",
-          "text": "Length",
-          "value": "2 h"
-        },
-        {
           "k": "h2",
           "text": "Shows on So 01.11."
         },
@@ -4110,6 +4110,11 @@
         {
           "k": "text",
           "text": "No other shows on this day."
+        },
+        {
+          "k": "field",
+          "text": "Length",
+          "value": "2 h"
         },
         {
           "k": "choice",
@@ -4137,8 +4142,8 @@
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/shows/brunchtime/book",
-      "hash": "4cd4094b",
-      "notesHash": "52a7d10a",
+      "hash": "0d2ce227",
+      "notesHash": "d14daad8",
       "elements": [
         {
           "k": "back",
@@ -4187,25 +4192,25 @@
         },
         {
           "k": "choice",
-          "text": "Mi 28.10. · 19:00–21:00 · Often on air",
+          "text": "Mi 28.10. · 19:00 · Often on air",
           "to": "book-slot",
           "on": false
         },
         {
           "k": "choice",
-          "text": "So 01.11. · 12:00–14:00 · Rhythm",
+          "text": "So 01.11. · 12:00 · Rhythm",
           "to": null,
           "on": false
         },
         {
           "k": "choice",
-          "text": "So 08.11. · 15:00–17:00 · 12:00 taken",
+          "text": "So 08.11. · 15:00 · 12:00 taken",
           "to": null,
           "on": false
         },
         {
           "k": "choice",
-          "text": "So 15.11. · 12:00–14:00 · Rhythm",
+          "text": "So 15.11. · 12:00 · Rhythm",
           "to": null,
           "on": false
         },
@@ -4214,6 +4219,11 @@
           "text": "More days",
           "to": "book-calendar",
           "primary": false
+        },
+        {
+          "k": "field",
+          "text": "Length",
+          "value": "2 h"
         },
         {
           "k": "choice",

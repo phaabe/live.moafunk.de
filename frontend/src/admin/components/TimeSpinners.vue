@@ -1,3 +1,16 @@
+<script lang="ts">
+/** Length steps in minutes and their names (also Book Slot's bottom bar). */
+export const LENGTHS: readonly [number, string][] = [
+  [30, '30 min'],
+  [60, '60 min'],
+  [90, '90 min'],
+  [120, '2 h'],
+  [180, '3 h'],
+  [240, '4 h'],
+  [480, '8 h'],
+];
+</script>
+
 <script setup lang="ts">
 import { computed, watch } from 'vue';
 import { lengthText } from '../bookSlot';
@@ -14,18 +27,11 @@ const props = defineProps<{
   stacked?: boolean;
   /** Length goes on to 12 h and 24 h (playlists). */
   long?: boolean;
+  /** Only Start (Book Slot's Calendar: Length is in its bottom bar). */
+  noLength?: boolean;
 }>();
 const emit = defineEmits<{ change: [start: number, length: number] }>();
 
-const LENGTHS: readonly [number, string][] = [
-  [30, '30 min'],
-  [60, '60 min'],
-  [90, '90 min'],
-  [120, '2 h'],
-  [180, '3 h'],
-  [240, '4 h'],
-  [480, '8 h'],
-];
 const lengths = computed(() =>
   props.long ? [...LENGTHS, [720, '12 h'] as const, [1440, '24 h'] as const] : LENGTHS
 );
@@ -146,7 +152,7 @@ function onKey(event: KeyboardEvent, part: SpinPart) {
         </template>
       </div>
     </div>
-    <div class="spin-field">
+    <div v-if="!noLength" class="spin-field">
       <span class="label">Length</span>
       <div class="spinner">
         <div

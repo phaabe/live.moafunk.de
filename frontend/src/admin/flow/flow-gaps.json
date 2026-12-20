@@ -314,6 +314,21 @@
       "why": "The flow note says Length is a stepper: −, the length, +."
     },
     {
+      "screen": "book-slot",
+      "items": ["button: Shorter", "button: Longer"],
+      "why": "The flow note says Length in the bottom bar is a stepper: −, the length, +."
+    },
+    {
+      "screen": "book-calendar",
+      "items": ["button: Shorter", "button: Longer"],
+      "why": "The flow note says Length in the bottom bar is a stepper: −, the length, +."
+    },
+    {
+      "screen": "book-now",
+      "items": ["button: Shorter", "button: Longer"],
+      "why": "The flow note says Length in the bottom bar is a stepper: −, the length, +."
+    },
+    {
       "screen": "schedule-rerun",
       "items": ["button: Sunday Service"],
       "why": "The flow note says the chips filter by Show: one chip per Show in the list."
