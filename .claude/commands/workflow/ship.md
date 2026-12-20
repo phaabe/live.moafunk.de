@@ -33,6 +33,8 @@ End-to-end "ship this branch" pipeline.
 6. **GATE:** ask the user before continuing if any step has unresolved findings.
 7. `/commit $ARGUMENTS`
 8. `/pr`
+9. Before the merge into staging, for a change you can see in the app:
+   `/workflow:local-server up`, check it in the browser, then `/workflow:local-server down`.
 
 If any step fails, stop and report. Do not push past failures.
 

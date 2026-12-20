@@ -27,6 +27,8 @@ GitNexus clusters: Handlers (backend), Pages / Composables / Components (Vue adm
 | Format | `npm run format` (Prettier) | `cargo fmt` |
 | Types | `npm run typecheck` (tsc) | — |
 
+Check by hand before a merge into staging: `scripts/local-server.sh up` starts the backend (fresh DB, login `dev` / `dev`) and Vite for this worktree and prints the URL; `down` stops it (`/workflow:local-server`). Hooks stop stale servers at session start, this worktree's server at session end and before a PR merge.
+
 ## Conventions
 
 - **Commits**: Conventional Commits with scope — `feat(stream): …`, `fix(imgGen): …`. Subject ≤ 72 chars, imperative. Use `/git.commit`.
