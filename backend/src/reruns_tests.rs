@@ -1,5 +1,5 @@
-//! Reruns against real handlers and SQLite: planning at booking, moving with
-//! the episode, a premiere over a rerun, and what hosts may change.
+//! Reruns against real handlers and SQLite: planning after the premiere ran,
+//! a moved episode, a premiere over a rerun, and what hosts may change.
 
 use super::*;
 use crate::broadcast_tests::{add_user, headers, state_with};
@@ -49,6 +49,21 @@ async fn show(state: &Arc<AppState>, host: i64, day: NaiveDate, start: &str, end
     .last_insert_rowid()
 }
 
+/// The episode was on air; the tick after its end plans its reruns.
+async fn premiere_ran(state: &Arc<AppState>, id: i64) {
+    let (start, end) = reruns::episode_interval(&state.db, id)
+        .await
+        .unwrap()
+        .unwrap();
+    sqlx::query("UPDATE shows SET on_air_at = ? WHERE id = ?")
+        .bind(start.to_rfc3339())
+        .bind(id)
+        .execute(&state.db)
+        .await
+        .unwrap();
+    reruns::tick(state, end + Duration::minutes(1)).await;
+}
+
 /// (number, Berlin date, start, status) of each rerun.
 async fn reruns_of(state: &Arc<AppState>, id: i64) -> Vec<(i64, String, String, String)> {
     reruns::airings_of(&state.db, id)
@@ -68,12 +83,39 @@ async fn reruns_of(state: &Arc<AppState>, id: i64) -> Vec<(i64, String, String, 
 }
 
 #[tokio::test]
-async fn booking_plans_two_reruns_by_the_rule() {
+async fn reruns_are_planned_by_the_rule_once_the_premiere_ran() {
     let (state, _t) = state_with(json!({})).await;
     let host = add_user(&state, "lena", "host").await;
     let day = sunday();
     let id = show(&state, host, day, "12:00", "14:00").await;
     reruns::after_booking(&state.db, id).await;
+    assert!(reruns_of(&state, id).await.is_empty(), "none at booking");
+    let (_, end) = reruns::episode_interval(&state.db, id)
+        .await
+        .unwrap()
+        .unwrap();
+    reruns::tick(&state, end + Duration::minutes(1)).await;
+    assert!(
+        reruns_of(&state, id).await.is_empty(),
+        "none when it never was on air"
+    );
+    sqlx::query("UPDATE shows SET on_air_at = ? WHERE id = ?")
+        .bind(reruns::ts(end - Duration::minutes(5)))
+        .bind(id)
+        .execute(&state.db)
+        .await
+        .unwrap();
+    reruns::tick(&state, end - Duration::minutes(1)).await;
+    assert!(
+        reruns_of(&state, id).await.is_empty(),
+        "none before its end"
+    );
+    reruns::tick(&state, end + Duration::hours(25)).await;
+    assert!(
+        reruns_of(&state, id).await.is_empty(),
+        "none a day after its end"
+    );
+    reruns::tick(&state, end + Duration::minutes(1)).await;
     // Ends So 14:00, + 12 h = Mo 02:00: past the night time, so Mo 13:00 (day).
     // Then the night kind from We 13:00: Th 00:00.
     assert_eq!(
@@ -106,8 +148,26 @@ async fn no_rerun_times_no_reruns() {
         .unwrap();
     let host = add_user(&state, "lena", "host").await;
     let id = show(&state, host, sunday(), "12:00", "14:00").await;
-    reruns::after_booking(&state.db, id).await;
+    premiere_ran(&state, id).await;
     assert!(reruns_of(&state, id).await.is_empty());
+}
+
+#[tokio::test]
+async fn old_app_reruns_of_an_episode_never_on_air_go_at_start() {
+    let (state, _t) = state_with(json!({})).await;
+    let host = add_user(&state, "lena", "host").await;
+    let id = show(&state, host, sunday(), "12:00", "14:00").await;
+    reruns::plan_episode(&state.db, id, Utc::now())
+        .await
+        .unwrap();
+    sqlx::query("UPDATE episode_airings SET set_by = ? WHERE number = 2")
+        .bind(host)
+        .execute(&state.db)
+        .await
+        .unwrap();
+    reruns::migrate(&state.db).await.unwrap();
+    let left: Vec<i64> = reruns_of(&state, id).await.iter().map(|r| r.0).collect();
+    assert_eq!(left, vec![2], "the host's rerun stays");
 }
 
 #[tokio::test]
@@ -116,7 +176,7 @@ async fn a_premiere_on_a_rerun_moves_it() {
     let host = add_user(&state, "lena", "host").await;
     let day = sunday();
     let id = show(&state, host, day, "12:00", "14:00").await;
-    reruns::after_booking(&state.db, id).await;
+    premiere_ran(&state, id).await;
     let other = show(&state, host, day + Duration::days(1), "13:00", "15:00").await;
     reruns::after_booking(&state.db, other).await;
     let mine = reruns_of(&state, id).await;
@@ -126,12 +186,12 @@ async fn a_premiere_on_a_rerun_moves_it() {
 }
 
 #[tokio::test]
-async fn a_moved_episode_takes_the_apps_reruns_along_and_keeps_a_hosts() {
+async fn a_moved_episode_drops_the_apps_reruns_and_keeps_a_hosts() {
     let (state, _t) = state_with(json!({})).await;
     let host = add_user(&state, "lena", "host").await;
     let day = sunday();
     let id = show(&state, host, day, "12:00", "14:00").await;
-    reruns::after_booking(&state.db, id).await;
+    premiere_ran(&state, id).await;
     // The host set rerun 2 to a time well after the new date.
     let late = Berlin
         .from_local_datetime(&(day + Duration::days(12)).and_hms_opt(13, 0, 0).unwrap())
@@ -154,14 +214,10 @@ async fn a_moved_episode_takes_the_apps_reruns_along_and_keeps_a_hosts() {
         .unwrap();
     reruns::after_move(&state.db, id).await;
     let got = reruns_of(&state, id).await;
+    assert_eq!(got.len(), 1, "the app's rerun goes");
     assert_eq!(
-        got[0].1,
-        ymd(day + Duration::days(8)),
-        "the app's rerun moves"
-    );
-    assert_eq!(
-        got[1].1,
-        ymd(day + Duration::days(12)),
+        (got[0].0, got[0].1.clone()),
+        (2, ymd(day + Duration::days(12))),
         "the host's rerun stays"
     );
 }
@@ -172,7 +228,7 @@ async fn hosts_change_remove_and_add_reruns() {
     let host = add_user(&state, "lena", "host").await;
     let day = sunday();
     let id = show(&state, host, day, "12:00", "14:00").await;
-    reruns::after_booking(&state.db, id).await;
+    premiere_ran(&state, id).await;
     let h = || headers(&state, host);
     let list = json_of(
         api::api_episode_reruns(State(state.clone()), Path(id), h().await)
@@ -249,7 +305,7 @@ async fn a_rerun_set_on_the_timetable_plays_then_and_a_premiere_cuts_it() {
     let admin = add_user(&state, "admin", "admin").await;
     let day = sunday();
     let id = show(&state, host, day, "12:00", "14:00").await;
-    reruns::after_booking(&state.db, id).await;
+    premiere_ran(&state, id).await;
     let later = day + Duration::days(3);
     let premiere = show(&state, other, later, "21:00", "23:00").await;
     let h = || headers(&state, host);
@@ -337,7 +393,7 @@ async fn other_hosts_only_read_reruns() {
     let host = add_user(&state, "lena", "host").await;
     let other = add_user(&state, "jonas", "host").await;
     let id = show(&state, host, sunday(), "12:00", "14:00").await;
-    reruns::after_booking(&state.db, id).await;
+    premiere_ran(&state, id).await;
     let list = json_of(
         api::api_episode_reruns(State(state.clone()), Path(id), headers(&state, other).await)
             .await
@@ -363,7 +419,7 @@ async fn the_week_lists_reruns() {
     let other = add_user(&state, "jonas", "host").await;
     let day = sunday();
     let id = show(&state, host, day, "12:00", "14:00").await;
-    reruns::after_booking(&state.db, id).await;
+    premiere_ran(&state, id).await;
     let week = |user: i64| {
         let state = state.clone();
         async move {
@@ -396,7 +452,7 @@ async fn a_rerun_without_a_file_is_missed_after_15_minutes() {
     let (state, _t) = state_with(json!({})).await;
     let host = add_user(&state, "lena", "host").await;
     let id = show(&state, host, sunday(), "12:00", "14:00").await;
-    reruns::after_booking(&state.db, id).await;
+    premiere_ran(&state, id).await;
     let start = reruns::airings_of(&state.db, id).await.unwrap()[0]
         .start()
         .unwrap();
