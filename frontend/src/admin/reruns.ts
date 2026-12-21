@@ -6,7 +6,7 @@ export const rerunAt = (r: { date: string; start_time: string }) =>
   `${episodeDay(r.date)} ${r.start_time}`;
 
 export interface RerunLine {
-  /** "Reruns", "Aired again" or "No reruns · no recording". */
+  /** "Replays", "Aired again" or "No replays · no recording". */
   lead: string;
   /** "Mo 26.10. 13:00", a missed one "Mi 09.12. 00:00 missed". */
   parts: { text: string; missed: boolean; aired: boolean }[];
@@ -16,10 +16,10 @@ export interface RerunLine {
 export function rerunLine(reruns: RerunBrief[] | undefined): RerunLine | null {
   if (!reruns?.length) return null;
   if (reruns.every((r) => r.state === 'missed' && r.reason === 'no_file'))
-    return { lead: 'No reruns · no recording', parts: [] };
+    return { lead: 'No replays · no recording', parts: [] };
   const played = reruns.every((r) => r.state === 'aired' || r.state === 'missed');
   return {
-    lead: played ? 'Aired again' : 'Reruns',
+    lead: played ? 'Aired again' : 'Replays',
     parts: reruns.map((r) => {
       const missed = r.state === 'missed';
       return {
@@ -31,12 +31,12 @@ export function rerunLine(reruns: RerunBrief[] | undefined): RerunLine | null {
   };
 }
 
-/** The line as text after a "Reruns" label: the Reruns box and the fact row. */
+/** The line as text after a "Replays" label: the Replays box and the fact row. */
 export function rerunText(reruns: RerunBrief[] | undefined): string {
   const line = rerunLine(reruns);
   if (!line) return 'None planned';
   const times = line.parts.map((p) => p.text).join(' · ');
-  return line.lead === 'Reruns' ? times : [line.lead, times].filter(Boolean).join(' ');
+  return line.lead === 'Replays' ? times : [line.lead, times].filter(Boolean).join(' ');
 }
 
 export const STATE_LABEL: Record<RerunState, string> = {
@@ -50,12 +50,12 @@ export const STATE_LABEL: Record<RerunState, string> = {
 
 export const kindText = (kind: RerunKind) => (kind === 'day' ? 'Day' : 'Night');
 
-/** "Rerun 1 · Planned · Day rerun time · planned by the app": Reruns and the edit form. */
+/** "Replay 1 · Planned · Day replay time · planned by the app": Replays and the edit form. */
 export const rerunInfo = (r: Rerun) =>
   [
-    `Rerun ${r.number}`,
+    `Replay ${r.number}`,
     STATE_LABEL[r.state],
-    `${kindText(r.kind)} rerun time`,
+    `${kindText(r.kind)} replay time`,
     r.set_by_host ? 'set by a host' : 'planned by the app',
   ].join(' · ');
 

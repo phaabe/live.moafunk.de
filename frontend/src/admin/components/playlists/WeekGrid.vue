@@ -133,6 +133,8 @@ const place = (item: T) => ({
   left: 0;
   height: 2px;
   background: var(--color-primary);
+  /* The rim keeps it visible on bright blocks. */
+  box-shadow: 0 0 0 2px #0f0f23;
   pointer-events: none;
 }
 

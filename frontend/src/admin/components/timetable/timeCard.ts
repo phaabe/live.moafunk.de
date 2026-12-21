@@ -95,10 +95,10 @@ export const rerunsText = (list: Rerun[]) => rerunText(list.filter(shown));
 /** The rerun card's row about the episode's other reruns. */
 export function otherRerun(list: Rerun[], id: number): { label: string; value: string } {
   const others = list.filter((r) => r.id !== id && shown(r));
-  if (!others.length) return { label: 'Other rerun', value: 'No other rerun' };
-  if (others.length > 1) return { label: 'Other reruns', value: others.map(rerunAt).join(' · ') };
+  if (!others.length) return { label: 'Other replay', value: 'No other replay' };
+  if (others.length > 1) return { label: 'Other replays', value: others.map(rerunAt).join(' · ') };
   const [o] = others;
-  return { label: `Rerun ${o.number}`, value: `${episodeDay(o.date)} · ${o.start_time}` };
+  return { label: `Replay ${o.number}`, value: `${episodeDay(o.date)} · ${o.start_time}` };
 }
 
 const POST_NAMES = { pre: 'Story', onair: 'On-air story', post: 'Post' } as const;

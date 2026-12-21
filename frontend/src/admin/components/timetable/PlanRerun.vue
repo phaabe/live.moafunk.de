@@ -7,10 +7,10 @@ import { clock, minutes } from '../playlists/weekPlan';
 import { hoursText, spanText, type PlanHour } from './plan';
 
 // Flow screen `schedule-rerun` (rev 131, draft R2): the episodes of this
-// person that can get one more rerun at this hour (Adds a rerun). Moving a
+// person that can get one more rerun at this hour (Adds a replay). Moving a
 // planned rerun is done on the episode page, so the card shows no Moves a
 // planned rerun and no Not possible. A rerun is as long as its episode; a
-// premiere after the hour cuts it, and the row says so in amber. Rerun here
+// premiere after the hour cuts it, and the row says so in amber. Replay here
 // saves at once.
 const props = defineProps<{
   hour: PlanHour;
@@ -78,7 +78,7 @@ const rows = computed<Row[]>(() =>
       key: String(e.show_id),
       episode: e,
       text: what(e),
-      meta: `Becomes rerun ${number}.${cutText(e, e.fit!)}`,
+      meta: `Becomes replay ${number}.${cutText(e, e.fit!)}`,
       fit: e.fit!,
     };
   })
@@ -108,7 +108,7 @@ async function save() {
     await rerunsApi.add(r.episode.show_id, time);
     emit('saved');
   } catch (e) {
-    error.value = e instanceof Error ? e.message : 'Could not set the rerun';
+    error.value = e instanceof Error ? e.message : 'Could not set the replay';
   } finally {
     saving.value = false;
   }
@@ -136,10 +136,10 @@ async function save() {
     <div class="list">
       <p v-if="loadError" class="field-error" role="alert">{{ loadError }}</p>
       <p v-else-if="episodes && !addable.length" class="pl-text">
-        No episode of yours can rerun here.
+        No episode of yours can be played again here.
       </p>
       <template v-if="rows.length">
-        <h2 class="pl-label">Adds a rerun</h2>
+        <h2 class="pl-label">Adds a replay</h2>
         <ul class="rows">
           <li v-for="r in rows" :key="r.key">
             <button
@@ -172,7 +172,7 @@ async function save() {
       <div class="pl-actions">
         <BaseButton variant="secondary" @click="emit('cancel')">Cancel</BaseButton>
         <BaseButton v-if="!readOnly" :disabled="!picked" :loading="saving" @click="save"
-          >Rerun here · {{ spanText(hour.from, length) }}</BaseButton
+          >Replay here · {{ spanText(hour.from, length) }}</BaseButton
         >
       </div>
     </div>
@@ -242,8 +242,8 @@ async function save() {
 }
 
 .row[aria-pressed='true'] {
-  border-color: #7ea2ff;
-  box-shadow: inset 3px 0 0 #7ea2ff;
+  border-color: var(--color-show);
+  box-shadow: inset 3px 0 0 var(--color-show);
 }
 
 .row:disabled {

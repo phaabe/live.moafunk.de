@@ -8,7 +8,7 @@ import {
   type UpcomingEpisode,
   type WeekRerun,
 } from '../api';
-import { RERUN_USER, nowPlaying } from '../nowPlaying';
+import { RERUN_USER, nowPlaying, type NowKind } from '../nowPlaying';
 import BoardIcon from './BoardIcon.vue';
 import { LISTEN_URL } from './dashboard/dashboard';
 
@@ -16,6 +16,12 @@ import { LISTEN_URL } from './dashboard/dashboard';
 // every admin page. Not clickable; only its Listen live icon is a link. Same
 // data as the Dashboard On air card. AzuraCast reports a new track up to 15 s late, so polling faster gains nothing.
 const POLL_MS = 15_000;
+/** The icon of each kind on the Timetable. */
+const TAG_ICON: Partial<Record<NowKind, 'mic' | 'repeat' | 'music'>> = {
+  live: 'mic',
+  rerun: 'repeat',
+  playlist: 'music',
+};
 /** Upcoming episodes reload every 20th poll (5 min), and when the stream starts or stops. */
 const RELOAD_EVERY = 20;
 /** The bar's height. Pages and the Feedback button read it from `--now-bar-h` to make room. */
@@ -97,9 +103,11 @@ onUnmounted(() => {
     <span v-if="view" class="np-text">
       <!-- The spaces keep the words apart for screen readers. -->
       <span class="np-left"
+        ><span v-if="view.kind === 'live'" class="np-dot" aria-hidden="true"></span
         ><span :class="['np-tag', view.kind]"
-          ><span v-if="view.kind === 'live'" class="np-dot" aria-hidden="true"></span
-          >{{ view.tag }}</span
+          ><BoardIcon v-if="TAG_ICON[view.kind]" :name="TAG_ICON[view.kind]!" :size="12" />{{
+            view.tag
+          }}</span
         >{{ ' '
         }}<span v-if="view.kind === 'playlist' && view.when" class="np-list">{{
           view.when
@@ -132,7 +140,8 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-/* Red = a show on air, dashed red = a rerun, violet = a playlist, amber = the backup track. */
+/* The colors of the Timetable: pink = a show, dark pink = a replay, violet = a playlist.
+   The red dot = a show on air now. Amber = the backup track. */
 .np-bar {
   position: fixed;
   left: 0;
@@ -159,7 +168,7 @@ onUnmounted(() => {
   left: 0;
   top: -1px;
   height: 2px;
-  background: var(--color-error);
+  background: var(--color-show);
 }
 .playlist .np-line {
   background: var(--color-playlist);
@@ -207,18 +216,19 @@ onUnmounted(() => {
   text-transform: uppercase;
 }
 .np-tag.live {
-  background: rgba(239, 68, 68, 0.15);
+  background: var(--color-show);
   border-color: transparent;
-  color: #fca5a5;
+  color: var(--color-show-text);
 }
 .np-tag.rerun {
-  border: 1px dashed rgba(239, 68, 68, 0.7);
-  color: #fca5a5;
+  background: var(--color-replay-bg);
+  border-color: var(--color-show);
+  color: var(--color-replay-text);
 }
 .np-tag.playlist {
-  background: var(--color-playlist-bg);
+  background: #463790;
   border-color: transparent;
-  color: var(--color-playlist-text);
+  color: #fff;
 }
 .np-tag.down {
   background: var(--color-warning-bg);
@@ -229,6 +239,7 @@ onUnmounted(() => {
   width: 8px;
   height: 8px;
   flex: none;
+  margin-right: calc(10px - var(--spacing-md));
   border-radius: 50%;
   background: var(--color-error);
   animation: np-pulse 1.6s ease-in-out infinite;

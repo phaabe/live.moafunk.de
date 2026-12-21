@@ -161,12 +161,12 @@ function saved() {
             v-if="rerunsRow"
             type="button"
             :class="['reruns', { sel: rerunsOpen }]"
-            aria-label="Reruns"
+            aria-label="Replays"
             :aria-describedby="`ep-reruns-${show.id}`"
             :aria-expanded="!!rerunsOpen"
             @click="emit('reruns')"
           >
-            <BoardIcon name="repeat" :size="14" /><span>Reruns</span>
+            <BoardIcon name="repeat" :size="14" /><span>Replays</span>
             <span :id="`ep-reruns-${show.id}`" class="rr-list"
               ><span
                 v-for="p in rerunsRow.parts"

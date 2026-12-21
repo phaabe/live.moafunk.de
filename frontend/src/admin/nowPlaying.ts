@@ -17,7 +17,7 @@ export type NowKind = 'live' | 'rerun' | 'playlist' | 'off' | 'down';
 /** What the Now playing bar at the bottom shows (flow screen `now-playing`, rev 145). */
 export interface NowPlaying {
   kind: NowKind;
-  /** On air, Rerun, Playlist, Off air or Backup track. */
+  /** On air, Replay, Playlist, Off air or Backup track. */
   tag: string;
   /** The Show name, the track, or the tag again. */
   title: string;
@@ -25,7 +25,7 @@ export interface NowPlaying {
   short: string;
   /** Right of the panel's tag: "18:00–20:00" or the playlist's name. */
   when: string;
-  /** Under the title: hosts, "Rerun of So 25.10.", the artist, or a sentence. */
+  /** Under the title: hosts, "Replay of So 25.10.", the artist, or a sentence. */
   sub: string;
   progress: { percent: number; left: string; right: string } | null;
   /** "Next track: …" or "Next: Brunchtime · Fr 18:00". */
@@ -61,16 +61,16 @@ export function nowPlaying({ status, upcoming, reruns, trackStart, now }: NowInp
   const base = { short: '', when: '', sub: '', progress: null, next: '', listen: true };
   if (status.active && status.user === RERUN_USER) {
     const r = reruns.find((x) => Date.parse(x.starts_at) <= now && now < Date.parse(x.ends_at));
-    if (!r) return { ...base, kind: 'rerun', tag: 'Rerun', title: 'Rerun' };
+    if (!r) return { ...base, kind: 'rerun', tag: 'Replay', title: 'Replay' };
     const first = episodeDay(r.first.date);
     return {
       ...base,
       kind: 'rerun',
-      tag: 'Rerun',
+      tag: 'Replay',
       title: r.name,
       short: first,
       when: `${r.start_time}–${r.end_time}`,
-      sub: `Rerun of ${first}`,
+      sub: `Replay of ${first}`,
       progress: showProgress(Date.parse(r.starts_at), Date.parse(r.ends_at), now),
     };
   }

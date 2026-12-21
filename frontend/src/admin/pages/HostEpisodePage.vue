@@ -498,7 +498,7 @@ watch(liveEnded, (e) => {
 function deleteQuestion(): string {
   if (phase.value === 'pre') return 'Delete this episode? Its date is free again.';
   if (!show.value?.latest_recording) return 'Delete this episode? It has no recording.';
-  return 'Delete this episode with its recording and reruns? Sent Instagram posts and the SoundCloud track stay.';
+  return 'Delete this episode with its recording and replays? Sent Instagram posts and the SoundCloud track stay.';
 }
 
 async function deleteEpisode() {

@@ -96,7 +96,7 @@ const time = computed(() => timeOf(b, props.monday));
 const date = b.show?.date ?? b.rerun?.date ?? blockStart(b, props.monday);
 const past = computed(() => props.when === 'past');
 
-const kindName = b.show ? 'Premiere' : b.rerun ? 'Rerun' : 'Playlist';
+const kindName = b.show ? 'Episode' : b.rerun ? 'Replay' : 'Playlist';
 const name = computed(() =>
   b.slot ? (props.playlist?.name ?? '') : ((b.show ?? b.rerun)!.name ?? '')
 );
@@ -122,6 +122,12 @@ const cover = computed(() => {
       : null;
 });
 
+const TAG_ICON: Partial<Record<Tag['look'], Icon>> = {
+  playing: 'music',
+  premiere: 'mic',
+  rerun: 'repeat',
+  playlist: 'music',
+};
 const tags = computed<Tag[]>(() => {
   const first: Tag =
     props.when === 'now'
@@ -131,10 +137,10 @@ const tags = computed<Tag[]>(() => {
       : { text: whenTag(props.when, date, props.today), look: past.value ? 'ago' : 'soon' };
   if (b.show) {
     const mode = b.show.mode === 'prerecorded' ? 'Pre-recorded' : 'Live';
-    return [first, { text: 'Premiere', look: 'premiere' }, { text: mode, look: 'plain' }];
+    return [first, { text: 'Episode', look: 'premiere' }, { text: mode, look: 'plain' }];
   }
   if (b.rerun)
-    return [first, { text: `Rerun ${b.rerun.number} of ${b.rerun.total}`, look: 'rerun' }];
+    return [first, { text: `Replay ${b.rerun.number} of ${b.rerun.total}`, look: 'rerun' }];
   const standard: Tag[] = props.playlist?.standard ? [{ text: 'Standard', look: 'plain' }] : [];
   return [first, ...standard, { text: 'Playlist', look: 'playlist' }];
 });
@@ -149,7 +155,7 @@ const rows = computed<Row[]>(() => {
       value: timeText(s.date, s.start_time, s.end_time),
     };
     const hosts: Row = { label: 'Hosts', icon: 'users', value: s.hosts?.join(', ') || 'None' };
-    const again: Row = { label: 'Reruns', icon: 'repeat', value: got(reruns.value, rerunsText) };
+    const again: Row = { label: 'Replays', icon: 'repeat', value: got(reruns.value, rerunsText) };
     const mode: Row = { label: 'Mode', icon: 'mic', value: modeText(s.mode, detail.value ?? null) };
     if (props.when === 'ahead') {
       const p = { label: 'Posts', icon: 'instagram' as const, value: got(posts.value, postsText) };
@@ -177,7 +183,7 @@ const rows = computed<Row[]>(() => {
     const first = [episodeDay(r.first.date), r.first.start_time].filter(Boolean).join(' · ');
     const other = reruns.value
       ? otherRerun(reruns.value, r.id)
-      : { label: 'Other rerun', value: got(reruns.value, () => '') };
+      : { label: 'Other replay', value: got(reruns.value, () => '') };
     return [
       {
         label: 'When',
@@ -233,7 +239,9 @@ function go() {
       <BoardIcon v-else-if="detail !== undefined" name="image" :size="40" />
       <span class="tags">
         <span v-for="t in tags" :key="t.text" :class="['pill', 'pl-tag', t.look]"
-          ><BoardIcon v-if="t.look === 'playing'" name="music" :size="12" />{{ t.text }}</span
+          ><BoardIcon v-if="TAG_ICON[t.look]" :name="TAG_ICON[t.look]!" :size="12" />{{
+            t.text
+          }}</span
         >
       </span>
     </div>
@@ -348,15 +356,15 @@ function go() {
 }
 
 .tags .pl-tag.premiere {
-  border-color: #e8e8f4;
-  background: #e8e8f4;
-  color: #10101e;
+  border-color: var(--color-show);
+  background: var(--color-show);
+  color: var(--color-show-text);
 }
 
 .tags .pl-tag.rerun {
-  border: 1.5px dashed #7ea2ff;
-  background: #121a36;
-  color: #d6e0ff;
+  border-color: var(--color-show);
+  background: var(--color-replay-bg);
+  color: var(--color-replay-text);
 }
 
 .tags .pl-tag.playlist {
