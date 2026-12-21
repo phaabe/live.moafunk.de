@@ -98,8 +98,15 @@ h2.pl-label {
 
 /* Read-only: less bright, still there to look at. */
 .ro .list,
-.ro :deep(.stepper) {
+.ro :deep(.step-box) {
   opacity: 0.55;
+}
+
+/* The small Time and Length boxes (flow rev 147): two per row. */
+.boxes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
 }
 
 /* Edit premiere and Edit rerun (flow rev 134). */

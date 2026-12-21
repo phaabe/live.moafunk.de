@@ -8,7 +8,8 @@ import { clock } from '../playlists/weekPlan';
 import LengthStepper from './LengthStepper.vue';
 import { firstLength, lengths, spanText, type Draft, type PlanHour } from './plan';
 
-// Flow screen `schedule-premiere` (rev 131, draft P1): Length, the Shows as
+// Flow screen `schedule-premiere` (rev 131, draft P1; rev 147: Length as the
+// small box of Playlist time, half the card wide): Length, the Shows as
 // covers 2 per row (only the list scrolls), Live or Pre-recorded, Book. Hosts
 // see their own Shows (also co-hosted ones), admins every Show. Book books
 // the episode; the Timetable stays and asks about the calendar.
@@ -96,7 +97,9 @@ async function book() {
 
 <template>
   <div :class="['plan-form', { ro: readOnly }]">
-    <LengthStepper v-model="length" :steps="steps" :from="hour.from" :disabled="!!readOnly" />
+    <div class="boxes">
+      <LengthStepper v-model="length" :steps="steps" :from="hour.from" :disabled="!!readOnly" />
+    </div>
     <h2 class="pl-label">Show</h2>
     <p v-if="loadError" class="field-error" role="alert">{{ loadError }}</p>
     <p v-else-if="shows && !shows.length" class="pl-text">You host no Show yet.</p>

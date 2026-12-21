@@ -1824,8 +1824,8 @@
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/timetable",
-      "hash": "4abefbbb",
-      "notesHash": "53567d72",
+      "hash": "9f1cc92c",
+      "notesHash": "5c9c3688",
       "elements": [
         {
           "k": "button",
@@ -1848,7 +1848,7 @@
         {
           "k": "field",
           "text": "Length",
-          "value": "2 h · 18:00–20:00"
+          "value": "2 h"
         },
         {
           "k": "h2",
@@ -2053,8 +2053,8 @@
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/timetable",
-      "hash": "abbeeef1",
-      "notesHash": "56b0e670",
+      "hash": "c45d85bc",
+      "notesHash": "aa4d594f",
       "elements": [
         {
           "k": "button",
@@ -2075,6 +2075,16 @@
           "text": "16 tracks · 14 h · 2 variants"
         },
         {
+          "k": "field",
+          "text": "Time",
+          "value": "18:00"
+        },
+        {
+          "k": "field",
+          "text": "Length",
+          "value": "2 h"
+        },
+        {
           "k": "h2",
           "text": "Repeat"
         },
@@ -2082,7 +2092,7 @@
           "k": "choice",
           "text": "No rhythm",
           "to": null,
-          "on": true
+          "on": false
         },
         {
           "k": "choice",
@@ -2149,16 +2159,6 @@
           "on": false
         },
         {
-          "k": "field",
-          "text": "Time",
-          "value": "18:00"
-        },
-        {
-          "k": "field",
-          "text": "Length",
-          "value": "2 h · 18:00–20:00"
-        },
-        {
           "k": "h2",
           "text": "Variant"
         },
@@ -2166,7 +2166,7 @@
           "k": "choice",
           "text": "All tracks · 16",
           "to": null,
-          "on": true
+          "on": false
         },
         {
           "k": "choice",
@@ -2206,8 +2206,8 @@
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/timetable",
-      "hash": "03249a7b",
-      "notesHash": "3fed46a9",
+      "hash": "d3a8bd30",
+      "notesHash": "88213af5",
       "elements": [
         {
           "k": "button",
@@ -2245,7 +2245,7 @@
         },
         {
           "k": "button",
-          "text": "Save · Fr 18.12. 18:00–20:00",
+          "text": "Save",
           "to": "schedule",
           "primary": true
         }
@@ -2257,8 +2257,8 @@
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/timetable",
-      "hash": "30a47a7f",
-      "notesHash": "007df541",
+      "hash": "43b86f7a",
+      "notesHash": "174fcfef",
       "elements": [
         {
           "k": "button",
@@ -2298,7 +2298,7 @@
         },
         {
           "k": "button",
-          "text": "Save · Fr 18.12. 14:00–17:00",
+          "text": "Save",
           "to": "schedule",
           "primary": true
         }
@@ -2310,8 +2310,8 @@
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/timetable",
-      "hash": "b9fad95a",
-      "notesHash": "348ee8b8",
+      "hash": "154ae7a7",
+      "notesHash": "34e5b03f",
       "elements": [
         {
           "k": "button",
@@ -2330,6 +2330,16 @@
         {
           "k": "text",
           "text": "16 tracks · 14 h · 2 variants"
+        },
+        {
+          "k": "field",
+          "text": "Time",
+          "value": "18:00"
+        },
+        {
+          "k": "field",
+          "text": "Length",
+          "value": "4 h"
         },
         {
           "k": "h2",
@@ -2406,16 +2416,6 @@
           "on": false
         },
         {
-          "k": "field",
-          "text": "Time",
-          "value": "18:00"
-        },
-        {
-          "k": "field",
-          "text": "Length",
-          "value": "4 h · 18:00–22:00"
-        },
-        {
           "k": "h2",
           "text": "Variant"
         },
@@ -2457,7 +2457,7 @@
         },
         {
           "k": "button",
-          "text": "Save · Do 18:00–22:00",
+          "text": "Save",
           "to": "schedule",
           "primary": true
         }

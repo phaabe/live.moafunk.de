@@ -3,7 +3,6 @@ import { computed, ref, watch } from 'vue';
 import { BaseButton } from '@shared/components';
 import { announcementsApi, showsApi, type AnnouncementStatus, type BookedTime } from '../../api';
 import { lengthBetween, MAX_LENGTH, MIN_LENGTH, parseHhmm } from '../../bookSlot';
-import { episodeDay } from '../../episodeRow';
 import { moveWarning } from '../../promotion';
 import { clock, minutes } from '../playlists/weekPlan';
 import { draftAt, weekMinute, type Draft } from './plan';
@@ -117,9 +116,7 @@ async function save() {
       <p v-if="clash || error" class="field-error" role="alert">{{ clash ?? error }}</p>
       <div class="pl-actions">
         <BaseButton variant="secondary" @click="emit('cancel')">Cancel</BaseButton>
-        <BaseButton :disabled="!!clash || saving" :loading="saving" @click="save"
-          >Save · {{ episodeDay(at.date) }} {{ at.time }}–{{ end }}</BaseButton
-        >
+        <BaseButton :disabled="!!clash || saving" :loading="saving" @click="save">Save</BaseButton>
       </div>
     </div>
   </div>
