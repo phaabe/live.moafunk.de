@@ -2,6 +2,7 @@
 import { computed, onUnmounted } from 'vue';
 import { useRoute } from 'vue-router';
 import { authApi } from './api';
+import { pageKey } from './pageKey';
 import { useAuthStore } from './stores/auth';
 import { NavBar } from '@shared/components';
 import FlashToast from './components/FlashToast.vue';
@@ -35,7 +36,7 @@ onUnmounted(() => clearInterval(checkIn));
     <main class="main-content">
       <router-view v-slot="{ Component, route }">
         <keep-alive :include="['ShowDetailPage']">
-          <component :is="Component" :key="route.fullPath" />
+          <component :is="Component" :key="pageKey(route)" />
         </keep-alive>
       </router-view>
     </main>

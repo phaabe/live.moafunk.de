@@ -151,7 +151,8 @@ function shows(e: FlowElement, c: Candidate): boolean {
       return (c.kind === 'button' || c.kind === 'link') && unback(c.text) === e.text;
     case 'nav':
     case 'button':
-      return (c.kind === 'button' || c.kind === 'link') && c.text === e.text;
+      // squash: a tab with its facts is a link with parts.
+      return (c.kind === 'button' || c.kind === 'link') && squash(c.text) === squash(e.text);
     case 'choice':
       return ['check', 'button', 'link'].includes(c.kind) && c.text === e.text;
     case 'field':

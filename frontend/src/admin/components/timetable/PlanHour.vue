@@ -2,8 +2,7 @@
 import { ref, watch } from 'vue';
 import type { BookedTime, Playlist, PlaylistSlot } from '../../api';
 import { episodeDay } from '../../episodeRow';
-import type { SlotSave } from '../playlists/SlotDialog.vue';
-import { clock, type Block } from '../playlists/weekPlan';
+import { clock, type Block, type SlotSave } from '../playlists/weekPlan';
 import BoardIcon from '../BoardIcon.vue';
 import EditPremiere from './EditPremiere.vue';
 import EditRerun from './EditRerun.vue';
@@ -22,6 +21,7 @@ import { hoursText, type Draft, type PlanHour, type PlanKind } from './plan';
 // (rev 134): Edit premiere, Edit rerun or the playlist's card; Cancel, and
 // ‹ Back from Edit premiere, Edit rerun or All playlists, leave it as it was.
 // A new item is a draft too: the forms follow it when it is dragged in the week.
+// With `only`, on a playlist's page, the card is that playlist's card at once.
 const props = defineProps<{
   hour: PlanHour;
   past: boolean;
@@ -40,6 +40,8 @@ const props = defineProps<{
   booked: BookedTime[];
   /** The new item's length was set in the week: Premiere and Playlist keep it. */
   sized?: boolean;
+  /** The playlist's id, on its own page: no tiles, no All playlists, no ‹ Back. */
+  only?: number;
 }>();
 const emit = defineEmits<{
   /** What the mark in the week shows: the form's kind and length. */
@@ -62,7 +64,7 @@ const emit = defineEmits<{
 const draft = defineModel<Draft | null>('draft', { default: null });
 const EDIT_TITLE = { show: 'Edit episode time', rerun: 'Edit replay', plan: 'Edit playlist time' };
 
-const kind = ref<PlanKind | null>(props.edit ? 'playlist' : null);
+const kind = ref<PlanKind | null>(props.edit || props.only ? 'playlist' : null);
 const length = ref(60);
 watch(
   [kind, length],
@@ -72,7 +74,7 @@ watch(
 // A form that leaves takes its red with it.
 watch(kind, () => emit('bad', false));
 /** Playlist: All playlists shows, not the playlist's card. */
-const list = ref(!props.edit);
+const list = ref(!props.edit && !props.only);
 const twoSteps = !props.edit || props.edit.kind === 'plan';
 function open(k: PlanKind) {
   length.value = 60;
@@ -102,7 +104,7 @@ const readOnly = (k: PlanKind) =>
 <template>
   <div class="plan-hour">
     <div class="board-card-head">
-      <button v-if="kind" type="button" class="head-btn" @click="back">‹ Back</button>
+      <button v-if="kind && !only" type="button" class="head-btn" @click="back">‹ Back</button>
       <h2 class="board-card-title">
         {{ edit ? EDIT_TITLE[edit.kind as keyof typeof EDIT_TITLE] : 'Plan this hour' }}
       </h2>
@@ -185,6 +187,7 @@ const readOnly = (k: PlanKind) =>
           :busy="busy"
           :edit="edit?.slot"
           :keep="sized"
+          :only="only"
           :read-only="readOnly('playlist')"
           @length="length = $event"
           @cancel="emit('cancel')"

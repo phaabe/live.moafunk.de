@@ -17,7 +17,6 @@ import {
   playsTimes,
   slotRepeats,
   takenBy,
-  timesIn,
   weekBlocks,
 } from '../components/playlists/weekPlan';
 
@@ -147,8 +146,6 @@ describe('weekPlan', () => {
     const four = every(two, 4, '2026-12-21');
     expect(weeks.map((w) => playsInWeek(four, w))).toEqual([false, true, false, false, true]);
     expect(day(weekBlocks('2026-12-28', [two], []), 0)).toEqual(['standard 00:00–00:00']);
-    expect(timesIn('2026-12-21', [two, slot(2, 1, [3, 5], '18:00', '22:00')], 1)).toBe(3);
-    expect(timesIn('2026-12-28', [two], 1)).toBe(0);
   });
 
   it('plays the rarer time first: the other one plays before and after it', () => {

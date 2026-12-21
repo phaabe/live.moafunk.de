@@ -2,37 +2,47 @@
 import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { BaseButton } from '@shared/components';
-import { conflictUses, playlistsApi, seriesApi, type BookedTime, type Use } from '../api';
+import {
+  conflictUses,
+  playlistsApi,
+  seriesApi,
+  type BookedTime,
+  type PlaylistSlot,
+  type Use,
+} from '../api';
 import { usePlaylists } from '../composables/usePlaylists';
 import BoardIcon from '../components/BoardIcon.vue';
 import ConfirmDialog from '../components/playlists/ConfirmDialog.vue';
 import NameDialog from '../components/playlists/NameDialog.vue';
 import PatternCover from '../components/playlists/PatternCover.vue';
 import PlaylistDialog from '../components/playlists/PlaylistDialog.vue';
-import SlotDialog, { type SlotDraft } from '../components/playlists/SlotDialog.vue';
 import PlaylistJingles from '../components/playlists/PlaylistJingles.vue';
 import PlaylistTracks from '../components/playlists/PlaylistTracks.vue';
-import PlaylistWhen from '../components/playlists/PlaylistWhen.vue';
 import TakenDialog from '../components/playlists/TakenDialog.vue';
-import { linksInto, listText, targetText } from '../components/playlists/variants';
+import { linksInto, listText, pickOf, targetText } from '../components/playlists/variants';
 import {
   DAYS,
   addDays,
-  clock,
+  agoText,
   countText,
   dateText,
+  lengthText,
   mondayOf,
   nextOnAir,
-  sizeText,
-  timesIn,
+  playsLine,
+  weekBlocks,
+  weekMinutes,
   type Block,
 } from '../components/playlists/weekPlan';
+import { hoursText } from '../components/timetable/plan';
+import SchedulePage from './SchedulePage.vue';
 
-// Flow screens `playlist`, `playlist-when` and `playlist-jingles` (rev 136):
-// one playlist. The info card on top, under it three tabs: Tracks with the
-// variants (each with its own Shuffle), links and who links it, When it plays
-// with its week, and Jingles. From a Playlists card, ?add=tracks opens Add
-// tracks and ?book=time opens Add to the week.
+// Flow screens `playlist`, `playlist-when` and `playlist-jingles` (rev 149):
+// one playlist. A small row names it; under it one card whose head is three
+// tabs with their facts: Tracks with the variants (each with its own Shuffle),
+// links and who links it, When it plays with the week and the plan card of
+// the Timetable, and Jingles. From a Playlists card, ?add=tracks opens Add
+// tracks and ?book=time opens the card for a new time.
 
 const route = useRoute();
 const router = useRouter();
@@ -43,7 +53,8 @@ const startAdding = route.name === 'playlist' && route.query.add === 'tracks';
 const startBooking = when && route.query.book === 'time';
 // Only once: a reload or Back does not open the popup again.
 if (route.query.add || route.query.book) void router.replace({ query: {} });
-const { info, error, change, berlin, plan, canChange } = usePlaylists();
+const store = usePlaylists();
+const { info, error, change, berlin, plan, canChange } = store;
 
 const playlist = computed(() => info.value?.playlists.find((p) => p.id === id));
 const standard = computed(() => info.value?.playlists.find((p) => p.standard));
@@ -55,19 +66,8 @@ const playing = computed(
     !info.value.live &&
     info.value.now?.playlist === playlist.value.name
 );
-/** " · until 22:00", when the plan says it. */
-const until = computed(() =>
-  plan.value.playlist?.id === id && plan.value.next ? ` · until ${plan.value.next.from}` : ''
-);
-
 const open = ref<'edit' | 'delete' | null>(null);
-/** Add to the week, Book Dub here? or Change this Dub time. */
-const slotOpen = ref<{
-  draft: SlotDraft;
-  mode?: 'book' | 'change';
-  free?: { from: string; to: string };
-} | null>(null);
-/** Taken by: a grey block of the week was clicked. */
+/** Taken by: a time of another playlist or a show was clicked in the week. */
 const taken = ref<{ block: Block; date: string } | null>(null);
 const busy = ref(false);
 
@@ -75,79 +75,63 @@ async function run(what: () => Promise<unknown>) {
   busy.value = true;
   const ok = await change(what);
   busy.value = false;
-  if (ok) open.value = slotOpen.value = taken.value = null;
+  if (ok) open.value = taken.value = null;
   return ok;
 }
 
-// ---------- the week ----------
+// ---------- when it plays ----------
 const thisWeek = computed(() => mondayOf(berlin.value.date));
-const weeks = ref(0);
-const monday = computed(() => addDays(thisWeek.value, weeks.value * 7));
-/** Booked shows: of the next 9 weeks (Next on air) and of the shown week and 8 more (the next free date). */
+/** Booked shows of the next 9 weeks (what plays next), and of 9 weeks from a clicked time on (the next free date). */
 const shows = ref<BookedTime[]>([]);
 const showsError = ref(false);
 /** The API answers at most 62 days and adds the day before `from` (a show can end after midnight). */
 const SHOW_DAYS = 62;
-watch(
-  () => `${thisWeek.value} ${monday.value}`,
-  async (range) => {
-    const starts = weeks.value === 0 ? [thisWeek.value] : [thisWeek.value, monday.value];
-    try {
-      const parts = await Promise.all(
-        starts.map((from) => seriesApi.bookedTimes(from, addDays(from, SHOW_DAYS)))
-      );
-      if (range !== `${thisWeek.value} ${monday.value}`) return;
-      const seen = new Set<string>();
-      shows.value = parts
-        .flatMap((p) => p.times)
-        .filter((t) => {
-          const key = `${t.id} ${t.date} ${t.start_time}`;
-          return !seen.has(key) && !!seen.add(key);
-        });
-      showsError.value = false;
-    } catch (e) {
-      console.error('Failed to load the booked shows:', e);
-      showsError.value = true;
-    }
-  },
-  { immediate: true }
-);
-function moveWeek(by: number | null) {
-  weeks.value = by === null ? 0 : weeks.value + by;
+async function loadShows(from: string) {
+  try {
+    const { times } = await seriesApi.bookedTimes(from, addDays(from, SHOW_DAYS));
+    const key = (t: BookedTime) => `${t.id} ${t.date} ${t.start_time}`;
+    shows.value = [...new Map([...shows.value, ...times].map((t) => [key(t), t])).values()];
+    showsError.value = false;
+  } catch (e) {
+    console.error('Failed to load the booked shows:', e);
+    showsError.value = true;
+  }
+}
+watch(thisWeek, loadShows, { immediate: true });
+async function openTaken(block: Block, date: string) {
+  if (date > addDays(thisWeek.value, 6)) await loadShows(mondayOf(date));
+  taken.value = { block, date };
 }
 
-/** "Fr 20:00–00:00 · Late night + Peak time", or with the date when it is a week or more ahead. */
+/** This week: how often and how long. */
+const week = computed(() => weekMinutes(thisWeek.value, info.value?.slots ?? [], id));
+/** "All tracks", "Late night + Peak time", or for random the pick of that date. */
+const whatPlays = (s: PlaylistSlot, date: string) =>
+  pickOf(s, playlist.value, date)?.name ?? targetText(s, playlist.value);
+/** "Next Fr 20:00–00:00 · Late night + Peak time", or with the date when it is a week or more ahead. */
 const nextText = computed(() => {
+  if (playing.value) {
+    // On air: until when and what, if the plan says it.
+    const { date, minute } = berlin.value;
+    const slot = weekBlocks(mondayOf(date), info.value!.slots, shows.value)
+      .flat()
+      .find((b) => b.day * 1440 + b.from <= minute && minute < b.day * 1440 + b.to)?.slot;
+    const until = plan.value.playlist?.id === id && plan.value.next;
+    const what = slot?.playlist_id === id && whatPlays(slot, date);
+    return `On air ${until ? `until ${until.from}` : 'now'}${what ? ` · ${what}` : ''}`;
+  }
   const next = info.value && nextOnAir(id, berlin.value, info.value.slots, shows.value);
-  if (!next || !playlist.value) return 'Not planned';
+  if (!next || !playlist.value) return '';
   const s = next.block.slot!;
   const soon = next.date < addDays(berlin.value.date, 7);
   const day = soon ? `${DAYS[next.block.day]} ` : `${dateText(next.date)}, `;
-  return `Next on air: ${day}${s.start}–${s.end} · ${targetText(s, playlist.value)}`;
+  return `Next ${day}${s.start}–${s.end} · ${whatPlays(s, next.date)}`;
 });
-const timesNow = computed(() => (info.value ? timesIn(thisWeek.value, info.value.slots, id) : 0));
-/** "29 tracks · 2 h 25 min · 3 variants" */
-const sizeLine = computed(() => {
-  const p = playlist.value!;
-  const size = sizeText(p.tracks, p.seconds);
-  return p.variants.length ? `${size} · ${countText(p.variants.length, 'variant')}` : size;
+/** "Updated today, 08:12" */
+const updated = computed(() => {
+  const ago = agoText(playlist.value!.updated_at, Date.now());
+  return `Updated ${ago[0].toLowerCase()}${ago.slice(1)}`;
 });
-
-const weekday = (date: string) => (Date.parse(date) - Date.parse(mondayOf(date))) / 86_400_000 + 1;
-function addTime() {
-  slotOpen.value = { draft: { playlist_id: id } };
-}
-if (startBooking) addTime();
-function changeTime(slot: SlotDraft, date: string) {
-  slotOpen.value = { draft: { ...slot, date }, mode: 'change' };
-}
-function bookHere(date: string, from: number, to: number, free: { from: number; to: number }) {
-  slotOpen.value = {
-    draft: { playlist_id: id, days: [weekday(date)], start: clock(from), end: clock(to), date },
-    mode: 'book',
-    free: { from: clock(free.from), to: clock(free.to) },
-  };
-}
 
 /** Other playlists that link this one or one of its variants. */
 const linkedInto = computed(() =>
@@ -211,82 +195,123 @@ const deleteText = computed(() => {
     .join(' ');
 });
 
-/** "3 of 5", "Off", or nothing without jingles. */
+/** "3 of 5", "Off" or "No jingles yet". */
 const jingleCount = computed(() => {
   const p = playlist.value!;
   const all = info.value?.jingles.tracks ?? 0;
-  if (!p.jingles) return ' · Off';
-  return all ? ` · ${Math.min(p.jingle_picks?.length ?? all, all)} of ${all}` : '';
+  if (!p.jingles) return 'Off';
+  return all ? `${Math.min(p.jingle_picks?.length ?? all, all)} of ${all}` : 'No jingles yet';
 });
 </script>
 
 <template>
   <div class="host-page">
-    <router-link :to="{ name: 'playlists' }" class="back-link"
-      ><BoardIcon name="back" :size="16" />Playlists</router-link
-    >
     <p v-if="error" class="field-error" role="alert">{{ error }}</p>
-    <p v-else-if="info && !playlist" class="empty">This playlist does not exist.</p>
+    <template v-else-if="info && !playlist">
+      <router-link :to="{ name: 'playlists' }" class="back-link"
+        ><BoardIcon name="back" :size="16" />Playlists</router-link
+      >
+      <p class="empty">This playlist does not exist.</p>
+    </template>
     <template v-if="info && playlist">
-      <section class="board-card pl-info" :aria-label="playlist.name">
-        <div class="pl-top">
-          <PatternCover :name="playlist.name" class="cover" />
-          <div class="pl-top-text">
-            <h1 class="page-title">{{ playlist.name }}</h1>
-            <p>{{ sizeLine }}</p>
+      <header class="pl-head">
+        <router-link :to="{ name: 'playlists' }" class="pl-back"
+          ><BoardIcon name="back" :size="20" /><span class="sep">Playlists</span></router-link
+        >
+        <PatternCover :id="id" :name="playlist.name" class="cover" />
+        <div class="pl-name">
+          <div>
+            <h1 class="page-title" :title="playlist.name">{{ playlist.name }}</h1>
             <span v-if="playing" class="pl-tag playing"
-              ><BoardIcon name="music" :size="12" />Playing now{{ until }}</span
+              ><BoardIcon name="music" :size="12" />Playing now</span
             >
+            <span v-else-if="playlist.standard" class="pl-tag">Standard</span>
           </div>
-          <BaseButton variant="secondary" :disabled="!canChange" @click="open = 'edit'"
-            ><BoardIcon name="pencil" :size="16" />Edit</BaseButton
-          >
+          <p>{{ updated }}</p>
         </div>
-      </section>
+        <BaseButton variant="secondary" class="edit" :disabled="!canChange" @click="open = 'edit'"
+          ><BoardIcon name="pencil" :size="16" /><span>Edit</span></BaseButton
+        >
+      </header>
+      <p v-if="showsError" class="field-error">Could not load the booked shows.</p>
 
-      <div class="pl-tabs-row">
+      <section class="board-card" :aria-label="playlist.name">
+        <!-- The dots between the facts are for screen readers, and for phones, which have no icons. -->
         <nav class="pl-tabs" aria-label="Tracks, times and jingles" data-tour="pl-tabs">
           <router-link
             :to="{ name: 'playlist', params: { id } }"
             :class="{ on: !when && !jingleTab }"
-            >Tracks · {{ playlist.tracks }}</router-link
+            ><b>Tracks</b
+            ><span class="facts"
+              ><span
+                ><i class="sep"> · </i><BoardIcon name="music" :size="16" />{{
+                  playlist.tracks || 'No tracks yet'
+                }}</span
+              ><template v-if="playlist.tracks"
+                ><span
+                  ><i class="sep"> · </i><BoardIcon name="clock" :size="16" />{{
+                    lengthText(playlist.seconds)
+                  }}</span
+                ><span v-if="playlist.variants.length" class="wide"
+                  ><i class="sep"> · </i><BoardIcon name="grid" :size="16" />{{
+                    countText(playlist.variants.length, 'variant')
+                  }}</span
+                ><span class="wide"
+                  ><i class="sep"> · </i
+                  ><BoardIcon :name="playlist.shuffle ? 'shuffle' : 'list'" :size="16" />{{
+                    playlist.shuffle ? 'Shuffle' : 'In order'
+                  }}</span
+                ></template
+              ></span
+            ></router-link
           >
           <router-link :to="{ name: 'playlist-when', params: { id } }" :class="{ on: when }"
-            >When it plays{{ timesNow ? ` · ${timesNow}× a week` : '' }}</router-link
+            ><b>When it plays</b
+            ><span class="facts"
+              ><span
+                ><i class="sep"> · </i><BoardIcon name="calendar" :size="16" /><span
+                  v-if="week.times"
+                  >{{ week.times }}×<span class="wide"> a week</span> ·
+                  {{ hoursText(week.min) }}</span
+                ><template v-else>{{
+                  slots.length ? 'Not this week' : playsLine(playlist, [])
+                }}</template></span
+              ><span v-if="nextText" class="next wide"
+                ><i class="sep"> · </i><BoardIcon v-if="playing" name="broadcast" :size="16" />{{
+                  nextText
+                }}</span
+              ></span
+            ></router-link
           >
           <router-link :to="{ name: 'playlist-jingles', params: { id } }" :class="{ on: jingleTab }"
-            >Jingles{{ jingleCount }}</router-link
+            ><b>Jingles</b
+            ><span class="facts"
+              ><span
+                ><i class="sep"> · </i><BoardIcon name="jingle" :size="16" />{{ jingleCount }}</span
+              ><span v-if="playlist.jingles" class="wide"
+                ><i class="sep"> · </i><BoardIcon name="clock" :size="16" />every
+                {{ playlist.jingle_minutes }} min</span
+              ></span
+            ></router-link
           >
         </nav>
-        <p class="next">{{ nextText }}</p>
-      </div>
 
-      <PlaylistWhen
-        v-if="when"
-        :playlist="playlist"
-        :playlists="info.playlists"
-        :slots="info.slots"
-        :shows="shows"
-        :shows-error="showsError"
-        :monday="monday"
-        :this-week="thisWeek"
-        :berlin="berlin"
-        :can-change="canChange"
-        @week="moveWeek"
-        @add="addTime"
-        @change="changeTime"
-        @book="bookHere"
-        @taken="(block, date) => (taken = { block, date })"
-      />
-      <PlaylistJingles
-        v-else-if="jingleTab"
-        :playlist="playlist"
-        :playlists="info.playlists"
-        :can-change="canChange"
-        :change="change"
-      />
-      <template v-else>
+        <SchedulePage
+          v-if="when"
+          :only="playlist"
+          :store="store"
+          :start-adding="startBooking"
+          @taken="openTaken"
+        />
+        <PlaylistJingles
+          v-else-if="jingleTab"
+          :playlist="playlist"
+          :playlists="info.playlists"
+          :can-change="canChange"
+          :change="change"
+        />
         <PlaylistTracks
+          v-else
           :playlist="playlist"
           :playlists="info.playlists"
           :slots="info.slots"
@@ -302,16 +327,16 @@ const jingleCount = computed(() => {
             ></template
           >
         </PlaylistTracks>
-        <section v-if="linkedInto.length" class="board-card">
-          <div class="board-card-head">
-            <h2 class="board-card-title"><BoardIcon name="link" :size="16" />Linked into</h2>
-          </div>
-          <p class="pl-col pl-text">
-            {{ linkedInto.map(({ by, link }) => `${by.name} links ${link.name}.`).join(' ') }}
-            Changes here show up there.
-          </p>
-        </section>
-      </template>
+      </section>
+      <section v-if="!when && !jingleTab && linkedInto.length" class="board-card">
+        <div class="board-card-head">
+          <h2 class="board-card-title"><BoardIcon name="link" :size="16" />Linked into</h2>
+        </div>
+        <p class="pl-col pl-text">
+          {{ linkedInto.map(({ by, link }) => `${by.name} links ${link.name}.`).join(' ') }}
+          Changes here show up there.
+        </p>
+      </section>
 
       <NameDialog
         v-if="open === 'edit'"
@@ -341,20 +366,6 @@ const jingleCount = computed(() => {
         @confirm="remove"
         >{{ deleteText }}</ConfirmDialog
       >
-      <SlotDialog
-        v-else-if="slotOpen"
-        :draft="slotOpen.draft"
-        :mode="slotOpen.mode"
-        :free="slotOpen.free"
-        :playlists="info.playlists"
-        :slots="info.slots"
-        :week="monday"
-        :now="berlin"
-        :busy="busy"
-        @close="slotOpen = null"
-        @save="(slot) => run(() => playlistsApi.saveSlot(slot))"
-        @remove="(slotId) => run(() => playlistsApi.removeSlot(slotId))"
-      />
       <TakenDialog
         v-else-if="taken"
         :block="taken.block"
@@ -378,76 +389,92 @@ const jingleCount = computed(() => {
   text-decoration: none;
 }
 
-.host-page .pl-info {
+/* One small row: the content under it matters more. */
+.pl-head {
   display: flex;
-  flex-wrap: wrap;
-  border-color: #43357f;
+  align-items: center;
+  gap: 14px;
+  min-height: 48px;
+  margin-bottom: -8px;
 }
 
-.pl-top {
-  flex: 1 1 340px;
-  min-width: 0;
-  display: flex;
-  flex-wrap: wrap;
+.pl-back {
+  flex: none;
+  display: inline-flex;
   align-items: center;
-  gap: 16px 20px;
-  padding: 20px;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  margin-right: -10px;
+  margin-left: -12px;
+  color: #b0b0c4;
+}
+
+.pl-back:hover {
+  color: #fff;
 }
 
 .cover {
-  width: 96px;
-  height: 96px;
-  border-radius: 12px;
+  width: 48px;
+  height: 48px;
+  border-radius: 10px;
 }
 
-.pl-top-text {
-  flex: 1 1 180px;
+.pl-name {
+  flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
+  gap: 3px;
 }
 
-.pl-top-text h1 {
-  max-width: 100%;
-  overflow-wrap: anywhere;
+.pl-name > div {
+  display: flex;
+  align-items: center;
+  gap: 4px 12px;
 }
 
-.pl-top-text p {
-  margin: 0;
-  color: #c8c8d4;
-  font-size: 15px;
-  font-weight: 600;
+.pl-name .pl-tag {
+  flex: none;
 }
 
-.pl-top-text p span {
+/* A long name ends with …: the row stays small. */
+.pl-name h1 {
+  overflow: hidden;
+  font-size: 26px;
+  line-height: 1.2;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.pl-tabs-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 20px;
+.pl-name p {
+  margin: 0;
+  color: #a8a8bc;
+  font-size: 13px;
 }
 
+/* The head of the card: three tabs with their facts. */
 .pl-tabs {
-  display: flex;
-  gap: 4px;
+  display: grid;
+  grid-template-columns: minmax(0, 1.12fr) minmax(0, 1.2fr) minmax(0, 0.8fr);
   border-bottom: 1px solid #2a2a42;
+  background: #08081a;
 }
 
 .pl-tabs a {
-  display: inline-flex;
-  align-items: center;
-  min-height: 44px;
-  padding: 0 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  padding: 10px 20px 7px;
   border-bottom: 3px solid transparent;
   color: #c8c8d4;
-  font: 700 15px var(--font-ui);
+  font-family: var(--font-ui);
   text-decoration: none;
-  white-space: nowrap;
+}
+
+.pl-tabs a + a {
+  border-left: 1px solid #2a2a42;
 }
 
 .pl-tabs a:hover {
@@ -456,12 +483,114 @@ const jingleCount = computed(() => {
 
 .pl-tabs a.on {
   border-bottom-color: var(--color-primary);
+  background: #17172c;
   color: #fff;
 }
 
-.next {
-  margin: 0;
-  color: #c8c8d4;
+.pl-tabs b {
+  font-size: 16px;
+  white-space: nowrap;
+}
+
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  color: #b0b0c4;
   font-size: 14px;
+  font-weight: 600;
+}
+
+.on .facts {
+  color: #e4e4ee;
+}
+
+.facts > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.facts svg {
+  flex: none;
+  color: #9a9ab0;
+}
+
+.facts .next {
+  min-width: 0;
+  white-space: normal;
+}
+
+@media (max-width: 760px) {
+  .pl-head {
+    gap: 10px;
+  }
+
+  /* The tag goes to the second line, so the name has the first one. */
+  .pl-name {
+    flex-flow: row wrap;
+    align-items: center;
+    gap: 3px 8px;
+  }
+
+  .pl-name > div {
+    display: contents;
+  }
+
+  .pl-name h1 {
+    flex: 1 1 100%;
+    font-size: 22px;
+  }
+
+  .pl-head button.base-button.edit {
+    width: 44px;
+    padding: 0;
+  }
+
+  .edit span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+
+  .pl-tabs {
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.05fr) minmax(0, 0.8fr);
+  }
+
+  .pl-tabs a {
+    gap: 3px;
+    padding: 9px 10px 6px;
+  }
+
+  .pl-tabs b {
+    font-size: 14px;
+  }
+
+  .facts {
+    gap: 0;
+    font-size: 12px;
+    font-weight: 400;
+  }
+
+  .facts svg,
+  .facts .wide {
+    display: none;
+  }
+
+  .host-page .facts > span + span .sep {
+    position: static;
+    width: auto;
+    height: auto;
+    clip: auto;
+    font-style: normal;
+    white-space: pre;
+  }
+
+  .facts > span {
+    gap: 0;
+  }
 }
 </style>

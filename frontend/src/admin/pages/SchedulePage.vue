@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { BaseButton } from '@shared/components';
 import {
   calendarApi,
   playlistsApi,
@@ -7,6 +8,7 @@ import {
   seriesApi,
   showsApi,
   type BookedTime,
+  type Playlist,
   type PlaylistSlot,
   type ShowDetail,
   type WeekRerun,
@@ -17,7 +19,6 @@ import { useTourStore } from '../stores/tour';
 import { usePlaylists } from '../composables/usePlaylists';
 import BoardIcon from '../components/BoardIcon.vue';
 import CalendarAskDialog from '../components/calendar/CalendarAskDialog.vue';
-import type { SlotSave } from '../components/playlists/SlotDialog.vue';
 import WeekGrid from '../components/playlists/WeekGrid.vue';
 import PlanHourCard from '../components/timetable/PlanHour.vue';
 import TimeCard from '../components/timetable/TimeCard.vue';
@@ -34,7 +35,13 @@ import {
   type PlanHour,
   type PlanKind,
 } from '../components/timetable/plan';
-import { blockStart, pickOf, slotLabel } from '../components/playlists/variants';
+import {
+  blockStart,
+  pickOf,
+  slotLabel,
+  targetText,
+  variantColor,
+} from '../components/playlists/variants';
 import {
   addDays,
   blockKey,
@@ -45,6 +52,7 @@ import {
   weekBlocks,
   DAYS,
   type Block,
+  type SlotSave,
 } from '../components/playlists/weekPlan';
 
 // Flow screen `schedule` (rev 126): everything on air in seven days with 24
@@ -61,14 +69,33 @@ import {
 // of 1 h, and the card follows. Open playlist goes to its page. Past hours and
 // blocks are less bright and read-only. On phones one day as a list. On a
 // computer the week fits the window.
+//
+// With `only` it is When it plays on that playlist's page (flow screen
+// `playlist-when`, rev 149): its times stand out and name what plays, the
+// rest is dimmed. A click on its own time opens the edit card, on a free hour
+// the card for a new time; another playlist or a premiere opens Taken by.
+
+const props = defineProps<{
+  only?: Playlist;
+  /** The playlist page's own state: both show the same after a change. */
+  store?: ReturnType<typeof usePlaylists>;
+  /** The card for a new time opens at once (Book schedule on a Playlists card). */
+  startAdding?: boolean;
+}>();
+const emit = defineEmits<{
+  /** `only`: a click on a time that is not its own, and the date it starts. */
+  taken: [block: Block, date: string];
+}>();
 
 const auth = useAuthStore();
 /** Without playlists on the server: no Playlists switch, no playlist in the week. */
 const withPlaylists = !!auth.user?.playlists;
-const { info, error, change, berlin, canChange } = usePlaylists({ enabled: withPlaylists });
+const { info, error, change, berlin, canChange } =
+  props.store ?? usePlaylists({ enabled: withPlaylists });
+const isOwn = (b: Block) => !!props.only && b.slot?.playlist_id === props.only.id;
 
 // ---------- what the week shows ----------
-const FILTERS_KEY = 'schedule_filters';
+const FILTERS_KEY = props.only ? 'playlist_when_filters' : 'schedule_filters';
 interface Filters {
   premieres: boolean;
   reruns: boolean;
@@ -136,13 +163,16 @@ async function loadShows(from: string) {
     showsError.value = true;
   }
 }
+/** Only once: the free hours are known when the first week is there. */
+let starting = props.startAdding;
 watch(
   monday,
   (from) => {
     shows.value = [];
     reruns.value = [];
-    void loadReruns(from);
-    void loadShows(from);
+    const loaded = Promise.all([loadReruns(from), loadShows(from)]);
+    if (starting) void loaded.then(addTime);
+    starting = false;
   },
   { immediate: true }
 );
@@ -158,11 +188,12 @@ const fullDays = computed(() =>
 );
 const days = computed(() => {
   const f = filters.value;
+  const slots = info.value?.slots ?? [];
   const ours = <T extends { mine?: boolean }>(list: T[]) =>
     f.mine ? list.filter((x) => x.mine) : list;
   const blocks = weekBlocks(
     monday.value,
-    playlistsShown.value ? (info.value?.slots ?? []) : [],
+    playlistsShown.value ? slots : slots.filter((s) => s.playlist_id === props.only?.id),
     f.premieres ? ours(shows.value) : [],
     f.reruns ? ours(reruns.value) : []
   );
@@ -185,14 +216,24 @@ function planName(b: Block, slot: PlaylistSlot) {
   const pick = pickOf(slot, p, blockStart(b, monday.value));
   return pick ? `${p?.name ?? ''} · ${pick.name}` : (p?.name ?? '');
 }
+/** On its own page a time names what plays: "Late night", or for random its pick. */
+const ownPick = (b: Block) => pickOf(b.slot!, playlistOf(b), blockStart(b, monday.value));
 const nameOf = (b: Block) =>
   b.show
     ? (b.show.name ?? 'Show')
     : b.rerun
       ? b.rerun.name
-      : b.slot
-        ? planName(b, b.slot)
-        : (standard.value?.name ?? '');
+      : isOwn(b)
+        ? (ownPick(b)?.name ?? targetText(b.slot!, playlistOf(b)))
+        : b.slot
+          ? planName(b, b.slot)
+          : (standard.value?.name ?? '');
+/** The dot of its own times: the variant's color, a ring for all tracks or more than one variant. */
+function dotColor(b: Block) {
+  const { target, variant_ids: ids } = b.slot!;
+  const id = ownPick(b)?.id ?? (target === 'variants' && ids.length === 1 ? ids[0] : null);
+  return id === null ? 'transparent' : variantColor(playlistOf(b)!, id);
+}
 const KIND = computed(() => ({
   plan: 'Playlist',
   standard: standard.value ? 'Standard' : 'Off air',
@@ -201,8 +242,12 @@ const KIND = computed(() => ({
 }));
 const ICON = { plan: 'music', standard: 'music', show: 'mic', rerun: 'repeat' } as const;
 const labelOf = (b: Block) =>
-  `${KIND.value[b.kind]}: ${nameOf(b) || 'nothing plays'}, ${DAYS[b.day]} ${blockTime(b)}`;
+  isOwn(b)
+    ? `${DAYS[b.day]} ${blockTime(b)} ${nameOf(b)}`
+    : `${KIND.value[b.kind]}: ${nameOf(b) || 'nothing plays'}, ${DAYS[b.day]} ${blockTime(b)}`;
 const mine = (b: Block) => !!(b.show?.mine || b.rerun?.mine);
+/** On a playlist's page: everything that plays and is not its own. */
+const isOther = (b: Block) => !!props.only && b.kind !== 'standard' && !isOwn(b);
 /** An empty hour while the station is off air (no standard playlist), or with playlists hidden. */
 const isOff = (b: Block) => b.kind === 'standard' && (!standard.value || !playlistsShown.value);
 /** Minutes from this Monday 00:00 to now; another week is all past or all ahead. */
@@ -221,7 +266,9 @@ function fit() {
   const card = weekCard.value;
   if (!card || window.innerWidth <= 760) return; // phones: the day list scrolls
   const main = card.closest('main');
-  const below = (main && parseFloat(getComputedStyle(main).paddingBottom)) || 0;
+  // On a playlist's page the border of the page's card is under the week.
+  const below =
+    ((main && parseFloat(getComputedStyle(main).paddingBottom)) || 0) + (props.only ? 1 : 0);
   const top = card.getBoundingClientRect().top + window.scrollY;
   const rest = card.offsetHeight - 24 * hour.value; // the card without its 24 hours
   const room = Math.floor((window.innerHeight - top - rest - below) / 24);
@@ -274,7 +321,7 @@ function selectStart() {
     day.value = Math.floor((held()?.draft.start ?? 0) / 1440);
     return;
   }
-  const now = blockNow();
+  const now = props.only ? null : blockNow();
   day.value = Math.max(today.value, 0);
   pickedKey.value = now && now.kind !== 'standard' ? blockKey(now) : null;
   closeCard();
@@ -296,19 +343,30 @@ function openDay(i: number) {
 function pickBlock(b: Block, e?: MouseEvent) {
   if (ranged) return; // the click that ends a drag over free hours
   closeCard();
-  if (b.kind !== 'standard') {
-    pickedKey.value = blockKey(b);
-    return;
-  }
+  if (b.kind !== 'standard') return pick(b);
   const el = e?.currentTarget as HTMLElement | undefined;
   plan(b, e && el ? e.clientY - el.getBoundingClientRect().top : 0);
+}
+/**
+ * A block that plays: the card shows it. On a playlist's page its own time
+ * opens its form at once, another one opens Taken by; a rerun has no choices.
+ */
+function pick(b: Block) {
+  if (isOther(b) && !b.rerun) {
+    pickedKey.value = null;
+    emit('taken', b, b.show?.date ?? blockStart(b, monday.value));
+    return;
+  }
+  pickedKey.value = blockKey(b);
+  if (isOwn(b) && !pickedOff.value) startEdit(b);
 }
 /** Marks the free hour `y` px down in block `b` as a new item; its draft, or null. */
 function plan(b: Block, y: number, sized = false): Draft | null {
   const from = snapHour(b.from, b.to, b.from + (y / hour.value) * 60);
   const there = fullDays.value[b.day].find((x) => x.from <= from && from < x.to);
   if (!there || there.kind !== 'standard') {
-    pickedKey.value = there ? blockKey(there) : null;
+    if (there) pick(there);
+    else pickedKey.value = null;
     return null;
   }
   pickedKey.value = null;
@@ -317,6 +375,31 @@ function plan(b: Block, y: number, sized = false): Draft | null {
   const draft = { start: b.day * 1440 + from, length: Math.min(60, there.to - from) };
   creating.value = { id: ++plans, draft, sized };
   return draft;
+}
+/** Add time: the next free full hour, from now on or in the week on view; a full week moves on. */
+function addTime() {
+  if (nowInWeek.value >= 7 * 1440) toWeek(0);
+  let at = nextHour();
+  if (!at) {
+    toWeek(weeks.value + 1);
+    at = nextHour();
+  }
+  if (!at) return;
+  closeCard();
+  day.value = at.b.day;
+  plan(at.b, ((at.from - at.b.from) / 60) * hour.value);
+}
+function nextHour() {
+  for (const b of fullDays.value.flat()) {
+    const from = Math.max(b.from, Math.ceil((nowInWeek.value - b.day * 1440) / 60) * 60);
+    if (b.kind === 'standard' && Math.ceil(from / 60) * 60 + 60 <= b.to) return { b, from };
+  }
+  return null;
+}
+/** Another week, and the card stays. */
+function toWeek(w: number) {
+  follow = true;
+  weeks.value = w;
 }
 /** The new item's hour: its start, free until the next block that plays (none when taken). */
 const planned = computed<PlanHour | null>(() => {
@@ -603,6 +686,14 @@ const pickedOff = computed(() => {
   const may = b.slot ? canChange.value : b.rerun ? mine(b) : auth.isAdmin || mine(b);
   return editOff(b, pickedWhen.value, may);
 });
+/** On a playlist's page: what the card says while no form is open. */
+const idleText = computed(() => {
+  const name = props.only?.name;
+  const b = picked.value;
+  if (b?.rerun) return `A replay goes first. ${name} plays around it.`;
+  if (b && isOwn(b) && pickedOff.value) return pickedOff.value;
+  return `Click a free hour to plan ${name} there. Click a ${name} time to change it.`;
+});
 
 // ---------- changes ----------
 const busy = ref(false);
@@ -633,15 +724,18 @@ async function addSlot(slot: SlotSave) {
 </script>
 
 <template>
-  <div ref="page" class="host-page">
-    <h1 class="sr-only">Timetable</h1>
-    <p v-if="error" class="field-error" role="alert">{{ error }}</p>
+  <div ref="page" :class="only ? 'embedded' : 'host-page'">
+    <h1 v-if="!only" class="sr-only">Timetable</h1>
+    <p v-if="error && !only" class="field-error" role="alert">{{ error }}</p>
     <div v-if="info || !withPlaylists" class="cols">
       <section ref="weekCard" class="board-card week" data-tour="pl-week">
         <div class="board-card-head week-head">
           <h2 class="board-card-title">
             {{ episodeDay(monday).slice(3) }}–{{ episodeDay(addDays(monday, 6)).slice(3) }}
           </h2>
+          <router-link v-if="only" :to="{ name: 'schedule' }" class="pl-link"
+            >Timetable<BoardIcon name="chevron" :size="14"
+          /></router-link>
           <div class="pager">
             <div ref="filterBox" class="filter" data-tour="schedule-shows">
               <button
@@ -656,9 +750,13 @@ async function addSlot(slot: SlotSave) {
                 <label><input v-model="filters.premieres" type="checkbox" />Episodes</label>
                 <label><input v-model="filters.reruns" type="checkbox" />Replays</label>
                 <label v-if="withPlaylists"
-                  ><input v-model="filters.playlists" type="checkbox" />Playlists</label
+                  ><input v-model="filters.playlists" type="checkbox" />{{
+                    only ? 'Other playlists' : 'Playlists'
+                  }}</label
                 >
-                <label><input v-model="filters.mine" type="checkbox" />Only mine</label>
+                <label v-if="!only"
+                  ><input v-model="filters.mine" type="checkbox" />Only mine</label
+                >
               </div>
             </div>
             <button type="button" class="small" aria-label="Previous week" @click="weeks--">
@@ -690,7 +788,9 @@ async function addSlot(slot: SlotSave) {
                 b.kind,
                 {
                   tight: px(b) < 56,
-                  mine: mine(b),
+                  short: px(b) < 20,
+                  mine: !only && mine(b),
+                  other: isOther(b),
                   off: isOff(b),
                   past: isPast(b),
                   moving: isEdited(b),
@@ -703,18 +803,28 @@ async function addSlot(slot: SlotSave) {
               @click="pickBlock(b, $event)"
             >
               <span
-                ><BoardIcon v-if="px(b) < 42 && !isOff(b)" :name="ICON[b.kind]" :size="11" />{{
+                ><i
+                  v-if="isOwn(b)"
+                  class="dot"
+                  :style="{ background: dotColor(b) }"
+                  aria-hidden="true"
+                ></i
+                ><BoardIcon v-else-if="px(b) < 42 && !isOff(b)" :name="ICON[b.kind]" :size="11" />{{
                   nameOf(b)
                 }}</span
               ><small v-if="px(b) >= 42 && !isOff(b)"
-                ><BoardIcon :name="ICON[b.kind]" :size="11" />{{ blockTime(b) }}</small
+                ><BoardIcon v-if="!only" :name="ICON[b.kind]" :size="11" />{{ blockTime(b) }}</small
               >
             </button>
           </template>
           <template #line="{ item: b }">
             <button
               type="button"
-              :class="['line', b.kind, { mine: mine(b), off: isOff(b), past: isPast(b) }]"
+              :class="[
+                'line',
+                b.kind,
+                { mine: !only && mine(b), other: isOther(b), off: isOff(b), past: isPast(b) },
+              ]"
               :aria-label="labelOf(b)"
               :aria-pressed="blockKey(b) === pickedKey"
               @click="pickBlock(b)"
@@ -769,7 +879,26 @@ async function addSlot(slot: SlotSave) {
           </template>
         </WeekGrid>
 
-        <div class="legend">
+        <div v-if="only" class="legend">
+          <span
+            ><i class="plan"><BoardIcon :name="ICON.plan" :size="13" /></i>{{ only.name }}</span
+          >
+          <span
+            ><i class="plan other"><BoardIcon :name="ICON.plan" :size="13" /></i>Other
+            playlists</span
+          >
+          <span
+            ><i class="show other"><BoardIcon :name="ICON.show" :size="13" /></i>Episode</span
+          >
+          <span
+            ><i class="rerun other"><BoardIcon :name="ICON.rerun" :size="13" /></i>Replay</span
+          >
+          <span v-if="standard"
+            ><i class="standard"><BoardIcon :name="ICON.standard" :size="13" /></i>Empty hours:
+            standard playlist</span
+          >
+        </div>
+        <div v-else class="legend">
           <span
             ><i class="show"><BoardIcon :name="ICON.show" :size="13" /></i>Episode</span
           >
@@ -819,6 +948,7 @@ async function addSlot(slot: SlotSave) {
             :monday="monday"
             :booked="shows"
             :sized="!!creating?.sized"
+            :only="only?.id"
             @mark="onMark"
             @rerun="rerunSet"
             @booked="premiereBooked"
@@ -829,6 +959,17 @@ async function addSlot(slot: SlotSave) {
             @copies="copies = $event"
             @cancel="closeCard"
           />
+          <template v-else-if="only">
+            <div class="board-card-head">
+              <h2 class="board-card-title">Plan {{ only.name }}</h2>
+            </div>
+            <div class="pl-col">
+              <p class="pl-text">{{ idleText }}</p>
+              <BaseButton :disabled="!canAdd" @click="addTime"
+                ><BoardIcon name="plus" :size="16" />Add time</BaseButton
+              >
+            </div>
+          </template>
           <TimeCard
             v-else-if="picked && pickedWhen"
             :key="blockKey(picked)"
@@ -955,6 +1096,11 @@ async function addSlot(slot: SlotSave) {
   flex-wrap: wrap;
 }
 
+/* A playlist's page: on phones the link stays next to the dates. */
+.week-head > .pl-link {
+  margin-left: auto;
+}
+
 .pager {
   display: flex;
   gap: 10px;
@@ -1018,6 +1164,17 @@ async function addSlot(slot: SlotSave) {
   white-space: nowrap;
 }
 
+/* An hour in a low window: one small line, so the name is not cut. */
+.block.short {
+  justify-content: center;
+  padding-block: 0;
+}
+
+.block.short span {
+  font-size: 11px;
+  line-height: 1;
+}
+
 .block small {
   font: 700 11px/1.3 var(--font-family);
 }
@@ -1053,6 +1210,20 @@ async function addSlot(slot: SlotSave) {
   border: 1px solid var(--color-show);
   background: var(--color-replay-bg);
   color: var(--color-replay-text);
+}
+
+/* A playlist's page: the rest of the station is quiet. */
+.other {
+  opacity: 0.6;
+}
+
+.dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border: 1px solid #fff;
+  border-radius: 50%;
 }
 
 /* Past hours and blocks: less bright, still there to click. */
@@ -1234,6 +1405,38 @@ async function addSlot(slot: SlotSave) {
 
 .legend i.picked-key {
   border-color: #fff;
+}
+
+/* On a playlist's page it is the lower part of the page's card, under the tabs. */
+.host-page .embedded .cols {
+  gap: 0;
+}
+
+.host-page .embedded .week {
+  border: 0;
+  border-radius: 0;
+}
+
+/* Under the week the card takes the whole width: no frame in a frame. */
+@media (max-width: 999px) {
+  .host-page .embedded .picked {
+    border-width: 1px 0 0;
+    border-radius: 0;
+  }
+}
+
+@media (min-width: 1000px) {
+  .embedded .side {
+    padding: 12px;
+  }
+
+  .host-page .embedded .week {
+    border-right: 1px solid #2a2a42;
+  }
+
+  .embedded .cols > .side {
+    flex-basis: 384px;
+  }
 }
 
 /* The picked block's look: a replay pink, an episode on air yellow. */
