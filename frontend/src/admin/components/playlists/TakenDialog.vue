@@ -5,7 +5,6 @@ import type { BookedTime, Playlist, PlaylistSlot, playlistsApi } from '../../api
 import BoardIcon from '../BoardIcon.vue';
 import RhythmTiles, { type Every } from '../RhythmTiles.vue';
 import PlaylistDialog from './PlaylistDialog.vue';
-import type { SlotSave } from './SlotDialog.vue';
 import WhatPlays from './WhatPlays.vue';
 import { pickError, variantsOf } from './variants';
 import {
@@ -20,6 +19,7 @@ import {
   slotDays,
   slotRepeats,
   type Block,
+  type SlotSave,
 } from './weekPlan';
 
 export type ShareBody = Parameters<typeof playlistsApi.shareSlot>[1];

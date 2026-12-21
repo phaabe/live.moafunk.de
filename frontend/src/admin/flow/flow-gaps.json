@@ -256,16 +256,8 @@
     },
     {
       "screen": "playlist-when",
-      "items": ["button: Edit"],
-      "why": "The flow note says the info card is the same as on the Tracks tab."
-    },
-    {
-      "screen": "playlist-when",
-      "items": [
-        "button: Mi 18:00–22:00 Whole playlist",
-        "button: Do 12:00–16:00 Random: Late night or Warm-up"
-      ],
-      "why": "The flow note says every block is a button; the flow names one Dub time."
+      "items": ["button: Mi 18:00–22:00 All tracks", "button: Do 12:00–16:00 Late night"],
+      "why": "The flow notes say every block is a button; the flow names one Dub time."
     },
     {
       "screen": "schedule",
@@ -370,8 +362,8 @@
     },
     {
       "screen": "playlist-slot",
-      "items": ["button: Close"],
-      "why": "Every popup of the app has a × in its corner."
+      "items": ["button: Earlier", "button: Later", "button: Shorter", "button: Longer"],
+      "why": "The flow note says the Time and Length boxes each have − and +."
     },
     {
       "screen": "playlist",
@@ -381,11 +373,6 @@
         "button: Listen to Warm Air"
       ],
       "why": "The flow note (rev 120) says each row has a listen button; linked rows too."
-    },
-    {
-      "screen": "playlist-jingles",
-      "items": ["button: Edit"],
-      "why": "The flow note says the info card is the same as on the Tracks tab."
     },
     {
       "screen": "playlist-jingles",

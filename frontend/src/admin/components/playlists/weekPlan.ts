@@ -64,6 +64,9 @@ export function agoText(at: string, now: number): string {
   return `${Math.floor(days / 30)} months ago`;
 }
 
+/** A playlist time as it is saved: a new one has no id. */
+export type SlotSave = Omit<PlaylistSlot, 'id' | 'picks'> & { id?: number };
+
 interface Window {
   slot: PlaylistSlot;
   day: number;
@@ -274,12 +277,6 @@ export function takenBy(
   }
   return null;
 }
-
-/** How many times `id` starts in the week of `monday`: once per day of each of its times. */
-export const timesIn = (monday: string, slots: PlaylistSlot[], id: number) =>
-  slots
-    .filter((s) => s.playlist_id === id && playsInWeek(s, monday))
-    .reduce((n, s) => n + s.days.length, 0);
 
 type Now = { date: string; minute: number };
 

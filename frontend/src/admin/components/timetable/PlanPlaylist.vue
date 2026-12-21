@@ -6,7 +6,6 @@ import { episodeDay } from '../../episodeRow';
 import { useMissingFields } from '../../composables/useMissingFields';
 import BoardIcon from '../BoardIcon.vue';
 import PatternCover from '../playlists/PatternCover.vue';
-import type { SlotSave } from '../playlists/SlotDialog.vue';
 import { variantColor } from '../playlists/variants';
 import {
   addDays,
@@ -18,6 +17,7 @@ import {
   slotRepeats,
   takenBy,
   DAYS,
+  type SlotSave,
 } from '../playlists/weekPlan';
 import LengthStepper from './LengthStepper.vue';
 import { firstLength, lengths, spanText, type Draft, type PlanHour } from './plan';
@@ -28,8 +28,8 @@ import StepBox from './StepBox.vue';
 // its cover, the small Time and Length boxes, Repeat, the day chips (one
 // date, or with a rhythm one or more weekdays) and Variant. Repeat and
 // Variant start empty: Add stays grey until both are picked, and a click on
-// it marks what is missing. A new time starts when the current track ends;
-// Start is set on the playlist page. With `edit` the card starts with that
+// it marks what is missing. A new time starts when the current track ends.
+// With `edit` the card starts with that
 // time and keeps its Start and a set of variants. The draft is the clicked day and time: the page draws it in the
 // week and drags it; the other picked weekdays stay.
 const props = defineProps<{
@@ -43,6 +43,8 @@ const props = defineProps<{
   edit?: PlaylistSlot | null;
   /** A new time starts with the draft's length: it was set in the week. */
   keep?: boolean;
+  /** On this playlist's own page (flow rev 149): no cover, as the page names it. */
+  only?: number;
 }>();
 const emit = defineEmits<{
   cancel: [];
@@ -72,7 +74,7 @@ const steps = computed(() => {
 if (!edit && !props.keep) length.value = firstLength(steps.value);
 watch(length, (l) => emit('length', l), { immediate: true });
 
-const playlistId = ref(edit?.playlist_id ?? props.playlists[0]?.id);
+const playlistId = ref(edit?.playlist_id ?? props.only ?? props.playlists[0]?.id);
 const playlist = computed(() => props.playlists.find((p) => p.id === playlistId.value));
 /** A playlist was picked here or comes with the edit: All playlists marks it. */
 const chosen = ref(!!edit);
@@ -84,7 +86,7 @@ function pick(id: number) {
 const variantsText = (p: Playlist) =>
   p.variants.length ? countText(p.variants.length, 'variant') : 'No variants';
 
-/** Variants together (set on the playlist page): kept until another choice. */
+/** Variants together (from Taken by, or from before): kept until another choice. */
 const kept = edit?.target === 'variants' && edit.variant_ids.length > 1 ? edit.variant_ids : null;
 /** 'all', 'random', 'kept' or a variant id; null = not picked yet. */
 const plays = ref<'all' | 'random' | 'kept' | number | null>(
@@ -326,7 +328,7 @@ watch(clash, (c) => emit('bad', !!c), { immediate: true });
         :aria-describedby="`pl-size-${p.id} pl-vars-${p.id}`"
         @click="pick(p.id)"
       >
-        <PatternCover class="cover" :name="p.name" />
+        <PatternCover :id="p.id" class="cover" :name="p.name" />
         <b>{{ p.name }}</b>
         <small :id="`pl-size-${p.id}`">{{ sizeText(p.tracks, p.seconds) }}</small>
         <small :id="`pl-vars-${p.id}`">{{ variantsText(p) }}</small>
@@ -340,8 +342,8 @@ watch(clash, (c) => emit('bad', !!c), { immediate: true });
     </div>
   </div>
   <div v-else ref="form" :class="['plan-form', { ro: readOnly }]">
-    <div v-if="playlist" class="banner">
-      <PatternCover class="banner-cover" :name="playlist.name" />
+    <div v-if="playlist && !only" class="banner">
+      <PatternCover :id="playlist.id" class="banner-cover" :name="playlist.name" />
       <span class="banner-name">
         <b>{{ playlist.name }}</b>
         <small
@@ -488,6 +490,12 @@ watch(clash, (c) => emit('bad', !!c), { immediate: true });
 .pl-actions .add {
   flex: 1;
   white-space: nowrap;
+}
+
+@media (max-width: 760px) {
+  .pl-actions button.base-button {
+    padding: 0 12px;
+  }
 }
 
 .cover-pick[aria-pressed='true'] {

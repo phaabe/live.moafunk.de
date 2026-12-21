@@ -376,7 +376,7 @@ export const TOURS: Record<string, Tour> = {
       {
         target: at('pl-tabs'),
         title: 'Three tabs',
-        text: 'Tracks has the music, When it plays the week, Jingles the clips between the tracks. The line beside them says when it plays next.',
+        text: 'Tracks has the music, When it plays the week, Jingles the clips between the tracks. The small line in each tab sums it up.',
         side: 'bottom',
       },
       {
@@ -428,18 +428,18 @@ export const TOURS: Record<string, Tour> = {
   'playlist-when': {
     page: 'Playlist',
     steps: [
-      intro('When this playlist plays. Grey is the rest of the station.'),
+      intro('When this playlist plays. The rest of the station is less bright.'),
       {
-        target: at('pl-when-week'),
-        title: 'Click a time',
-        text: 'Its own time to change it, a free hour to book it, a grey block to share it or find the next free time.',
-        side: 'top',
+        target: at('pl-week'),
+        title: 'The week',
+        text: 'Click a free hour to plan this playlist there, or its own time to change or drag it. Another playlist or a show: share its time or find the next free one.',
+        side: 'right',
       },
       {
-        target: at('pl-when-add'),
-        title: 'Add time',
-        text: 'Pick what plays, how often, the days and the time.',
-        side: 'bottom',
+        target: at('pl-add'),
+        title: 'Plan a time',
+        text: 'Set the time, how long, how often, the days and the variant here. Add time starts at the next free hour.',
+        side: 'left',
       },
       HELP,
     ],

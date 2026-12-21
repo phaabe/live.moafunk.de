@@ -160,10 +160,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <section class="board-card" data-tour="pl-jingles-how">
-    <div class="board-card-head">
-      <h2 class="board-card-title"><BoardIcon name="jingle" :size="16" />How jingles play</h2>
-    </div>
+  <section aria-label="How jingles play" data-tour="pl-jingles-how">
     <div class="how">
       <div class="part">
         <div class="part-head">
@@ -221,7 +218,7 @@ onUnmounted(() => {
   </section>
 
   <section
-    :class="['board-card', { dim: !playlist.jingles, over: dragging }]"
+    :class="['all', { dim: !playlist.jingles, over: dragging }]"
     data-tour="pl-jingles-all"
     @dragover.prevent="dragging = canChange"
     @dragleave.self="dragging = false"
@@ -398,8 +395,12 @@ onUnmounted(() => {
   opacity: 0.6;
 }
 
-.board-card.over {
-  border-color: var(--color-primary);
+.all {
+  border-top: 1px solid #2a2a42;
+}
+
+.all.over {
+  box-shadow: inset 0 0 0 1px var(--color-primary);
 }
 
 .head-text {
@@ -582,8 +583,23 @@ tr.off td {
     display: block;
   }
 
+  .board-card-head {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  .head-text {
+    flex-basis: 100%;
+  }
+
+  .search {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
   .search input {
-    width: 100px;
+    width: 100%;
+    min-width: 0;
   }
 }
 </style>

@@ -41,11 +41,11 @@ export function pickError(target: PlaylistSlot['target'], picked: number): strin
   return null;
 }
 
-/** A week plan entry in the playlist's list: "Whole playlist", "Late night + Peak time", "Random: Late night or Warm-up". */
+/** What a time plays, on its playlist's page: "All tracks", "Late night + Peak time", "Random: Late night or Warm-up". */
 export function targetText(slot: PlaylistSlot, p: Playlist | undefined): string {
   if (slot.target === 'variants') return names(p, slot.variant_ids).join(' + ');
   if (slot.target === 'random') return `Random: ${listText(names(p, slot.variant_ids), 'or')}`;
-  return 'Whole playlist';
+  return 'All tracks';
 }
 
 /** The Berlin date the window of a planned block starts on: a time after midnight began the day before. */

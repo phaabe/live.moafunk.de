@@ -18,10 +18,10 @@ import OnOffSwitch from './OnOffSwitch.vue';
 import PlaylistDialog from './PlaylistDialog.vue';
 import { stopListening } from './listen';
 import { linksInto, listText, usesText, variantColor, variantUses } from './variants';
-import { agoText, berlinAt, countText, dateText, sizeText } from './weekPlan';
+import { agoText, berlinAt, countText, dateText } from './weekPlan';
 
-// Flow screen `playlist` (rev 123), the Tracks tab: All tracks and one tab
-// per variant, search and a column chooser, the table with own tracks and one
+// Flow screen `playlist` (rev 149), the Tracks tab: All tracks and one tab
+// per variant with Add tracks next to them, search and a column chooser, the table with own tracks and one
 // read-only group per link, and the popups playlist-add,
 // playlist-remove-track, playlist-variant-delete.
 const props = defineProps<{
@@ -103,17 +103,6 @@ function openTab(v: number | null) {
   picking.value = null;
   renaming.value = null;
 }
-
-const headText = computed(() => {
-  const p = props.playlist;
-  return [
-    sizeText(p.tracks, p.seconds),
-    p.variants.length && countText(p.variants.length, 'variant'),
-    p.links.length && countText(p.links.length, 'link'),
-  ]
-    .filter(Boolean)
-    .join(' · ');
-});
 
 // ---------- new variant, rename, pick tracks ----------
 const newName = ref<string | null>(null);
@@ -499,19 +488,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <section class="board-card" data-tour="pl-tracks">
-    <div class="board-card-head">
-      <h2 class="board-card-title"><BoardIcon name="music" :size="16" />Tracks</h2>
-      <span class="head-text">{{ headText }}</span>
-      <BaseButton
-        class="add"
-        data-tour="pl-add-tracks"
-        :disabled="!canChange"
-        @click="adding = true"
-        ><BoardIcon name="plus" :size="16" />Add tracks</BaseButton
-      >
-    </div>
-
+  <section data-tour="pl-tracks">
     <div class="tab-row">
       <div class="tabs" role="tablist" aria-label="All tracks and variants">
         <button
@@ -549,6 +526,13 @@ onUnmounted(() => {
           <BoardIcon name="plus" :size="14" />New variant
         </button>
       </div>
+      <BaseButton
+        class="add"
+        data-tour="pl-add-tracks"
+        :disabled="!canChange"
+        @click="adding = true"
+        ><BoardIcon name="plus" :size="16" />Add tracks</BaseButton
+      >
       <div class="shuffle" data-tour="pl-shuffle">
         <BoardIcon name="shuffle" :size="16" />
         <span>Shuffle</span>
@@ -961,36 +945,23 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-.board-card-title svg {
-  color: #b7a3ff;
-}
-
-.board-card-head {
-  flex-wrap: wrap;
-}
-
-.head-text {
-  color: #a8a8bc;
-  font-size: 13px;
-}
-
-.add {
-  margin-left: auto;
-}
-
+/* The variants and Add tracks; under them the open tab's Shuffle, Search and Columns. */
 .tab-row {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template: 'tabs tabs add' 'shuffle text tools' / auto minmax(0, 1fr) auto;
   align-items: center;
-  gap: 8px 12px;
+  gap: 10px 14px;
   padding: 12px 16px;
-  border-top: 1px solid #2a2a42;
   border-bottom: 1px solid #2a2a42;
 }
 
+.add {
+  grid-area: add;
+  justify-self: end;
+}
+
 .tabs {
-  /* Its own width: the search wraps first, then the tabs scroll. */
-  flex: 0 1 auto;
+  grid-area: tabs;
   min-width: 0;
   display: flex;
   gap: 6px;
@@ -998,6 +969,7 @@ onUnmounted(() => {
 }
 
 .shuffle {
+  grid-area: shuffle;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -1010,18 +982,17 @@ onUnmounted(() => {
 }
 
 .shuffle-text {
-  flex: 1 1 100%;
-  order: 9;
+  grid-area: text;
   margin: 0;
   color: #c8c8d4;
   font-size: 14px;
 }
 
 .tools {
+  grid-area: tools;
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-left: auto;
 }
 
 .search {
@@ -1351,8 +1322,8 @@ tr.moving > * {
   color: #c8c8d4;
 }
 
-.played,
-.added {
+td.played,
+td.added {
   color: #fff;
   font-size: 14px;
 }
@@ -1596,12 +1567,23 @@ thead .last {
     display: none;
   }
 
-  .tools {
-    flex: 1 1 100%;
+  .tab-row {
+    grid-template: 'tabs tabs' 'shuffle add' 'text text' 'tools tools' / minmax(0, 1fr) auto;
+    gap: 10px 8px;
+  }
+
+  .tab-row button.base-button.add {
+    padding: 0 12px;
+    white-space: nowrap;
+  }
+
+  .shuffle > svg {
+    display: none;
   }
 
   .search {
-    flex: 1 1 auto;
+    flex: 1 1 0;
+    min-width: 0;
   }
 
   .track {
