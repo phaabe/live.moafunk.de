@@ -24,6 +24,7 @@ import PlanHourCard from '../components/timetable/PlanHour.vue';
 import TimeCard from '../components/timetable/TimeCard.vue';
 import { editOff } from '../components/timetable/timeCard';
 import {
+  aheadHour,
   dragged,
   markParts,
   snapHour,
@@ -360,15 +361,21 @@ function pick(b: Block) {
   pickedKey.value = blockKey(b);
   if (isOwn(b) && !pickedOff.value) startEdit(b);
 }
-/** Marks the free hour `y` px down in block `b` as a new item; its draft, or null. */
+/**
+ * Marks the free hour `y` px down in block `b` as a new item; its draft, or
+ * null. A click on an hour that has begun, in a free time that is still on
+ * (a tap on the free block of now on a phone), marks the first full hour
+ * ahead: its Time and Length can still change. A drag keeps the pressed hour.
+ */
 function plan(b: Block, y: number, sized = false): Draft | null {
-  const from = snapHour(b.from, b.to, b.from + (y / hour.value) * 60);
+  let from = snapHour(b.from, b.to, b.from + (y / hour.value) * 60);
   const there = fullDays.value[b.day].find((x) => x.from <= from && from < x.to);
   if (!there || there.kind !== 'standard') {
     if (there) pick(there);
     else pickedKey.value = null;
     return null;
   }
+  if (!sized) from = aheadHour(from, there.to, nowInWeek.value - b.day * 1440);
   pickedKey.value = null;
   editBad.value = false;
   markKind.value = null;
