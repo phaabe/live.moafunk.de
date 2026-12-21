@@ -35,6 +35,19 @@ export function snapHour(from: number, to: number, at: number): number {
 }
 
 /**
+ * The hour to plan instead of `from` when it has begun at `now` (minutes of
+ * the day) in a free time that is still on until `to`: the first full hour
+ * ahead, so its Time and Length can still change. `from` when it has not
+ * begun, or when the free time has no full hour ahead (the card then says
+ * the hour is over).
+ */
+export function aheadHour(from: number, to: number, now: number): number {
+  if (from >= now) return from;
+  const next = Math.ceil(now / 60) * 60;
+  return next < to ? next : from;
+}
+
+/**
  * Lengths a form offers: full hours from 1 h up to the free time. With
  * `until` the free time itself is the top step ("Until 00:00"). A free time
  * under 1 h offers only itself.

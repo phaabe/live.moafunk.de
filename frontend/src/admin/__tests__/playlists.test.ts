@@ -1688,6 +1688,32 @@ describe('Schedule', () => {
     expect(markOf()).toBeNull();
   });
 
+  it('plans the first full hour ahead when the free block of now is clicked', async () => {
+    freeDo();
+    vi.setSystemTime(new Date('2026-12-17T18:06:00Z')); // Do 19:06: 18:00 has begun.
+    await open('/timetable');
+    // A tap on the block marks its first hour, but that is over: 20:00 instead.
+    await click('Standard: House, Do 18:00–00:00');
+    expect(side()).toContain('Do 17.12. · 20:00 Free until 00:00 · 4 h');
+    expect(markOf()!.classList).not.toContain('past');
+    expect(button('Playlist', card()!).classList).not.toContain('ro');
+    await click('Playlist', card()!);
+    await click('Dub', card()!);
+    expect(side()).not.toContain('This hour is over.');
+    // Time and Length can change; Time cannot go back into the hour of now.
+    expect(boxText('Time')).toBe('Time 20:00');
+    expect(button('Earlier', card()!).disabled).toBe(true);
+    await click('Later', card()!);
+    expect(boxText('Time')).toBe('Time 21:00');
+    await click('Longer', card()!);
+    expect(boxText('Length')).toBe('Until 00:00');
+    await click('No rhythm', card()!);
+    await click('Add · 21:00–00:00', card()!);
+    expect(calls).toEqual([
+      'POST /api/playlist-slots {"playlist_id":1,"days":[4],"start":"21:00","end":"00:00","every":0,"week":"2026-12-14","cut":false,"target":"all","variant_ids":[]}',
+    ]);
+  });
+
   it('books a premiere from a free hour, stays and asks about the calendar', async () => {
     freeDo();
     await open('/timetable');

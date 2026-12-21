@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  aheadHour,
   draftAt,
   dragged,
   firstLength,
@@ -34,6 +35,20 @@ describe('Plan this hour helpers', () => {
     expect(snapHour(1080, 1230, 1210)).toBe(1200);
     // Free 18:10–18:50 has no full hour: it starts at its own start.
     expect(snapHour(1090, 1130, 1100)).toBe(1090);
+  });
+
+  it('plans the first full hour ahead when the clicked hour has begun', () => {
+    // Free 17:00–24:00, at 18:06: 17:00 has begun, 19:00 is the first hour ahead.
+    expect(aheadHour(1020, 1440, 1086)).toBe(1140);
+    // Right on the hour, that hour has not begun yet.
+    expect(aheadHour(1020, 1440, 1080)).toBe(1080);
+    // An hour still ahead stays.
+    expect(aheadHour(1200, 1440, 1086)).toBe(1200);
+    // Free until 19:00: no full hour is left, so the hour stays (and is over).
+    expect(aheadHour(1020, 1140, 1086)).toBe(1020);
+    // Another day: the whole day ahead (now < 0) or over (now past its end).
+    expect(aheadHour(0, 1440, -300)).toBe(0);
+    expect(aheadHour(0, 1440, 1440 + 300)).toBe(0);
   });
 
   it('offers full hours up to the free time, or until its end', () => {
