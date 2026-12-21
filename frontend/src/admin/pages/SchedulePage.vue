@@ -1004,7 +1004,8 @@ async function addSlot(slot: SlotSave) {
 
 .standard {
   border: 1px dashed #5c5c78;
-  background: repeating-linear-gradient(135deg, #17172c 0 6px, #111124 6px 12px);
+  /* See-through: the hour lines show behind it. */
+  background: repeating-linear-gradient(135deg, rgb(255 255 255 / 3%) 0 6px, transparent 6px 12px);
   color: #d0d0dc;
 }
 

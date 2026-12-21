@@ -1,9 +1,9 @@
 <script setup lang="ts" generic="T extends { from: number; to: number }">
 // The week of Schedule and of a playlist's When it plays: seven day columns
-// with 24 hours and a yellow line at now. On phones a row of day buttons and
-// the picked day as a list. The page draws the items: `default` places one
-// in its day column (with `style`), `line` is its row in the phone list,
-// `col` adds to a day column (the Timetable's hour mark).
+// with 24 hours, a line per hour and a yellow line at now. On phones a row of
+// day buttons and the picked day as a list. The page draws the items:
+// `default` places one in its day column (with `style`), `line` is its row in
+// the phone list, `col` adds to a day column (the Timetable's hour mark).
 
 const props = withDefaults(
   defineProps<{
@@ -44,7 +44,7 @@ const place = (item: T) => ({
       v-for="(d, i) in days"
       :key="`c${d.name}`"
       class="day-col"
-      :style="{ height: `${24 * hour}px` }"
+      :style="{ height: `${24 * hour}px`, '--hour': `${hour}px` }"
     >
       <template v-for="item in d.items" :key="itemKey(item)">
         <slot :item="item" :day="i" :style="place(item)" />
@@ -117,6 +117,14 @@ const place = (item: T) => ({
 
 .day-col {
   border-left: 1px solid #1e1e34;
+  /* A line per hour, brighter at the hours with a label. None at 24:00: the card has its own. */
+  background: repeating-linear-gradient(
+      transparent 0 calc(var(--hour) - 1px),
+      #1e1e34 0 var(--hour),
+      transparent 0 calc(2 * var(--hour) - 1px),
+      #2a2a42 0 calc(2 * var(--hour))
+    )
+    0 0 / 100% calc(100% - 1px) no-repeat;
 }
 
 .now-line {
