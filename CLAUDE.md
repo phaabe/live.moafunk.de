@@ -37,8 +37,9 @@ GitNexus clusters: Handlers (backend), Pages / Composables / Components (Vue adm
 
 ## GitNexus index — fresh & clean (how it works here)
 
-- The index lives in `.gitnexus/` (gitignored) and is refreshed automatically: at session start, on edits (debounced), and after every commit — always with `gitnexus analyze --skip-agents-md`, so **a reindex never dirties a tracked file**.
-- `.claude/hooks/scripts/gitnexus-reindex.sh` self-heals any managed doc a stray reindex touches; a failed reindex drops `.gitnexus/.stale`, surfaced loudly at session start.
+- The index lives in `.gitnexus/` (gitignored) and is refreshed automatically: at session start, on edits (debounced), and after every commit — always with `gitnexus analyze --skip-agents-md --skip-skills`, so **a reindex never dirties the tree**.
+- `.gitnexusrc` sets `skipSkills` for every `gitnexus analyze` in this repo, manual runs included. Since GitNexus 1.6, `--skip-agents-md` no longer covers skills, and without it GitNexus writes its bundled skills to `.claude/skills/gitnexus-<name>/`. Our edited copies live under `.claude/skills/gitnexus/<name>/`.
+- `.claude/hooks/scripts/gitnexus-reindex.sh` self-heals any managed doc a stray reindex touches and removes untracked `.claude/skills/<name>/` copies of those skills; a failed reindex drops `.gitnexus/.stale`, surfaced loudly at session start.
 - **Decision points are guaranteed fresh**: `/git.commit`, `/workflow.ship`, `/quality.review` and impact analysis run `gitnexus-ensure-fresh.sh` (synchronous) first.
 - Fresh clone: `npx gitnexus setup && npx gitnexus analyze --skip-agents-md && git config core.hooksPath .githooks` (see `/workflow.setup`).
 
