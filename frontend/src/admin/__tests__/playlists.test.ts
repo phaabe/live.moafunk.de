@@ -1,7 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createApp, h, nextTick, type App } from 'vue';
+import { createApp, h, nextTick, type App, type VNode } from 'vue';
 import { createPinia } from 'pinia';
-import { createMemoryHistory, createRouter, RouterView, type Router } from 'vue-router';
+import {
+  createMemoryHistory,
+  createRouter,
+  RouterView,
+  type RouteLocationNormalizedLoaded,
+  type Router,
+} from 'vue-router';
 import NavBar from '@shared/components/NavBar.vue';
 import type {
   AnnouncementStatus,
@@ -19,6 +25,7 @@ import type {
 } from '../api';
 import { useFlash } from '../composables/useFlash';
 import { expectFlow } from '../flow/expectFlow';
+import { pageKey } from '../pageKey';
 import PlaylistPage from '../pages/PlaylistPage.vue';
 import PlaylistSettingsPage from '../pages/PlaylistSettingsPage.vue';
 import PlaylistsPage from '../pages/PlaylistsPage.vue';
@@ -343,7 +350,19 @@ async function open(path: string, nav = false, role: 'host' | 'admin' = 'host', 
   const pinia = createPinia();
   app = createApp({
     render: () =>
-      h('div', [nav ? h(NavBar) : null, h(RouterView, { key: router.currentRoute.value.path })]),
+      h('div', [
+        nav ? h(NavBar) : null,
+        // As in App.vue.
+        h(RouterView, null, {
+          default: ({
+            Component,
+            route,
+          }: {
+            Component?: VNode;
+            route: RouteLocationNormalizedLoaded;
+          }) => Component && h(Component, { key: pageKey(route) }),
+        }),
+      ]),
   });
   app.use(pinia).use(router);
   useAuthStore(pinia).user = {
