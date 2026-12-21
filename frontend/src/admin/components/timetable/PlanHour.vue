@@ -4,6 +4,7 @@ import type { BookedTime, Playlist, PlaylistSlot } from '../../api';
 import { episodeDay } from '../../episodeRow';
 import type { SlotSave } from '../playlists/SlotDialog.vue';
 import { clock, type Block } from '../playlists/weekPlan';
+import BoardIcon from '../BoardIcon.vue';
 import EditPremiere from './EditPremiere.vue';
 import EditRerun from './EditRerun.vue';
 import PlanPlaylist from './PlanPlaylist.vue';
@@ -59,7 +60,7 @@ const emit = defineEmits<{
 }>();
 /** Edit mode: where the item will be. */
 const draft = defineModel<Draft | null>('draft', { default: null });
-const EDIT_TITLE = { show: 'Edit premiere', rerun: 'Edit rerun', plan: 'Edit playlist time' };
+const EDIT_TITLE = { show: 'Edit episode time', rerun: 'Edit replay', plan: 'Edit playlist time' };
 
 const kind = ref<PlanKind | null>(props.edit ? 'playlist' : null);
 const length = ref(60);
@@ -84,11 +85,11 @@ function back() {
   else kind.value = null;
 }
 
-const TILES: { kind: PlanKind; name: string; hint: string }[] = [
-  { kind: 'premiere', name: 'Premiere', hint: 'Book an episode of a Show' },
-  { kind: 'rerun', name: 'Rerun', hint: 'Play an episode again' },
-  { kind: 'playlist', name: 'Playlist', hint: 'Plan a playlist time' },
-];
+const TILES = [
+  { kind: 'premiere', icon: 'mic', name: 'Episode', hint: 'Book a new episode of a Show' },
+  { kind: 'rerun', icon: 'repeat', name: 'Replay', hint: 'Play an episode again' },
+  { kind: 'playlist', icon: 'music', name: 'Playlist', hint: 'Plan a playlist time' },
+] as const;
 const OVER = 'This hour is over.';
 const readOnly = (k: PlanKind) =>
   props.past
@@ -147,7 +148,7 @@ const readOnly = (k: PlanKind) =>
               :aria-describedby="`tile-${t.kind}`"
               @click="open(t.kind)"
             >
-              <i aria-hidden="true"></i
+              <i><BoardIcon :name="t.icon" :size="16" /></i
               ><span
                 ><b>{{ t.name }}</b
                 ><small :id="`tile-${t.kind}`">{{ t.hint }}</small></span
@@ -286,22 +287,29 @@ const readOnly = (k: PlanKind) =>
 
 /* The swatch of each kind, as in the legend. */
 .tile i {
+  display: inline-flex;
   flex: none;
-  width: 22px;
-  height: 16px;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 30px;
+  height: 22px;
   border-radius: 4px;
 }
 
 .premiere i {
-  background: #e8e8f4;
+  background: var(--color-show);
+  color: var(--color-show-text);
 }
 
 .rerun i {
-  border: 1.5px dashed #7ea2ff;
-  background: #121a36;
+  border: 1px solid var(--color-show);
+  background: var(--color-replay-bg);
+  color: var(--color-replay-text);
 }
 
 .playlist i {
   background: #463790;
+  color: #fff;
 }
 </style>

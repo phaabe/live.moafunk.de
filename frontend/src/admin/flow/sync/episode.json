@@ -1,6 +1,6 @@
 {
   "screen": "episode",
-  "hash": "862c602d",
+  "hash": "f665d89b",
   "status": "drift",
   "leftOut": [
     {
@@ -19,15 +19,15 @@
     "field: Time",
     "choice: Live",
     "choice: Pre-recorded",
-    "field: Rerun 1 · Date",
-    "field: Rerun 1 · Start",
-    "button: Remove rerun 1",
-    "field: Rerun 2 · Date",
-    "field: Rerun 2 · Start",
-    "button: Remove rerun 2",
+    "field: Replay 1 · Date",
+    "field: Replay 1 · Start",
+    "button: Remove replay 1",
+    "field: Replay 2 · Date",
+    "field: Replay 2 · Start",
+    "button: Remove replay 2",
     "button: Add to calendar",
     "button: Save",
-    "button: Cancel booking",
+    "button: Delete episode",
     "row: Hosts | lena, jonas · mira · DJ Lumen (guest)",
     "field: Add host",
     "h2: Recording"

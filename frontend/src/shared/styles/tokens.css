@@ -35,6 +35,11 @@
   --color-playlist: #8b6cf0;
   --color-playlist-text: #d3c5ff;
   --color-playlist-bg: rgba(139, 108, 240, 0.2);
+  /* A Show on the Timetable and in the Now playing bar: bright = an episode, dark = a replay. */
+  --color-show: #f472b6;
+  --color-show-text: #1a0010;
+  --color-replay-bg: #38213d;
+  --color-replay-text: #ffe0ef;
 
   /* Typography */
   --font-family: 'Courier New', Courier, monospace;

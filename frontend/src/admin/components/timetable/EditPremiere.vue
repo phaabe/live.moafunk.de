@@ -89,7 +89,7 @@ async function save() {
     });
     emit('saved');
   } catch (e) {
-    error.value = e instanceof Error ? e.message : 'Could not save the premiere.';
+    error.value = e instanceof Error ? e.message : 'Could not save the episode time.';
   } finally {
     saving.value = false;
   }

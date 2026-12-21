@@ -48,9 +48,11 @@ import {
 } from '../components/playlists/weekPlan';
 
 // Flow screen `schedule` (rev 126): everything on air in seven days with 24
-// hours. Premieres light, reruns dashed, playlists violet, the standard
-// playlist's empty hours dashed (empty when off air, the default). The host's
-// own premieres and reruns have a yellow outline. Filter (rev 128) opens four
+// hours. Pink = a Show (bright: an episode, dark: a replay), violet = a
+// playlist, each with its icon (rev 148); the standard playlist's empty hours
+// striped (empty when off air, the default). Yellow edge = the host's own,
+// white edge = picked, dashed = planned or edited now. In the code an episode
+// is a premiere or show, a replay a rerun. Filter (rev 128) opens four
 // switches that say what the week shows. A click on a block shows it in the
 // card on the right; a click on a free spot marks its full hour and the card
 // shows Plan this hour (rev 131), a drag over free hours marks them. Edit on
@@ -61,7 +63,7 @@ import {
 // computer the week fits the window.
 
 const auth = useAuthStore();
-/** Without playlists on the server: no Playlist times switch, no playlist in the week. */
+/** Without playlists on the server: no Playlists switch, no playlist in the week. */
 const withPlaylists = !!auth.user?.playlists;
 const { info, error, change, berlin, canChange } = usePlaylists({ enabled: withPlaylists });
 
@@ -194,9 +196,10 @@ const nameOf = (b: Block) =>
 const KIND = computed(() => ({
   plan: 'Playlist',
   standard: standard.value ? 'Standard' : 'Off air',
-  show: 'Premiere',
-  rerun: 'Rerun',
+  show: 'Episode',
+  rerun: 'Replay',
 }));
+const ICON = { plan: 'music', standard: 'music', show: 'mic', rerun: 'repeat' } as const;
 const labelOf = (b: Block) =>
   `${KIND.value[b.kind]}: ${nameOf(b) || 'nothing plays'}, ${DAYS[b.day]} ${blockTime(b)}`;
 const mine = (b: Block) => !!(b.show?.mine || b.rerun?.mine);
@@ -650,10 +653,10 @@ async function addSlot(slot: SlotSave) {
                 Filter
               </button>
               <div v-if="filtering" class="filters" role="group" aria-label="What the week shows">
-                <label><input v-model="filters.premieres" type="checkbox" />Premieres</label>
-                <label><input v-model="filters.reruns" type="checkbox" />Reruns</label>
+                <label><input v-model="filters.premieres" type="checkbox" />Episodes</label>
+                <label><input v-model="filters.reruns" type="checkbox" />Replays</label>
                 <label v-if="withPlaylists"
-                  ><input v-model="filters.playlists" type="checkbox" />Playlist times</label
+                  ><input v-model="filters.playlists" type="checkbox" />Playlists</label
                 >
                 <label><input v-model="filters.mine" type="checkbox" />Only mine</label>
               </div>
@@ -668,7 +671,7 @@ async function addSlot(slot: SlotSave) {
           </div>
         </div>
         <p v-if="showsError" class="field-error shows-error">Could not load the booked shows.</p>
-        <p v-if="rerunsError" class="field-error shows-error">Could not load the reruns.</p>
+        <p v-if="rerunsError" class="field-error shows-error">Could not load the replays.</p>
 
         <WeekGrid
           :days="days"
@@ -699,8 +702,13 @@ async function addSlot(slot: SlotSave) {
               @pointerdown="press(b, $event)"
               @click="pickBlock(b, $event)"
             >
-              <span>{{ nameOf(b) }}</span
-              ><small v-if="px(b) >= 42 && !isOff(b)">{{ blockTime(b) }}</small>
+              <span
+                ><BoardIcon v-if="px(b) < 42 && !isOff(b)" :name="ICON[b.kind]" :size="11" />{{
+                  nameOf(b)
+                }}</span
+              ><small v-if="px(b) >= 42 && !isOff(b)"
+                ><BoardIcon :name="ICON[b.kind]" :size="11" />{{ blockTime(b) }}</small
+              >
             </button>
           </template>
           <template #line="{ item: b }">
@@ -762,13 +770,23 @@ async function addSlot(slot: SlotSave) {
         </WeekGrid>
 
         <div class="legend">
-          <span><i class="show"></i>Premiere</span>
-          <span><i class="rerun"></i>Rerun</span>
+          <span
+            ><i class="show"><BoardIcon :name="ICON.show" :size="13" /></i>Episode</span
+          >
+          <span
+            ><i class="rerun"><BoardIcon :name="ICON.rerun" :size="13" /></i>Replay</span
+          >
           <template v-if="withPlaylists">
-            <span><i class="plan"></i>Playlist</span>
-            <span v-if="standard"><i class="standard"></i>Empty hours: standard playlist</span>
+            <span
+              ><i class="plan"><BoardIcon :name="ICON.plan" :size="13" /></i>Playlist</span
+            >
+            <span v-if="standard"
+              ><i class="standard"><BoardIcon :name="ICON.standard" :size="13" /></i>Empty hours:
+              standard playlist</span
+            >
           </template>
           <span><i class="yours"></i>Yours</span>
+          <span><i class="picked-key"></i>Picked</span>
         </div>
       </section>
 
@@ -992,8 +1010,22 @@ async function addSlot(slot: SlotSave) {
   line-height: 1.2;
 }
 
+/* A short block keeps the name on one line, so the icon and the time stay visible. */
+.block.tight span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .block small {
   font: 700 11px/1.3 var(--font-family);
+}
+
+.block svg {
+  flex: none;
+  margin-right: 4px;
+  vertical-align: -1px;
 }
 
 .plan {
@@ -1003,23 +1035,24 @@ async function addSlot(slot: SlotSave) {
 }
 
 .standard {
-  border: 1px dashed #5c5c78;
+  border: 1px solid #5c5c78;
   /* See-through: the hour lines show behind it. */
   background: repeating-linear-gradient(135deg, rgb(255 255 255 / 3%) 0 6px, transparent 6px 12px);
   color: #d0d0dc;
 }
 
-/* A premiere is light: the first play of an episode. */
+/* Pink is a Show: bright the first time, dark when it plays again. */
 .show {
-  border: 1px solid #e8e8f4;
-  background: #e8e8f4;
-  color: #10101e;
+  border: 1px solid var(--color-show);
+  background: var(--color-show);
+  color: var(--color-show-text);
 }
 
-.rerun {
-  border: 1.5px dashed #7ea2ff;
-  background: #121a36;
-  color: #fff;
+/* Not the side card, which has the class too. */
+:is(.block, .line, .legend i).rerun {
+  border: 1px solid var(--color-show);
+  background: var(--color-replay-bg);
+  color: var(--color-replay-text);
 }
 
 /* Past hours and blocks: less bright, still there to click. */
@@ -1028,33 +1061,38 @@ async function addSlot(slot: SlotSave) {
   opacity: 0.5;
 }
 
-/* The clicked free hour: yellow; with a form open it grows to the form's
-   length and takes the look of its kind. */
+/* The clicked free hour: a white edge, as on a picked block. With a form open
+   it grows to the form's length and takes the color of its kind; a new or
+   edited item has a dashed edge. */
 .hour-mark {
   position: absolute;
   right: 3px;
   left: 3px;
   z-index: 2;
   overflow: hidden;
-  border: 2px solid var(--color-primary);
+  border: 2px solid #fff;
   border-radius: 6px;
-  background: rgb(255 236 68 / 16%);
+  background: rgb(255 255 255 / 10%);
   color: #fff;
   pointer-events: none;
 }
 
+/* Pink is bright: its white line goes around it. */
 .hour-mark.premiere {
-  background: #e8e8f4;
-  color: #10101e;
+  border-color: var(--color-show);
+  outline: 2px dashed #fff;
+  outline-offset: 1px;
+  background: var(--color-show);
+  color: var(--color-show-text);
 }
 
 .hour-mark.rerun {
-  border: 1.5px dashed #7ea2ff;
-  background: #121a36;
-  box-shadow: 0 0 0 2px var(--color-primary);
+  border-style: dashed;
+  background: var(--color-replay-bg);
 }
 
 .hour-mark.playlist {
+  border-style: dashed;
   background: #463790;
 }
 
@@ -1070,27 +1108,13 @@ async function addSlot(slot: SlotSave) {
   user-select: none;
 }
 
-/* Edit mode: the item as it will be, white dashed. */
+/* Edit mode: the item as it will be. */
 .hour-mark.ghost {
   z-index: 3;
-  border: 2px dashed #fff;
-  box-shadow: none;
 }
 
-/* A premiere is light: its white line goes around it. */
-.hour-mark.ghost.premiere {
-  border-color: #10101e;
-  outline: 2px dashed #fff;
-  outline-offset: 1px;
-}
-
-/* A copy of the draft on another picked weekday: dashed, it does not drag. */
-.hour-mark.copy {
-  border-style: dashed;
-}
-
-.hour-mark.bad,
-.hour-mark.ghost.bad {
+.hour-mark.bad {
+  color: #fff;
   border-color: var(--color-danger, #f87171);
   background: rgb(248 113 113 / 30%);
 }
@@ -1128,21 +1152,21 @@ async function addSlot(slot: SlotSave) {
   background: none;
 }
 
-/* The host's own premieres and reruns. */
-.mine,
-.legend i.yours {
+/* The host's own episodes and replays: the pink edge stays inside the yellow one. */
+.mine {
   outline: 2px solid var(--color-primary);
   outline-offset: -2px;
+  box-shadow:
+    inset 0 0 0 2px #0f0f23,
+    inset 0 0 0 3px var(--color-show);
 }
 
-.legend i.yours {
-  background: none;
-}
-
+/* The dark ring parts the white edge from a bright block. */
 .block[aria-pressed='true'],
 .line[aria-pressed='true'] {
   outline: 2px solid #fff;
-  outline-offset: -1px;
+  outline-offset: -2px;
+  box-shadow: inset 0 0 0 3px #0f0f23;
 }
 
 .line {
@@ -1192,14 +1216,29 @@ async function addSlot(slot: SlotSave) {
 }
 
 .legend i {
-  width: 18px;
-  height: 14px;
-  border-radius: 3px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 24px;
+  height: 18px;
+  border-radius: 4px;
 }
 
-/* The picked block's look: a rerun dashed blue, a premiere on air yellow. */
+.legend i.yours,
+.legend i.picked-key {
+  width: 18px;
+  height: 14px;
+  border: 2px solid var(--color-primary);
+}
+
+.legend i.picked-key {
+  border-color: #fff;
+}
+
+/* The picked block's look: a replay pink, an episode on air yellow. */
 .host-page .picked.rerun {
-  border: 1.5px dashed #7ea2ff;
+  border-color: var(--color-show);
 }
 
 .host-page .picked.on-air {

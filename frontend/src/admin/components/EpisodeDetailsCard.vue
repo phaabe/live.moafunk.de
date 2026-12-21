@@ -340,7 +340,7 @@ async function save() {
         </fieldset>
 
         <fieldset v-if="reruns" class="field wide reruns-field">
-          <legend class="legend">Reruns</legend>
+          <legend class="legend">Replays</legend>
           <p v-if="!rerunRows.length" class="help">None planned.</p>
           <div
             v-for="(row, i) in rerunRows"
@@ -352,7 +352,7 @@ async function save() {
                 v-model="row.date"
                 type="date"
                 class="input"
-                :aria-label="`Rerun ${row.rerun.number} · Date`"
+                :aria-label="`Replay ${row.rerun.number} · Date`"
                 :disabled="!rowEditable(row)"
               />
               <input
@@ -360,19 +360,19 @@ async function save() {
                 type="time"
                 step="900"
                 class="input"
-                :aria-label="`Rerun ${row.rerun.number} · Start`"
+                :aria-label="`Replay ${row.rerun.number} · Start`"
                 :disabled="!rowEditable(row)"
               />
             </template>
             <span class="rerun-info">{{
-              row.rerun ? rerunInfo(row.rerun) : 'New rerun · takes the next free rerun time'
+              row.rerun ? rerunInfo(row.rerun) : 'New replay · takes the next free replay time'
             }}</span>
             <BaseButton
               v-if="rowEditable(row)"
               variant="secondary"
               size="sm"
               class="rerun-remove"
-              :aria-label="row.rerun ? `Remove rerun ${row.rerun.number}` : 'Remove new rerun'"
+              :aria-label="row.rerun ? `Remove replay ${row.rerun.number}` : 'Remove new replay'"
               @click="dropRerun(i)"
               ><BoardIcon name="close" :size="16"
             /></BaseButton>
@@ -383,7 +383,7 @@ async function save() {
             size="sm"
             class="rerun-add"
             @click="addRerun"
-            ><BoardIcon name="plus" :size="16" />Add a rerun</BaseButton
+            ><BoardIcon name="plus" :size="16" />Add a replay</BaseButton
           >
         </fieldset>
 

@@ -8,10 +8,10 @@ import BoardIcon from '../BoardIcon.vue';
 import EpisodeCard from './EpisodeCard.vue';
 
 // Flow screen `episode-reruns` (rev 124): when the app plays the episode
-// again. Each rerun is a row: its date and time in a dashed block, then
-// "Rerun 1 · Planned · Day rerun time · planned by the app". A planned rerun
+// again. Each rerun is a row: its date and time in a block, then
+// "Replay 1 · Planned · Day replay time · planned by the app". A planned rerun
 // has Change (a box under the row: 4 free rerun times, or another date and
-// start) and Remove. With fewer than 2 planned or aired, Add a rerun.
+// start) and Remove. With fewer than 2 planned or aired, Add a replay.
 
 const props = defineProps<{ showId: number; data: EpisodeReruns }>();
 const emit = defineEmits<{ changed: [data: EpisodeReruns] }>();
@@ -60,7 +60,7 @@ const add = () => run(() => rerunsApi.add(props.showId));
 </script>
 
 <template>
-  <EpisodeCard title="Reruns" state="next" class="reruns">
+  <EpisodeCard title="Replays" state="next" class="reruns">
     <template #icon><BoardIcon name="repeat" /></template>
     <p class="ep-lead">
       The app plays this episode again at these times. It plays the file the Recording tab shows
@@ -83,8 +83,8 @@ const add = () => run(() => rerunsApi.add(props.showId));
           >
         </div>
         <form v-if="changing === r.id" class="change" @submit.prevent="save(r)">
-          <p class="change-title">New time for rerun {{ r.number }}</p>
-          <div v-if="data.free.length" class="tiles" role="group" aria-label="Free rerun times">
+          <p class="change-title">New time for replay {{ r.number }}</p>
+          <div v-if="data.free.length" class="tiles" role="group" aria-label="Free replay times">
             <button
               v-for="f in data.free"
               :key="f.starts_at"
@@ -94,7 +94,7 @@ const add = () => run(() => rerunsApi.add(props.showId));
               @click="tile = tile?.starts_at === f.starts_at ? null : f"
             >
               <b>{{ free(f) }}</b
-              ><small>{{ f.kind }} rerun time</small>
+              ><small>{{ f.kind }} replay time</small>
             </button>
           </div>
           <p class="change-title">Or another time</p>
@@ -122,7 +122,7 @@ const add = () => run(() => rerunsApi.add(props.showId));
     </ul>
     <p v-if="error" class="field-error" role="alert">{{ error }}</p>
     <BaseButton v-if="data.can_add" variant="secondary" :disabled="busy" class="add" @click="add"
-      ><BoardIcon name="plus" :size="16" />Add a rerun</BaseButton
+      ><BoardIcon name="plus" :size="16" />Add a replay</BaseButton
     >
   </EpisodeCard>
 </template>
@@ -147,7 +147,7 @@ const add = () => run(() => rerunsApi.add(props.showId));
   border-radius: var(--radius-lg);
 }
 
-/* The date and time in a dashed block, as reruns on the Schedule. */
+/* The date and time in a block that looks like a replay on the Timetable. */
 .when {
   display: flex;
   flex: none;
@@ -157,9 +157,10 @@ const add = () => run(() => rerunsApi.add(props.showId));
   gap: 4px;
   width: 112px;
   min-height: 56px;
-  border: 1px dashed #7ea2ff;
+  border: 1px solid var(--color-show);
   border-radius: var(--radius-md);
-  color: #fff;
+  background: var(--color-replay-bg);
+  color: var(--color-replay-text);
   font-family: var(--font-family);
 }
 

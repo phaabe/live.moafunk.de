@@ -448,18 +448,18 @@ export const TOURS: Record<string, Tour> = {
     page: 'Timetable',
     steps: [
       intro(
-        'Everything on air: premieres, reruns and playlist times. A live show always goes first.'
+        'Everything on air: episodes, replays and playlist times. A live show always goes first.'
       ),
       {
         target: at('schedule-shows'),
         title: 'Filter',
-        text: 'Switch premieres, reruns and playlist times on or off. Only mine keeps the episodes of your own Shows.',
+        text: 'Switch episodes, replays and playlists on or off. Only mine keeps the episodes of your own Shows.',
         side: 'bottom',
       },
       {
         target: at('pl-week'),
         title: 'The week',
-        text: 'Light is a premiere, dashed blue a rerun, violet a playlist. Dashed gray is the standard playlist, if an admin picked one; else the hour is empty and off air. Click a block to see it.',
+        text: 'Pink is a Show: bright for an episode, dark for a replay. Violet is a playlist. Gray stripes are the standard playlist, if an admin picked one; else the hour is empty and off air. Click a block to see it.',
         side: 'right',
       },
       {

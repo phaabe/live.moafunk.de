@@ -72,15 +72,15 @@ describe('nowPlaying', () => {
     const v = at({ active: true, user: RERUN_USER }, { reruns: [rerun] });
     expect(v).toMatchObject({
       kind: 'rerun',
-      tag: 'Rerun',
+      tag: 'Replay',
       title: 'Brunchtime',
       short: 'So 18.10.',
-      sub: 'Rerun of So 18.10.',
+      sub: 'Replay of So 18.10.',
       when: '18:00–20:00',
       progress: { left: '0:42 on air', right: '1:17 left' },
     });
     // A live show's episode at the same time does not count while a rerun streams.
-    expect(at({ active: true, user: RERUN_USER }).title).toBe('Rerun');
+    expect(at({ active: true, user: RERUN_USER }).title).toBe('Replay');
   });
 
   it('shows the playlist track, its time and the next track', () => {

@@ -95,7 +95,7 @@ async fn require_rerun_host(
     let (user, show) = require_show_viewer(state, headers, id).await?;
     if hosts::host_access(&state.db, &user, &show).await?.is_none() {
         return Err(AppError::Forbidden(
-            "Only the episode's hosts can set its reruns. Add yourself as a host first."
+            "Only the episode's hosts can set its replays. Add yourself as a host first."
                 .to_string(),
         ));
     }
@@ -107,10 +107,10 @@ async fn editable(state: &AppState, show_id: i64, rerun_id: i64) -> Result<Airin
         .await?
         .into_iter()
         .find(|a| a.id == rerun_id)
-        .ok_or_else(|| AppError::NotFound("Rerun not found".to_string()))?;
+        .ok_or_else(|| AppError::NotFound("Replay not found".to_string()))?;
     if a.state(Utc::now()) != "planned" {
         return Err(AppError::Conflict(
-            "Only a planned rerun that has not started can change.".to_string(),
+            "Only a planned replay that has not started can change.".to_string(),
         ));
     }
     Ok(a)
@@ -144,7 +144,7 @@ async fn hand_time(
         .ok_or_else(|| AppError::BadRequest("The episode has no time".to_string()))?;
     if at < end || at <= Utc::now() {
         return Err(AppError::BadRequest(
-            "A rerun starts after the show and in the future.".to_string(),
+            "A replay starts after the show and in the future.".to_string(),
         ));
     }
     let len = end - start;
@@ -158,7 +158,7 @@ async fn hand_time(
         .filter(|&ends| req.cut || ends == at + len)
         .map(|ends| (at, ends))
         .ok_or_else(|| {
-            AppError::Conflict("That time is taken by another episode or rerun.".to_string())
+            AppError::Conflict("That time is taken by another episode or replay.".to_string())
         })
 }
 
@@ -199,7 +199,7 @@ pub async fn api_remove_rerun(
     Ok(Json(episode_reruns(&state, id, true).await?))
 }
 
-/// POST /api/shows/:id/reruns — "Add a rerun": the next free rerun time, at
+/// POST /api/shows/:id/reruns — "Add a replay": the next free rerun time, at
 /// least 12 hours after the show, while fewer than 2 are planned or aired.
 /// With a date and start (Timetable) it plays then, set by the host.
 pub async fn api_add_rerun(
@@ -212,7 +212,7 @@ pub async fn api_add_rerun(
     let rows = reruns::airings_of(&state.db, id).await?;
     if rows.iter().filter(|a| active(a)).count() >= reruns::RERUNS as usize {
         return Err(AppError::Conflict(
-            "This episode already has 2 reruns.".to_string(),
+            "This episode already has 2 replays.".to_string(),
         ));
     }
     let (at, ends, set_by) = match time {
@@ -229,7 +229,7 @@ pub async fn api_add_rerun(
                 .await?
                 .first()
                 .ok_or_else(|| {
-                    AppError::Conflict("No rerun time is free in the next 14 days.".to_string())
+                    AppError::Conflict("No replay time is free in the next 14 days.".to_string())
                 })?;
             (at, at + (end - start), None)
         }

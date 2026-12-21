@@ -129,13 +129,13 @@
     },
     {
       "screen": "episode-pre",
-      "items": ["button: Reruns"],
-      "why": "The Episode screen's flow note (rev 124) puts the Reruns box under the Instagram box of every host episode."
+      "items": ["button: Replays"],
+      "why": "The Episode screen's flow note (rev 124) puts the Replays box under the Instagram box of every host episode."
     },
     {
       "screen": "episode-pre-nofile",
-      "items": ["button: Reruns"],
-      "why": "The Episode screen's flow note (rev 124) puts the Reruns box under the Instagram box of every host episode."
+      "items": ["button: Replays"],
+      "why": "The Episode screen's flow note (rev 124) puts the Replays box under the Instagram box of every host episode."
     },
     {
       "screen": "profile-edit",
@@ -281,16 +281,16 @@
         "button: Playlist: Dub, Mi 18:00–22:00",
         "button: Standard: House, Mi 22:00–00:00",
         "button: Standard: House, Do 00:00–12:00",
-        "button: Premiere: Brunchtime, Do 12:00–14:00",
+        "button: Episode: Brunchtime, Do 12:00–14:00",
         "button: Playlist: Dub · Late night, Do 14:00–16:00",
         "button: Standard: House, Do 16:00–00:00",
         "button: Standard: House, Fr 00:00–14:00",
-        "button: Rerun: Night Bus Radio, Fr 14:00–17:00",
+        "button: Replay: Night Bus Radio, Fr 14:00–17:00",
         "button: Standard: House, Fr 17:00–20:00",
         "button: Playlist: Dub · Late night + Peak time, Fr 20:00–00:00",
         "button: Standard: House, Sa 00:00–00:00",
         "button: Standard: House, So 00:00–10:00",
-        "button: Premiere: WLB, So 10:00–12:00",
+        "button: Episode: WLB, So 10:00–12:00",
         "button: Standard: House, So 12:00–00:00"
       ],
       "why": "The flow note says a click on a block of the week selects it (rev 118)."
@@ -660,7 +660,7 @@
         "choice: Live",
         "choice: Pre-recorded",
         "button: Save",
-        "button: Cancel booking",
+        "button: Delete episode",
         "h2: Recording",
         "h1: Brunchtime #31"
       ],
@@ -711,25 +711,25 @@
     {
       "screen": "episode",
       "items": [
-        "field: Rerun 1 · Date",
-        "field: Rerun 1 · Start",
-        "button: Remove rerun 1",
-        "field: Rerun 2 · Date",
-        "field: Rerun 2 · Start",
-        "button: Remove rerun 2",
+        "field: Replay 1 · Date",
+        "field: Replay 1 · Start",
+        "button: Remove replay 1",
+        "field: Replay 2 · Date",
+        "field: Replay 2 · Start",
+        "button: Remove replay 2",
         "button: Add to calendar"
       ],
-      "why": "Flow rev 141 (canvas https://claude.ai/artifact/Rh2qT787tFTRScdobCPefM): Add to calendar and the reruns move into the Details form, which opens on Edit like the other Details fields. This check reads the page without Edit open, so they show as missing here; hostEpisode.test.ts checks them in edit mode."
+      "why": "Flow rev 141 (canvas https://claude.ai/artifact/Rh2qT787tFTRScdobCPefM): Add to calendar and the replays move into the Details form, which opens on Edit like the other Details fields. This check reads the page without Edit open, so they show as missing here; hostEpisode.test.ts checks them in edit mode."
     },
     {
       "screen": "episode-pre",
       "items": ["button: Add to calendar"],
-      "why": "Flow rev 141 (canvas https://claude.ai/artifact/Rh2qT787tFTRScdobCPefM): Add to calendar and the reruns move into the Details form, which opens on Edit like the other Details fields. This check reads the page without Edit open, so they show as missing here; hostEpisode.test.ts checks them in edit mode."
+      "why": "Flow rev 141 (canvas https://claude.ai/artifact/Rh2qT787tFTRScdobCPefM): Add to calendar and the replays move into the Details form, which opens on Edit like the other Details fields. This check reads the page without Edit open, so they show as missing here; hostEpisode.test.ts checks them in edit mode."
     },
     {
       "screen": "episode-pre-nofile",
       "items": ["button: Add to calendar"],
-      "why": "Flow rev 141 (canvas https://claude.ai/artifact/Rh2qT787tFTRScdobCPefM): Add to calendar and the reruns move into the Details form, which opens on Edit like the other Details fields. This check reads the page without Edit open, so they show as missing here; hostEpisode.test.ts checks them in edit mode."
+      "why": "Flow rev 141 (canvas https://claude.ai/artifact/Rh2qT787tFTRScdobCPefM): Add to calendar and the replays move into the Details form, which opens on Edit like the other Details fields. This check reads the page without Edit open, so they show as missing here; hostEpisode.test.ts checks them in edit mode."
     },
     {
       "screen": "book-time",

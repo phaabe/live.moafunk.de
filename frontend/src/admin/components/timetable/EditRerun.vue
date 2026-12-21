@@ -57,10 +57,10 @@ watch(
       const next = e?.reruns.find((r) => r.id === props.rerun.id)?.fit ?? null;
       fit.value = next;
       taken.value = e?.after
-        ? 'A rerun plays only after its premiere.'
+        ? 'A replay plays only after its episode.'
         : next
           ? null
-          : 'Another rerun or show plays then.';
+          : 'Another replay or show plays then.';
       const length = next?.cut ? lengthBetween(minutes(t), minutes(next.end_time)) : full;
       if (length !== draft.value.length) draft.value = { ...draft.value, length };
     } catch (err) {
@@ -91,7 +91,7 @@ async function save() {
     });
     emit('saved');
   } catch (e) {
-    error.value = e instanceof Error ? e.message : 'Could not move the rerun.';
+    error.value = e instanceof Error ? e.message : 'Could not move the replay.';
   } finally {
     saving.value = false;
   }
@@ -100,7 +100,7 @@ async function save() {
 
 <template>
   <div class="plan-form">
-    <p class="picked-name">{{ rerun.title }} · Rerun {{ rerun.number }} of {{ rerun.total }}</p>
+    <p class="picked-name">{{ rerun.title }} · Replay {{ rerun.number }} of {{ rerun.total }}</p>
     <label class="pl-field">
       <span class="label">Date</span>
       <input v-model.lazy="date" type="date" class="input" />

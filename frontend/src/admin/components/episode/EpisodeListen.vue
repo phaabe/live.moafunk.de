@@ -125,7 +125,7 @@ const instagram = computed(
       <dd>{{ onAir }}</dd>
     </div>
     <div v-if="reruns">
-      <dt>Reruns</dt>
+      <dt>Replays</dt>
       <dd>{{ reruns }}</dd>
     </div>
     <div>

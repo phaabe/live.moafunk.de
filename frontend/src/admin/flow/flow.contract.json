@@ -11,7 +11,7 @@
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/dashboard",
       "hash": "1e52d7e1",
-      "notesHash": "963e3074",
+      "notesHash": "3b2cc734",
       "elements": [
         {
           "k": "h1",
@@ -1468,8 +1468,8 @@
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/timetable",
-      "hash": "300e4f25",
-      "notesHash": "63079381",
+      "hash": "03ab6d4f",
+      "notesHash": "212379cf",
       "elements": [
         {
           "k": "h1",
@@ -1505,11 +1505,11 @@
         },
         {
           "k": "text",
-          "text": "Premiere"
+          "text": "Episode"
         },
         {
           "k": "text",
-          "text": "Rerun"
+          "text": "Replay"
         },
         {
           "k": "text",
@@ -1591,7 +1591,7 @@
         },
         {
           "k": "h2",
-          "text": "Premiere"
+          "text": "Episode"
         },
         {
           "k": "button",
@@ -1607,7 +1607,7 @@
         {
           "k": "pill",
           "tone": "",
-          "text": "Premiere"
+          "text": "Episode"
         },
         {
           "k": "pill",
@@ -1638,7 +1638,7 @@
         },
         {
           "k": "row",
-          "text": "Reruns",
+          "text": "Replays",
           "meta": "Fr 18.12. 14:00 · Di 22.12. 01:00",
           "to": null
         },
@@ -1662,7 +1662,7 @@
         },
         {
           "k": "h2",
-          "text": "Rerun"
+          "text": "Replay"
         },
         {
           "k": "button",
@@ -1678,7 +1678,7 @@
         {
           "k": "pill",
           "tone": "",
-          "text": "Rerun 1 of 2"
+          "text": "Replay 1 of 2"
         },
         {
           "k": "text",
@@ -1704,7 +1704,7 @@
         },
         {
           "k": "row",
-          "text": "Rerun 2",
+          "text": "Replay 2",
           "meta": "Mo 21.12. · 00:00",
           "to": null
         },
@@ -1740,13 +1740,13 @@
         },
         {
           "k": "button",
-          "text": "Premiere",
+          "text": "Episode",
           "to": "schedule-premiere",
           "primary": false
         },
         {
           "k": "button",
-          "text": "Rerun",
+          "text": "Replay",
           "to": "schedule-rerun",
           "primary": false
         },
@@ -1820,12 +1820,12 @@
     },
     {
       "id": "schedule-premiere",
-      "title": "Timetable · Premiere",
+      "title": "Timetable · Episode",
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/timetable",
       "hash": "9f1cc92c",
-      "notesHash": "5c9c3688",
+      "notesHash": "190371b9",
       "elements": [
         {
           "k": "button",
@@ -1906,12 +1906,12 @@
     },
     {
       "id": "schedule-rerun",
-      "title": "Timetable · Rerun",
+      "title": "Timetable · Replay",
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/timetable",
-      "hash": "ded72c7d",
-      "notesHash": "b3caf609",
+      "hash": "8f360ebf",
+      "notesHash": "b782b25b",
       "elements": [
         {
           "k": "button",
@@ -1956,18 +1956,18 @@
         },
         {
           "k": "h2",
-          "text": "Adds a rerun"
+          "text": "Adds a replay"
         },
         {
           "k": "row",
           "text": "Brunchtime #31 · So 13.12. · 2 h",
-          "meta": "Becomes rerun 2.",
+          "meta": "Becomes replay 2.",
           "to": null
         },
         {
           "k": "row",
           "text": "Sunday Service #12 · Sa 12.12. · 8 h",
-          "meta": "Becomes rerun 1. Needs 8 h; it gets cut at 00:00.",
+          "meta": "Becomes replay 1. Needs 8 h; it gets cut at 00:00.",
           "to": null
         },
         {
@@ -1978,7 +1978,7 @@
         },
         {
           "k": "button",
-          "text": "Rerun here · 18:00–20:00",
+          "text": "Replay here · 18:00–20:00",
           "to": "schedule",
           "primary": true
         }
@@ -2202,12 +2202,12 @@
     },
     {
       "id": "schedule-edit-premiere",
-      "title": "Timetable · Edit premiere",
+      "title": "Timetable · Edit episode time",
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/timetable",
-      "hash": "d3a8bd30",
-      "notesHash": "88213af5",
+      "hash": "e8a2f399",
+      "notesHash": "c1b05445",
       "elements": [
         {
           "k": "button",
@@ -2217,7 +2217,7 @@
         },
         {
           "k": "h2",
-          "text": "Edit premiere"
+          "text": "Edit episode time"
         },
         {
           "k": "text",
@@ -2253,12 +2253,12 @@
     },
     {
       "id": "schedule-edit-rerun",
-      "title": "Timetable · Edit rerun",
+      "title": "Timetable · Edit replay",
       "who": "host",
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/timetable",
-      "hash": "43b86f7a",
-      "notesHash": "174fcfef",
+      "hash": "f20caa3e",
+      "notesHash": "7959a21f",
       "elements": [
         {
           "k": "button",
@@ -2268,11 +2268,11 @@
         },
         {
           "k": "h2",
-          "text": "Edit rerun"
+          "text": "Edit replay"
         },
         {
           "k": "text",
-          "text": "**Night Bus Radio #8 · Rerun 1 of 2**"
+          "text": "**Night Bus Radio #8 · Replay 1 of 2**"
         },
         {
           "k": "field",
@@ -2311,7 +2311,7 @@
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/timetable",
       "hash": "154ae7a7",
-      "notesHash": "34e5b03f",
+      "notesHash": "bdb4104f",
       "elements": [
         {
           "k": "button",
@@ -3628,7 +3628,7 @@
       "lane": "plan",
       "path": "admin.live.moafunk.de/#/shows/brunchtime",
       "hash": "0727e98a",
-      "notesHash": "b7d77991",
+      "notesHash": "cd568d49",
       "elements": [
         {
           "k": "back",
@@ -4306,8 +4306,8 @@
       "who": "host",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/shows/42",
-      "hash": "862c602d",
-      "notesHash": "d1b2f198",
+      "hash": "f665d89b",
+      "notesHash": "83044759",
       "elements": [
         {
           "k": "back",
@@ -4335,7 +4335,7 @@
         },
         {
           "k": "button",
-          "text": "Reruns",
+          "text": "Replays",
           "to": "episode-reruns",
           "primary": false
         },
@@ -4383,33 +4383,33 @@
         },
         {
           "k": "field",
-          "text": "Rerun 1 · Date",
+          "text": "Replay 1 · Date",
           "value": "Mo 26.10.2026"
         },
         {
           "k": "field",
-          "text": "Rerun 1 · Start",
+          "text": "Replay 1 · Start",
           "value": "13:00"
         },
         {
           "k": "button",
-          "text": "Remove rerun 1",
+          "text": "Remove replay 1",
           "to": null,
           "primary": false
         },
         {
           "k": "field",
-          "text": "Rerun 2 · Date",
+          "text": "Replay 2 · Date",
           "value": "Do 29.10.2026"
         },
         {
           "k": "field",
-          "text": "Rerun 2 · Start",
+          "text": "Replay 2 · Start",
           "value": "00:00"
         },
         {
           "k": "button",
-          "text": "Remove rerun 2",
+          "text": "Remove replay 2",
           "to": null,
           "primary": false
         },
@@ -4427,7 +4427,7 @@
         },
         {
           "k": "button",
-          "text": "Cancel booking",
+          "text": "Delete episode",
           "to": null,
           "primary": false
         },
@@ -4557,16 +4557,16 @@
     },
     {
       "id": "episode-reruns",
-      "title": "Episode · Reruns",
+      "title": "Episode · Replays",
       "who": "host",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/shows/42",
-      "hash": "e56b5de9",
-      "notesHash": "4bbcde34",
+      "hash": "5c767990",
+      "notesHash": "6003f682",
       "elements": [
         {
           "k": "h2",
-          "text": "Reruns"
+          "text": "Replays"
         },
         {
           "k": "text",
@@ -4575,13 +4575,13 @@
         {
           "k": "row",
           "text": "Mo 26.10. · 13:00–15:00",
-          "meta": "Rerun 1 · Planned · Day rerun time · planned by the app",
+          "meta": "Replay 1 · Planned · Day replay time · planned by the app",
           "to": null
         },
         {
           "k": "row",
           "text": "Do 29.10. · 00:00–02:00",
-          "meta": "Rerun 2 · Planned · Night rerun time · planned by the app",
+          "meta": "Replay 2 · Planned · Night replay time · planned by the app",
           "to": null
         },
         {
@@ -5428,8 +5428,8 @@
       "who": "host",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/shows/44",
-      "hash": "54e869bf",
-      "notesHash": "86148c51",
+      "hash": "be47f23c",
+      "notesHash": "01e11f63",
       "elements": [
         {
           "k": "back",
@@ -5480,7 +5480,7 @@
         },
         {
           "k": "row",
-          "text": "Reruns",
+          "text": "Replays",
           "meta": "Mi 28.10. 13:00 · Mo 02.11. 00:00",
           "to": null
         },
@@ -5504,8 +5504,8 @@
       "who": "host",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/shows/43",
-      "hash": "6ba92a85",
-      "notesHash": "b331f747",
+      "hash": "31bcbe76",
+      "notesHash": "11e70eac",
       "elements": [
         {
           "k": "back",
@@ -5568,7 +5568,7 @@
         },
         {
           "k": "row",
-          "text": "Reruns",
+          "text": "Replays",
           "meta": "Mi 21.10. 13:00 · Mo 26.10. 00:00",
           "to": null
         },
@@ -8050,7 +8050,7 @@
       "lane": "account",
       "path": "admin.live.moafunk.de (every admin page, bar at the bottom)",
       "hash": "915a1271",
-      "notesHash": "4114db1d",
+      "notesHash": "1df55acf",
       "elements": [
         {
           "k": "nav",

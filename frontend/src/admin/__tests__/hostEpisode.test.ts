@@ -2872,7 +2872,7 @@ describe('who sees what', () => {
     await vi.waitFor(() =>
       expect(went()).toEqual([
         ['On air', 'Live'],
-        ['Reruns', 'None planned'],
+        ['Replays', 'None planned'],
         ['SoundCloud', 'No track yet'],
         ['Instagram', 'Pre-announcement'],
       ])
@@ -3040,7 +3040,7 @@ describe('who sees what', () => {
         expect(requests.map((r) => r.url)).toContain('/api/shows/42/recording/peaks');
         expect(went()).toEqual([
           ['On air', 'Live · 1:58:40'],
-          ['Reruns', 'None planned'],
+          ['Replays', 'None planned'],
           ['SoundCloud', line],
           ['Instagram', 'Pre-announcement · Post-announcement'],
         ]);
@@ -3250,7 +3250,7 @@ describe('Add to calendar', () => {
 });
 
 describe('reruns', () => {
-  const box = () => aria('Reruns');
+  const box = () => aria('Replays');
   const textOf = (el: Element) => (el.textContent ?? '').trim();
   const rows = () => [...root.querySelectorAll('.ep-reruns li')].map((li) => textOf(li));
   const badges = () => [...root.querySelectorAll('.rr-badge')].map((b) => textOf(b));
@@ -3267,10 +3267,10 @@ describe('reruns', () => {
     ];
   });
 
-  it('opens Reruns from its box like Instagram, and Done closes it', async () => {
+  it('opens Replays from its box like Instagram, and Done closes it', async () => {
     await mount();
     // Flow rev 141: a small line under the hosts, one badge per rerun.
-    expect(box()!.textContent).toBe('RerunsMo 26.10. 13:00Do 29.10. 00:00');
+    expect(box()!.textContent).toBe('ReplaysMo 26.10. 13:00Do 29.10. 00:00');
     expect(badges()).toEqual(['Mo 26.10. 13:00', 'Do 29.10. 00:00']);
     const list = document.getElementById(box()!.getAttribute('aria-describedby')!);
     expect(list?.textContent).toBe('Mo 26.10. 13:00Do 29.10. 00:00');
@@ -3279,7 +3279,7 @@ describe('reruns', () => {
     expect(box()!.getAttribute('aria-expanded')).toBe('true');
     expect(root.querySelector('.ep-tabs')).toBeNull();
     expect(rows()[0]).toBe(
-      'Mo 26.10. · 13:00–15:00Rerun 1 · Planned · Day rerun time · planned by the appChangeRemove'
+      'Mo 26.10. · 13:00–15:00Replay 1 · Planned · Day replay time · planned by the appChangeRemove'
     );
     button('Done').click();
     await settle();
@@ -3294,7 +3294,7 @@ describe('reruns', () => {
     const second = () => root.querySelectorAll('.ep-reruns li')[1];
     [...second().querySelectorAll('button')].find((b) => textOf(b) === 'Change')!.click();
     await settle();
-    expect(textOf(second())).toContain('New time for rerun 2');
+    expect(textOf(second())).toContain('New time for replay 2');
     second().querySelector<HTMLButtonElement>('.tile')!.click();
     await settle();
     [...second().querySelectorAll('button')].find((b) => textOf(b) === 'Save')!.click();
@@ -3308,9 +3308,9 @@ describe('reruns', () => {
     button('Remove').click();
     await settle();
     expect(requests.at(-1)).toMatchObject({ url: '/api/shows/42/reruns/1', method: 'DELETE' });
-    expect(rows()[0]).toContain('Rerun 1 · Removed');
+    expect(rows()[0]).toContain('Replay 1 · Removed');
     reruns.can_add = true;
-    button('Add a rerun').click();
+    button('Add a replay').click();
     await settle();
     expect(requests.at(-1)).toMatchObject({ url: '/api/shows/42/reruns', method: 'POST' });
   });
@@ -3322,16 +3322,16 @@ describe('reruns', () => {
     ];
     reruns.can_add = false;
     await mount();
-    expect(box()!.textContent).toBe('RerunsMo 26.10. 13:00Do 29.10. 00:00 missed');
+    expect(box()!.textContent).toBe('ReplaysMo 26.10. 13:00Do 29.10. 00:00 missed');
     expect(root.querySelector('.rr-badge.aired')?.textContent).toBe('Mo 26.10. 13:00');
     expect(root.querySelector('.rr-badge.missed')?.textContent).toBe('Do 29.10. 00:00 missed');
     box()!.click();
     await settle();
     expect(rows()).toEqual([
-      'Mo 26.10. · 13:00–15:00Rerun 1 · Aired · Day rerun time · planned by the app',
-      'Do 29.10. · 00:00–02:00Rerun 2 · Missed · Night rerun time · planned by the app',
+      'Mo 26.10. · 13:00–15:00Replay 1 · Aired · Day replay time · planned by the app',
+      'Do 29.10. · 00:00–02:00Replay 2 · Missed · Night replay time · planned by the app',
     ]);
-    expect(text()).not.toContain('Add a rerun');
+    expect(text()).not.toContain('Add a replay');
   });
 });
 
@@ -3356,18 +3356,18 @@ describe('reruns in edit mode', () => {
     await mount();
     await openEdit();
     expect(infos()).toEqual([
-      'Rerun 1 · Planned · Day rerun time · planned by the app',
-      'Rerun 2 · Planned · Night rerun time · planned by the app',
+      'Replay 1 · Planned · Day replay time · planned by the app',
+      'Replay 2 · Planned · Night replay time · planned by the app',
     ]);
-    expect(input('Rerun 2 · Start').value).toBe('00:00');
-    // Two planned: no Add a rerun yet.
-    expect(text()).not.toContain('Add a rerun');
-    await type(input('Rerun 2 · Start'), '01:00');
-    aria('Remove rerun 1')!.click();
+    expect(input('Replay 2 · Start').value).toBe('00:00');
+    // Two planned: no Add a replay yet.
+    expect(text()).not.toContain('Add a replay');
+    await type(input('Replay 2 · Start'), '01:00');
+    aria('Remove replay 1')!.click();
     await settle();
-    button('Add a rerun').click();
+    button('Add a replay').click();
     await settle();
-    expect(infos().at(-1)).toBe('New rerun · takes the next free rerun time');
+    expect(infos().at(-1)).toBe('New replay · takes the next free replay time');
     // Nothing goes out before Save.
     expect(rerunCalls()).toEqual([]);
     button('Save').click();
@@ -3383,15 +3383,15 @@ describe('reruns in edit mode', () => {
     ]);
     expect(root.querySelector('.ep-edit')).toBeNull();
     // The heading shows the reruns as the server has them now.
-    expect(root.querySelector('button[aria-label="Reruns"]')!.textContent).toBe(
-      'RerunsDo 29.10. 01:00'
+    expect(root.querySelector('button[aria-label="Replays"]')!.textContent).toBe(
+      'ReplaysDo 29.10. 01:00'
     );
   });
 
   it('drops the rerun changes on Cancel', async () => {
     await mount();
     await openEdit();
-    aria('Remove rerun 2')!.click();
+    aria('Remove replay 2')!.click();
     await settle();
     expect(infos()).toHaveLength(1);
     button('Cancel').click();
@@ -3409,22 +3409,22 @@ describe('reruns in edit mode', () => {
     ];
     await mount();
     await openEdit();
-    expect(input('Rerun 1 · Date').disabled).toBe(true);
-    expect(input('Rerun 1 · Start').disabled).toBe(true);
-    expect(aria('Remove rerun 1')).toBeNull();
-    expect(input('Rerun 2 · Date').disabled).toBe(false);
-    expect(aria('Remove rerun 2')).not.toBeNull();
+    expect(input('Replay 1 · Date').disabled).toBe(true);
+    expect(input('Replay 1 · Start').disabled).toBe(true);
+    expect(aria('Remove replay 1')).toBeNull();
+    expect(input('Replay 2 · Date').disabled).toBe(false);
+    expect(aria('Remove replay 2')).not.toBeNull();
   });
 
   it('keeps the reruns read-only during Show time', async () => {
     current = episode({ on_air: true });
     await mount();
     await openEdit();
-    expect(input('Rerun 1 · Date').disabled).toBe(true);
-    expect(input('Rerun 2 · Start').disabled).toBe(true);
-    expect(aria('Remove rerun 1')).toBeNull();
-    expect(aria('Remove rerun 2')).toBeNull();
-    expect(text()).not.toContain('Add a rerun');
+    expect(input('Replay 1 · Date').disabled).toBe(true);
+    expect(input('Replay 2 · Start').disabled).toBe(true);
+    expect(aria('Remove replay 1')).toBeNull();
+    expect(aria('Remove replay 2')).toBeNull();
+    expect(text()).not.toContain('Add a replay');
   });
 
   it('keeps the form open with the error, and reloads what went through', async () => {
@@ -3432,7 +3432,7 @@ describe('reruns in edit mode', () => {
     await mount();
     await openEdit();
     await type(root.querySelector<HTMLInputElement>('.ep-edit input.big')!, 'Brunchtime #31b');
-    await type(input('Rerun 1 · Start'), '14:00');
+    await type(input('Replay 1 · Start'), '14:00');
     requests = [];
     button('Save').click();
     await settle();
@@ -3463,15 +3463,15 @@ describe('flow', () => {
     await expectFlow('episode', root);
   });
 
-  it('Episode · Reruns matches the flow', async () => {
+  it('Episode · Replays matches the flow', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-10-20T10:00:00Z'));
     current = episode({ date: '2026-10-25' });
     reruns.reruns = [rerun(1, '2026-10-26', '13:00'), rerun(2, '2026-10-29', '00:00')];
-    // Two planned: no Add a rerun.
+    // Two planned: no Add a replay.
     reruns.can_add = false;
     await mount();
-    aria('Reruns')!.click();
+    aria('Replays')!.click();
     await settle();
     const card = root.querySelector('.ep-reruns')!;
     await expectFlow('episode-reruns', card);
