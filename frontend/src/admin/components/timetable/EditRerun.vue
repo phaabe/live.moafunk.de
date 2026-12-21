@@ -3,7 +3,6 @@ import { computed, ref, watch } from 'vue';
 import { BaseButton } from '@shared/components';
 import { rerunsApi, type RerunFit, type WeekRerun } from '../../api';
 import { lengthBetween, parseHhmm } from '../../bookSlot';
-import { episodeDay } from '../../episodeRow';
 import { clock, minutes } from '../playlists/weekPlan';
 import { draftAt, hoursText, weekMinute, type Draft } from './plan';
 
@@ -78,7 +77,6 @@ const clash = computed(() => {
 });
 watch(clash, (c) => emit('bad', !!c), { immediate: true });
 
-const end = computed(() => clock(draft.value.start + draft.value.length));
 const saving = ref(false);
 const error = ref<string | null>(null);
 async function save() {
@@ -125,7 +123,7 @@ async function save() {
       <div class="pl-actions">
         <BaseButton variant="secondary" @click="emit('cancel')">Cancel</BaseButton>
         <BaseButton :disabled="!!clash || !fit || saving" :loading="saving" @click="save"
-          >Save · {{ episodeDay(at.date) }} {{ at.time }}–{{ end }}</BaseButton
+          >Save</BaseButton
         >
       </div>
     </div>

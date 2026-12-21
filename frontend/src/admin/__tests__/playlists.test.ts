@@ -1274,14 +1274,11 @@ describe('Schedule', () => {
   const card = () => root.querySelector<HTMLElement>('.side [aria-live]');
   const side = () => text(card());
   /** A Time or Length box of the playlist's card: its value and the line under it. */
-  const boxText = (name: string) =>
-    [
-      ...[...card()!.querySelectorAll('.box')]
-        .find((b) => text(b.querySelector('.label')) === name)!
-        .querySelectorAll('b, small'),
-    ]
-      .map(text)
-      .join(' · ');
+  /** A small box of the playlist's card (Time or Length): its name over its value. */
+  const boxText = (name: string) => {
+    const box = card()!.querySelector(`.step-box[aria-label="${name}"]`)!;
+    return `${text(box.querySelector('.label'))} ${text(box.querySelector('b'))}`;
+  };
   /** The day chips of the playlist's card, in order. */
   const chips = () =>
     [...card()!.querySelectorAll('.days button')].map((b) => b.getAttribute('aria-label'));
@@ -1436,10 +1433,19 @@ describe('Schedule', () => {
     expect(side()).toContain('42 tracks · 3 h 10 min');
     await click('House', card()!);
     expect(text(card()!.querySelector('.banner'))).toContain('House');
-    expect(boxText('Time')).toBe('22:00 · free until 00:00');
-    expect(boxText('Length')).toBe('2 h · 22:00–00:00');
-    // No rhythm is the default: one date, from today on for seven days.
-    expect(button('No rhythm', card()!).getAttribute('aria-checked')).toBe('true');
+    expect(boxText('Time')).toBe('Time 22:00');
+    // The top step is the free time: the box reads Until over its end.
+    expect(boxText('Length')).toBe('Until 00:00');
+    // Repeat starts empty: Add is grey, and a click on it marks Repeat.
+    expect(text(card()!.querySelector('.rhythm-name'))).toBe('Pick one');
+    expect(button('Add · 22:00–00:00', card()!).getAttribute('aria-disabled')).toBe('true');
+    await click('Add · 22:00–00:00', card()!);
+    expect(calls).toEqual([]);
+    expect(text(card()!.querySelector('.rhythm-name'))).toBe('Pick a repeat');
+    expect(card()!.querySelector('.rhythms.has-error')).not.toBeNull();
+    await click('No rhythm', card()!);
+    expect(button('Add · 22:00–00:00', card()!).getAttribute('aria-disabled')).toBe('false');
+    // No rhythm: one date, from today on for seven days.
     expect(chips()).toEqual([
       'Mi 16.12.',
       'Do 17.12.',
@@ -1478,13 +1484,13 @@ describe('Schedule', () => {
     await click('Standard: House, Sa 00:00–00:00');
     await click('Playlist', card()!);
     await click('House', card()!);
-    expect(boxText('Time')).toBe('00:00 · free until 00:00');
+    expect(boxText('Time')).toBe('Time 00:00');
     // Mi 00:00 is over: Mi starts at 23:00, and 2 h fit into its free hour.
     expect(button('Mi 16.12.', card()!).disabled).toBe(false);
     await click('Mi 16.12.', card()!);
     expect(button('Mi 16.12.', card()!).getAttribute('aria-pressed')).toBe('true');
-    expect(boxText('Time')).toBe('23:00 · free until 00:00');
-    expect(boxText('Length')).toBe('1 h · 23:00–00:00');
+    expect(boxText('Time')).toBe('Time 23:00');
+    expect(boxText('Length')).toBe('Until 00:00');
   });
 
   it('keeps today off when no full hour of it is left', async () => {
@@ -1502,7 +1508,7 @@ describe('Schedule', () => {
     await click('Standard: House, Sa 00:00–00:00');
     await click('Playlist', card()!);
     await click('Dub', card()!);
-    expect(boxText('Length')).toBe('2 h · 00:00–02:00');
+    expect(boxText('Length')).toBe('Length 2 h');
     await click('Longer', card()!);
     await click('2 weeks', card()!);
     expect(text(card()!.querySelector('.rhythm-name'))).toBe('2 weeks');
@@ -1528,7 +1534,7 @@ describe('Schedule', () => {
     expect(text(card()!.querySelector('[role="alert"]'))).toBe(
       'Fr 20:00–00:00 is taken by Dub. Only one playlist can play at a time.'
     );
-    expect(button('Add · 22:00–00:00', card()!).disabled).toBe(true);
+    expect(button('Add · 22:00–00:00', card()!).getAttribute('aria-disabled')).toBe('true');
     await click('Fr', card()!);
     await click('Do', card()!);
     await click('So', card()!);
@@ -1560,14 +1566,17 @@ describe('Schedule', () => {
     await click('House', card()!);
     // 21:00 is Dub's: Add is grey. 20:00 is before now (20:24).
     await click('Earlier', card()!);
-    expect(boxText('Time')).toBe('21:00 · This hour is not free.');
-    expect(button('Add · 21:00–23:00', card()!).disabled).toBe(true);
+    expect(boxText('Time')).toBe('Time 21:00');
+    expect(text(card()!.querySelector('.bar'))).toContain('This hour is not free.');
+    await click('No rhythm', card()!);
+    expect(button('Add · 21:00–23:00', card()!).getAttribute('aria-disabled')).toBe('true');
     expect(button('Earlier', card()!).disabled).toBe(true);
     await click('Later', card()!);
     await click('Later', card()!);
-    // Free until 00:00: 2 h becomes 1 h.
-    expect(boxText('Time')).toBe('23:00 · free until 00:00');
-    expect(boxText('Length')).toBe('1 h · 23:00–00:00');
+    // Free until 00:00: 2 h becomes 1 h, the top step.
+    expect(boxText('Time')).toBe('Time 23:00');
+    expect(boxText('Length')).toBe('Until 00:00');
+    expect(text(card()!.querySelector('.bar'))).not.toContain('This hour is not free.');
     expect(button('Later', card()!).disabled).toBe(true);
   });
 
@@ -1577,12 +1586,20 @@ describe('Schedule', () => {
     await click('Standard: House, Fr 00:00–20:00');
     await click('Playlist', card()!);
     await click('Dub', card()!);
+    // Variant starts empty: a click on the grey Add marks it and saves nothing.
+    await click('No rhythm', card()!);
+    await click('Add · 00:00–02:00', card()!);
+    expect(calls).toEqual([]);
+    expect(text(card()!.querySelector('.days-head .missing'))).toBe('Pick a variant');
+    expect(card()!.querySelector('.variants.has-error')).not.toBeNull();
     await click('Late night · 9', card()!);
+    expect(card()!.querySelector('.days-head .missing')).toBeNull();
     await click('Add · 00:00–02:00', card()!);
     expect(calls.pop()).toContain('"cut":false,"target":"variants","variant_ids":[11]}');
     await click('Standard: House, Fr 00:00–20:00');
     await click('Playlist', card()!);
     await click('Dub', card()!);
+    await click('No rhythm', card()!);
     await click('Random variant', card()!);
     await click('Add · 00:00–02:00', card()!);
     expect(calls.pop()).toContain('"target":"random","variant_ids":[11,12,13]}');
@@ -1836,7 +1853,7 @@ describe('Schedule', () => {
     await click('Edit');
     expect(dialog()).toBeNull();
     expect(text(card()!.querySelector('h2'))).toBe('Edit playlist time');
-    expect(boxText('Length')).toBe('4 h · 18:00–22:00');
+    expect(boxText('Length')).toBe('Length 4 h');
     expect(button('1 week', card()!).getAttribute('aria-checked')).toBe('true');
     // ‹ Back opens All playlists with this time's playlist marked; its ‹ Back leaves it as it was.
     await click('‹ Back', card()!);
@@ -1848,7 +1865,7 @@ describe('Schedule', () => {
     await click('‹ Back', card()!);
     await click('House', card()!);
     await click('Longer', card()!);
-    await click('Save · Mi 18:00–23:00', card()!);
+    await click('Save', card()!);
     expect(calls.pop()).toBe(
       'PUT /api/playlist-slots/1 {"playlist_id":2,"days":[3],"start":"18:00","end":"23:00","every":1,"week":null,"cut":false,"target":"all","variant_ids":[]}'
     );
@@ -1876,7 +1893,7 @@ describe('Schedule', () => {
       'Fr',
       'Sa',
     ]);
-    await click('Save · Fr 20:00–00:00', card()!);
+    await click('Save', card()!);
     expect(calls.pop()).toBe(
       'PUT /api/playlist-slots/2 {"playlist_id":1,"days":[5,6],"start":"20:00","end":"00:00","every":1,"week":null,"cut":true,"target":"variants","variant_ids":[11,13]}'
     );
@@ -2143,7 +2160,7 @@ describe('Schedule', () => {
       'Moving it unsets 2 booked Instagram times: Pre-announcement Do 17.12. · 09:00, Post-announcement Sa 19.12. · 12:00. The posts stay; book new times on the episode under Instagram.'
     );
     expect(ghost()!.parentElement).toBe(column(4));
-    await click('Save · Fr 18.12. 18:00–21:00', card()!);
+    await click('Save', card()!);
     expect(calls).toEqual([
       'PUT /api/shows/71 {"date":"2026-12-18","start_time":"18:00","end_time":"21:00"}',
     ]);
@@ -2158,7 +2175,7 @@ describe('Schedule', () => {
     await set(field('Date'), '2026-12-20');
     await set(card()!.querySelector<HTMLInputElement>('[aria-label="Start time"]')!, '11:00');
     expect(text(card()!.querySelector('.field-error'))).toBe('This time overlaps WLB.');
-    expect(button('Save · So 20.12. 11:00–13:00', card()!).disabled).toBe(true);
+    expect(button('Save', card()!).disabled).toBe(true);
     expect(ghost()!.classList).toContain('bad');
     await set(field('Date'), '2026-12-16');
     expect(text(card()!.querySelector('.field-error'))).toBe('This time is over.');
@@ -2177,13 +2194,18 @@ describe('Schedule', () => {
     await drag(100, 28);
     expect(field('Date').value).toBe('2026-12-18');
     expect(field('Time').value).toBe('19:00');
+    const times = () => [
+      field('Date').value,
+      field('Time').value,
+      card()!.querySelector<HTMLInputElement>('[aria-label="End time"]')!.value,
+    ];
     await drag(0, 56, 'bottom');
-    expect(button('Save · Fr 18.12. 19:00–23:00', card()!)).toBeTruthy();
+    expect(times()).toEqual(['2026-12-18', '19:00', '23:00']);
     await drag(0, -28, 'top');
-    expect(button('Save · Fr 18.12. 18:00–23:00', card()!)).toBeTruthy();
+    expect(times()).toEqual(['2026-12-18', '18:00', '23:00']);
     // Onto WLB: red while held, back where it was on drop.
     await drag(200, -224);
-    expect(button('Save · Fr 18.12. 18:00–23:00', card()!)).toBeTruthy();
+    expect(times()).toEqual(['2026-12-18', '18:00', '23:00']);
     expect(ghost()!.classList).not.toContain('bad');
     expect(calls).toEqual([]);
     // ‹ Back leaves it as it was.
@@ -2234,7 +2256,7 @@ describe('Schedule', () => {
     candidates = [moveFit({ end_time: '16:00', cut: true })];
     await set(field('Start'), '15:00');
     expect(text(card()!.querySelector('.notice'))).toBe('Needs 2 h; it gets cut at 16:00.');
-    await click('Save · Fr 18.12. 15:00–16:00', card()!);
+    await click('Save', card()!);
     expect(calls).toEqual([
       'PUT /api/shows/42/reruns/6 {"date":"2026-12-18","start_time":"15:00","cut":true}',
     ]);
@@ -2247,7 +2269,7 @@ describe('Schedule', () => {
     await click('Rerun: Brunchtime, Fr 14:00–16:00');
     await click('Edit');
     expect(text(card()!.querySelector('.field-error'))).toBe('Another rerun or show plays then.');
-    expect(button('Save · Fr 18.12. 14:00–16:00', card()!).disabled).toBe(true);
+    expect(button('Save', card()!).disabled).toBe(true);
     candidates = [moveFit(null, true)];
     await set(field('Date'), '2026-12-19');
     expect(text(card()!.querySelector('.field-error'))).toBe(
@@ -2273,7 +2295,7 @@ describe('Schedule', () => {
     expect(copy.parentElement).toBe(column(0));
     expect(text(copy)).toBe('19:00–23:00');
     expect(root.querySelectorAll('.hour-mark.copy')).toHaveLength(1);
-    await click('Save · Do 19:00–23:00', card()!);
+    await click('Save', card()!);
     expect(calls.pop()).toBe(
       'PUT /api/playlist-slots/1 {"playlist_id":1,"days":[1,4],"start":"19:00","end":"23:00","every":1,"week":null,"cut":false,"target":"all","variant_ids":[]}'
     );
@@ -2282,13 +2304,18 @@ describe('Schedule', () => {
   it('drags a playlist time and turns it red over another one', async () => {
     await open('/timetable');
     await click('Edit');
+    const times = () => [
+      card()!.querySelector('.days [aria-pressed="true"]')!.getAttribute('aria-label'),
+      boxText('Time'),
+      boxText('Length'),
+    ];
     await drag(100, 0);
-    expect(button('Save · Do 18:00–22:00', card()!)).toBeTruthy();
+    expect(times()).toEqual(['Do', 'Time 18:00', 'Length 4 h']);
     // Fr 20:00–00:00 is Dub's other time: red, and the drop jumps back.
     await drag(100, 56);
-    expect(button('Save · Do 18:00–22:00', card()!)).toBeTruthy();
+    expect(times()).toEqual(['Do', 'Time 18:00', 'Length 4 h']);
     await drag(0, 56, 'bottom');
-    expect(button('Save · Do 18:00–00:00', card()!)).toBeTruthy();
+    expect(times()).toEqual(['Do', 'Time 18:00', 'Until 00:00']);
   });
 
   it('drags a new item by its body and edges, and the form follows', async () => {
