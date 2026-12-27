@@ -19,6 +19,7 @@ mod playlists;
 mod recording;
 mod recording_edit;
 mod recording_finalizer;
+mod recording_parts;
 mod recovery;
 mod recovery_mail;
 mod reruns;

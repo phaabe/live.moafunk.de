@@ -437,6 +437,9 @@ async fn after_new_part(state: &Arc<AppState>, show_id: i64) {
 
 /// The persist half of [`upload_session`], against any [`RecordingStore`].
 ///
+/// The parts go to R2 first, whatever became of the joined file. The segments
+/// leave the disk only when both the parts and the recording are stored.
+///
 /// After a failed join the local file is empty or cut off, and the segments
 /// are the only full copy. Then the file is not uploaded and the row is marked
 /// failed without a raw file: boot recovery joins the segments again. The
@@ -455,6 +458,8 @@ async fn persist_session(
     } = detached;
     let show_id = session.show_id;
     let version = session.version_timestamp.clone();
+    let seg_dir = session.temp_file_path.with_extension("segs");
+    let parts_kept = keep_parts(state, store, show_id, &version, &seg_dir).await;
     let json = session
         .markers_json()
         .map_err(|e| AppError::Internal(e.to_string()))?;
@@ -497,7 +502,7 @@ async fn persist_session(
         )));
     }
 
-    upload_artifact_and_record(
+    let finalized = upload_artifact_and_record(
         state,
         store,
         show_id,
@@ -509,7 +514,35 @@ async fn persist_session(
         },
         write_failure,
     )
-    .await
+    .await?;
+    if parts_kept {
+        crate::recording_parts::discard(&seg_dir).await;
+    }
+    Ok(finalized)
+}
+
+/// [`crate::recording_parts::keep`] for a finished recording. After a failure
+/// this returns false: the segments must stay, and the next boot tries again.
+async fn keep_parts(
+    state: &Arc<AppState>,
+    store: &dyn RecordingStore,
+    show_id: i64,
+    version: &str,
+    seg_dir: &Path,
+) -> bool {
+    match crate::recording_parts::keep(state, store, show_id, version, seg_dir).await {
+        Ok(()) => true,
+        Err(e) => {
+            tracing::error!(
+                "Cannot keep the parts of show {} version {}: {} — keeping {:?}",
+                show_id,
+                version,
+                e,
+                seg_dir
+            );
+            false
+        }
+    }
 }
 
 /// What the episode page says about a recording whose join failed.
@@ -559,7 +592,7 @@ enum Markers {
 
 /// The R2 calls that persisting a recording makes. [`R2Store`] is the real
 /// bucket; tests use a fake, so the persist and recovery paths run offline.
-trait RecordingStore: Send + Sync {
+pub(crate) trait RecordingStore: Send + Sync {
     /// Size of an object, or `None` when it does not exist.
     fn size<'a>(&'a self, key: &'a str) -> BoxFuture<'a, Result<Option<u64>>>;
     /// Integrity-checked multipart upload of a raw recording.
@@ -929,6 +962,7 @@ pub(crate) struct RecoveryCounts {
 /// ([`recovered_failure`]); otherwise it is marked failed and not published.
 /// A raw object already in R2 with the same size is reused.
 /// A recording that has a row is persisted; its leftovers are removed.
+/// Segments are removed only after their parts are in R2 ([`keep_parts`]).
 /// Idempotent: a second run adds no row and uploads nothing. Failures are logged
 /// and the files stay for the next attempt and the dead-man's-switch. The live
 /// session's own files are never touched.
@@ -1039,7 +1073,12 @@ async fn recover_pass(
         let Some(seg_dir) = &leftover.seg_dir else {
             continue;
         };
-        if written_within(seg_dir, fresh_within).await {
+        // Only a stop writes the joined file: that recording ended.
+        let ended = match &leftover.artifact {
+            Some(path) => tokio::fs::metadata(path).await.is_ok_and(|m| m.len() > 0),
+            None => false,
+        };
+        if !ended && written_within(seg_dir, fresh_within).await {
             state
                 .recording_manager
                 .lock()
@@ -1096,7 +1135,7 @@ async fn recover_pass(
         match row {
             // A row without a raw file only says that the join failed.
             Ok(Some(row)) if row.raw_key.is_some() => {
-                remove_persisted_leftover(store, show_id, &version, &leftover).await;
+                remove_persisted_leftover(state, store, show_id, &version, &leftover).await;
                 counts.skipped += 1;
                 continue;
             }
@@ -1126,6 +1165,11 @@ async fn recover_pass(
                 counts.failed += 1;
                 continue;
             }
+        };
+
+        let parts_kept = match &leftover.seg_dir {
+            Some(seg_dir) => keep_parts(state, store, show_id, &version, seg_dir).await,
+            None => true,
         };
 
         if let Err(reason) = choose_artifact(leftover.seg_dir.as_deref(), &artifact_path).await {
@@ -1158,14 +1202,8 @@ async fn recover_pass(
                     show_id,
                     version
                 );
-                if let Some(seg_dir) = &leftover.seg_dir {
-                    if let Err(e) = tokio::fs::remove_dir_all(seg_dir).await {
-                        tracing::warn!(
-                            "Recording recovery: failed to remove seg dir {:?} after upload: {}",
-                            seg_dir,
-                            e
-                        );
-                    }
+                if let Some(seg_dir) = leftover.seg_dir.filter(|_| parts_kept) {
+                    crate::recording_parts::discard(&seg_dir).await;
                 }
                 counts.recovered += 1;
             }
@@ -1192,10 +1230,9 @@ async fn recover_pass(
 
 /// Leave the best copy of a recording without a row at `artifact_path`.
 ///
-/// The live stop path joins the segments into that file, then removes the
-/// segment dir. A crash during the join leaves a cut-off file next to all
-/// segments. A crash during the removal leaves the complete file next to some
-/// segments. So the segments are joined into a candidate inside their dir, and
+/// The live stop path joins the segments into that file. A crash during the
+/// join leaves a cut-off file next to all segments. A crash while an older
+/// version removed the dir left the complete file next to some segments. So the segments are joined into a candidate inside their dir, and
 /// the larger file wins: a cut-off write or a join of fewer segments is always
 /// smaller. A dir without segments (a crash before the first one flushed)
 /// leaves the joined file as it is.
@@ -1262,10 +1299,12 @@ async fn has_segments(seg_dir: &Path) -> std::io::Result<bool> {
 /// join ignores it, and it goes with the dir.
 const REJOINED_FILE: &str = "rejoined.webm";
 
-/// The recording has a row, so it is persisted. Remove the segment dir, and
-/// the joined file only when R2 holds an object of the same size: a `failed`
-/// row can point at a short object, and then the local copy is the good one.
+/// The recording has a row, so it is persisted. Remove the segment dir once
+/// its parts are in R2, and the joined file only when R2 holds an object of the
+/// same size: a `failed` row can point at a short object, and then the local
+/// copy is the good one.
 async fn remove_persisted_leftover(
+    state: &Arc<AppState>,
     store: &dyn RecordingStore,
     show_id: i64,
     version: &str,
@@ -1277,12 +1316,8 @@ async fn remove_persisted_leftover(
         version
     );
     if let Some(seg_dir) = &leftover.seg_dir {
-        if let Err(e) = tokio::fs::remove_dir_all(seg_dir).await {
-            tracing::warn!(
-                "Recording recovery: failed to remove stale seg dir {:?}: {}",
-                seg_dir,
-                e
-            );
+        if keep_parts(state, store, show_id, version, seg_dir).await {
+            crate::recording_parts::discard(seg_dir).await;
         }
     }
     let Some(artifact) = &leftover.artifact else {
@@ -2628,10 +2663,14 @@ mod tests {
             *self.rejected_put.lock().unwrap() = Some(key.to_string());
         }
 
-        /// Raw uploads, JSON puts and archive publishes so far.
+        /// Raw uploads (without the parts), JSON puts and archive publishes so far.
         fn writes(&self) -> (usize, usize, usize) {
+            let raw_uploads = self.raw_uploads.lock().unwrap();
             (
-                self.raw_uploads.lock().unwrap().len(),
+                raw_uploads
+                    .iter()
+                    .filter(|key| !key.contains("/parts/"))
+                    .count(),
                 self.json_puts.lock().unwrap().len(),
                 self.publishes.lock().unwrap().len(),
             )

@@ -139,6 +139,27 @@ async fn stop(mut producer: Producer) {
         .expect("server kept the socket open after stop");
 }
 
+/// Start segment and length in seconds of each stored part of show `id`. Each
+/// one must be in R2 with the size and the audio the database names.
+async fn parts(state: &Arc<AppState>, r2: &FakeR2, id: i64) -> Vec<(i64, i64)> {
+    let rows: Vec<(i64, i64, String, i64)> = sqlx::query_as(
+        "SELECT first_segment, duration_ms, key, size_bytes FROM recording_parts \
+         WHERE show_id = ? ORDER BY version, first_segment",
+    )
+    .bind(id)
+    .fetch_all(&state.db)
+    .await
+    .unwrap();
+    rows.into_iter()
+        .map(|(first, ms, key, size)| {
+            let data = r2.object(state, &key).expect("the part in R2");
+            assert_eq!(data.len() as i64, size);
+            assert_eq!((audio::ts_audio_seconds(&data) * 1000.0).round() as i64, ms);
+            (first, (ms as f64 / 1000.0).round() as i64)
+        })
+        .collect()
+}
+
 /// The version and file of the running recording.
 async fn session(state: &Arc<AppState>) -> (String, PathBuf) {
     let manager = state.recording_manager.lock().await;
@@ -212,6 +233,65 @@ async fn a_stopped_live_show_lands_in_r2_and_the_shows_archive() {
     assert!(mp3.starts_with(b"ID3"), "an mp3 file");
     assert!((seconds(&mp3).await - SHOW_SECS as f64).abs() < 1.5);
 
+    assert_eq!(parts(&state, &r2, 31).await, [(0, SHOW_SECS as i64)]);
+    assert_eq!(leftovers(temp.path()), Vec::<String>::new());
+}
+
+/// The host reloads the page in the middle: the recorder starts again in the
+/// same recording. Both stretches are kept as parts.
+#[tokio::test]
+async fn a_page_reload_keeps_both_parts_in_r2() {
+    let (state, temp, addr, r2, admin) = live_setup(41).await;
+    let mut before = connect_producer(&state, addr, admin, "show_id=41").await;
+    let (version, _) = session(&state).await;
+    before
+        .send(WsMessage::Text("stream:a".into()))
+        .await
+        .unwrap();
+    send_audio(&mut before, 35).await;
+    received(&mut before).await;
+    drop(before);
+
+    let mut after = connect_producer(&state, addr, admin, "show_id=41").await;
+    after
+        .send(WsMessage::Text("stream:b".into()))
+        .await
+        .unwrap();
+    send_audio(&mut after, 45).await;
+    received(&mut after).await;
+    stop(after).await;
+
+    assert_eq!(parts(&state, &r2, 41).await, [(0, 35), (4, 45)]);
+    let row = row(&state, 41, &version).await.expect("a recording row");
+    assert_eq!(row.status, "raw", "{:?}", row.error_message);
+    let ms = row.duration_ms.unwrap();
+    assert!(ms.abs_diff(80_000) < 1_500, "duration {ms} ms");
+    assert_eq!(leftovers(temp.path()), Vec::<String>::new());
+}
+
+/// R2 takes the recording but not its part. The segments stay on disk until
+/// the next boot has stored the part.
+#[tokio::test]
+async fn a_part_that_r2_refused_keeps_its_segments_until_the_next_boot() {
+    let (state, temp, addr, r2, admin) = live_setup(42).await;
+    let mut producer = connect_producer(&state, addr, admin, "show_id=42").await;
+    let (version, artifact) = session(&state).await;
+    let key = format!("recordings/42/{version}/parts/00000.ts");
+    r2.refuse_writes_to(&state, Some(&key));
+    send_audio(&mut producer, SHOW_SECS).await;
+    stop(producer).await;
+
+    let saved = row(&state, 42, &version).await.expect("a recording row");
+    assert_eq!(saved.status, "raw", "{:?}", saved.error_message);
+    assert_eq!(parts(&state, &r2, 42).await, []);
+    let seg_dir = artifact.with_extension("segs");
+    assert!(stream_bridge::list_segments(&seg_dir).await.unwrap().len() >= 6);
+
+    r2.refuse_writes_to(&state, None);
+    let counts = recording::recover_once(&state, temp.path(), Duration::ZERO).await;
+
+    assert_eq!((counts.skipped, counts.recovered), (1, 0), "no second row");
+    assert_eq!(parts(&state, &r2, 42).await, [(0, SHOW_SECS as i64)]);
     assert_eq!(leftovers(temp.path()), Vec::<String>::new());
 }
 
@@ -277,6 +357,10 @@ async fn an_api_restart_mid_show_keeps_one_recording() {
         (seconds(&mp3).await - total).abs() < 2.0,
         "the archive has the audio from before and after the restart"
     );
+    assert_eq!(
+        parts(&state, &r2, 34).await,
+        [(0, BEFORE_SECS as i64), (4, SHOW_SECS as i64)]
+    );
     assert_eq!(leftovers(temp.path()), Vec::<String>::new());
 
     // The pass after the grace finds nothing left to do.
@@ -312,9 +396,10 @@ async fn a_failed_join_keeps_the_segments_and_the_next_boot_publishes_them() {
         r2.keys_in(&state.config.r2_bucket_name, &prefix),
         [
             format!("{prefix}finalize.json"),
-            format!("{prefix}markers.json")
+            format!("{prefix}markers.json"),
+            format!("{prefix}parts/00000.ts")
         ],
-        "no raw upload"
+        "the part is safe, no raw upload"
     );
     let seg_dir = artifact.with_extension("segs");
     let segments = std::fs::read_dir(&seg_dir)
@@ -421,7 +506,7 @@ async fn with_r2_down_at_stop_the_recording_waits_for_recovery_and_re_export() {
         .expect("the joined file stays")
         .len();
     assert!(size > 0);
-    assert!(!artifact.with_extension("segs").exists(), "the join worked");
+    assert!(artifact.with_extension("segs").exists(), "the only copy");
     assert!(r2
         .keys_in(&state.config.r2_bucket_name, "recordings/33/")
         .is_empty());

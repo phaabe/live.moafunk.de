@@ -1009,6 +1009,7 @@ pub async fn run_migrations(pool: &SqlitePool) -> Result<(), sqlx::Error> {
     .execute(pool)
     .await?;
 
+    crate::recording_parts::migrate(pool).await?;
     crate::recovery::migrate(pool).await?;
     crate::handlers::calendar::migrate(pool).await?;
     crate::playlists::migrate(pool).await?;

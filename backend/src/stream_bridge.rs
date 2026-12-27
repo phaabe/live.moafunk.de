@@ -7,6 +7,7 @@
 //! affected by a recording failure.
 
 use crate::recording_finalizer::FINALIZE_GRACE;
+use crate::recording_parts::run_list_name;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use tokio::io::AsyncWriteExt;
@@ -743,8 +744,9 @@ impl StreamState {
     /// segment, then join all segments into the final artifact path.
     ///
     /// Returns the path to the concatenated artifact if a recording was active.
-    /// Errors when the join fails or is shorter than the segments; the segment
-    /// dir then stays on disk.
+    /// Errors when the join fails or is shorter than the segments. The segment
+    /// dir always stays on disk, until its parts are in R2 (see
+    /// [`crate::recording_parts`]).
     pub async fn stop_recording(&mut self) -> Result<Option<PathBuf>, StreamError> {
         let path = self.recording_path.take();
         let seg_dir = self.recording_seg_dir.take();
@@ -770,10 +772,6 @@ impl StreamState {
                 )));
             }
             tracing::info!("Concatenated recording segments into {:?}", out);
-            // Best-effort cleanup of the segment directory.
-            if let Err(e) = tokio::fs::remove_dir_all(dir).await {
-                tracing::warn!("Failed to clean up segment directory {:?}: {}", dir, e);
-            }
         }
 
         Ok(path)
@@ -836,7 +834,12 @@ fn spawn_recorder(seg_dir: &Path, start_number: usize) -> Result<Recorder, Strea
             "flush_packets=1",
             "-reset_timestamps",
             "1",
+            // Start and end of each segment, to find gaps later.
+            "-segment_list_type",
+            "csv",
+            "-segment_list",
         ])
+        .arg(seg_dir.join(run_list_name(start_number, chrono::Utc::now())))
         .arg(&seg_pattern)
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
@@ -1481,7 +1484,7 @@ pub(crate) mod tests {
 
     /// `secs` seconds of tone in 5 s segments, numbered from `start`, as the
     /// recorder writes them. Needs ffmpeg.
-    async fn tone_segments(dir: &Path, secs: u32, start: usize) {
+    pub(crate) async fn tone_segments(dir: &Path, secs: u32, start: usize) {
         tone_segments_with(dir, secs, start, "flush_packets=1").await;
     }
 
@@ -1776,7 +1779,7 @@ pub(crate) mod tests {
 
     /// Needs ffmpeg, as the recorder does.
     #[tokio::test]
-    async fn a_good_join_removes_the_segments() {
+    async fn a_good_join_keeps_the_segments_too() {
         let temp = tempfile::tempdir().unwrap();
         let (mut state, seg_dir, out) = stopped_recording(temp.path());
         let status = Command::new("ffmpeg")
@@ -1799,7 +1802,7 @@ pub(crate) mod tests {
 
         assert_eq!(result.unwrap(), Some(out.clone()));
         assert!(std::fs::metadata(&out).unwrap().len() > 0);
-        assert!(!seg_dir.exists());
+        assert!(seg_dir.join("seg_00000.ts").exists(), "not in R2 yet");
         assert!(state.recording_failure().is_none());
     }
 }
