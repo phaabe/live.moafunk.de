@@ -4739,8 +4739,8 @@
       "who": "host",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/shows/42",
-      "hash": "b301fdbc",
-      "notesHash": "dc94eebc",
+      "hash": "b3f7c620",
+      "notesHash": "d1075d30",
       "elements": [
         {
           "k": "h2",
@@ -4787,6 +4787,155 @@
           "text": "Download original",
           "to": null,
           "primary": false
+        },
+        {
+          "k": "row",
+          "text": "Parts",
+          "meta": "",
+          "to": "episode-recording-parts"
+        },
+        {
+          "k": "button",
+          "text": "Continue",
+          "to": "episode-recording",
+          "primary": true
+        },
+        {
+          "k": "row",
+          "text": "SoundCloud",
+          "meta": "",
+          "to": null
+        },
+        {
+          "k": "row",
+          "text": "Instagram",
+          "meta": "",
+          "to": null
+        }
+      ]
+    },
+    {
+      "id": "episode-recording-parts",
+      "title": "Recording tab · File · Parts",
+      "who": "host",
+      "lane": "showday",
+      "path": "admin.live.moafunk.de/#/shows/42",
+      "hash": "af47a444",
+      "notesHash": "adbe767c",
+      "elements": [
+        {
+          "k": "h2",
+          "text": "Recording"
+        },
+        {
+          "k": "row",
+          "text": "File",
+          "meta": "",
+          "to": null
+        },
+        {
+          "k": "button",
+          "text": "Show recording",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Own file",
+          "to": "episode-recording-own",
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Edit recording",
+          "to": "edit-recording",
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Play",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Download",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Download original",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "row",
+          "text": "Parts",
+          "meta": "",
+          "to": "episode-recording-file"
+        },
+        {
+          "k": "text",
+          "text": "The recording misses 2 parts of the show."
+        },
+        {
+          "k": "check",
+          "text": "Part 1",
+          "meta": "14:00:05–14:36:57 · 36:52 · Not in the recording",
+          "on": true
+        },
+        {
+          "k": "button",
+          "text": "Play part 1",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "check",
+          "text": "Part 2",
+          "meta": "14:38:09–15:10:09 · 32:00 · Not in the recording",
+          "on": true
+        },
+        {
+          "k": "button",
+          "text": "Play part 2",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "check",
+          "text": "Part 3",
+          "meta": "15:10:14–16:00:14 · 50:00",
+          "on": true
+        },
+        {
+          "k": "button",
+          "text": "Play part 3",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Join parts",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "text",
+          "text": "Show recording"
+        },
+        {
+          "k": "choice",
+          "text": "As recorded",
+          "to": null,
+          "on": true
+        },
+        {
+          "k": "choice",
+          "text": "Joined So 25.10. · 18:20 · 3 parts · 1:58:52",
+          "to": null,
+          "on": false
         },
         {
           "k": "button",

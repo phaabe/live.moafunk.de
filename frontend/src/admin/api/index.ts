@@ -1123,6 +1123,53 @@ export const recordingEditApi = {
     api.put<{ source: RecordingFile }>(`/api/shows/${showId}/recording/source`, { source }),
 };
 
+/** A stretch of the show that the server recorded without a break. It is never deleted. */
+export interface RecordingPart {
+  id: string;
+  started_at: string;
+  /** Null for an old recording whose length was not stored. */
+  duration_ms: number | null;
+  /** The show recording has this part. */
+  covered: boolean;
+}
+
+/** A recording made from picked parts. */
+export interface JoinedRecording {
+  id: number;
+  created_at: string;
+  duration_ms: number | null;
+  /** How many parts it was made from. */
+  parts: number;
+  status: 'joining' | 'ready' | 'failed';
+  error: string | null;
+  /** It is the show recording now. */
+  picked: boolean;
+}
+
+export interface RecordingPartsState {
+  parts: RecordingPart[];
+  /** Newest first. */
+  joined: JoinedRecording[];
+}
+
+const partsPath = (showId: number) => `/api/shows/${showId}/recording/parts`;
+
+export const recordingPartsApi = {
+  get: (showId: number) => api.get<RecordingPartsState>(partsPath(showId)),
+
+  /** A playable file of one part. The first call makes it, so it can take some seconds. */
+  audio: (showId: number, part: string) =>
+    api.get<{ url: string }>(`${partsPath(showId)}/${encodeURIComponent(part)}/audio`),
+
+  /** Starts the join on the server: 202 `{status: 'joining'}`. 409 while one runs. */
+  join: (showId: number, parts: string[]) =>
+    api.post<{ status: 'joining' }>(`${partsPath(showId)}/join`, { parts }),
+
+  /** Makes a joined recording the show recording; null goes back to the one recorded on air. */
+  pick: (showId: number, id: number | null) =>
+    api.put<{ id: number | null }>(`${partsPath(showId)}/pick`, { id }),
+};
+
 /**
  * Where an announcement is, without its text, image or error: what every host
  * may see on another host's episode (GET …/announcements/status). Drafts are left out.
