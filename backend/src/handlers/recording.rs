@@ -582,7 +582,7 @@ async fn recovered_failure(
 }
 
 /// Markers to store with a recording.
-enum Markers {
+pub(crate) enum Markers {
     /// A finished session's own markers. They replace any stored copy.
     Session { json: String, count: usize },
     /// Recovery after a crash has no markers. It keeps a copy that an
@@ -604,7 +604,7 @@ pub(crate) trait RecordingStore: Send + Sync {
 }
 
 /// The production [`RecordingStore`]: the recordings bucket of the app.
-struct R2Store<'s>(&'s Arc<AppState>);
+pub(crate) struct R2Store<'s>(pub(crate) &'s Arc<AppState>);
 
 impl RecordingStore for R2Store<'_> {
     fn size<'a>(&'a self, key: &'a str) -> BoxFuture<'a, Result<Option<u64>>> {
@@ -677,7 +677,7 @@ impl RecordingStore for R2Store<'_> {
 /// keeps the local file, so the next recovery can finish the job.
 /// `write_failure`, when set, marks the row `failed` (the archive is known
 /// incomplete); recovery passes `None` and relies on the short-recording check.
-async fn upload_artifact_and_record(
+pub(crate) async fn upload_artifact_and_record(
     state: &Arc<AppState>,
     store: &dyn RecordingStore,
     show_id: i64,
@@ -1415,7 +1415,9 @@ pub async fn list_recording_versions(
     let _user = require_admin(&state, &headers).await?;
 
     // Get all recording versions for this show
-    let versions = crate::db::list_recording_versions(&state.db, show_id).await?;
+    let mut versions = crate::db::list_recording_versions(&state.db, show_id).await?;
+    // Joined ones are in the parts list (`recording_parts::api_get_parts`).
+    versions.retain(|v| v.joined_parts.is_none());
 
     // Build response with download URLs for finalized recordings
     let mut recordings = Vec::with_capacity(versions.len());
@@ -1507,7 +1509,7 @@ pub async fn reexport_to_archive(
         None => crate::db::list_recording_versions(&state.db, show_id)
             .await?
             .into_iter()
-            .next()
+            .find(|v| v.joined_parts.is_none())
             .ok_or_else(|| AppError::NotFound(format!("No recordings for show {}", show_id)))?,
     };
 

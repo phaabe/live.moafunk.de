@@ -881,6 +881,22 @@ pub async fn auto_upload_on_finalize(state: &Arc<AppState>, show_id: i64) {
         );
         return;
     }
+    // Never send a recording as the whole show while audio is missing in it.
+    // The host sees the parts on the episode page and decides.
+    match crate::recording_parts::misses_audio(state, &show).await {
+        Ok(false) => {}
+        Ok(true) => {
+            tracing::warn!(
+                show_id,
+                "Skipping SoundCloud auto-upload (a part is not in the recording)"
+            );
+            return;
+        }
+        Err(e) => {
+            tracing::error!(show_id, error = %e, "SoundCloud auto-upload: failed to check the parts");
+            return;
+        }
+    }
     tracing::info!(show_id, "Auto-uploading finalized recording to SoundCloud");
     match upload_track(state, show_id).await {
         Ok(result) if result.success => {

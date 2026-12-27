@@ -295,6 +295,8 @@ pub async fn get_duration<P: AsRef<Path>>(path: P) -> Result<u64> {
 
 /// Size of an MPEG-TS packet.
 pub const TS_PACKET: usize = 188;
+/// First byte of each MPEG-TS packet.
+pub const TS_SYNC: u8 = 0x47;
 
 /// Length of the AAC audio in MPEG-TS `data`, counted frame by frame.
 ///
@@ -303,7 +305,7 @@ pub const TS_PACKET: usize = 188;
 pub fn ts_audio_seconds(data: &[u8]) -> f64 {
     // Collect the audio streams (PES ids 0xC0..=0xDF) by their packet id.
     let mut streams: std::collections::BTreeMap<u16, Vec<u8>> = Default::default();
-    for packet in data.chunks_exact(TS_PACKET).filter(|p| p[0] == 0x47) {
+    for packet in data.chunks_exact(TS_PACKET).filter(|p| p[0] == TS_SYNC) {
         let pid = u16::from_be_bytes([packet[1] & 0x1f, packet[2]]);
         let mut start = 4;
         if packet[3] & 0x20 != 0 {

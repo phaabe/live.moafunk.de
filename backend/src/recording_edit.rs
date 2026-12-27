@@ -56,7 +56,7 @@ const PEAK_BUCKET: usize = 400;
 const PEAKS_PER_SECOND: u32 = PEAK_RATE / PEAK_BUCKET as u32;
 
 /// A 2 h set renders in a few minutes; this only stops a hung ffmpeg.
-const FFMPEG_TIMEOUT: Duration = Duration::from_secs(15 * 60);
+pub(crate) const FFMPEG_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 
 /// Peak jobs by peaks key: `None` while one runs, `Some(error)` after it failed.
 pub type PeaksJobs = std::sync::Mutex<HashMap<String, Option<String>>>;
@@ -274,7 +274,8 @@ pub fn picked_source(show: &models::Show) -> Source {
 
 /// One file of the show, `None` when it does not exist:
 ///   - own: the uploaded file (`recording_key`, default bucket),
-///   - show: with two or more parts, their joined file once it is made (see
+///   - show: the recording the host joined and picked ([`picked_join`]); else,
+///     with two or more parts, their joined file once it is made (see
 ///     [`join_parts`]); else the latest *finalized* live recording (final.mp3,
 ///     default bucket), else the latest streamed *archive* MP3 (shows bucket) —
 ///     streamed shows stay `raw` with only an archive_key.
@@ -293,6 +294,9 @@ pub async fn resolve_file(
                 .unwrap_or_else(|| "recording.mp3".to_string()),
             duration_ms: None,
         }));
+    }
+    if let Some(version) = picked_join(state, show).await? {
+        return Ok(part_file(state, &version));
     }
     if let Some(joined) = joined_show_file(state, show.id).await? {
         return Ok(Some(joined));
@@ -346,12 +350,53 @@ fn part_file(state: &AppState, v: &models::RecordingVersion) -> Option<Recording
     })
 }
 
+/// The recording the host joined from parts and picked as the show recording,
+/// see [`crate::recording_parts`].
+pub async fn picked_join(
+    state: &AppState,
+    show: &models::Show,
+) -> Result<Option<models::RecordingVersion>> {
+    let Some(id) = show.recording_version_id else {
+        return Ok(None);
+    };
+    let version: Option<models::RecordingVersion> = sqlx::query_as(
+        "SELECT * FROM recording_versions \
+         WHERE id = ? AND show_id = ? AND joined_parts IS NOT NULL",
+    )
+    .bind(id)
+    .bind(show.id)
+    .fetch_optional(&state.db)
+    .await?;
+    Ok(version.filter(|v| part_file(state, v).is_some()))
+}
+
+/// The usable versions recorded on air, oldest first.
+async fn usable_versions(state: &AppState, show_id: i64) -> Result<Vec<models::RecordingVersion>> {
+    let mut versions = crate::db::list_recording_versions(&state.db, show_id).await?;
+    versions.retain(|v| v.joined_parts.is_none() && part_file(state, v).is_some());
+    versions.sort_by_key(|v| v.id);
+    Ok(versions)
+}
+
+/// The versions whose audio is in the show recording, when no joined one is
+/// picked.
+pub async fn shown_versions(
+    state: &Arc<AppState>,
+    show: &models::Show,
+) -> Result<Vec<models::RecordingVersion>> {
+    let mut versions = usable_versions(state, show.id).await?;
+    if joined_show_file(state, show.id).await?.is_none() {
+        let file = resolve_file(state, show, Source::Show).await?;
+        versions.retain(|v| part_file(state, v) == file);
+    }
+    Ok(versions)
+}
+
 /// The usable parts of the show recording, oldest first. A reconnect after
 /// the finalize grace starts a new part.
 async fn show_parts(state: &AppState, show_id: i64) -> Result<Vec<RecordingSource>> {
-    let mut versions = crate::db::list_recording_versions(&state.db, show_id).await?;
-    versions.sort_by_key(|v| v.id);
-    Ok(versions
+    Ok(usable_versions(state, show_id)
+        .await?
         .iter()
         .filter_map(|v| part_file(state, v))
         .collect())
@@ -523,7 +568,7 @@ pub async fn upload_source(state: &Arc<AppState>, show: &models::Show) -> Result
 /// [`upload_source`] for the upload itself: a picked show recording with
 /// several parts is joined first, so SoundCloud never gets only one part.
 pub async fn prepare_upload(state: &Arc<AppState>, show: &models::Show) -> Result<Option<Upload>> {
-    if picked_source(show) == Source::Show {
+    if picked_source(show) == Source::Show && show.recording_version_id.is_none() {
         join_parts(state, show.id).await?;
     }
     upload_source(state, show).await
@@ -891,7 +936,7 @@ pub async fn api_get_recording_peaks(
 // ============================================================================
 
 /// A fresh temp dir for one job; the caller removes it.
-async fn job_dir(kind: &str) -> Result<PathBuf> {
+pub(crate) async fn job_dir(kind: &str) -> Result<PathBuf> {
     let dir = std::env::temp_dir().join(format!("{kind}_{}", uuid::Uuid::new_v4()));
     tokio::fs::create_dir_all(&dir)
         .await
@@ -914,7 +959,7 @@ async fn download_source(
     Ok(path)
 }
 
-fn ffmpeg_error(stderr: &[u8]) -> String {
+pub(crate) fn ffmpeg_error(stderr: &[u8]) -> String {
     let stderr = String::from_utf8_lossy(stderr);
     let last = stderr.lines().last().unwrap_or("unknown error");
     format!("ffmpeg failed: {last}")
