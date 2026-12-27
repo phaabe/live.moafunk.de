@@ -431,6 +431,17 @@ pub async fn join_parts(state: &Arc<AppState>, show_id: i64) -> Result<()> {
         if !out.status.success() {
             return Err(AppError::Internal(ffmpeg_error(&out.stderr)));
         }
+        // The concat demuxer skips parts it cannot open and still exits 0.
+        let mut expected = 0;
+        for file in &files {
+            expected += crate::audio::get_duration(file).await?;
+        }
+        let length = crate::audio::get_duration(&output).await?;
+        if length + crate::stream_bridge::JOIN_TOLERANCE_MS < expected {
+            return Err(AppError::Internal(format!(
+                "the joined mp3 is {length} ms long, but its parts hold {expected} ms"
+            )));
+        }
         let body = aws_sdk_s3::primitives::ByteStream::from_path(&output)
             .await
             .map_err(|e| AppError::Internal(format!("Failed to open the joined mp3: {e}")))?;

@@ -438,11 +438,11 @@ async fn after_new_part(state: &Arc<AppState>, show_id: i64) {
 /// The persist half of [`upload_session`], against any [`RecordingStore`].
 ///
 /// After a failed join the local file is empty or cut off, and the segments
-/// are the only full copy. Then nothing is uploaded and no row is written: boot
-/// recovery joins the segments again. Only the markers and a finalize note are
-/// stored, because recovery reads both from R2 and has no other copy of them.
-/// The note says whether audio was lost during the show (see
-/// [`recovered_failure`]).
+/// are the only full copy. Then the file is not uploaded and the row is marked
+/// failed without a raw file: boot recovery joins the segments again. The
+/// markers and a finalize note are stored, because recovery reads both from R2
+/// and has no other copy of them. The note says whether audio was lost during
+/// the show (see [`recovered_failure`]).
 async fn persist_session(
     state: &Arc<AppState>,
     store: &dyn RecordingStore,
@@ -481,6 +481,16 @@ async fn persist_session(
                 put
             );
         }
+        if let Err(db) =
+            crate::db::fail_recording_join(&state.db, show_id, &version, JOIN_FAILED_MESSAGE).await
+        {
+            tracing::error!(
+                "Cannot mark show {} version {} as failed: {}",
+                show_id,
+                version,
+                db
+            );
+        }
         return Err(AppError::Internal(format!(
             "recording for show {} version {} not saved, boot recovery will retry: {}",
             show_id, version, e
@@ -501,6 +511,9 @@ async fn persist_session(
     )
     .await
 }
+
+/// What the episode page says about a recording whose join failed.
+const JOIN_FAILED_MESSAGE: &str = "The recording could not be joined. All audio is kept.";
 
 /// Where a finalize that could not save a recording notes whether audio was
 /// lost during the show: `{"write_failure": null}` or the reason.
@@ -909,7 +922,7 @@ pub(crate) struct RecoveryCounts {
 /// `cleanup_stale_files` never deletes either, so they wait for this.
 ///
 /// Run once at startup. For each recording present at boot that has no
-/// `recording_versions` row, this keeps the larger of the joined file and a new
+/// `recording_versions` row with a raw file, this keeps the larger of the joined file and a new
 /// join of the surviving segments ([`choose_artifact`]), then runs the normal
 /// upload + verify + record path ([`upload_artifact_and_record`]) with recovered
 /// markers. A recording counts as complete only when a finalize note says so
@@ -1081,12 +1094,13 @@ async fn recover_pass(
         }
 
         match row {
-            Ok(Some(_)) => {
+            // A row without a raw file only says that the join failed.
+            Ok(Some(row)) if row.raw_key.is_some() => {
                 remove_persisted_leftover(store, show_id, &version, &leftover).await;
                 counts.skipped += 1;
                 continue;
             }
-            Ok(None) => {}
+            Ok(_) => {}
             Err(e) => {
                 tracing::error!(
                     "Recording recovery: cannot read the row for show {} version {}: {} — leaving files in place",
@@ -3188,13 +3202,18 @@ mod tests {
 
         assert!(result.is_err(), "a failed join fails the finalize");
         assert_eq!(store.writes(), (0, 2, 0), "only the markers and the note");
-        assert_eq!(row_count(&state, 23).await, 0);
+        let row = crate::db::get_recording_version(&state.db, 23, &version)
+            .await
+            .unwrap()
+            .expect("the failed join has a row");
+        assert_eq!((row.status.as_str(), row.raw_key), ("failed", None));
         assert!(artifact.exists() && seg_dir.exists());
 
         let counts = recover_leftovers(&state, &store, temp.path()).await;
 
         assert_eq!(counts.recovered, 1);
         assert_eq!(store.writes(), (1, 2, 0), "one raw upload, markers kept");
+        assert_eq!(row_count(&state, 23).await, 1, "the same row");
         let row = crate::db::get_recording_version(&state.db, 23, &version)
             .await
             .unwrap()

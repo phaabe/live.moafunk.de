@@ -3,7 +3,7 @@
 //! Recording is tee'd to a **second, independent** FFmpeg process that writes
 //! crash-safe MPEG-TS segments (`-f segment`). A recorder crash then loses at
 //! most one ~10s segment instead of the whole show; the segments are
-//! concat-demuxed into a single artifact at stop. The live RTMP stream is never
+//! joined into a single artifact at stop. The live RTMP stream is never
 //! affected by a recording failure.
 
 use crate::recording_finalizer::FINALIZE_GRACE;
@@ -605,9 +605,12 @@ impl StreamState {
 
         // A session that goes on after a restart numbers on after the
         // segments its recording already has, so the join keeps them all.
-        let next = segment_count(&seg_dir).await.map_err(|e| {
-            StreamError::RecordingError(format!("Failed to list recording segments: {}", e))
-        })?;
+        let next = list_segments(&seg_dir)
+            .await
+            .map_err(|e| {
+                StreamError::RecordingError(format!("Failed to list recording segments: {}", e))
+            })?
+            .len();
         let (tx, writer, child) = spawn_recorder(&seg_dir, next)?;
 
         tracing::info!(
@@ -677,8 +680,8 @@ impl StreamState {
         };
         self.close_recorder().await;
         self.recorder_fed = false;
-        let next = match segment_count(&seg_dir).await {
-            Ok(count) => count,
+        let next = match list_segments(&seg_dir).await {
+            Ok(segments) => segments.len(),
             Err(e) => {
                 tracing::error!("Failed to list recording segments: {}", e);
                 self.recording_failed
@@ -737,10 +740,11 @@ impl StreamState {
     }
 
     /// Stop recording: signal EOF to the recorder, wait for it to flush the last
-    /// segment, then concat-demux all segments into the final artifact path.
+    /// segment, then join all segments into the final artifact path.
     ///
     /// Returns the path to the concatenated artifact if a recording was active.
-    /// Errors when the join fails; the segment dir then stays on disk.
+    /// Errors when the join fails or is shorter than the segments; the segment
+    /// dir then stays on disk.
     pub async fn stop_recording(&mut self) -> Result<Option<PathBuf>, StreamError> {
         let path = self.recording_path.take();
         let seg_dir = self.recording_seg_dir.take();
@@ -1038,107 +1042,113 @@ pub(crate) fn build_concat_list(segments: &[PathBuf]) -> String {
     list
 }
 
-/// How many segment files `seg_dir` holds.
-async fn segment_count(seg_dir: &Path) -> std::io::Result<usize> {
-    let mut count = 0;
+/// The segment files in `seg_dir`, in recording order.
+pub(crate) async fn list_segments(seg_dir: &Path) -> std::io::Result<Vec<PathBuf>> {
+    let mut segments = Vec::new();
     let mut entries = tokio::fs::read_dir(seg_dir).await?;
     while let Some(entry) = entries.next_entry().await? {
         if is_segment_file(&entry.path()) {
-            count += 1;
+            segments.push(entry.path());
         }
     }
-    Ok(count)
+    segments.sort();
+    Ok(segments)
 }
 
-/// Concat-demux the MPEG-TS segments in `seg_dir` into a single `output` file.
-///
-/// Segments are concatenated in lexicographic order (`seg_00000.ts`, …), which
-/// matches their chronological order. Uses stream copy (`-c copy`) so there's no
-/// re-encode, and forces `-f mpegts` because the output path keeps a legacy
-/// `.webm` extension for R2-layout compatibility.
+/// A join may differ this much from the audio in its files.
+pub(crate) const JOIN_TOLERANCE_MS: u64 = 1_000;
+
+/// Join the MPEG-TS segments in `seg_dir` into a single `output` file, in
+/// order (`seg_00000.ts`, …). See [`join_ts`].
 ///
 /// `pub(crate)` so startup orphan recovery (see
 /// [`crate::handlers::recording::recover_orphaned_recordings`]) can reuse it for
 /// segment dirs left behind by a crash mid-show.
 pub(crate) async fn concat_segments(seg_dir: &Path, output: &Path) -> Result<(), StreamError> {
-    // Collect + sort the segment files.
-    let mut segments: Vec<PathBuf> = Vec::new();
-    let mut entries = tokio::fs::read_dir(seg_dir)
+    let segments = list_segments(seg_dir)
         .await
         .map_err(|e| StreamError::RecordingError(format!("read segment dir: {}", e)))?;
-    while let Some(entry) = entries
-        .next_entry()
-        .await
-        .map_err(|e| StreamError::RecordingError(format!("read segment entry: {}", e)))?
-    {
-        // A killed recorder can leave an empty segment. The concat demuxer
-        // stops at it without an error and drops every segment after it.
-        let empty = entry
-            .metadata()
-            .await
-            .map(|m| m.len() == 0)
-            .unwrap_or(false);
-        if is_segment_file(&entry.path()) && !empty {
-            segments.push(entry.path());
-        }
-    }
-    segments.sort();
-
     if segments.is_empty() {
         return Err(StreamError::RecordingError(
             "no recording segments were produced".to_string(),
         ));
     }
-
-    // Build the concat demuxer list file.
-    let list = build_concat_list(&segments);
-    let list_path = seg_dir.join("concat_list.txt");
-    tokio::fs::write(&list_path, list)
-        .await
-        .map_err(|e| StreamError::RecordingError(format!("write concat list: {}", e)))?;
-
-    let status = Command::new("ffmpeg")
-        .args([
-            "-hide_banner",
-            "-loglevel",
-            "warning",
-            "-y",
-            "-f",
-            "concat",
-            "-safe",
-            "0",
-            "-i",
-        ])
-        .arg(&list_path)
-        .args(["-c", "copy"])
-        // The concat demuxer reads each segment about 60 ms too short, so the
-        // segments' timestamps overlap and the joined length is too short
-        // (0.6 % at 10 s segments). Number the timestamps by AAC frame
-        // (1024 samples each) instead.
-        .args(["-bsf:a", "setts=ts=N*1024/(SR*TB)"])
-        .args(["-f", "mpegts"])
-        .arg(output)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true)
-        .output()
-        .await
-        .map_err(|e| StreamError::RecordingError(format!("spawn concat ffmpeg: {}", e)))?;
-
-    if !status.status.success() {
-        let stderr = String::from_utf8_lossy(&status.stderr);
-        return Err(StreamError::RecordingError(format!(
-            "concat ffmpeg failed: {}",
-            stderr.lines().last().unwrap_or("unknown error")
-        )));
-    }
-
+    join_ts(&segments, output).await?;
     tracing::info!(
         "Concatenated {} segment(s) from {:?}",
         segments.len(),
         seg_dir
     );
+    Ok(())
+}
+
+/// Join MPEG-TS files into `output` without a re-encode, and check that no
+/// audio got lost: the output must be as long as the audio in the files.
+///
+/// The files go to ffmpeg as one byte stream. Its concat demuxer stops at a
+/// file it cannot open (a recorder killed after its first bytes), drops every
+/// file after it and still exits 0; that cut show 86 from 3:19 h to 36 min.
+/// MPEG-TS is made for joining by bytes: a broken file costs only itself.
+///
+/// `-f mpegts` is forced because the output path keeps a legacy `.webm`
+/// extension for R2-layout compatibility.
+pub(crate) async fn join_ts(files: &[PathBuf], output: &Path) -> Result<(), StreamError> {
+    let error = |what: &str, e: &dyn std::fmt::Display| {
+        StreamError::RecordingError(format!("{}: {}", what, e))
+    };
+    let mut child = Command::new("ffmpeg")
+        .args(["-hide_banner", "-loglevel", "error", "-y"])
+        .args([
+            "-f", "mpegts", "-i", "pipe:0", "-map", "0:a:0", "-c", "copy",
+        ])
+        // Each file starts its timestamps again. Number them by AAC frame
+        // (1024 samples each) instead.
+        .args(["-bsf:a", "setts=ts=N*1024/(SR*TB)"])
+        .args(["-f", "mpegts"])
+        .arg(output)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .map_err(|e| error("spawn join ffmpeg", &e))?;
+    let mut stdin = child.stdin.take().ok_or(StreamError::NoStdin)?;
+
+    let feed = async move {
+        let mut seconds = 0.0;
+        for file in files {
+            let mut data = tokio::fs::read(file).await?;
+            // A file cut off inside a packet must not shift the next one.
+            data.truncate(data.len() - data.len() % crate::audio::TS_PACKET);
+            let length = crate::audio::ts_audio_seconds(&data);
+            if length == 0.0 {
+                tracing::warn!("Recording file {:?} holds no audio", file);
+            }
+            seconds += length;
+            stdin.write_all(&data).await?;
+        }
+        Ok::<f64, std::io::Error>(seconds)
+    };
+    let (fed, run) = tokio::join!(feed, child.wait_with_output());
+    let run = run.map_err(|e| error("run join ffmpeg", &e))?;
+    if !run.status.success() {
+        let stderr = String::from_utf8_lossy(&run.stderr);
+        return Err(error(
+            "join ffmpeg failed",
+            &stderr.lines().last().unwrap_or("unknown error"),
+        ));
+    }
+    let expected = (fed.map_err(|e| error("feed the join", &e))? * 1000.0).round() as u64;
+    let joined = crate::audio::get_duration(output)
+        .await
+        .map_err(|e| error("read the joined length", &e))?;
+    if joined + JOIN_TOLERANCE_MS < expected {
+        return Err(StreamError::RecordingError(format!(
+            "the joined recording is {} s long, but its parts hold {} s of audio",
+            joined / 1000,
+            expected / 1000
+        )));
+    }
     Ok(())
 }
 
@@ -1183,7 +1193,7 @@ pub enum StreamError {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// B5.2.6: the anonymous status JSON must not leak a recording path or
@@ -1472,6 +1482,10 @@ mod tests {
     /// `secs` seconds of tone in 5 s segments, numbered from `start`, as the
     /// recorder writes them. Needs ffmpeg.
     async fn tone_segments(dir: &Path, secs: u32, start: usize) {
+        tone_segments_with(dir, secs, start, "flush_packets=1").await;
+    }
+
+    async fn tone_segments_with(dir: &Path, secs: u32, start: usize, options: &str) {
         let status = Command::new("ffmpeg")
             .args(["-hide_banner", "-loglevel", "error", "-f", "lavfi"])
             .arg("-i")
@@ -1483,6 +1497,7 @@ mod tests {
             .arg("-segment_start_number")
             .arg(start.to_string())
             .args(["-segment_format", "mpegts", "-reset_timestamps", "1"])
+            .args(["-segment_format_options", options])
             .arg(dir.join("seg_%05d.ts"))
             .status()
             .await
@@ -1497,7 +1512,7 @@ mod tests {
     async fn an_empty_segment_does_not_end_the_join() {
         let dir = tempfile::TempDir::new().unwrap();
         tone_segments(dir.path(), 10, 0).await;
-        let next = segment_count(dir.path()).await.unwrap();
+        let next = list_segments(dir.path()).await.unwrap().len();
         std::fs::write(dir.path().join(format!("seg_{next:05}.ts")), b"").unwrap();
         tone_segments(dir.path(), 10, next + 1).await;
         let out = dir.path().join("raw.webm");
@@ -1506,6 +1521,49 @@ mod tests {
 
         let ms = crate::audio::get_duration(&out).await.unwrap();
         assert!(ms.abs_diff(20_000) < 300, "joined length is {ms} ms");
+    }
+
+    /// Show 86: a recorder killed after its first bytes left a segment that
+    /// ffmpeg cannot open. The join ended there, without an error, and the
+    /// recording lost everything after it. Needs ffmpeg.
+    #[tokio::test]
+    async fn a_broken_segment_does_not_end_the_join() {
+        for broken in [&[0x47u8; 188][..], b"no audio at all"] {
+            let dir = tempfile::TempDir::new().unwrap();
+            tone_segments(dir.path(), 10, 0).await;
+            let next = list_segments(dir.path()).await.unwrap().len();
+            std::fs::write(dir.path().join(format!("seg_{next:05}.ts")), broken).unwrap();
+            tone_segments(dir.path(), 10, next + 1).await;
+            let out = dir.path().join("raw.webm");
+
+            concat_segments(dir.path(), &out).await.unwrap();
+
+            let ms = crate::audio::get_duration(&out).await.unwrap();
+            assert!(ms.abs_diff(20_000) < 300, "joined length is {ms} ms");
+        }
+    }
+
+    /// 10 s of segments whose join holds only the first 5 s: the second run
+    /// uses another stream id, and the join takes one stream. Needs ffmpeg.
+    pub(crate) async fn short_join_segments(dir: &Path) {
+        tone_segments(dir, 5, 0).await;
+        tone_segments_with(dir, 5, 1, "mpegts_start_pid=0x120").await;
+    }
+
+    /// The join must never pass off a part of the audio as all of it.
+    /// Needs ffmpeg.
+    #[tokio::test]
+    async fn a_join_shorter_than_its_segments_fails() {
+        let dir = tempfile::TempDir::new().unwrap();
+        short_join_segments(dir.path()).await;
+        let out = dir.path().join("raw.webm");
+
+        let err = concat_segments(dir.path(), &out).await.unwrap_err();
+
+        assert!(
+            err.to_string().contains("its parts hold 10 s of audio"),
+            "{err}"
+        );
     }
 
     /// A killed recorder (an API restart) keeps the audio of its current

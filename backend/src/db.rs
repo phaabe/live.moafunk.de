@@ -1173,7 +1173,8 @@ pub async fn delete_expired_users(pool: &SqlitePool) -> Result<u64, sqlx::Error>
 
 use crate::models::RecordingVersion;
 
-/// Create a new recording version entry
+/// Create a new recording version entry. A row without a raw file (its parts
+/// could not be joined, see [`fail_recording_join`]) becomes this recording.
 pub async fn create_recording_version(
     pool: &SqlitePool,
     show_id: i64,
@@ -1186,6 +1187,11 @@ pub async fn create_recording_version(
         r#"
         INSERT INTO recording_versions (show_id, version, raw_key, markers_key, marker_count)
         VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT (show_id, version) DO UPDATE SET
+            status = 'raw', error_message = NULL, raw_key = excluded.raw_key,
+            markers_key = excluded.markers_key, marker_count = excluded.marker_count,
+            updated_at = datetime('now')
+        WHERE recording_versions.raw_key IS NULL
         RETURNING *
         "#,
     )
@@ -1196,6 +1202,30 @@ pub async fn create_recording_version(
     .bind(marker_count)
     .fetch_one(pool)
     .await
+}
+
+/// Note that the parts of a recording could not be joined: a `failed` row
+/// without a raw file. Never touches a recording that has one.
+pub async fn fail_recording_join(
+    pool: &SqlitePool,
+    show_id: i64,
+    version: &str,
+    error_message: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO recording_versions (show_id, version, status, error_message) \
+         VALUES (?, ?, 'failed', ?) \
+         ON CONFLICT (show_id, version) DO UPDATE SET \
+             status = 'failed', error_message = excluded.error_message, \
+             updated_at = datetime('now') \
+         WHERE recording_versions.raw_key IS NULL",
+    )
+    .bind(show_id)
+    .bind(version)
+    .bind(error_message)
+    .execute(pool)
+    .await?;
+    Ok(())
 }
 
 /// Get a recording version by show_id and version string

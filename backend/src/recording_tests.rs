@@ -285,8 +285,8 @@ async fn an_api_restart_mid_show_keeps_one_recording() {
 }
 
 /// The join ffmpeg fails at stop (a directory blocks its output file). The
-/// finalize writes no row, keeps the segments and stores the markers and a
-/// finalize note that no audio was lost. The next boot joins the segments
+/// finalize marks the row failed, keeps the segments and stores the markers and
+/// a finalize note that no audio was lost. The next boot joins the segments
 /// again and, with that note, publishes the show.
 #[tokio::test]
 async fn a_failed_join_keeps_the_segments_and_the_next_boot_publishes_them() {
@@ -299,7 +299,8 @@ async fn a_failed_join_keeps_the_segments_and_the_next_boot_publishes_them() {
 
     stop(producer).await;
 
-    assert!(row(&state, 32, &version).await.is_none(), "no row");
+    let failed = row(&state, 32, &version).await.expect("a failed row");
+    assert_eq!((failed.status.as_str(), failed.raw_key), ("failed", None));
     let prefix = format!("recordings/32/{version}/");
     let note: Value = serde_json::from_slice(
         &r2.object(&state, &format!("{prefix}finalize.json"))
@@ -338,6 +339,53 @@ async fn a_failed_join_keeps_the_segments_and_the_next_boot_publishes_them() {
         .unwrap();
     assert!((seconds(&mp3).await - SHOW_SECS as f64).abs() < 1.5);
     assert_eq!(leftovers(temp.path()), Vec::<String>::new());
+}
+
+/// Show 86 (2026-12-27): the joined file held 36 minutes of a 3:19 h show, and
+/// went to the archive and SoundCloud as the whole show, while the segments
+/// were deleted. A join that is too short keeps every segment, marks the
+/// recording failed and publishes nothing.
+#[tokio::test]
+async fn a_join_that_is_too_short_keeps_all_segments_and_publishes_nothing() {
+    let (state, temp, addr, r2, admin) = live_setup(86).await;
+    let mut producer = connect_producer(&state, addr, admin, "show_id=86&record=false").await;
+    let start = recording_start_handler(
+        State(state.clone()),
+        headers(&state, admin).await,
+        Json(StartRecordingRequest { show_id: 86 }),
+    )
+    .await
+    .into_response();
+    assert_eq!(start.status(), StatusCode::OK);
+    let (version, artifact) = session(&state).await;
+    let seg_dir = artifact.with_extension("segs");
+    received(&mut producer).await;
+    stream_bridge::tests::short_join_segments(&seg_dir).await;
+    let segments = stream_bridge::list_segments(&seg_dir).await.unwrap();
+
+    stop(producer).await;
+
+    let row = row(&state, 86, &version).await.expect("a failed row");
+    assert_eq!(row.status, "failed");
+    assert_eq!((row.raw_key, row.archive_key), (None, None));
+    let kept = stream_bridge::list_segments(&seg_dir).await.unwrap();
+    assert!(segments.iter().all(|segment| kept.contains(segment)));
+    assert!(r2
+        .object(&state, &format!("recordings/86/{version}/raw.webm"))
+        .is_none());
+    assert_eq!(
+        r2.keys_in(&state.config.r2_shows_bucket_name, ""),
+        Vec::<String>::new(),
+        "nothing in the archive"
+    );
+
+    // The next boot does not publish the short join either.
+    recording::recover_orphaned_recordings(&state, temp.path()).await;
+    let row = crate::recording_tests::row(&state, 86, &version)
+        .await
+        .unwrap();
+    assert_eq!((row.status.as_str(), row.raw_key), ("failed", None));
+    assert_eq!(stream_bridge::list_segments(&seg_dir).await.unwrap(), kept);
 }
 
 /// R2 refuses writes when the show is stopped. The joined file stays on disk
