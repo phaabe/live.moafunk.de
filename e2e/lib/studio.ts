@@ -1,7 +1,7 @@
 // The Studio soundcheck as a host clicks it. Shared by the chaos test show on
 // staging and the local run against the mock, so a changed Studio page fails
 // the local run on its PR and not only the nightly show.
-import { expect, type Locator, type Page } from '@playwright/test';
+import { expect, type Dialog, type Locator, type Page } from '@playwright/test';
 
 /** One row of the soundcheck: Music, Mic, Server or Return feed. */
 export function soundcheckRow(page: Page, name: string): Locator {
@@ -47,6 +47,27 @@ export async function soundcheckAndGoLive(page: Page): Promise<void> {
   await expect(goLive).toBeEnabled({ timeout: 180_000 });
   await goLive.click();
   await page.waitForURL(/#\/stream\/on-air/, { timeout: 30_000 });
+}
+
+/** On air: reload the page and go back on air. The show stays on air, so there is no soundcheck. */
+export async function reloadAndGoBackOnAir(page: Page): Promise<void> {
+  // On air the page asks before it unloads: leave.
+  const leave = (dialog: Dialog) => void dialog.accept();
+  page.once('dialog', leave);
+  await page.reload();
+  page.off('dialog', leave);
+  // On Air sends a tab that is not live to the Studio.
+  await page.waitForURL(/#\/stream\/live/);
+  await pickInput(page);
+  await page.getByRole('button', { name: 'Go back on air' }).click();
+  await page.waitForURL(/#\/stream\/on-air/, { timeout: 30_000 });
+}
+
+/** On air: End Episode asks once, the second click ends the broadcast. */
+export async function endEpisode(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'End Episode' }).click();
+  await expect(page.getByText('End the episode?')).toBeVisible();
+  await page.getByRole('button', { name: 'End Episode' }).click();
 }
 
 /** Open an app page as a link does: the router, no page load. */
