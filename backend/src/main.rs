@@ -1292,6 +1292,7 @@ async fn main() -> anyhow::Result<()> {
     // Spawn the Icecast listener/quality telemetry poller (#177). No-op if no
     // status URL is configured (or derivable from icecast_url).
     stream_metrics::spawn_poller(state.clone());
+    playlists::load_switch(&state, "./data/azuracast.switch".into()).await;
     playlists::spawn_poller(state.clone());
 
     let addr = format!("{}:{}", config.host, config.port);

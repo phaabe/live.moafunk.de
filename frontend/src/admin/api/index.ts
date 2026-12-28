@@ -1758,6 +1758,8 @@ export interface NotificationSettings {
 export interface ServiceSettings {
   soundcloud: boolean;
   instagram: boolean;
+  /** Off hides the playlists and stops AzuraCast. Missing: this server has none. */
+  playlists?: boolean;
 }
 
 /** An admin's edit of one help tour step; missing fields keep the app's default. */

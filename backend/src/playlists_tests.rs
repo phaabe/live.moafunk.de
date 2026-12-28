@@ -673,6 +673,98 @@ async fn without_azuracast_there_are_no_playlists() {
     assert!(now.is_none() && next.is_none());
 }
 
+/// PUT /api/settings/services as an admin.
+async fn set_services(state: &Arc<AppState>, h: &HeaderMap, new: Value) -> (StatusCode, Value) {
+    let set = handlers::settings::set_services(State(state.clone()), h.clone(), body(new));
+    reply(set.await).await
+}
+
+#[tokio::test]
+async fn an_admin_turns_the_playlists_off_and_on() {
+    let (state, fake, temp) = setup().await;
+    let file = temp.path().join("azuracast.switch");
+    let server = || std::fs::read_to_string(&file).unwrap();
+    playlists::load_switch(&state, file.clone()).await;
+    assert_eq!(server(), "on");
+    let (host, _) = with_playlists(&state, &["House"]).await;
+    poll(&state, 0).await;
+    let admin = add_user(&state, "anton", "admin").await;
+    let admin = headers(&state, admin).await;
+    let list = || async {
+        let list = api::list(State(state.clone()), host.clone()).await;
+        reply(list).await
+    };
+    let services = |on: bool| json!({"soundcloud": true, "instagram": true, "playlists": on});
+    assert_eq!(list().await.0, StatusCode::OK);
+
+    let changed = set_services(&state, &admin, services(false)).await;
+    assert_eq!(changed, (StatusCode::OK, services(false)));
+    assert_eq!(server(), "off");
+    let (status, answer) = list().await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert!(answer.to_string().contains("turned off"), "{answer}");
+    let (now, next) = playlists::public(&state, false);
+    assert!(now.is_none() && next.is_none());
+
+    // A page that does not know the switch leaves it.
+    let old = json!({"soundcloud": true, "instagram": false});
+    let (_, kept) = set_services(&state, &admin, old).await;
+    assert_eq!(kept["playlists"], false);
+
+    // A restart keeps it, also when the file is gone.
+    std::fs::remove_file(&file).unwrap();
+    playlists::load_switch(&state, file.clone()).await;
+    assert_eq!(server(), "off");
+    assert_eq!(playlists::switched_on(&state), Some(false));
+
+    fake.lock().unwrap().down = true;
+    set_services(&state, &admin, services(true)).await;
+    assert_eq!(server(), "on");
+    // AzuraCast needs a moment: that is starting, not what was on before.
+    let (now, _) = playlists::public(&state, false);
+    assert_eq!(json!(now), json!({"state": "starting"}));
+    fake.lock().unwrap().down = false;
+    poll(&state, 0).await;
+    let (status, answer) = list().await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(answer["playlists"][0]["name"], "House");
+}
+
+#[tokio::test]
+async fn a_switch_the_server_cannot_get_changes_nothing() {
+    let (state, _fake, temp) = setup().await;
+    playlists::load_switch(&state, temp.path().join("gone/azuracast.switch")).await;
+    assert!(playlists::switch(&state, false).await.is_err());
+    assert_eq!(playlists::switched_on(&state), Some(true));
+    assert!(crate::db::is_service_enabled(&state.db, crate::db::PLAYLISTS_ENABLED).await);
+}
+
+#[tokio::test]
+async fn azuracast_that_still_runs_while_off_is_noticed() {
+    let (state, fake, _temp) = setup().await;
+    playlists::switch(&state, false).await.unwrap();
+    let mut still_up = 0;
+    for _ in 0..playlists::STOPPED_AFTER {
+        playlists::check_stopped(&state, &mut still_up).await;
+    }
+    assert_eq!(still_up, playlists::STOPPED_AFTER);
+    fake.lock().unwrap().down = true;
+    playlists::check_stopped(&state, &mut still_up).await;
+    assert_eq!(still_up, 0);
+}
+
+#[tokio::test]
+async fn a_server_without_azuracast_has_no_playlists_switch() {
+    let (state, _temp) = state_with(json!({})).await;
+    let admin = add_user(&state, "anton", "admin").await;
+    let h = headers(&state, admin).await;
+    let new = json!({"soundcloud": true, "instagram": true, "playlists": false});
+    let (status, services) = set_services(&state, &h, new).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(services, json!({"soundcloud": true, "instagram": true}));
+    assert!(crate::db::is_service_enabled(&state.db, crate::db::PLAYLISTS_ENABLED).await);
+}
+
 #[tokio::test]
 async fn the_public_status_says_starting_until_azuracast_answers() {
     let (state, _fake, _temp) = setup().await;

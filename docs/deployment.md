@@ -135,6 +135,10 @@ ssh root@178.104.160.103 /opt/unheard-backend/azuracast/azuracast.sh start
 ssh root@178.104.160.103 /opt/unheard-backend/azuracast/azuracast.sh connect
 ```
 
+**On and off:** Configuration › Config › Playlists in the admin. Off hides the playlists for everybody and stops AzuraCast; between shows the stream is silent. It needs no restart of the stream or the API, so it also works during a show. The API writes `on` or `off` to `data/azuracast.switch`. The systemd unit `moafunk-azuracast.path` watches this file and runs `azuracast.sh switch`. `azuracast.sh start` installs the unit. If AzuraCast still runs 2 minutes after it was turned off, the admin group gets a Telegram message. Then look at `journalctl -u moafunk-azuracast`.
+
+After a change of `azuracast.sh` or `staging.sh`, copy the files again (step 1) and run `azuracast.sh start`. Listeners do not notice this.
+
 **Rollback:** `azuracast.sh disconnect`. The stream then plays the live show or silence, and the admin hides the playlists. AzuraCast keeps its music.
 
 ## Not set up yet
