@@ -721,8 +721,15 @@ async fn an_admin_turns_the_playlists_off_and_on() {
     set_services(&state, &admin, services(true)).await;
     assert_eq!(server(), "on");
     // AzuraCast needs a moment: that is starting, not what was on before.
-    let (now, _) = playlists::public(&state, false);
-    assert_eq!(json!(now), json!({"state": "starting"}));
+    let shown = || json!(playlists::public(&state, false).0);
+    assert_eq!(shown(), json!({"state": "starting"}));
+    for round in 1..playlists::START_POLLS {
+        poll(&state, round.into()).await;
+        assert_eq!(shown(), json!({"state": "starting"}));
+    }
+    // It never came.
+    poll(&state, 0).await;
+    assert_eq!(shown(), json!({"state": "down"}));
     fake.lock().unwrap().down = false;
     poll(&state, 0).await;
     let (status, answer) = list().await;
