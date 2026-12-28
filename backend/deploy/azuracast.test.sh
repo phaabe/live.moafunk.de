@@ -6,9 +6,10 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
-export APP_DIR="$TMP/app" ETC_DIR="$TMP/etc" LOG="$TMP/log"
+export APP_DIR="$TMP/app" ETC_DIR="$TMP/etc" LOG="$TMP/log" SYSTEMD_DIR="$TMP/systemd"
 BOX="$APP_DIR/azuracast"
-mkdir -p "$BOX" "$ETC_DIR" "$TMP/bin"
+export SWITCH="$APP_DIR/data/azuracast.switch"
+mkdir -p "$BOX" "$ETC_DIR" "$SYSTEMD_DIR" "$APP_DIR/data" "$TMP/bin"
 cp "$HERE/azuracast.sh" "$HERE/../staging/staging.sh" "$HERE/../../docs/stream-rework/prod/moafunk.liq" \
   "$HERE/../docker-compose.prod.yml" "$BOX/"
 echo old >"$APP_DIR/docker-compose.prod.yml"
@@ -21,12 +22,21 @@ cat >"$TMP/bin/curl" <<'EOF'
 #!/usr/bin/env bash
 case "$*" in
   *api/stream/status*) echo "{\"active\":${FAKE_ACTIVE:-false}}" ;;
+  *8180/api/status*) echo '{"online": true}' ;;
   *8000/metrics*) echo "moafunk_busy{work=\"finalize\"} ${FAKE_BUSY:-0}" ;;
   *"-X PUT"*) printf 401 ;;
   *) printf 200 ;;
 esac
 EOF
-printf '#!/usr/bin/env bash\necho "docker $*" >>"$LOG"\n[[ "$*" != *--check* ]] || exit "${FAKE_CHECK:-0}"\n' >"$TMP/bin/docker"
+cat >"$TMP/bin/docker" <<'EOF'
+#!/usr/bin/env bash
+echo "docker $*" >>"$LOG"
+[[ "$*" != *--check* ]] || exit "${FAKE_CHECK:-0}"
+# An admin turns the playlists on again while AzuraCast stops.
+[[ "$*" != *"stop azuracast" || -z "${FAKE_FLIP:-}" ]] || printf on >"$SWITCH"
+EOF
+# The station exists.
+printf '#!/usr/bin/env bash\necho exists\n' >"$TMP/bin/python3"
 printf '#!/usr/bin/env bash\necho "systemctl $*" >>"$LOG"\n' >"$TMP/bin/systemctl"
 chmod +x "$TMP/bin/"*
 export PATH="$TMP/bin:$PATH"
@@ -65,6 +75,28 @@ check "other settings stay" has "$APP_DIR/.env" 'SECRET_KEY="a=b"'
 check "playlists stay off until connect" lacks "$APP_DIR/.env" AZURACAST_URL
 check "AzuraCast gets the same key" has "$ETC_DIR/azuracast.env" "INIT_ADMIN_API_KEY=$KEY"
 check "no secret is printed" lacks "$TMP/out" "$KEY"
+
+check "start" run start
+check "start installs the compose file" cmp -s "$BOX/docker-compose.prod.yml" "$APP_DIR/docker-compose.prod.yml"
+check "start watches the switch" has "$SYSTEMD_DIR/moafunk-azuracast.path" "PathChanged=$SWITCH"
+check "a change runs the switch" has "$SYSTEMD_DIR/moafunk-azuracast.service" "ExecStart=$BOX/azuracast.sh switch"
+check "the watcher starts at boot" has "$LOG" "systemctl enable moafunk-azuracast.path"
+
+last() { grep -oE '(start|stop) azuracast$' "$LOG" | tail -1; }
+printf off >"$SWITCH"
+check "switch off" run switch
+check "off stops AzuraCast" test "$(last)" == "stop azuracast"
+check "start again" run start
+check "start leaves it off" test "$(last)" == "stop azuracast"
+printf on >"$SWITCH"
+check "switch on" run switch
+check "on starts AzuraCast" test "$(last)" == "start azuracast"
+printf off >"$SWITCH"
+export FAKE_FLIP=1
+check "switch off, and on again meanwhile" run switch
+check "the last change wins" test "$(last)" == "start azuracast"
+unset FAKE_FLIP
+: >"$LOG"
 
 before="$(state)"
 export FAKE_ACTIVE=true

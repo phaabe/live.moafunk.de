@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue';
 import { settingsApi, type NotificationSettings, type ServiceSettings } from '../api';
+import { useAuthStore } from '../stores/auth';
+
+const auth = useAuthStore();
 
 // --- Moafunkbot: one switch per Telegram integration ---
 const bot = ref<NotificationSettings>({ enabled: true, live_chat: true, onair_message: true });
@@ -32,7 +35,7 @@ async function toggleBot(key: keyof NotificationSettings) {
   }
 }
 
-// --- Connections: SoundCloud / Instagram ---
+// --- Connections: SoundCloud / Instagram; Playlists has its own card ---
 const services = ref<ServiceSettings>({ soundcloud: true, instagram: true });
 const servicesLoading = ref(true);
 const SERVICES: { key: keyof ServiceSettings; label: string }[] = [
@@ -55,6 +58,8 @@ async function toggleService(key: keyof ServiceSettings) {
   services.value = { ...before, [key]: !before[key] };
   try {
     services.value = await settingsApi.setServices(services.value);
+    // The menu shows or hides the playlist pages at once.
+    if (auth.user) auth.user.playlists = !!services.value.playlists;
   } catch (e) {
     services.value = before;
     console.error('Failed to update service settings:', e);
@@ -133,6 +138,37 @@ onMounted(() => {
           <p class="text-muted notification-hint">
             Off blocks every post and upload there. Hosts see “temporarily not available”. Scheduled
             Instagram posts wait until it is on again.
+          </p>
+        </div>
+      </div>
+
+      <div v-if="services.playlists !== undefined" class="card config-card">
+        <div class="card-header">
+          <h2 class="card-title">🎵 Playlists</h2>
+        </div>
+        <div class="card-body">
+          <div class="notification-row service-row">
+            <div class="notification-info">
+              <span class="notification-label">Playlists</span>
+              <span :class="['badge', services.playlists ? 'badge-success' : 'badge-error']">
+                {{ services.playlists ? 'Enabled' : 'Disabled' }}
+              </span>
+            </div>
+            <label class="toggle-switch" :class="{ loading: servicesLoading }">
+              <input
+                type="checkbox"
+                aria-label="Playlists"
+                :checked="services.playlists"
+                :disabled="servicesLoading"
+                @change="toggleService('playlists')"
+              />
+              <span class="toggle-slider"></span>
+            </label>
+          </div>
+          <p class="text-muted notification-hint">
+            Off hides the playlists for everybody and stops the playlist server (AzuraCast). Between
+            shows the stream is silent. Tracks and plans are kept. After you turn it on, the music
+            needs about a minute to start.
           </p>
         </div>
       </div>

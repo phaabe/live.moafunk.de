@@ -8,7 +8,7 @@ use axum::{
 };
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
-use crate::{auth, db, telegram_notify, AppError, AppState, Result};
+use crate::{auth, db, playlists, telegram_notify, AppError, AppState, Result};
 
 /// The Moafunkbot switches on the Config page.
 #[derive(Serialize)]
@@ -111,12 +111,17 @@ pub async fn set_notifications(
 pub struct ServiceSettings {
     pub soundcloud: bool,
     pub instagram: bool,
+    /// Off hides the playlists and stops AzuraCast. Missing: this server has
+    /// none, or a change that leaves them as they are.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub playlists: Option<bool>,
 }
 
 pub async fn load_services(state: &AppState) -> ServiceSettings {
     ServiceSettings {
         soundcloud: db::is_service_enabled(&state.db, db::SOUNDCLOUD_ENABLED).await,
         instagram: db::is_service_enabled(&state.db, db::INSTAGRAM_ENABLED).await,
+        playlists: playlists::switched_on(state),
     }
 }
 
@@ -133,7 +138,7 @@ pub async fn get_services(
     Ok(Json(load_services(&state).await))
 }
 
-/// PUT /api/settings/services — admin only; sets both switches.
+/// PUT /api/settings/services — admin only; sets the switches.
 pub async fn set_services(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
@@ -156,10 +161,19 @@ pub async fn set_services(
             .await
             .map_err(AppError::Database)?;
     }
+    if let Some(on) = req.playlists {
+        playlists::switch(&state, on).await?;
+    }
 
+    let after = load_services(&state).await;
     for (name, was, now) in [
-        ("SoundCloud", before.soundcloud, req.soundcloud),
-        ("Instagram", before.instagram, req.instagram),
+        ("SoundCloud", before.soundcloud, after.soundcloud),
+        ("Instagram", before.instagram, after.instagram),
+        (
+            "Playlists",
+            before.playlists != Some(false),
+            after.playlists != Some(false),
+        ),
     ] {
         if was != now {
             let status = if now { "turned ON" } else { "turned OFF" };
@@ -169,7 +183,7 @@ pub async fn set_services(
         }
     }
 
-    Ok(Json(load_services(&state).await))
+    Ok(Json(after))
 }
 
 /// Admin edits of the page help tours, stored as one JSON value. The default

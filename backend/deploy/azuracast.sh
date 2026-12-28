@@ -5,7 +5,9 @@
 #
 #   azuracast.sh install-env   read AZURACAST_*=value lines on stdin, sent by
 #                              push-azuracast-secrets.sh
-#   azuracast.sh start         start AzuraCast and create the station; listeners do not hear it yet
+#   azuracast.sh start         start AzuraCast, create the station and watch the admin switch
+#                              "Playlists"; safe to repeat, listeners do not hear it yet
+#   azuracast.sh switch        stop or start AzuraCast as that switch says (systemd runs it)
 #   azuracast.sh connect       put it into the stream and turn on Playlists in the admin
 #   azuracast.sh disconnect    rollback: undo connect and stop AzuraCast; it keeps its music
 #
@@ -112,7 +114,9 @@ cmd_start() {
   install_file docker-compose.prod.yml "$APP_DIR"
   compose up -d azuracast
   setup_azuracast
-  echo "AzuraCast runs. Next: azuracast.sh connect"
+  install_azuracast_switch "$HERE/azuracast.sh switch"
+  azuracast_switch
+  echo "AzuraCast is set up. Next, only the first time: azuracast.sh connect"
 }
 
 cmd_connect() {
@@ -141,7 +145,8 @@ cmd_disconnect() {
 case "${1:-}" in
   install-env) cmd_install_env ;;
   start) cmd_start ;;
+  switch) azuracast_switch ;;
   connect) cmd_connect ;;
   disconnect) cmd_disconnect ;;
-  *) die "usage: azuracast.sh install-env | start | connect | disconnect" ;;
+  *) die "usage: azuracast.sh install-env | start | switch | connect | disconnect" ;;
 esac
