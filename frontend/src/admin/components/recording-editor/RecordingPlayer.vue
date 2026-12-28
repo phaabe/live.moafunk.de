@@ -97,12 +97,27 @@ function stop() {
   playing.value = false;
   if (pauseCurrent === stop) pauseCurrent = null;
 }
+/** Playback broke: say so. The next Play starts again with a new element. */
+function fail() {
+  stop();
+  audio = null;
+  audioError.value = 'The recording could not be played. Reload the page and try again.';
+}
+// The file without its signature: every reload of the episode signs it again.
+watch([() => props.src?.split('?')[0], () => props.fileKey], () => {
+  stop();
+  audio = null;
+  audioError.value = null;
+  head.value = offset.value;
+});
+// The same file, signed again: a running player goes on. A paused one takes the
+// new address on the next Play, since the old one expires.
 watch(
-  () => [props.src, props.fileKey],
+  () => props.src,
   () => {
-    stop();
+    if (!audio?.paused) return;
+    if (audio.ended) head.value = offset.value;
     audio = null;
-    head.value = offset.value;
   }
 );
 watch(offset, (t) => (head.value = t), { immediate: true });
@@ -126,6 +141,7 @@ async function partFiles() {
 
 async function toggle() {
   if (playing.value) return stop();
+  audioError.value = null;
   if (!audio) {
     const id = loadId;
     opening.value = true;
@@ -133,14 +149,21 @@ async function toggle() {
     opening.value = false;
     // Another file by now, or the player is gone.
     if (!src || id !== loadId) return;
-    audio = new Audio(src);
-    audio.preload = 'metadata';
-    audio.addEventListener('ended', stop);
+    const made = new Audio(src);
+    made.preload = 'metadata';
+    made.addEventListener('ended', stop);
+    made.addEventListener('error', () => {
+      if (audio === made) fail();
+    });
+    audio = made;
   }
-  audio.currentTime = Math.max(0, head.value - offset.value);
+  const current = audio;
+  current.currentTime = Math.max(0, head.value - offset.value);
   try {
-    await audio.play();
+    await current.play();
   } catch {
+    // Another file by now: not an error.
+    if (audio === current) fail();
     return;
   }
   pauseCurrent?.();

@@ -108,7 +108,8 @@ async function loadEdit() {
     editState.value = null;
   }
 }
-watch(() => [fileKey.value, s.value.recording_edit_status, s.value.recording_edited_at], loadEdit, {
+// One source each: a reload of the episode with the same edit must not load it again.
+watch([fileKey, () => s.value.recording_edit_status, () => s.value.recording_edited_at], loadEdit, {
   immediate: true,
 });
 
