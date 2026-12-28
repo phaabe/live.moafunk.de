@@ -19,6 +19,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use crate::{AppError, AppState, Result};
@@ -42,6 +44,10 @@ const WEEK: i64 = 7 * 24 * 60;
 const POLL_SECS: u64 = 5;
 /// The playlists count as down after this many failed polls in a row.
 const DOWN_AFTER: u32 = 2;
+/// The same until AzuraCast has answered once: it needs a moment to start, 2 minutes at most.
+pub(crate) const START_POLLS: u32 = 24;
+/// Once the playlists are off, AzuraCast must be stopped after this many polls: 2 minutes.
+pub(crate) const STOPPED_AFTER: u32 = 24;
 /// Until AzuraCast has really skipped a track.
 const SKIP_SECS: i64 = 2;
 /// AzuraCast reports a new track within this time. Later, it plays its own
@@ -1535,8 +1541,14 @@ pub struct Azuracast<'a> {
     key: &'a str,
 }
 
-/// The connection, `None` when this server has no playlists.
+/// The connection, `None` when this server has no playlists or an admin turned
+/// them off.
 pub fn azuracast(state: &AppState) -> Option<Azuracast<'_>> {
+    connection(state).filter(|_| state.playlists.is_on())
+}
+
+/// [`azuracast`], also while the playlists are off.
+fn connection(state: &AppState) -> Option<Azuracast<'_>> {
     let set = |v: &'_ Option<String>| v.as_deref().is_some_and(|v| !v.trim().is_empty());
     let config = &state.config;
     if !set(&config.azuracast_url) || !set(&config.azuracast_api_key) {
@@ -1601,8 +1613,13 @@ pub struct Station<'a> {
 }
 
 pub fn station(state: &AppState) -> Result<Station<'_>> {
-    let api = azuracast(state)
-        .ok_or_else(|| AppError::NotFound("This server has no playlists".to_string()))?;
+    let api = azuracast(state).ok_or_else(|| {
+        let why = match switched_on(state) {
+            Some(_) => "Playlists are turned off",
+            None => "This server has no playlists",
+        };
+        AppError::NotFound(why.to_string())
+    })?;
     Ok(Station {
         api,
         name: &state.config.azuracast_station,
@@ -2065,6 +2082,16 @@ struct Seen {
     closing: Option<Closing>,
 }
 
+impl Seen {
+    fn down_after(&self) -> u32 {
+        if self.now.is_none() {
+            START_POLLS
+        } else {
+            DOWN_AFTER
+        }
+    }
+}
+
 /// The last track of a playlist after a change of the plan, see [`follow_plan`].
 #[derive(Clone)]
 struct Closing {
@@ -2084,12 +2111,16 @@ pub struct Playlists {
     pushed: tokio::sync::Mutex<HashMap<i64, Value>>,
     /// Uploads into the library on their way, by the app's upload id.
     uploads: std::sync::Mutex<HashMap<uuid::Uuid, Upload>>,
+    /// An admin turned the playlists off, see [`switch`].
+    off: AtomicBool,
+    /// See [`load_switch`].
+    switch_file: std::sync::OnceLock<PathBuf>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, PartialEq)]
 #[serde(rename_all = "lowercase")]
 pub enum Health {
-    /// Not polled yet.
+    /// No answer yet, see [`START_POLLS`].
     Starting,
     Ok,
     Down,
@@ -2165,9 +2196,13 @@ fn on_stream(seen: &Seen, now: i64) -> Option<OnStream> {
 }
 
 impl Playlists {
+    fn is_on(&self) -> bool {
+        !self.off.load(Ordering::Relaxed)
+    }
+
     pub fn health(&self) -> Health {
         let seen = self.seen.read().unwrap();
-        if seen.failed >= DOWN_AFTER {
+        if seen.failed >= seen.down_after() {
             Health::Down
         } else if seen.now.is_none() {
             Health::Starting
@@ -2245,6 +2280,75 @@ pub fn public(state: &AppState, live: bool) -> (Option<PublicPlaylist>, Option<N
         return (None, next);
     }
     (Some(PublicPlaylist { state: health, now }), next)
+}
+
+// ── The admin switch ────────────────────────────────────────────────────────
+
+/// Whether the playlists are on, `None` when this server has none.
+pub fn switched_on(state: &AppState) -> Option<bool> {
+    connection(state).map(|_| state.playlists.is_on())
+}
+
+/// Reads the switch at the start. `file` is in the data folder: this app cannot
+/// stop AzuraCast itself, so it writes `on` or `off` there, and the server stops
+/// or starts AzuraCast on each change (`azuracast_switch` in staging.sh).
+pub async fn load_switch(state: &AppState, file: PathBuf) {
+    if connection(state).is_none() {
+        return;
+    }
+    let on = crate::db::is_service_enabled(&state.db, crate::db::PLAYLISTS_ENABLED).await;
+    state.playlists.off.store(!on, Ordering::Relaxed);
+    let _ = state.playlists.switch_file.set(file);
+    // The file can differ from a database that was put back.
+    if let Err(e) = tell_server(state, on) {
+        tracing::error!("{e}");
+    }
+}
+
+/// Turns the playlists on or off for everybody. The plan and the music stay.
+pub async fn switch(state: &AppState, on: bool) -> Result<()> {
+    if switched_on(state).is_none_or(|was| was == on) {
+        return Ok(());
+    }
+    tell_server(state, on)?;
+    let value = if on { "true" } else { "false" };
+    crate::db::set_setting(&state.db, crate::db::PLAYLISTS_ENABLED, value).await?;
+    if on {
+        // What the poller saw before it stopped is old.
+        *state.playlists.seen.write().unwrap() = Seen::default();
+    }
+    state.playlists.off.store(!on, Ordering::Relaxed);
+    Ok(())
+}
+
+fn tell_server(state: &AppState, on: bool) -> Result<()> {
+    let Some(file) = state.playlists.switch_file.get() else {
+        return Ok(());
+    };
+    let want = if on { "on" } else { "off" };
+    // The server reacts to every write.
+    if std::fs::read_to_string(file).is_ok_and(|now| now == want) {
+        return Ok(());
+    }
+    std::fs::write(file, want).map_err(|e| AppError::Internal(format!("Playlists switch: {e}")))
+}
+
+/// While the playlists are off: tells the admins once if AzuraCast still runs,
+/// because the stream then goes on with its music.
+pub(crate) async fn check_stopped(state: &Arc<AppState>, still_up: &mut u32) {
+    let Some(azuracast) = connection(state) else {
+        return;
+    };
+    if azuracast.call(Method::GET, "/status", None).await.is_err() {
+        *still_up = 0;
+        return;
+    }
+    *still_up += 1;
+    if *still_up == STOPPED_AFTER {
+        tracing::error!("Playlists are off, but AzuraCast still runs");
+        let text = "⚠️ Playlists are off, but the playlist server still runs. The stream can still play its music.";
+        crate::telegram_notify::notify(state, text).await;
+    }
 }
 
 // ── Keeping AzuraCast in step ───────────────────────────────────────────────
@@ -3096,7 +3200,7 @@ pub(crate) async fn poll(state: &AppState, round: u64, cut_done: &mut Cut) {
     if let Err(e) = poll_now_playing(state).await {
         let mut seen = state.playlists.seen.write().unwrap();
         seen.failed += 1;
-        if seen.failed == DOWN_AFTER {
+        if seen.failed == seen.down_after() {
             tracing::warn!("Playlists are down: {e}");
         }
         return;
@@ -3134,7 +3238,7 @@ pub(crate) async fn poll(state: &AppState, round: u64, cut_done: &mut Cut) {
 }
 
 pub fn spawn_poller(state: Arc<AppState>) {
-    if azuracast(&state).is_none() {
+    if connection(&state).is_none() {
         tracing::info!("Playlists disabled (no AZURACAST_URL and AZURACAST_API_KEY)");
         return;
     }
@@ -3143,8 +3247,16 @@ pub fn spawn_poller(state: Arc<AppState>) {
         interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let mut cut_done = None;
         let mut round: u64 = 0;
+        let mut still_up = 0;
         loop {
             interval.tick().await;
+            if !state.playlists.is_on() {
+                // Turned on again, everything is read anew.
+                (round, cut_done) = (0, None);
+                check_stopped(&state, &mut still_up).await;
+                continue;
+            }
+            still_up = 0;
             poll(&state, round, &mut cut_done).await;
             round = round.wrapping_add(1);
         }

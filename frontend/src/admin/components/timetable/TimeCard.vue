@@ -12,7 +12,7 @@ import {
   type Rerun,
   type ShowDetail,
 } from '../../api';
-import { episodeDay } from '../../episodeRow';
+import { episodeCover, episodeDay } from '../../episodeRow';
 import BoardIcon from '../BoardIcon.vue';
 import PatternCover from '../playlists/PatternCover.vue';
 import { blockStart } from '../playlists/variants';
@@ -112,15 +112,7 @@ const line = computed(() => {
   return title && title !== name.value ? title : '';
 });
 
-const cover = computed(() => {
-  const d = detail.value;
-  if (!d) return null;
-  return d.cover_url
-    ? { src: d.cover_url, srcset: d.cover_srcset }
-    : d.series_cover_url
-      ? { src: d.series_cover_url, srcset: d.series_cover_srcset }
-      : null;
-});
+const cover = computed(() => (detail.value ? episodeCover(detail.value) : null));
 
 const TAG_ICON: Partial<Record<Tag['look'], Icon>> = {
   playing: 'music',
@@ -229,13 +221,7 @@ function go() {
   <article :class="['time-card', { past, rerun: !!block.rerun }]">
     <div class="cover">
       <PatternCover v-if="block.slot" :id="block.slot.playlist_id" :name="name" />
-      <img
-        v-else-if="cover"
-        :src="cover.src"
-        :srcset="cover.srcset ?? undefined"
-        sizes="340px"
-        alt=""
-      />
+      <img v-else-if="cover" :src="cover.src" :srcset="cover.srcset" sizes="340px" alt="" />
       <BoardIcon v-else-if="detail !== undefined" name="image" :size="40" />
       <span class="tags">
         <span v-for="t in tags" :key="t.text" :class="['pill', 'pl-tag', t.look]"

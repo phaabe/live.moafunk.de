@@ -567,6 +567,8 @@ export interface ShowDetail {
   cover_url?: string;
   /** `srcset` of small copies of the image (signed `/api/img` links). */
   cover_srcset?: string | null;
+  /** The cover is the episode's own, not a copy of the Show's or the default one. */
+  own_cover?: boolean;
   collage_url?: string;
   cover_generated_at?: string;
   active_overlay_preset_id?: number;
@@ -1346,6 +1348,9 @@ export interface SeriesEpisode {
   instagram?: Pick<Announcement, 'slot' | 'state' | 'scheduled_at' | 'sent_at'>[];
   /** Its reruns, not removed ones; left out when it has none. */
   reruns?: RerunBrief[];
+  /** Its own cover; left out when it has the Show's. */
+  cover_url?: string;
+  cover_srcset?: string;
 }
 
 /** A host of a Show or an episode (#1047). */
@@ -1383,6 +1388,9 @@ export interface UpcomingEpisode {
   mode_label: string;
   /** Its reruns, not removed ones; left out when it has none. */
   reruns?: RerunBrief[];
+  /** Its own cover; left out when it has the Show's. */
+  cover_url?: string;
+  cover_srcset?: string;
 }
 
 /** A past row of the host Dashboard: an episode of any host whose broadcast is over. */
@@ -1750,6 +1758,8 @@ export interface NotificationSettings {
 export interface ServiceSettings {
   soundcloud: boolean;
   instagram: boolean;
+  /** Off hides the playlists and stops AzuraCast. Missing: this server has none. */
+  playlists?: boolean;
 }
 
 /** An admin's edit of one help tour step; missing fields keep the app's default. */

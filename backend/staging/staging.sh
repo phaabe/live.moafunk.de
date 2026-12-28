@@ -26,6 +26,7 @@
 #   staging.sh export-db            ON PRODUCTION: write a scrubbed copy of the production DB to stdout
 #   staging.sh seed-db <file|->     replace the staging DB with a scrubbed copy
 #   staging.sh users                set the staging logins (staging-admin, staging-host, staging-host-2, e2e-host) from .env
+#   staging.sh azuracast-switch     stop or start AzuraCast as the admin switch "Playlists" says (systemd runs it)
 set -euo pipefail
 
 STAGING_DIR="${STAGING_DIR:-/opt/unheard-staging}"
@@ -72,6 +73,7 @@ AZURACAST_URL=http://azuracast
 AZURACAST_WEB=http://127.0.0.1:8180
 AZURACAST_STATION=moafunk_playlist
 PLAYLIST_URL=http://127.0.0.1:8100/radio
+SYSTEMD_DIR="${SYSTEMD_DIR:-/etc/systemd/system}"
 
 STREAM_PASSWORD_KEYS="HARBOR_TEST_PASSWORD HARBOR_LIVE_PASSWORD ICECAST_SOURCE_PASSWORD
 ICECAST_ADMIN_PASSWORD ICECAST_RELAY_PASSWORD"
@@ -519,6 +521,47 @@ setup_azuracast() {
   echo "AzuraCast: station $AZURACAST_STATION created"
 }
 
+# The admin switch "Playlists": the API has no access to Docker, so it writes
+# "on" or "off" to a file in its data folder. A change during a run counts too.
+azuracast_switch() {
+  local want done=none
+  while want="$(cat "$STAGING_DIR/data/azuracast.switch" 2>/dev/null || echo on)" && [[ "$want" != "$done" ]]; do
+    if [[ "$want" == off ]]; then
+      compose stop azuracast
+    else
+      compose start azuracast
+    fi
+    done="$want"
+  done
+}
+
+# Runs the given command on each change of the switch.
+install_azuracast_switch() { # command
+  cat >"$SYSTEMD_DIR/moafunk-azuracast.service" <<EOF
+[Unit]
+Description=Stop or start AzuraCast as the admin switch Playlists says
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+Environment=HOME=/root
+ExecStart=$1
+EOF
+  cat >"$SYSTEMD_DIR/moafunk-azuracast.path" <<EOF
+[Unit]
+Description=Watch the admin switch Playlists
+
+[Path]
+PathChanged=$STAGING_DIR/data/azuracast.switch
+
+[Install]
+WantedBy=multi-user.target
+EOF
+  systemctl daemon-reload
+  systemctl enable moafunk-azuracast.path
+  systemctl restart moafunk-azuracast.path
+}
+
 # "admin": yes when the API key works. "create": the station, unless it exists.
 azuracast_station() {
   python3 - "$AZURACAST_WEB/api" "$AZURACAST_STATION" "$1" <<'PY'
@@ -601,6 +644,7 @@ cmd_setup() {
   mkdir -p "$STAGING_DIR/data"
   render_icecast
   install_vhost
+  install_azuracast_switch "$STAGING_DIR/staging.sh azuracast-switch"
   echo "setup done. Start staging with: staging.sh up sha-<commit>"
 }
 
@@ -632,6 +676,7 @@ cmd_up() {
   staging_users "$STAGING_DIR/data/unheard.db"
   wait_mounts
   setup_azuracast
+  azuracast_switch
   echo "staging runs $tag: https://$DOMAIN"
 }
 
@@ -703,7 +748,7 @@ ci_e2e() {
     else
       echo "not held by e2e run $run: hold left as it is"
     fi
-    compose start azuracast >/dev/null
+    azuracast_switch >/dev/null
   elif [[ "$request" == e2e-restart-liquidsoap ]]; then
     compose restart liquidsoap
   # The API and Icecast restarts return once they serve again, so the test
@@ -1199,11 +1244,17 @@ main() {
     export-db) cmd_export_db ;;
     seed-db) cmd_seed_db "${1:-}" ;;
     users) staging_users "$STAGING_DIR/data/unheard.db" ;;
+    azuracast-switch)
+      # A test run needs AzuraCast stopped; its e2e-unhold reads the switch.
+      [[ "$(cat "$STAGING_DIR/hold" 2>/dev/null)" == *" | e2e run "* ]] || azuracast_switch
+      ;;
     *)
-      sed -n '7,25p' "$0" >&2
+      sed -n '7,29p' "$0" >&2
       exit 2
       ;;
   esac
 }
 
-main "$@"
+# backend/deploy/azuracast.sh sources this file for the station setup. Piped
+# into "bash -s" (export-db) there is no BASH_SOURCE, and main must run.
+[[ "${BASH_SOURCE[0]:-$0}" != "$0" ]] || main "$@"

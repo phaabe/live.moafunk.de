@@ -483,6 +483,9 @@ pub async fn run_migrations(pool: &SqlitePool) -> Result<(), sqlx::Error> {
     add_column_if_missing(pool, "shows", "soundcloud_source", "TEXT").await?;
     add_column_if_missing(pool, "shows", "soundcloud_source_key", "TEXT").await?;
     add_column_if_missing(pool, "shows", "soundcloud_edited", "INTEGER DEFAULT 0").await?;
+    // The `cover_generated_at` of a cover that is only a copy of the Show's or
+    // the default one. An episode has its own cover when the two differ.
+    add_column_if_missing(pool, "shows", "cover_copied_at", "TEXT").await?;
     // Listener counts the server takes while an episode is on air (unix ms).
     sqlx::query(
         "CREATE TABLE IF NOT EXISTS show_listener_samples (\
@@ -1481,6 +1484,8 @@ pub async fn is_notifications_enabled(pool: &SqlitePool) -> bool {
 /// Admin switches for the outside services (ticket 1012).
 pub const SOUNDCLOUD_ENABLED: &str = "soundcloud_enabled";
 pub const INSTAGRAM_ENABLED: &str = "instagram_enabled";
+/// Admin switch for the playlists; off also stops AzuraCast.
+pub const PLAYLISTS_ENABLED: &str = "playlists_enabled";
 /// Admin switch for the Telegram live chat in On Air (ticket 1056).
 pub const TELEGRAM_LIVE_CHAT_ENABLED: &str = "telegram_live_chat_enabled";
 /// Admin switch for the Telegram on-air message (ticket 1056).

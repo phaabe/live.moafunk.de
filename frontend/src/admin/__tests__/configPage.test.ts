@@ -1,14 +1,20 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createPinia, setActivePinia } from 'pinia';
 import { createApp, nextTick, type App } from 'vue';
 import ConfigPage from '../pages/ConfigPage.vue';
+import { useAuthStore } from '../stores/auth';
 
 let app: App | undefined;
 let root: HTMLDivElement;
 let puts: unknown[];
 let botPuts: unknown[];
 let failPut: boolean;
+/** What the server has. Without `playlists` it has no AzuraCast. */
+let services: { soundcloud: boolean; instagram: boolean; playlists?: boolean };
 
 beforeEach(() => {
+  setActivePinia(createPinia());
+  services = { soundcloud: true, instagram: true };
   puts = [];
   botPuts = [];
   failPut = false;
@@ -27,8 +33,7 @@ beforeEach(() => {
         bot = { ...bot, ...body };
         return Response.json(bot);
       }
-      if (url === '/api/settings/services' && method === 'GET')
-        return Response.json({ soundcloud: true, instagram: true });
+      if (url === '/api/settings/services' && method === 'GET') return Response.json(services);
       if (url === '/api/settings/services' && method === 'PUT') {
         const body = JSON.parse(options!.body as string);
         puts.push(body);
@@ -81,6 +86,43 @@ describe('Config · Connections', () => {
     await settle();
     expect(puts).toEqual([{ soundcloud: true, instagram: false }]);
     expect(box('Instagram').checked).toBe(true);
+  });
+});
+
+describe('Config · Playlists', () => {
+  it('turns the playlists off and hides them in the menu', async () => {
+    services.playlists = true;
+    const auth = useAuthStore();
+    auth.user = { id: 1, username: 'anton', role: 'admin', playlists: true };
+    await mount();
+    expect(box('Playlists').checked).toBe(true);
+    box('Playlists').click();
+    await settle();
+    expect(puts).toEqual([{ soundcloud: true, instagram: true, playlists: false }]);
+    expect(box('Playlists').checked).toBe(false);
+    expect(auth.user.playlists).toBe(false);
+    box('Playlists').click();
+    await settle();
+    expect(auth.user.playlists).toBe(true);
+  });
+
+  it('keeps the menu when saving fails', async () => {
+    failPut = true;
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    services.playlists = true;
+    const auth = useAuthStore();
+    auth.user = { id: 1, username: 'anton', role: 'admin', playlists: true };
+    await mount();
+    box('Playlists').click();
+    await settle();
+    expect(box('Playlists').checked).toBe(true);
+    expect(auth.user.playlists).toBe(true);
+  });
+
+  it('has no switch on a server without playlists', async () => {
+    await mount();
+    expect(box('SoundCloud')).not.toBeNull();
+    expect(box('Playlists')).toBeNull();
   });
 });
 

@@ -336,7 +336,8 @@ PY
 }
 
 export_db() { # prod-db out
-  PROD_DB="$1" bash "$HERE/staging.sh" export-db >"$2"
+  # Piped, as in the restore drill (docs/deployment.md).
+  PROD_DB="$1" bash -s -- export-db <"$HERE/staging.sh" >"$2"
 }
 
 # Facts about a DB copy, one per line.
@@ -513,6 +514,17 @@ if [[ -f "$BOX/hold" ]]; then pass "leaves the run's hold"; else fail "leaves th
 expect_ok "e2e-unhold removes its own hold" ci "e2e-unhold 42"
 if grep -q "start azuracast" "$CALLS"; then pass "e2e-unhold starts AzuraCast again"; else fail "e2e-unhold starts AzuraCast again: $(cat "$CALLS")"; fi
 if [[ ! -f "$BOX/hold" ]]; then pass "the hold is gone"; else fail "the hold is gone"; fi
+# The admin switch "Playlists".
+mkdir -p "$BOX/data"
+printf on >"$BOX/data/azuracast.switch"
+ci "e2e-hold 42" >/dev/null
+: >"$CALLS"
+expect_ok "azuracast-switch during a test run" staging azuracast-switch
+if [[ ! -s "$CALLS" ]]; then pass "AzuraCast stays stopped for the test"; else fail "AzuraCast stays stopped for the test: $(cat "$CALLS")"; fi
+printf off >"$BOX/data/azuracast.switch"
+ci "e2e-unhold 42" >/dev/null
+if grep -q "stop azuracast" "$CALLS" && ! grep -q "start azuracast" "$CALLS"; then pass "e2e-unhold leaves it off when the admin turned it off"; else fail "e2e-unhold leaves it off when the admin turned it off: $(cat "$CALLS")"; fi
+rm "$BOX/data/azuracast.switch"
 staging hold "R1 release checks" >/dev/null
 if [[ "$(ci "e2e-hold 42")" == "already on hold: "*"R1 release checks" ]]; then pass "e2e-hold keeps a release hold"; else fail "e2e-hold keeps a release hold"; fi
 ci "e2e-unhold 42" >/dev/null

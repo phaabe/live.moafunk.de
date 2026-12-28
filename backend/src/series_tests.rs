@@ -454,6 +454,111 @@ async fn episodes_carry_their_file_and_soundcloud_state() {
     }
 }
 
+/// A row carries a cover only when it is the episode's own: a copy of the
+/// Show's cover or the default one is left out, an uploaded cover is not.
+/// The same for copies from before `cover_copied_at`, marked at the start.
+#[tokio::test]
+async fn rows_carry_only_an_own_cover() {
+    use crate::handlers::api;
+    let (r2, endpoint) = FakeR2::serve().await;
+    let (state, _temp) = state_with(json!({ "r2_endpoint": endpoint })).await;
+    let host = add_user(&state, "host", "host").await;
+    let series_id = create(&state, host, BRUNCHTIME).await.unwrap()["id"]
+        .as_i64()
+        .unwrap();
+    let show_cover: String = sqlx::query_scalar("SELECT cover_key FROM show_templates")
+        .fetch_one(&state.db)
+        .await
+        .unwrap();
+    r2.insert(&state, "shows/_default/cover.png", b"black logo");
+
+    let none = episode(&state, series_id, "2019-12-29", "live").await;
+    let default = episode(&state, series_id, "2020-01-05", "live").await;
+    let copy = episode(&state, series_id, "2020-01-12", "live").await;
+    let own = episode(&state, series_id, "2020-01-19", "live").await;
+    let next = episode(&state, series_id, "2099-01-04", "live").await;
+    api::copy_default_cover_to_show(&state, default)
+        .await
+        .unwrap();
+    for id in [copy, own, next] {
+        api::copy_template_cover_to_show(&state, &show_cover, id)
+            .await
+            .unwrap();
+    }
+    for id in [own, next] {
+        let body = format!(
+            "--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"c.png\"\r\n\
+             Content-Type: image/png\r\n\r\nflyer {id}\r\n--{BOUNDARY}--\r\n"
+        );
+        let request = Request::builder()
+            .header(
+                "content-type",
+                format!("multipart/form-data; boundary={BOUNDARY}"),
+            )
+            .body(Body::from(body))
+            .unwrap();
+        api::api_upload_show_cover(
+            State(state.clone()),
+            Path(id),
+            headers(&state, host).await,
+            Multipart::from_request(request, &()).await.unwrap(),
+        )
+        .await
+        .unwrap();
+    }
+
+    for before_the_column in [false, true] {
+        if before_the_column {
+            sqlx::query("UPDATE shows SET cover_copied_at = NULL")
+                .execute(&state.db)
+                .await
+                .unwrap();
+            api::mark_copied_covers(&state).await.unwrap();
+        }
+        let page = get(&state, host, "brunchtime").await.unwrap();
+        let past =
+            handlers::series::api_past_episodes(State(state.clone()), headers(&state, host).await);
+        let upcoming = handlers::series::api_upcoming_episodes(
+            State(state.clone()),
+            headers(&state, host).await,
+        );
+        let mut rows = page["episodes"].as_array().unwrap().clone();
+        rows.extend(
+            json_of(past.await.unwrap()).await.1["episodes"]
+                .as_array()
+                .unwrap()
+                .clone(),
+        );
+        rows.extend(
+            json_of(upcoming.await.unwrap()).await.1["episodes"]
+                .as_array()
+                .unwrap()
+                .clone(),
+        );
+        // Each episode on the Show page and on the Dashboard.
+        assert_eq!(rows.len(), 10);
+        for row in rows {
+            let id = row["id"].as_i64().unwrap();
+            let key = format!("shows/{id}/cover.png");
+            if [own, next].contains(&id) {
+                assert!(row["cover_url"].as_str().unwrap().contains(&key));
+                assert!(row["cover_srcset"].as_str().unwrap().contains(" 160w"));
+            } else {
+                assert!([none, default, copy].contains(&id));
+                assert_eq!(row.get("cover_url"), None);
+                assert_eq!(row.get("cover_srcset"), None);
+            }
+        }
+        for (id, is_own) in [(none, false), (default, false), (copy, false), (own, true)] {
+            let detail =
+                api::api_show_detail(State(state.clone()), Path(id), headers(&state, host).await)
+                    .await
+                    .unwrap();
+            assert_eq!(json_of(detail).await.1["own_cover"], is_own);
+        }
+    }
+}
+
 /// The end time never cuts a show: the episode on air stays open past it.
 #[tokio::test]
 async fn an_episode_on_air_is_not_over_at_its_end_time() {
