@@ -26,7 +26,7 @@ const props = defineProps<{
   upcomingError: string | null;
   loaded: boolean;
   username: string | undefined;
-  /** Each Show by slug: a row shows its Show's cover. */
+  /** Each Show by slug: its cover, for episodes without their own. */
   covers: ReadonlyMap<string, SeriesOverviewItem>;
 }>();
 
@@ -69,7 +69,7 @@ function mine(e: Row): boolean {
   return isMine(hostsOf(e), props.username);
 }
 
-const cover = (e: Row) => props.covers.get(e.series_slug);
+const cover = (e: Row) => (e.cover_url ? e : props.covers.get(e.series_slug));
 
 const soundcloudState = (e: Row): SoundcloudState =>
   tab.value === 'upcoming' ? 'upcoming' : (e.soundcloud ?? 'none');

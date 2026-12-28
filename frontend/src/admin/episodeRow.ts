@@ -1,3 +1,5 @@
+import type { ShowDetail } from './api';
+
 /**
  * Short episode day as the flow writes it: "So 25.10." (German weekday
  * without its dot, then day and month). `date` is "YYYY-MM-DD".
@@ -27,6 +29,15 @@ export function setLength(seconds: number): string {
   const s = Math.floor(seconds % 60);
   const pad = (n: number) => String(n).padStart(2, '0');
   return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`;
+}
+
+/** An episode's picture on its page: its own cover, else its Show's. */
+export function episodeCover(show: ShowDetail): { src: string; srcset?: string } | null {
+  const [src, srcset] =
+    show.own_cover || !show.series_cover_url
+      ? [show.cover_url, show.cover_srcset]
+      : [show.series_cover_url, show.series_cover_srcset];
+  return src ? { src, srcset: srcset ?? undefined } : null;
 }
 
 /** An episode row's SoundCloud state; "upcoming" before the broadcast. */

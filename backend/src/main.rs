@@ -444,6 +444,9 @@ async fn main() -> anyhow::Result<()> {
             if let Err(e) = handlers::api::ensure_default_cover_exists(&state_clone).await {
                 tracing::warn!("Failed to generate default cover at startup: {}", e);
             }
+            if let Err(e) = handlers::api::mark_copied_covers(&state_clone).await {
+                tracing::warn!("Failed to mark copied episode covers at startup: {}", e);
+            }
         });
     }
 

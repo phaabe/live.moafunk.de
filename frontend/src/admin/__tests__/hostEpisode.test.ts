@@ -758,6 +758,19 @@ describe('Episode', () => {
     expect(shown('.studio-stub')).toBe(true);
   });
 
+  it("shows the episode's own cover in the heading, else the Show's", async () => {
+    const cover = () => root.querySelector('.ep-cover img')?.getAttribute('src');
+    current = episode({ cover_url: '/covers/42.png', series_cover_url: '/covers/show.png' });
+    await mount();
+    // A copy of an old Show cover or the default logo.
+    expect(cover()).toBe('/covers/show.png');
+    app?.unmount();
+    root.remove();
+    current = { ...current, own_cover: true };
+    await mount();
+    expect(cover()).toBe('/covers/42.png');
+  });
+
   it('opens Instagram without the bar; Done or the box closes it again', async () => {
     await mount();
     tab(2).click();
