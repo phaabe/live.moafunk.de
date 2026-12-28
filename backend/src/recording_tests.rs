@@ -270,6 +270,12 @@ async fn a_page_reload_keeps_both_parts_in_r2() {
         ],
         "next to each other in one folder"
     );
+    assert!(
+        recording_parts::waits_for_pick(&state, &show(&state, 41).await)
+            .await
+            .unwrap(),
+        "nothing goes to SoundCloud before the host picks"
+    );
     let row = row(&state, 41, &version).await.expect("a recording row");
     assert_eq!(row.status, "raw", "{:?}", row.error_message);
     let ms = row.duration_ms.unwrap();
@@ -828,7 +834,7 @@ async fn the_host_uses_both_recordings_after_one_got_lost() {
     send_audio(&mut producer, SHOW_SECS).await;
     stop(producer).await;
     assert!(
-        !recording_parts::misses_audio(&state, &show(&state, 51).await)
+        !recording_parts::waits_for_pick(&state, &show(&state, 51).await)
             .await
             .unwrap()
     );
@@ -866,7 +872,7 @@ async fn the_host_uses_both_recordings_after_one_got_lost() {
     );
     assert_eq!(covered(&view), [true, false]);
     assert!(
-        recording_parts::misses_audio(&state, &show(&state, 51).await)
+        recording_parts::waits_for_pick(&state, &show(&state, 51).await)
             .await
             .unwrap()
     );
@@ -898,7 +904,7 @@ async fn the_host_uses_both_recordings_after_one_got_lost() {
     assert_eq!(covered(&view), [true, true]);
     assert!((upload_seconds(&state, &r2, 51).await - total).abs() < 1.5);
     let picked = show(&state, 51).await;
-    assert!(!recording_parts::misses_audio(&state, &picked)
+    assert!(!recording_parts::waits_for_pick(&state, &picked)
         .await
         .unwrap());
     let after: Vec<_> = keys.iter().map(|k| r2.object(&state, k)).collect();

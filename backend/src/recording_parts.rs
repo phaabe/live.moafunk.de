@@ -398,13 +398,20 @@ pub async fn find(state: &Arc<AppState>, show: &models::Show, id: &str) -> Resul
         .ok_or_else(|| AppError::NotFound("There is no such recording.".to_string()))
 }
 
-/// Whether a part with real audio is not in the show recording. Then nothing
-/// may go out as the whole show by itself.
-pub async fn misses_audio(state: &Arc<AppState>, show: &models::Show) -> Result<bool> {
-    Ok(list(state, show)
-        .await?
-        .iter()
-        .any(|part| !part.covered && !part.is_short()))
+/// Whether nothing may go out as the whole show by itself: the show has several
+/// recordings and the host has not picked yet, or one with real audio is not in
+/// the show recording. An admin who finalized a recording has picked it.
+pub async fn waits_for_pick(state: &Arc<AppState>, show: &models::Show) -> Result<bool> {
+    let parts = list(state, show).await?;
+    if parts.iter().any(|part| !part.covered && !part.is_short()) {
+        return Ok(true);
+    }
+    Ok(parts.len() > 1
+        && recording_edit::picked_join(state, show).await?.is_none()
+        && !recording_edit::shown_versions(state, show)
+            .await?
+            .iter()
+            .any(|v| v.status == "finalized"))
 }
 
 fn rfc3339(version: &str) -> String {

@@ -614,6 +614,23 @@ describe('Recording tab · Several recordings', () => {
     ]);
   });
 
+  it('opens File for a show with a break until the host has picked', async () => {
+    // Nothing is missing, but nothing went to SoundCloud by itself either.
+    parts = structuredClone(THREE);
+    parts.parts.forEach((p) => (p.covered = true));
+    await mount({ soundcloud_url: undefined });
+    await vi.waitFor(() => expect(openRows()).toEqual(['File']));
+    app!.unmount();
+    root.remove();
+    parts.picked = true;
+    await mount({ soundcloud_url: undefined });
+    await vi.waitFor(() =>
+      expect(requests.filter((r) => r.url.endsWith('/parts'))).toHaveLength(2)
+    );
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(openRows()).toEqual(['SoundCloud']);
+  });
+
   it('adds a recording to the bar and takes it out, always in time order', async () => {
     parts = structuredClone(THREE);
     await open();

@@ -183,11 +183,8 @@ const hasRecordings = computed(() => {
 });
 /** A recording is long enough to be used as the show recording. */
 const usable = computed(() => !!parts.value?.parts.some((p) => !isShort(p)));
-/** The show recording misses one of them, and the host has not picked yet. */
-const missesParts = computed(
-  () =>
-    !!parts.value && !parts.value.picked && parts.value.parts.some((p) => !p.covered && !isShort(p))
-);
+/** The host has to pick first: the server sends nothing to SoundCloud by itself. */
+const waitsForPick = computed(() => hasRecordings.value && usable.value && !parts.value?.picked);
 const rendering = computed(() => !!parts.value?.parts.some((p) => p.edit_status === 'rendering'));
 async function loadParts() {
   if (!wantsParts.value) return;
@@ -512,8 +509,8 @@ const autoOpen = computed<Row | null>(() => {
   if (props.readOnly) return null;
   // After the show without a file, File says why (processing, no usable recording).
   if (!hasFile.value) return post.value ? 'file' : null;
-  // The show recording misses a recording: File shows it before the file goes up.
-  if (missesParts.value && picked.value === 'show' && !link.value) return 'file';
+  // Several recordings: the host picks in File before one goes up.
+  if (waitsForPick.value && picked.value === 'show' && !link.value) return 'file';
   return link.value && isPublic.value ? 'instagram' : 'soundcloud';
 });
 const chosen = ref<Row | 'none' | null>(null);
