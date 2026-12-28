@@ -1142,9 +1142,14 @@ pub(crate) async fn join_ts(files: &[PathBuf], output: &Path) -> Result<(), Stre
         ));
     }
     let expected = (fed.map_err(|e| error("feed the join", &e))? * 1000.0).round() as u64;
+    check_joined_length(output, expected).await
+}
+
+/// An error when the joined file `output` is shorter than `expected` ms.
+pub(crate) async fn check_joined_length(output: &Path, expected: u64) -> Result<(), StreamError> {
     let joined = crate::audio::get_duration(output)
         .await
-        .map_err(|e| error("read the joined length", &e))?;
+        .map_err(|e| StreamError::RecordingError(format!("read the joined length: {e}")))?;
     if joined + JOIN_TOLERANCE_MS < expected {
         return Err(StreamError::RecordingError(format!(
             "the joined recording is {} s long, but its parts hold {} s of audio",

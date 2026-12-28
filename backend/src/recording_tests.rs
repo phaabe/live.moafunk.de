@@ -898,11 +898,12 @@ async fn the_host_uses_both_recordings_after_one_got_lost() {
 
     // It is the show recording as soon as it is made.
     let view = joined(&state, 51, admin).await;
-    let total = (2 * SHOW_SECS + 5) as f64;
+    // One recording fades into the next one for 2 s.
+    let total = (2 * SHOW_SECS + 5 - 2) as f64;
     assert_eq!(view["join"]["status"], "ready", "{view}");
     assert_eq!(view["picked"], true);
     assert_eq!(covered(&view), [true, true]);
-    assert!((upload_seconds(&state, &r2, 51).await - total).abs() < 1.5);
+    assert!((upload_seconds(&state, &r2, 51).await - total).abs() < 1.0);
     let picked = show(&state, 51).await;
     assert!(!recording_parts::waits_for_pick(&state, &picked)
         .await
@@ -973,15 +974,24 @@ async fn each_recording_of_a_show_has_its_own_edit() {
     .await
     .unwrap();
 
-    // Both are in the saved recording: there is nothing to make.
+    // Both are in the saved recording, but with a hard cut between them: they
+    // are joined again.
     let both = [ids[0].as_str(), ids[1].as_str()];
-    assert_eq!(use_parts(&state, 55, admin, &both).await, StatusCode::OK);
-    let view = get_parts(&state, 55, admin).await;
     assert_eq!(
-        (&view["join"], &view["picked"]),
-        (&Value::Null, &json!(false))
+        use_parts(&state, 55, admin, &both).await,
+        StatusCode::ACCEPTED
+    );
+    let view = joined(&state, 55, admin).await;
+    assert_eq!(
+        (&view["join"]["status"], &view["picked"]),
+        (&json!("ready"), &json!(true)),
+        "{view}"
     );
     assert_eq!(covered(&view), [true, true]);
+    let secs = upload_seconds(&state, &r2, 55).await;
+    assert!((secs - 120.0).abs() < 0.3, "a 2 s crossfade: {secs}");
+    // Versions are named by the second.
+    tokio::time::sleep(Duration::from_millis(1100)).await;
 
     // The waveform of the second one. The browser plays its m4a.
     let query = |part: Option<&str>| {
@@ -1098,7 +1108,7 @@ async fn each_recording_of_a_show_has_its_own_edit() {
     let view = joined(&state, 55, admin).await;
     assert_eq!(view["join"]["status"], "ready", "{view}");
     let secs = upload_seconds(&state, &r2, 55).await;
-    assert!((secs - 91.0).abs() < 1.0, "{secs}");
+    assert!((secs - 89.0).abs() < 0.3, "61 s and 30 s: {secs}");
 }
 
 /// A recording from before the parts were kept is one part. It is WebM, so it

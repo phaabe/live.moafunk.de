@@ -573,11 +573,10 @@ pub async fn api_use_parts(
         ));
     }
 
-    // What was recorded may hold these parts and nothing else already. Only for
-    // the choice the page starts with, so that it shows the same one again.
-    let as_recorded = parts
-        .iter()
-        .all(|part| part.covered && !part.is_short() && part.edit.edited_key.is_none())
+    // What was recorded may hold this part and nothing else already. Several
+    // parts are always joined: what was recorded has no crossfade between them.
+    let as_recorded = matches!(&parts[..], [part]
+        if part.covered && !part.is_short() && part.edit.edited_key.is_none())
         && !left.iter().any(|part| part.covered || !part.is_short())
         && recording_edit::upload_source(&state, &show)
             .await?
@@ -653,7 +652,7 @@ async fn join_task(state: Arc<AppState>, show_id: i64, version: String, files: V
     let _busy = crate::metrics::busy(crate::metrics::Work::Finalize);
     let result = async {
         let dir = job_dir("recording_parts_join").await?;
-        let joined = dir.join("joined.ts");
+        let joined = dir.join("joined");
         let saved = async {
             join_files(&state, &files, &dir, &joined).await?;
             upload_artifact_and_record(
@@ -721,8 +720,12 @@ async fn join_task(state: Arc<AppState>, show_id: i64, version: String, files: V
     }
 }
 
-/// Download the files `keys` into `dir` and join them into `output`. Nothing is
-/// encoded again, except edited files and old WebM recordings.
+/// How long one recording fades into the next one in the full recording.
+const CROSSFADE_SECS: f64 = 2.0;
+
+/// Download the files `keys` into `dir` and join them into `output`. A single
+/// file is not encoded again, except an edited file or an old WebM recording.
+/// Several get a crossfade from each one to the next.
 async fn join_files(
     state: &Arc<AppState>,
     keys: &[impl AsRef<str>],
@@ -734,24 +737,77 @@ async fn join_files(
         let path = dir.join(format!("part_{i:05}"));
         let bucket = &state.config.r2_bucket_name;
         storage::download_to_file(state, bucket, key.as_ref(), &path).await?;
-        files.push(as_ts(path).await?);
+        files.push(path);
     }
-    stream_bridge::join_ts(&files, output)
+    let internal = |e: stream_bridge::StreamError| AppError::Internal(e.to_string());
+    if files.len() == 1 {
+        let file = as_ts(files.remove(0)).await?;
+        return stream_bridge::join_ts(&[file], output)
+            .await
+            .map_err(internal);
+    }
+    for file in &mut files {
+        // The recorder starts the timestamps again every 10 s, which a filter
+        // cannot read. This numbers them through.
+        if is_ts(file).await? {
+            let whole = file.with_extension("ts");
+            stream_bridge::join_ts(std::slice::from_ref(file), &whole)
+                .await
+                .map_err(internal)?;
+            *file = whole;
+        }
+    }
+    let expected = crossfade(&files, output).await?;
+    stream_bridge::check_joined_length(output, expected)
         .await
-        .map_err(|e| AppError::Internal(e.to_string()))
+        .map_err(internal)
 }
 
-/// `path` in the format the recorder writes. Old recordings are WebM, edited
-/// files are mp3.
-async fn as_ts(path: PathBuf) -> Result<PathBuf> {
+/// Join `files` into `output` with a crossfade from each one to the next.
+/// Returns how long that must be, in ms. It is mp3, because ffmpeg takes five
+/// times as long to encode AAC.
+async fn crossfade(files: &[PathBuf], output: &FsPath) -> Result<u64> {
+    let mut command = Command::new("ffmpeg");
+    let mut lengths = Vec::new();
+    for file in files {
+        command.arg("-i").arg(file);
+        lengths.push(audio::get_duration(file).await? as f64 / 1000.0);
+    }
+    let mut expected: f64 = lengths.iter().sum();
+    let mut filter = "[0:a]anull[x0]".to_string();
+    for (i, pair) in lengths.windows(2).enumerate() {
+        // A third, so that a short recording has room for one at each end.
+        let secs = CROSSFADE_SECS.min(pair[0].min(pair[1]) / 3.0);
+        filter += &format!(";[x{i}][{0}:a]acrossfade=d={secs:.3}[x{0}]", i + 1);
+        expected -= secs;
+    }
+    ffmpeg(
+        command
+            .args(["-filter_complex", &filter, "-map"])
+            .arg(format!("[x{}]", files.len() - 1))
+            .args(["-c:a", "libmp3lame", "-b:a", "320k", "-f", "mp3"])
+            .arg(output),
+    )
+    .await?;
+    Ok((expected * 1000.0).round() as u64)
+}
+
+/// Whether `path` is in the format the recorder writes.
+async fn is_ts(path: &FsPath) -> Result<bool> {
     let mut first = [0; 1];
-    let mut file = tokio::fs::File::open(&path)
+    let mut file = tokio::fs::File::open(path)
         .await
         .map_err(|e| AppError::Internal(format!("Failed to open {path:?}: {e}")))?;
     file.read_exact(&mut first)
         .await
         .map_err(|e| AppError::Internal(format!("Failed to read {path:?}: {e}")))?;
-    if first[0] == audio::TS_SYNC {
+    Ok(first[0] == audio::TS_SYNC)
+}
+
+/// `path` in the format the recorder writes. Old recordings are WebM, edited
+/// files are mp3.
+async fn as_ts(path: PathBuf) -> Result<PathBuf> {
+    if is_ts(&path).await? {
         return Ok(path);
     }
     let ts = path.with_extension("ts");
@@ -846,5 +902,65 @@ mod tests {
         assert_eq!(stretches.len(), 1);
         assert_eq!(stretches[0].started_at, at("13:00:00"));
         assert_eq!(stretches[0].seconds.round(), 10.0);
+    }
+
+    /// A tone, a short silence and a tone. Each one fades into the next one, and
+    /// the short one has room for both fades. Needs ffmpeg.
+    #[tokio::test]
+    async fn one_recording_fades_into_the_next_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let sine = "sine=frequency=440:sample_rate=48000";
+        let mut files = Vec::new();
+        for (name, source, secs) in [
+            ("a.ts", sine, "6"),
+            ("b.mp3", "anullsrc=r=44100", "1.5"),
+            ("c.mp3", sine, "6"),
+        ] {
+            let path = dir.path().join(name);
+            let make = ["-f", "lavfi", "-i", source, "-t", secs, "-ac", "2"];
+            ffmpeg(Command::new("ffmpeg").args(make).arg(&path))
+                .await
+                .unwrap();
+            files.push(path);
+        }
+        let output = dir.path().join("joined");
+        let expected = crossfade(&files, &output).await.unwrap();
+        // 13.5 s of audio with two fades of 0.5 s.
+        assert!(expected.abs_diff(12_500) < 100, "{expected}");
+        let length = audio::get_duration(&output).await.unwrap();
+        assert!(length.abs_diff(expected) < 100, "{length}");
+
+        let pcm = dir.path().join("pcm");
+        ffmpeg(
+            Command::new("ffmpeg")
+                .arg("-i")
+                .arg(&output)
+                .args(["-ac", "1", "-ar", "8000", "-f", "s16le"])
+                .arg(&pcm),
+        )
+        .await
+        .unwrap();
+        let pcm = std::fs::read(pcm).unwrap();
+        // Peak of 40 ms, as a share of the tone.
+        let peak = |at: f64| {
+            let from = (at * 8000.0) as usize * 2;
+            let samples = pcm[from..from + 640].as_chunks::<2>().0;
+            let loudest = samples.iter().map(|s| i16::from_le_bytes(*s).abs()).max();
+            f64::from(loudest.unwrap())
+        };
+        let tone = peak(3.0);
+        for (at, share) in [
+            (5.3, 1.0),
+            (5.75, 0.5),
+            (6.25, 0.0),
+            (6.75, 0.5),
+            (7.2, 1.0),
+        ] {
+            let heard = peak(at) / tone;
+            assert!(
+                (heard - share).abs() < 0.2,
+                "{heard:.2} at {at} s, not {share}"
+            );
+        }
     }
 }
