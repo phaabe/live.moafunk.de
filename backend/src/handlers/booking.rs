@@ -461,6 +461,23 @@ async fn finished_upload(
     })
 }
 
+/// The number of a Show's next episode: one more than its highest `#N`. Some
+/// numbers have no episode here (old shows, deleted ones), so a count would
+/// give a number out twice. Without any number, the episodes are counted.
+fn next_number(titles: &[String]) -> usize {
+    let number = |title: &String| {
+        let after = title.split_once('#')?.1;
+        let digits = after.split(|c: char| !c.is_ascii_digit()).next()?;
+        digits.parse::<usize>().ok()
+    };
+    titles
+        .iter()
+        .filter_map(number)
+        .max()
+        .unwrap_or(titles.len())
+        + 1
+}
+
 /// "Start show now" sends the current minute: a start up to this far back
 /// still counts as now.
 const NOW_GRACE_MINUTES: i64 = 5;
@@ -578,11 +595,11 @@ pub async fn api_book_episode(
             slot.start_time
         );
     }
-    let number: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM shows WHERE template_id = ?")
+    let titles: Vec<String> = sqlx::query_scalar("SELECT title FROM shows WHERE template_id = ?")
         .bind(series.id)
-        .fetch_one(&mut *tx)
+        .fetch_all(&mut *tx)
         .await?;
-    let title = format!("{} #{}", series.name, number + 1);
+    let title = format!("{} #{}", series.name, next_number(&titles));
     let stream_mode = if prerecorded { "prerecorded" } else { "live" };
     let confirmed_at = upload.as_ref().map(|_| Utc::now().to_rfc3339());
 
