@@ -19,6 +19,7 @@ API=http://127.0.0.1:8000
 STAMP="$(date -u +%Y%m%d_%H%M%S)"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # setup_azuracast reads the API key from $STAGING_DIR/.env.
+# shellcheck disable=SC2034  # staging.sh uses it
 STAGING_DIR="$APP_DIR"
 # shellcheck source=../staging/staging.sh
 source "$HERE/staging.sh"
