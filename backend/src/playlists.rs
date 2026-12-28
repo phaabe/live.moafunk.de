@@ -44,6 +44,8 @@ const WEEK: i64 = 7 * 24 * 60;
 const POLL_SECS: u64 = 5;
 /// The playlists count as down after this many failed polls in a row.
 const DOWN_AFTER: u32 = 2;
+/// The same until AzuraCast has answered once: it needs a moment to start, 2 minutes at most.
+pub(crate) const START_POLLS: u32 = 24;
 /// Once the playlists are off, AzuraCast must be stopped after this many polls: 2 minutes.
 pub(crate) const STOPPED_AFTER: u32 = 24;
 /// Until AzuraCast has really skipped a track.
@@ -2080,6 +2082,16 @@ struct Seen {
     closing: Option<Closing>,
 }
 
+impl Seen {
+    fn down_after(&self) -> u32 {
+        if self.now.is_none() {
+            START_POLLS
+        } else {
+            DOWN_AFTER
+        }
+    }
+}
+
 /// The last track of a playlist after a change of the plan, see [`follow_plan`].
 #[derive(Clone)]
 struct Closing {
@@ -2108,7 +2120,7 @@ pub struct Playlists {
 #[derive(Debug, Clone, Copy, Serialize, PartialEq)]
 #[serde(rename_all = "lowercase")]
 pub enum Health {
-    /// Not polled yet.
+    /// No answer yet, see [`START_POLLS`].
     Starting,
     Ok,
     Down,
@@ -2190,7 +2202,7 @@ impl Playlists {
 
     pub fn health(&self) -> Health {
         let seen = self.seen.read().unwrap();
-        if seen.failed >= DOWN_AFTER {
+        if seen.failed >= seen.down_after() {
             Health::Down
         } else if seen.now.is_none() {
             Health::Starting
@@ -3188,7 +3200,7 @@ pub(crate) async fn poll(state: &AppState, round: u64, cut_done: &mut Cut) {
     if let Err(e) = poll_now_playing(state).await {
         let mut seen = state.playlists.seen.write().unwrap();
         seen.failed += 1;
-        if seen.failed == DOWN_AFTER {
+        if seen.failed == seen.down_after() {
             tracing::warn!("Playlists are down: {e}");
         }
         return;
