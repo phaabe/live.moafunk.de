@@ -305,7 +305,10 @@ pub const TS_SYNC: u8 = 0x47;
 pub fn ts_audio_seconds(data: &[u8]) -> f64 {
     // Collect the audio streams (PES ids 0xC0..=0xDF) by their packet id.
     let mut streams: std::collections::BTreeMap<u16, Vec<u8>> = Default::default();
-    for packet in data.chunks_exact(TS_PACKET).filter(|p| p[0] == TS_SYNC) {
+    for packet in data.as_chunks::<TS_PACKET>().0 {
+        if packet[0] != TS_SYNC {
+            continue;
+        }
         let pid = u16::from_be_bytes([packet[1] & 0x1f, packet[2]]);
         let mut start = 4;
         if packet[3] & 0x20 != 0 {
