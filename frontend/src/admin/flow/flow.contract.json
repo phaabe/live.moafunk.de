@@ -4739,8 +4739,8 @@
       "who": "host",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/shows/42",
-      "hash": "b3f7c620",
-      "notesHash": "d1075d30",
+      "hash": "be7c9678",
+      "notesHash": "3e3222b4",
       "elements": [
         {
           "k": "h2",
@@ -4763,6 +4763,12 @@
           "text": "Own file",
           "to": "episode-recording-own",
           "primary": false
+        },
+        {
+          "k": "row",
+          "text": "Show recording",
+          "meta": "14:00:05–16:00:05 · 1:47:40 · Edited",
+          "to": null
         },
         {
           "k": "button",
@@ -4789,14 +4795,8 @@
           "primary": false
         },
         {
-          "k": "row",
-          "text": "Parts",
-          "meta": "",
-          "to": "episode-recording-parts"
-        },
-        {
           "k": "button",
-          "text": "Continue",
+          "text": "Use this recording",
           "to": "episode-recording",
           "primary": true
         },
@@ -4816,12 +4816,12 @@
     },
     {
       "id": "episode-recording-parts",
-      "title": "Recording tab · File · Parts",
+      "title": "Recording tab · File · Several recordings",
       "who": "host",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/shows/42",
-      "hash": "af47a444",
-      "notesHash": "adbe767c",
+      "hash": "d9ee412e",
+      "notesHash": "9779d7c2",
       "elements": [
         {
           "k": "h2",
@@ -4846,15 +4846,41 @@
           "primary": false
         },
         {
-          "k": "button",
-          "text": "Edit recording",
-          "to": "edit-recording",
-          "primary": false
+          "k": "text",
+          "text": "Full recording | 1:46:30"
+        },
+        {
+          "k": "check",
+          "text": "1",
+          "meta": "36:52",
+          "on": true
+        },
+        {
+          "k": "check",
+          "text": "2",
+          "meta": "1:09:38",
+          "on": true
+        },
+        {
+          "k": "check",
+          "text": "3",
+          "meta": "0:29",
+          "on": false
+        },
+        {
+          "k": "text",
+          "text": "Click a recording to add it or take it out."
+        },
+        {
+          "k": "row",
+          "text": "Recording 1",
+          "meta": "14:00:05–14:36:57 · 36:52",
+          "to": null
         },
         {
           "k": "button",
-          "text": "Play",
-          "to": null,
+          "text": "Edit recording",
+          "to": "edit-recording",
           "primary": false
         },
         {
@@ -4865,81 +4891,69 @@
         },
         {
           "k": "button",
-          "text": "Download original",
+          "text": "Play",
           "to": null,
           "primary": false
+        },
+        {
+          "k": "text",
+          "text": "Gap 1:24 · nothing was recorded"
         },
         {
           "k": "row",
-          "text": "Parts",
-          "meta": "",
-          "to": "episode-recording-file"
-        },
-        {
-          "k": "text",
-          "text": "The recording misses 2 parts of the show."
-        },
-        {
-          "k": "check",
-          "text": "Part 1",
-          "meta": "14:00:05–14:36:57 · 36:52 · Not in the recording",
-          "on": true
+          "text": "Recording 2",
+          "meta": "14:38:21–15:52:26 · 1:09:38 · Edited",
+          "to": null
         },
         {
           "k": "button",
-          "text": "Play part 1",
-          "to": null,
+          "text": "Edit recording",
+          "to": "edit-recording",
           "primary": false
         },
         {
-          "k": "check",
-          "text": "Part 2",
-          "meta": "14:38:09–15:10:09 · 32:00 · Not in the recording",
-          "on": true
-        },
-        {
           "k": "button",
-          "text": "Play part 2",
-          "to": null,
-          "primary": false
-        },
-        {
-          "k": "check",
-          "text": "Part 3",
-          "meta": "15:10:14–16:00:14 · 50:00",
-          "on": true
-        },
-        {
-          "k": "button",
-          "text": "Play part 3",
+          "text": "Download",
           "to": null,
           "primary": false
         },
         {
           "k": "button",
-          "text": "Join parts",
+          "text": "Play",
           "to": null,
           "primary": false
         },
         {
           "k": "text",
-          "text": "Show recording"
+          "text": "Gap 0:14 · nothing was recorded"
         },
         {
-          "k": "choice",
-          "text": "As recorded",
-          "to": null,
-          "on": true
-        },
-        {
-          "k": "choice",
-          "text": "Joined So 25.10. · 18:20 · 3 parts · 1:58:52",
-          "to": null,
-          "on": false
+          "k": "row",
+          "text": "Recording 3",
+          "meta": "15:52:40–15:53:09 · 0:29 · Not in the full recording",
+          "to": null
         },
         {
           "k": "button",
-          "text": "Continue",
+          "text": "Edit recording",
+          "to": "edit-recording",
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Download",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Play",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Use this recording",
           "to": "episode-recording",
           "primary": true
         },
@@ -4963,8 +4977,8 @@
       "who": "host",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/shows/42",
-      "hash": "945d54ab",
-      "notesHash": "0dd8f6e4",
+      "hash": "97560364",
+      "notesHash": "e52a14da",
       "elements": [
         {
           "k": "h2",
@@ -5000,7 +5014,7 @@
         },
         {
           "k": "button",
-          "text": "Continue",
+          "text": "Use this recording",
           "to": "episode-recording",
           "primary": true
         },
@@ -5675,7 +5689,7 @@
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/shows/42/edit-recording",
       "hash": "db656db2",
-      "notesHash": "50b139f1",
+      "notesHash": "6ab6c9d4",
       "elements": [
         {
           "k": "back",
@@ -5778,7 +5792,7 @@
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/shows/42/edit-recording",
       "hash": "08f8a85f",
-      "notesHash": "eda1adbe",
+      "notesHash": "d15fa6bd",
       "elements": [
         {
           "k": "back",

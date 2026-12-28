@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp, h, nextTick, type App } from 'vue';
 import { createMemoryHistory, createRouter, type Router } from 'vue-router';
-import type { RecordingPartsState, ShowDetail } from '../api';
+import type { RecordingPart, RecordingPartsState, ShowDetail } from '../api';
 import { expectFlow } from '../flow/expectFlow';
 import { stubImages } from './cropFakes';
 
@@ -9,7 +9,8 @@ vi.mock('cropperjs', () => import('./cropFakes'));
 
 // The Recording tab (#1082, design option C): the rows File, SoundCloud and
 // Instagram, one open at a time. File has two tabs, Show recording and Own file,
-// with the picked file's waveform and Continue. The episode page around it is
+// with the picked file's waveform and Use this recording; a show with a break has
+// one waveform per recording and a bar for the full recording. The episode page around it is
 // covered in hostEpisode.
 
 /** The flow's example: Brunchtime #31 on So 25.10., edited, private on SoundCloud. */
@@ -63,40 +64,41 @@ const TRACK = {
   saved: true,
 };
 
-/** One recording without a break: its one part is all of it. 12:00 UTC is 13:00 in Berlin. */
-const ONE_PART: RecordingPartsState = {
-  parts: [
-    { id: 'v1_00000', started_at: '2026-10-25T12:00:00.000Z', duration_ms: 7200000, covered: true },
-  ],
-  joined: [],
-};
-/** The flow's example: two restarts, and the show recording has only the last part. */
-const THREE_PARTS: RecordingPartsState = {
-  parts: [
-    {
-      id: 'v1_00000',
-      started_at: '2026-10-25T13:00:05.000Z',
-      duration_ms: 2212000,
-      covered: false,
-    },
-    {
-      id: 'v1_00222',
-      started_at: '2026-10-25T13:38:09.000Z',
-      duration_ms: 1920000,
-      covered: false,
-    },
-    { id: 'v2_00000', started_at: '2026-10-25T14:10:14.000Z', duration_ms: 3000000, covered: true },
-  ],
-  joined: [],
-};
-const JOINED: RecordingPartsState['joined'][number] = {
-  id: 7,
-  created_at: '2026-10-25T17:20:00.000Z',
-  duration_ms: 7132000,
-  parts: 3,
-  status: 'ready',
-  error: null,
+const recording = (
+  id: string,
+  startedAt: string,
+  seconds: number | null,
+  covered: boolean
+): RecordingPart => ({
+  id,
+  started_at: startedAt,
+  duration_ms: seconds === null ? null : seconds * 1000,
+  covered,
+  edit: null,
+  edited_seconds: null,
+  edit_status: null,
+  edit_error: null,
+});
+/** One recording without a break: it is the show recording. 13:00 UTC is 14:00 in Berlin. */
+const ONE: RecordingPartsState = {
+  parts: [recording('v1_00000', '2026-10-25T13:00:05.000Z', 7200, true)],
   picked: false,
+  join: null,
+};
+/** The flow's example: the Studio page was loaded again, and the stream dropped at the end. */
+const THREE: RecordingPartsState = {
+  parts: [
+    recording('v1_00000', '2026-10-25T13:00:05.000Z', 2212, false),
+    {
+      ...recording('v2_00000', '2026-10-25T13:38:21.000Z', 4445, true),
+      edit: { start: 60, end: 4238, gainDb: 0, sections: [] },
+      edited_seconds: 4178,
+      edit_status: 'done',
+    },
+    recording('v3_00000', '2026-10-25T14:52:40.000Z', 29, false),
+  ],
+  picked: false,
+  join: null,
 };
 
 let app: App | null = null;
@@ -107,13 +109,16 @@ let snippets: typeof SNIPPETS;
 let trackError: boolean;
 let track: typeof TRACK;
 let parts: RecordingPartsState | null;
+/** What the server answers to Use this recording: a status, or an error text. */
+let useAnswer: 'joining' | 'ready' | Error;
 
 beforeEach(() => {
   requests = [];
   snippets = structuredClone(SNIPPETS);
   trackError = false;
   track = { ...TRACK };
-  parts = structuredClone(ONE_PART);
+  useAnswer = 'joining';
+  parts = structuredClone(ONE);
   // jsdom has no media playback.
   vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
   vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {});
@@ -140,24 +145,25 @@ beforeEach(() => {
           edited_url: 'https://r2.example/edited.mp3',
           rendered_at: '2026-10-25 13:00:00',
         });
-      if (url === '/api/shows/42/recording/peaks')
+      if (url.startsWith('/api/shows/42/recording/peaks'))
         return Response.json({ duration: 7200, per_second: 1, peaks: [0.4, 0.6, 0.5] });
       if (url === '/api/shows/42/recording/source' && method === 'PUT') return Response.json(body);
       if (url === '/api/shows/42/recording/parts')
         return parts ? Response.json(parts) : new Response('Database error', { status: 500 });
-      if (url === '/api/shows/42/recording/parts/v1_00000/audio')
-        return Response.json({ url: 'https://r2.example/part-1.m4a' });
-      if (url === '/api/shows/42/recording/parts/join' && method === 'POST') {
-        parts!.joined.unshift({ ...JOINED, duration_ms: null, status: 'joining' });
-        return Response.json({ status: 'joining' }, { status: 202 });
-      }
-      if (url === '/api/shows/42/recording/parts/pick' && method === 'PUT') {
-        const { id } = body as { id: number | null };
-        if (id === null)
-          return Response.json({ error: 'There is no such recording.' }, { status: 400 });
-        parts!.joined.forEach((j) => (j.picked = j.id === id));
-        parts!.parts.forEach((p) => (p.covered = true));
-        return Response.json({ id });
+      const file = url.match(/recording\/parts\/(\w+)\/audio$/)?.[1];
+      if (file)
+        return Response.json({
+          url: `https://r2.example/${file}.m4a`,
+          download_url: `https://r2.example/${file}-dl.m4a`,
+        });
+      if (url === '/api/shows/42/recording/parts/use' && method === 'POST') {
+        if (useAnswer instanceof Error)
+          return Response.json({ error: useAnswer.message }, { status: 409 });
+        if (useAnswer === 'joining') parts!.join = { status: 'joining', error: null };
+        return Response.json(
+          { status: useAnswer },
+          { status: useAnswer === 'joining' ? 202 : 200 }
+        );
       }
       if (url === '/api/shows/42/soundcloud/track') {
         if (trackError) return new Response('SoundCloud did not answer.', { status: 503 });
@@ -291,12 +297,11 @@ describe('Recording tab · flow', () => {
     await expectFlow('episode-recording-file', root);
   });
 
-  it('matches the flow with Parts open and a joined recording', async () => {
-    parts = { ...structuredClone(THREE_PARTS), joined: [JOINED] };
+  it('matches the flow with several recordings', async () => {
+    parts = structuredClone(THREE);
     await mount();
     await openRow('File');
-    await playerReady();
-    await vi.waitFor(() => expect(button('Join parts')).toBeTruthy());
+    await vi.waitFor(() => expect(root.querySelectorAll('.rp-play')).toHaveLength(3));
     await expectFlow('episode-recording-parts', root);
   });
 
@@ -346,8 +351,11 @@ describe('Recording tab · player', () => {
       'START',
       'END',
     ]);
-    // The edited file starts at the edit's start.
-    expect(root.querySelector('.rp-time')?.textContent).toBe('0:00:00 / 1:47:40');
+    // When it was recorded, and the length with the edit. The play time shows once it plays.
+    expect(root.querySelector('.rp-facts')?.textContent).toBe(
+      '14:00:05–16:00:05 · 1:47:40 · Edited'
+    );
+    expect(root.querySelector('.rp-time')).toBeNull();
     expect(downloads()).toEqual({
       Download: 'https://r2.example/edited-dl.mp3',
       'Download original': 'https://r2.example/v1-dl.mp3',
@@ -381,7 +389,7 @@ describe('Recording tab · player', () => {
       'No usable recording · Shorter than 1 minute.'
     );
     expect(button('Choose file')).toBeTruthy();
-    expect(button('Continue')!.disabled).toBe(true);
+    expect(button('Use this recording')!.disabled).toBe(true);
     expect(button('Upload to SoundCloud')).toBeUndefined();
 
     // The Show recording tab says why; there is no file to pick.
@@ -402,7 +410,7 @@ describe('Recording tab · player', () => {
     expect(openRows()).toEqual(['File']);
     expect(fileTab()).toBe('Show recording');
     expect(text()).toContain('Processing the recording. The waveform shows up when it is ready.');
-    expect(button('Continue')!.disabled).toBe(true);
+    expect(button('Use this recording')!.disabled).toBe(true);
   });
 });
 
@@ -449,7 +457,7 @@ describe('Recording tab · File', () => {
     expect(requests.some((r) => r.url.endsWith('/recording/source'))).toBe(false);
     expect(button('Play')).toBeUndefined();
     expect(editLink()).toBeUndefined();
-    expect(button('Continue')!.disabled).toBe(true);
+    expect(button('Use this recording')!.disabled).toBe(true);
     const input = root.querySelector<HTMLInputElement>('input[type="file"]')!;
     const click = vi.spyOn(input, 'click').mockImplementation(() => {});
     // Vue drops a bubbled click in the same millisecond its handler was added.
@@ -501,11 +509,11 @@ describe('Recording tab · File', () => {
     expect(upload.mock.calls[0][1].name).toBe('set.WAV');
   });
 
-  it('opens SoundCloud with Continue', async () => {
+  it('opens SoundCloud with Use this recording', async () => {
     await mount();
     await openRow('File');
     await playerReady();
-    button('Continue')!.click();
+    button('Use this recording')!.click();
     await nextTick();
     expect(openRows()).toEqual(['SoundCloud']);
   });
@@ -533,44 +541,217 @@ describe('Recording tab · File', () => {
   });
 });
 
-describe('Recording tab · Parts', () => {
+describe('Recording tab · Several recordings', () => {
+  /** The bar: which recordings are in, and its total. */
+  const bar = () => [...root.querySelectorAll<HTMLInputElement>('.full-part input')];
+  const inBar = () => bar().map((i) => i.checked);
+  const total = () => root.querySelector('.full-total')?.textContent;
+  /** The cards and the gaps between them, from top to bottom. */
   const lines = () =>
-    [...root.querySelectorAll('.part-pick, .part-gap')].map((l) =>
-      l.textContent?.replace(/\s+/g, ' ').trim()
+    [...root.querySelectorAll('.rp-about > div, .gap')].map((l) =>
+      (l.matches('.gap') ? [l] : [...l.children])
+        .map((c) => c.textContent?.replace(/\s+/g, ' ').trim())
+        .join(' | ')
     );
-  const loaded = () => vi.waitFor(() => expect(button('Parts')).toBeTruthy());
-  const ticks = () => [...root.querySelectorAll<HTMLInputElement>('.part-pick input')];
-  const files = () => [...root.querySelectorAll<HTMLInputElement>('.parts-files input')];
-
-  it('stays closed when the recording has every part', async () => {
+  const note = () => root.querySelector('.use [role="status"]')?.textContent;
+  const loaded = () => vi.waitFor(() => expect(bar().length).toBeGreaterThan(0));
+  const open = async () => {
     await mount();
     await openRow('File');
     await loaded();
-    expect(button('Parts')!.getAttribute('aria-expanded')).toBe('false');
-    expect(lines()).toEqual([]);
-    button('Parts')!.click();
+  };
+  const used = () => requests.filter((r) => r.url.endsWith('/parts/use')).map((r) => r.body);
+  const click = async (el: HTMLElement) => {
+    el.click();
     await nextTick();
-    expect(lines()).toEqual(['Part 1 13:00:00–15:00:00 · 2:00:00']);
-    expect(text()).not.toContain('The recording misses');
-    expect(files()).toHaveLength(0);
+  };
+  /** jsdom has no playback: what each player was asked to do. */
+  const media = () => {
+    const playing: string[] = [];
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(async function (
+      this: HTMLMediaElement
+    ) {
+      playing.push(this.src);
+    });
+    return playing;
+  };
+
+  it('has no bar and no numbers for a show without a break', async () => {
+    await mount();
+    await openRow('File');
+    await playerReady();
+    expect(bar()).toHaveLength(0);
+    expect(lines()).toEqual(['Show recording | 14:00:05–16:00:05 · 1:47:40 · Edited']);
+    expect(editLink()?.getAttribute('href')).toBe('/shows/42/edit-recording');
   });
 
-  it('opens File with the parts and gaps when the recording misses a part', async () => {
-    parts = structuredClone(THREE_PARTS);
+  it('opens File with one waveform per recording while the show recording misses one', async () => {
+    parts = structuredClone(THREE);
     await mount({ soundcloud_url: undefined });
     await vi.waitFor(() => expect(openRows()).toEqual(['File']));
-    expect(text()).toContain('The recording misses 2 parts of the show.');
+    await vi.waitFor(() => expect(root.querySelectorAll('.rp-wave')).toHaveLength(3));
     expect(lines()).toEqual([
-      'Part 1 14:00:05–14:36:57 · 36:52 · Not in the recording',
-      'Gap 1:12',
-      'Part 2 14:38:09–15:10:09 · 32:00 · Not in the recording',
-      'Gap 0:05',
-      'Part 3 15:10:14–16:00:14 · 50:00',
+      'Recording 1 | 14:00:05–14:36:57 · 36:52',
+      'Gap 1:24 · nothing was recorded',
+      'Recording 2 | 14:38:21–15:52:26 · 1:09:38 · Edited',
+      'Gap 0:14 · nothing was recorded',
+      'Recording 3 | 15:52:40–15:53:09 · 0:29 · Not in the full recording',
+    ]);
+    // Everything of a minute or more is in, with its edit.
+    expect(inBar()).toEqual([true, true, false]);
+    expect(total()).toBe('1:46:30');
+    expect(note()).toBe('Joins recordings 1 and 2 into one file.');
+    // Each has its own waveform and its own edit.
+    expect(requests.filter((r) => r.url.includes('/peaks')).map((r) => r.url)).toEqual([
+      '/api/shows/42/recording/peaks?part=v1_00000',
+      '/api/shows/42/recording/peaks?part=v2_00000',
+      '/api/shows/42/recording/peaks?part=v3_00000',
+    ]);
+    expect([...root.querySelectorAll('.rp-links a')].map((a) => a.getAttribute('href'))).toEqual([
+      '/shows/42/edit-recording?part=v1_00000',
+      '/shows/42/edit-recording?part=v2_00000',
+      '/shows/42/edit-recording?part=v3_00000',
     ]);
   });
 
-  it('shows the parts first when there is no usable recording', async () => {
-    parts = structuredClone(THREE_PARTS);
+  it('adds a recording to the bar and takes it out, always in time order', async () => {
+    parts = structuredClone(THREE);
+    await open();
+    await click(bar()[0]);
+    expect(note()).toBe('Uses only recording 2.');
+    expect(total()).toBe('1:09:38');
+    expect(lines()[0]).toBe('Recording 1 | 14:00:05–14:36:57 · 36:52 · Not in the full recording');
+    await click(bar()[1]);
+    expect(note()).toBe('Add at least one recording.');
+    expect(button('Use this recording')!.disabled).toBe(true);
+    await click(bar()[2]);
+    await click(bar()[1]);
+    await click(bar()[0]);
+    expect(note()).toBe('Joins recordings 1, 2 and 3 into one file.');
+    // A click makes nothing on the server.
+    expect(used()).toEqual([]);
+    button('Use this recording')!.click();
+    await vi.waitFor(() =>
+      expect(used()).toEqual([{ parts: ['v1_00000', 'v2_00000', 'v3_00000'] }])
+    );
+  });
+
+  it('waits for the full recording, then opens SoundCloud', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const changed = vi.fn();
+    parts = structuredClone(THREE);
+    await mount({ soundcloud_url: undefined }, { onChanged: changed });
+    await loaded();
+    button('Use this recording')!.click();
+    await vi.waitFor(() =>
+      expect(note()).toBe('You can leave this page. SoundCloud opens when the file is ready.')
+    );
+    expect(button('Making the recording…')!.disabled).toBe(true);
+    expect(bar().every((i) => i.disabled)).toBe(true);
+    expect(root.querySelector('.full [role="progressbar"]')).toBeTruthy();
+    expect(openRows()).toEqual(['File']);
+    expect(changed).not.toHaveBeenCalled();
+
+    parts.picked = true;
+    parts.parts[0].covered = true;
+    parts.join = { status: 'ready', error: null };
+    vi.advanceTimersByTime(5000);
+    await vi.waitFor(() => expect(openRows()).toEqual(['SoundCloud']));
+    expect(changed).toHaveBeenCalledTimes(1);
+    // The bar shows what was used.
+    await openRow('File');
+    expect(inBar()).toEqual([true, true, false]);
+  });
+
+  it('opens SoundCloud at once when the server has that file already', async () => {
+    const changed = vi.fn();
+    useAnswer = 'ready';
+    parts = structuredClone(THREE);
+    await mount({ soundcloud_url: undefined }, { onChanged: changed });
+    await loaded();
+    button('Use this recording')!.click();
+    await vi.waitFor(() => expect(openRows()).toEqual(['SoundCloud']));
+    expect(changed).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows what was used before, also a short one', async () => {
+    parts = { ...structuredClone(THREE), picked: true };
+    parts.parts.forEach((p, i) => (p.covered = i > 0));
+    await open();
+    expect(inBar()).toEqual([false, true, true]);
+  });
+
+  it('says why it failed and works again', async () => {
+    parts = {
+      ...structuredClone(THREE),
+      join: { status: 'failed', error: 'The disk is full.' },
+    };
+    await open();
+    const alert = () => root.querySelector('.use-error')?.textContent;
+    expect(alert()).toBe('The disk is full.');
+    useAnswer = new Error('The server makes a recording already.');
+    button('Use this recording')!.click();
+    await vi.waitFor(() => expect(alert()).toBe('The server makes a recording already.'));
+    expect(button('Use this recording')!.disabled).toBe(false);
+  });
+
+  it('waits for a running edit of a recording in the bar', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    parts = structuredClone(THREE);
+    parts.parts[0].edit_status = 'rendering';
+    parts.parts[1].edit_status = 'failed';
+    // The host comes back from Edit recording: File is open, also with a track.
+    await mount();
+    await loaded();
+    expect(openRows()).toEqual(['File']);
+    expect(lines()[0]).toBe('Recording 1 | 14:00:05–14:36:57 · 36:52 · Making the edited file…');
+    expect(lines()[2]).toContain('Edit failed. Open Edit recording to try again.');
+    expect(note()).toBe('The edit of recording 1 is not ready yet.');
+    expect(button('Use this recording')!.disabled).toBe(true);
+
+    Object.assign(parts.parts[0], {
+      edit: { start: 12, end: 2212, gainDb: 0, sections: [] },
+      edited_seconds: 2200,
+      edit_status: 'done',
+    });
+    vi.advanceTimersByTime(5000);
+    await vi.waitFor(() =>
+      expect(lines()[0]).toBe('Recording 1 | 14:00:05–14:36:57 · 36:40 · Edited')
+    );
+    expect(button('Use this recording')!.disabled).toBe(false);
+  });
+
+  it('plays one recording at a time and starts it only once', async () => {
+    const playing = media();
+    parts = structuredClone(THREE);
+    await open();
+    await vi.waitFor(() => expect(root.querySelectorAll('.rp-play')).toHaveLength(3));
+    const play = (i: number) => root.querySelectorAll<HTMLButtonElement>('.rp-play')[i];
+    const label = (i: number) => play(i).getAttribute('aria-label');
+    await click(play(0));
+    play(0).click();
+    await vi.waitFor(() => expect(label(0)).toBe('Pause'));
+    await click(play(1));
+    await vi.waitFor(() => expect(label(1)).toBe('Pause'));
+    expect(label(0)).toBe('Play');
+    expect(playing).toEqual(['https://r2.example/v1_00000.m4a', 'https://r2.example/v2_00000.m4a']);
+  });
+
+  it('downloads one recording', async () => {
+    const files: string[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+      this: HTMLAnchorElement
+    ) {
+      files.push(this.href);
+    });
+    parts = structuredClone(THREE);
+    await open();
+    button('Download')!.click();
+    await vi.waitFor(() => expect(files).toEqual(['https://r2.example/v1_00000-dl.m4a']));
+  });
+
+  it('shows the recordings under the reason when there is no usable show recording', async () => {
+    parts = structuredClone(THREE);
     parts.parts.forEach((p) => (p.covered = false));
     await mount(
       { latest_recording: undefined, recording_edit_status: null, soundcloud_url: undefined },
@@ -578,89 +759,38 @@ describe('Recording tab · Parts', () => {
     );
     await loaded();
     expect(fileTab()).toBe('Show recording');
-    expect(text()).toContain(
-      'No usable recording · The join failed. Join the parts below, or upload your own file under Own file.'
+    expect(root.querySelector('.rec-why')?.textContent?.trim()).toBe(
+      'No usable recording · The join failed. Use the recordings below, or upload your own file under Own file.'
     );
-    expect(text()).toContain('No part of the show is in the recording.');
+    expect(inBar()).toEqual([true, true, false]);
   });
 
-  it('plays one part at a time', async () => {
-    parts = structuredClone(THREE_PARTS);
-    await mount();
-    await openRow('File');
-    await loaded();
-    button('Play part 1')!.click();
-    await nextTick();
-    expect(text()).toContain('Loading part 1…');
-    await vi.waitFor(() =>
-      expect(root.querySelector('audio')?.getAttribute('src')).toBe('https://r2.example/part-1.m4a')
+  it('stays on Own file when only seconds were recorded', async () => {
+    parts = { ...ONE, parts: [recording('v1_00000', '2026-10-25T13:00:05.000Z', 20, false)] };
+    await mount(
+      { latest_recording: undefined, recording_edit_status: null, soundcloud_url: undefined },
+      { recording: { state: 'failed', text: 'No usable recording · Shorter than 1 minute' } }
     );
-    button('Close part 1')!.click();
-    await nextTick();
-    expect(root.querySelector('audio')).toBeNull();
+    await vi.waitFor(() => expect(requests.some((r) => r.url.endsWith('/parts'))).toBe(true));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(fileTab()).toBe('Own file');
+    // The one recording can still be used: no bar, no number.
+    await openTab('Show recording');
+    await vi.waitFor(() => expect(lines()).toEqual(['Show recording | 14:00:05–14:00:25 · 0:20']));
+    expect(bar()).toHaveLength(0);
+    button('Use this recording')!.click();
+    await vi.waitFor(() => expect(used()).toEqual([{ parts: ['v1_00000'] }]));
   });
 
-  it('joins the picked parts, waits, and picks the joined recording', async () => {
-    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
-    const changed = vi.fn();
-    parts = structuredClone(THREE_PARTS);
-    await mount({ soundcloud_url: undefined }, { onChanged: changed });
-    await loaded();
-    ticks()[2].click();
-    await nextTick();
-    button('Join parts')!.click();
-    await vi.waitFor(() => expect(text()).toContain('Joining the parts…'));
-    expect(requests.find((r) => r.url.endsWith('/parts/join'))?.body).toEqual({
-      parts: ['v1_00000', 'v1_00222'],
-    });
-    expect(button('Join parts')!.disabled).toBe(true);
-    // Not a file to pick until it is ready.
-    expect(files()).toHaveLength(0);
-
-    parts.joined = [{ ...JOINED, parts: 2, duration_ms: 4132000 }];
-    vi.advanceTimersByTime(5000);
-    await vi.waitFor(() => expect(files()).toHaveLength(2));
-    expect(root.querySelector('.parts-files')?.textContent).toContain(
-      'Joined So 25.10. · 18:20 · 2 parts · 1:08:52'
-    );
-    // Nothing is picked by itself.
-    expect(files().map((f) => f.checked)).toEqual([true, false]);
-    expect(changed).not.toHaveBeenCalled();
-
-    files()[1].click();
-    await vi.waitFor(() => expect(changed).toHaveBeenCalledTimes(1));
-    expect(requests.find((r) => r.url.endsWith('/parts/pick'))?.body).toEqual({ id: 7 });
-    await vi.waitFor(() => expect(text()).not.toContain('Not in the recording'));
-    // The row and the parts stay open.
-    expect(openRows()).toEqual(['File']);
-    expect(files().map((f) => f.checked)).toEqual([false, true]);
-
-    // The server refuses: the choice goes back and the reason shows.
-    files()[0].click();
-    await vi.waitFor(() => expect(text()).toContain('There is no such recording.'));
-    expect(files().map((f) => f.checked)).toEqual([false, true]);
-  });
-
-  it('says why a join failed and lets the host join again', async () => {
-    parts = {
-      ...structuredClone(THREE_PARTS),
-      joined: [{ ...JOINED, status: 'failed', error: 'Join the parts again.' }],
-    };
-    await mount();
-    await openRow('File');
-    await loaded();
-    expect(root.querySelector('.parts [role="alert"]')?.textContent).toBe('Join the parts again.');
-    expect(button('Join parts')!.disabled).toBe(false);
-    ticks().forEach((t) => t.click());
-    await nextTick();
-    expect(button('Join parts')!.disabled).toBe(true);
-  });
-
-  it('says when the parts could not be loaded, and never asks for them on air', async () => {
+  it('says when the recordings could not be loaded, and never asks for them on air', async () => {
     parts = null;
     await mount();
     await openRow('File');
-    await vi.waitFor(() => expect(text()).toContain('The parts could not be loaded.'));
+    await vi.waitFor(() =>
+      expect(text()).toContain('The recordings of the show could not be loaded.')
+    );
+    // The show recording is still there to play and use.
+    await playerReady();
     app!.unmount();
     root.remove();
     requests = [];

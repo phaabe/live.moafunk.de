@@ -65,7 +65,7 @@ let router: Router;
 let root: HTMLElement;
 
 /** `ready`: wait until the waveform and the tabs are there. */
-async function mount(ready = true) {
+async function mount(ready = true, query = '') {
   root = document.createElement('div');
   document.body.appendChild(root);
   const { default: Page } = await import('../pages/HostEditRecordingPage.vue');
@@ -76,7 +76,7 @@ async function mount(ready = true) {
       { path: '/shows/:id(\\d+)', component: { render: () => h('p', 'Episode page') } },
     ],
   });
-  await router.push('/shows/42/edit-recording');
+  await router.push(`/shows/42/edit-recording${query}`);
   await router.isReady();
   app = createApp({ render: () => h(RouterView) });
   app.use(router);
@@ -199,9 +199,23 @@ describe('Edit recording', () => {
     await click('Whole set 0.5 dB quieter');
     await click('Apply edit');
     await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/shows/42'));
-    expect(api.save).toHaveBeenCalledWith(42, expect.objectContaining({ gainDb: 2 }));
+    expect(api.save).toHaveBeenCalledWith(42, expect.objectContaining({ gainDb: 2 }), undefined);
     expect(api.save.mock.calls[0][1]).not.toHaveProperty('snippets');
-    expect(api.apply).toHaveBeenCalledWith(42);
+    expect(api.apply).toHaveBeenCalledWith(42, undefined);
+  });
+
+  it('edits one recording of a show that has several', async () => {
+    const { recordingEditApi } = await import('../api');
+    api.state = { ...state(structuredClone(saved)), recording: 2 };
+    await mount(true, '?part=v2_00000');
+    expect(text()).toContain('Recording 2');
+    expect(recordingEditApi.get).toHaveBeenLastCalledWith(42, 'v2_00000');
+    expect(recordingEditApi.peaks).toHaveBeenLastCalledWith(42, 'v2_00000');
+    await click('Whole set 0.5 dB quieter');
+    await click('Apply edit');
+    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/shows/42'));
+    expect(api.save).toHaveBeenCalledWith(42, expect.objectContaining({ gainDb: 2 }), 'v2_00000');
+    expect(api.apply).toHaveBeenCalledWith(42, 'v2_00000');
   });
 
   it('discards the changes since the last save', async () => {
