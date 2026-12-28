@@ -302,8 +302,22 @@ fn signing_time_is_dropped_from_presigned_urls() {
     assert_eq!(v["a"][0], "http://x/k?x-id=GetObject&X-Amz-Expires=3600");
 }
 
+/// A request about the picked file.
+fn picked() -> Query<FileQuery> {
+    Query(FileQuery::default())
+}
+
 async fn get_edit(s: &Setup) -> (StatusCode, Value) {
-    reply(api_get_recording_edit(State(s.state.clone()), Path(s.id), s.headers.clone()).await).await
+    reply(
+        api_get_recording_edit(
+            State(s.state.clone()),
+            Path(s.id),
+            picked(),
+            s.headers.clone(),
+        )
+        .await,
+    )
+    .await
 }
 
 async fn put_edit(s: &Setup, body: &str) -> (StatusCode, Value) {
@@ -311,6 +325,7 @@ async fn put_edit(s: &Setup, body: &str) -> (StatusCode, Value) {
         api_put_recording_edit(
             State(s.state.clone()),
             Path(s.id),
+            picked(),
             s.headers.clone(),
             Bytes::from(body.to_string()),
         )
@@ -333,13 +348,29 @@ async fn put_snippets(s: &Setup, body: &str) -> (StatusCode, Value) {
 }
 
 async fn apply(s: &Setup) -> (StatusCode, Value) {
-    reply(api_apply_recording_edit(State(s.state.clone()), Path(s.id), s.headers.clone()).await)
-        .await
+    reply(
+        api_apply_recording_edit(
+            State(s.state.clone()),
+            Path(s.id),
+            picked(),
+            s.headers.clone(),
+        )
+        .await,
+    )
+    .await
 }
 
 async fn get_peaks(s: &Setup) -> (StatusCode, Value) {
-    reply(api_get_recording_peaks(State(s.state.clone()), Path(s.id), s.headers.clone()).await)
-        .await
+    reply(
+        api_get_recording_peaks(
+            State(s.state.clone()),
+            Path(s.id),
+            picked(),
+            s.headers.clone(),
+        )
+        .await,
+    )
+    .await
 }
 
 /// The editor view once the render is over.
@@ -364,7 +395,7 @@ async fn set_status(s: &Setup, status: &str) {
 }
 
 async fn edited_key(s: &Setup) -> Option<String> {
-    load_row(&s.state.db, s.id, Source::Show)
+    load_row(&s.state.db, s.id, "show")
         .await
         .unwrap()
         .unwrap()
@@ -390,7 +421,7 @@ async fn edit_round_trip_and_bad_input() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(
         view,
-        json!({"file": "show", "filename": null, "source": null, "edit": null, "snippets": [],
+        json!({"file": "show", "recording": null, "filename": null, "source": null, "edit": null, "snippets": [],
                "status": "none", "error": null, "edited_url": null, "rendered_at": null})
     );
     assert_eq!(put_edit(&s, EDIT).await.0, StatusCode::NOT_FOUND);
@@ -450,12 +481,18 @@ async fn edit_round_trip_and_bad_input() {
     // Another host may read the edit (their episode page plays it) but not change it.
     let other = add_user(&s.state, "other", "host").await;
     let other_headers = headers(&s.state, other).await;
-    let result =
-        api_get_recording_edit(State(s.state.clone()), Path(s.id), other_headers.clone()).await;
+    let result = api_get_recording_edit(
+        State(s.state.clone()),
+        Path(s.id),
+        picked(),
+        other_headers.clone(),
+    )
+    .await;
     assert_eq!(reply(result).await, (StatusCode::OK, saved.clone()));
     let result = api_put_recording_edit(
         State(s.state.clone()),
         Path(s.id),
+        picked(),
         other_headers,
         Bytes::from(r#"{"start":0,"end":5,"gainDb":0}"#),
     )
@@ -710,6 +747,7 @@ async fn peaks_are_computed_once_then_served_from_r2() {
     let result = api_get_recording_peaks(
         State(s.state.clone()),
         Path(s.id),
+        picked(),
         headers(&s.state, other).await,
     )
     .await;
@@ -750,10 +788,7 @@ async fn a_restart_frees_a_stuck_render() {
     .await
     .unwrap();
     crate::db::run_migrations(&s.state.db).await.unwrap();
-    let row = load_row(&s.state.db, s.id, Source::Show)
-        .await
-        .unwrap()
-        .unwrap();
+    let row = load_row(&s.state.db, s.id, "show").await.unwrap().unwrap();
     assert_eq!(row.status, "failed");
     assert!(row.error_message.unwrap().contains("restarted"));
 }
@@ -1148,15 +1183,10 @@ async fn snippets_from_old_edits_are_copied_once() {
     .unwrap();
     crate::db::run_migrations(&s.state.db).await.unwrap();
     assert_eq!(
-        load_snippets(&s.state.db, s.id, Source::Show)
-            .await
-            .unwrap(),
+        load_snippets(&s.state.db, s.id, "show").await.unwrap(),
         [snippet(1, 2.0, 5.0)]
     );
-    assert_eq!(
-        load_snippets(&s.state.db, s.id, Source::Own).await.unwrap(),
-        []
-    );
+    assert_eq!(load_snippets(&s.state.db, s.id, "own").await.unwrap(), []);
 
     // The host removes the snippet: a later start does not bring it back.
     sqlx::query("UPDATE recording_snippets SET snippets_json = '[]' WHERE show_id = ?")
@@ -1165,12 +1195,7 @@ async fn snippets_from_old_edits_are_copied_once() {
         .await
         .unwrap();
     crate::db::run_migrations(&s.state.db).await.unwrap();
-    assert_eq!(
-        load_snippets(&s.state.db, s.id, Source::Show)
-            .await
-            .unwrap(),
-        []
-    );
+    assert_eq!(load_snippets(&s.state.db, s.id, "show").await.unwrap(), []);
 }
 
 #[test]

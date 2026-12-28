@@ -25,7 +25,7 @@ use crate::handlers::api::require_show_editor;
 use crate::handlers::recording::{
     upload_artifact_and_record, Markers, R2Store, RecordingStore, MIN_RECORDING_SECS,
 };
-use crate::recording_edit::{self, ffmpeg_error, job_dir, Source, FFMPEG_TIMEOUT};
+use crate::recording_edit::{self, ffmpeg_error, job_dir, PartEdit, Source, FFMPEG_TIMEOUT};
 use crate::{audio, db, models, storage, stream_bridge, AppError, AppState, Result};
 
 /// Less missing audio than this between two segments is no gap.
@@ -50,7 +50,7 @@ pub async fn migrate(pool: &sqlx::SqlitePool) -> std::result::Result<(), sqlx::E
     // A join does not survive a restart; its parts are still there.
     sqlx::query(
         "UPDATE recording_versions SET status = 'failed', \
-             error_message = 'The server restarted during the join. Join the parts again.' \
+             error_message = 'The server restarted while it made the recording. Try again.' \
          WHERE joined_parts IS NOT NULL AND status != 'failed' AND archive_key IS NULL",
     )
     .execute(pool)
@@ -211,10 +211,9 @@ pub(crate) async fn keep(
         result => result.map_err(read_error)?,
     };
     for stretch in &stretches {
-        let key = format!(
-            "recordings/{show_id}/{version}/parts/{:05}.ts",
-            stretch.first
-        );
+        // One folder per show, so its parts sit next to each other in time order.
+        let id = part_id(version, stretch.first.into());
+        let key = format!("recordings/{show_id}/parts/{id}.ts");
         let mut data = Vec::new();
         for file in &stretch.files {
             data.extend(read_segment(file).await.map_err(read_error)?);
@@ -286,13 +285,37 @@ pub struct Part {
     pub id: String,
     /// RFC 3339.
     started_at: String,
-    duration_ms: Option<i64>,
+    pub duration_ms: Option<i64>,
     /// Whether its audio is in the show recording.
     covered: bool,
+    #[serde(flatten)]
+    edit: PartEdit,
     #[serde(skip)]
     version: String,
     #[serde(skip)]
     key: String,
+}
+
+impl Part {
+    /// Where [`make_playable`] puts it: next to the part.
+    pub fn playable_key(&self) -> String {
+        let stem = self
+            .key
+            .rsplit_once('.')
+            .map_or(&*self.key, |(stem, _)| stem);
+        format!("{stem}.m4a")
+    }
+
+    /// Too short to be part of the show by itself.
+    fn is_short(&self) -> bool {
+        self.duration_ms
+            .is_some_and(|ms| ms < MIN_RECORDING_SECS as i64 * 1000)
+    }
+
+    /// What goes into the full recording: the edited file, else the part.
+    fn file_key(&self) -> &str {
+        self.edit.edited_key.as_deref().unwrap_or(&self.key)
+    }
 }
 
 fn part_id(version: &str, first_segment: i64) -> String {
@@ -316,6 +339,7 @@ pub async fn list(state: &Arc<AppState>, show: &models::Show) -> Result<Vec<Part
             started_at,
             duration_ms: Some(duration_ms),
             covered: false,
+            edit: PartEdit::default(),
             version,
             key,
         })
@@ -332,11 +356,16 @@ pub async fn list(state: &Arc<AppState>, show: &models::Show) -> Result<Vec<Part
             started_at: rfc3339(&v.version),
             duration_ms: v.duration_ms,
             covered: false,
+            edit: PartEdit::default(),
             version: v.version,
             key,
         });
     }
     parts.sort_by(|a, b| a.started_at.cmp(&b.started_at));
+    let mut edits = recording_edit::part_edits(&state.db, show.id).await?;
+    for part in &mut parts {
+        part.edit = edits.remove(&part.id).unwrap_or_default();
+    }
 
     if let Some(joined) = recording_edit::picked_join(state, show).await? {
         let ids = joined_ids(&joined);
@@ -358,14 +387,24 @@ pub async fn list(state: &Arc<AppState>, show: &models::Show) -> Result<Vec<Part
     Ok(parts)
 }
 
+/// The part `id` and its number, from 1.
+pub async fn find(state: &Arc<AppState>, show: &models::Show, id: &str) -> Result<(usize, Part)> {
+    list(state, show)
+        .await?
+        .into_iter()
+        .zip(1..)
+        .find(|(part, _)| part.id == id)
+        .map(|(part, number)| (number, part))
+        .ok_or_else(|| AppError::NotFound("There is no such recording.".to_string()))
+}
+
 /// Whether a part with real audio is not in the show recording. Then nothing
 /// may go out as the whole show by itself.
 pub async fn misses_audio(state: &Arc<AppState>, show: &models::Show) -> Result<bool> {
-    let min = MIN_RECORDING_SECS as i64 * 1000;
     Ok(list(state, show)
         .await?
         .iter()
-        .any(|part| !part.covered && part.duration_ms.is_none_or(|ms| ms >= min)))
+        .any(|part| !part.covered && !part.is_short()))
 }
 
 fn rfc3339(version: &str) -> String {
@@ -374,210 +413,242 @@ fn rfc3339(version: &str) -> String {
         .to_rfc3339_opts(SecondsFormat::Millis, true)
 }
 
+/// One entry of `recording_versions.joined_parts`.
+#[derive(Serialize, Deserialize)]
+struct Joined {
+    id: String,
+    /// The file that went in: a new edit makes a new one.
+    file: String,
+}
+
 /// The parts a joined version was made from.
 fn joined_ids(version: &models::RecordingVersion) -> Vec<String> {
-    version
+    let joined: Vec<Joined> = version
         .joined_parts
         .as_deref()
-        .and_then(|ids| serde_json::from_str(ids).ok())
-        .unwrap_or_default()
+        .and_then(|parts| serde_json::from_str(parts).ok())
+        .unwrap_or_default();
+    joined.into_iter().map(|part| part.id).collect()
 }
 
 // ============================================================================
 // Handlers
 // ============================================================================
 
-/// `GET /api/shows/:id/recording/parts` — the parts, and the recordings the
-/// host joined from them, newest first.
+/// `GET /api/shows/:id/recording/parts` — the parts, whether the host picked
+/// the show recording from them, and how the last join went.
 pub async fn api_get_parts(
     State(state): State<Arc<AppState>>,
     Path(id): Path<i64>,
     headers: HeaderMap,
 ) -> Result<Json<serde_json::Value>> {
     let (_user, show) = require_show_editor(&state, &headers, id).await?;
-    let picked = recording_edit::picked_join(&state, &show)
-        .await?
-        .map(|v| v.id);
-    let mut versions = db::list_recording_versions(&state.db, id).await?;
-    versions.retain(|v| v.joined_parts.is_some());
-    versions.sort_by_key(|v| std::cmp::Reverse(v.id));
-    let joined: Vec<_> = versions
+    let picked = recording_edit::picked_join(&state, &show).await?.is_some();
+    let versions = db::list_recording_versions(&state.db, id).await?;
+    let last = versions
         .iter()
-        .map(|v| {
-            let status = match v.status.as_str() {
-                "failed" => "failed",
-                // The mp3 comes last.
-                _ if v.archive_key.is_none() => "joining",
-                _ => "ready",
-            };
-            json!({
-                "id": v.id,
-                "created_at": rfc3339(&v.version),
-                "duration_ms": v.duration_ms,
-                "parts": joined_ids(v).len(),
-                "status": status,
-                "error": v.error_message,
-                "picked": picked == Some(v.id),
-            })
-        })
-        .collect();
+        .filter(|v| v.joined_parts.is_some())
+        .max_by_key(|v| v.id);
+    let join = last.map(|v| {
+        let status = match v.status.as_str() {
+            "failed" => "failed",
+            // The mp3 comes last.
+            _ if v.archive_key.is_none() => "joining",
+            _ => "ready",
+        };
+        json!({ "status": status, "error": v.error_message })
+    });
     Ok(Json(
-        json!({ "parts": list(&state, &show).await?, "joined": joined }),
+        json!({ "parts": list(&state, &show).await?, "picked": picked, "join": join }),
     ))
 }
 
-/// `GET /api/shows/:id/recording/parts/:part/audio` — a URL the browser can
-/// play. Browsers do not play MPEG-TS, so the first call puts the same audio
-/// into an m4a next to the part.
+/// `GET /api/shows/:id/recording/parts/:part/audio` — URLs to play and to
+/// download the part: its edited file when there is one.
 pub async fn api_get_part_audio(
     State(state): State<Arc<AppState>>,
     Path((id, part)): Path<(i64, String)>,
     headers: HeaderMap,
 ) -> Result<Json<serde_json::Value>> {
     let (_user, show) = require_show_editor(&state, &headers, id).await?;
-    let part = list(&state, &show)
-        .await?
-        .into_iter()
-        .find(|p| p.id == part)
-        .ok_or_else(|| AppError::NotFound("There is no such part.".to_string()))?;
-    let stem = part
-        .key
-        .rsplit_once('.')
-        .map_or(&*part.key, |(stem, _)| stem);
-    let key = format!("{stem}.m4a");
+    let (_, part) = find(&state, &show, &part).await?;
+    let (key, filename) = match &part.edit.edited_key {
+        Some(key) => (key.clone(), format!("{}-edited.mp3", part.id)),
+        None => (
+            make_playable(&state, &part).await?,
+            format!("{}.m4a", part.id),
+        ),
+    };
+    let bucket = &state.config.r2_bucket_name;
+    let download = storage::get_download_url(&state, bucket, &key, &filename, 3600).await?;
+    let url = storage::get_presigned_url(&state, &key, 3600).await?;
+    Ok(Json(json!({ "url": url, "download_url": download })))
+}
+
+/// Browsers do not play MPEG-TS, so the first call puts the same audio into an
+/// m4a next to the part. Returns its key.
+pub async fn make_playable(state: &Arc<AppState>, part: &Part) -> Result<String> {
+    let key = part.playable_key();
     let bucket = &state.config.r2_bucket_name;
     if storage::object_size(&state.s3_client, bucket, &key)
         .await?
-        .is_none()
+        .is_some()
     {
-        let dir = job_dir("recording_part_audio").await?;
-        let made = async {
-            let joined = dir.join("joined.ts");
-            join_parts(&state, std::slice::from_ref(&part), &dir, &joined).await?;
-            let output = dir.join("part.m4a");
-            ffmpeg(
-                Command::new("ffmpeg")
-                    .arg("-i")
-                    .arg(&joined)
-                    .args(["-c", "copy", "-movflags", "+faststart"])
-                    .arg(&output),
-            )
-            .await?;
-            let body = aws_sdk_s3::primitives::ByteStream::from_path(&output)
-                .await
-                .map_err(|e| AppError::Internal(format!("Failed to open the m4a: {e}")))?;
-            state
-                .s3_client
-                .put_object()
-                .bucket(bucket)
-                .key(&key)
-                .body(body)
-                .content_type("audio/mp4")
-                .send()
-                .await
-                .map_err(|e| AppError::Storage(format!("Failed to upload {key}: {e}")))?;
-            Ok::<(), AppError>(())
-        }
-        .await;
-        let _ = tokio::fs::remove_dir_all(&dir).await;
-        made?;
+        return Ok(key);
     }
-    let url = storage::get_presigned_url(&state, &key, 3600).await?;
-    Ok(Json(json!({ "url": url })))
+    let dir = job_dir("recording_part_audio").await?;
+    let made = async {
+        let joined = dir.join("joined.ts");
+        join_files(state, &[&part.key], &dir, &joined).await?;
+        let output = dir.join("part.m4a");
+        ffmpeg(
+            Command::new("ffmpeg")
+                .arg("-i")
+                .arg(&joined)
+                .args(["-c", "copy", "-movflags", "+faststart"])
+                .arg(&output),
+        )
+        .await?;
+        let body = aws_sdk_s3::primitives::ByteStream::from_path(&output)
+            .await
+            .map_err(|e| AppError::Internal(format!("Failed to open the m4a: {e}")))?;
+        state
+            .s3_client
+            .put_object()
+            .bucket(bucket)
+            .key(&key)
+            .body(body)
+            .content_type("audio/mp4")
+            .send()
+            .await
+            .map_err(|e| AppError::Storage(format!("Failed to upload {key}: {e}")))?;
+        Ok::<(), AppError>(())
+    }
+    .await;
+    let _ = tokio::fs::remove_dir_all(&dir).await;
+    made.map(|()| key)
 }
 
 #[derive(Debug, Deserialize)]
-pub struct JoinBody {
+pub struct UseBody {
     parts: Vec<String>,
 }
 
-/// `POST /api/shows/:id/recording/parts/join` — join the named parts in time
-/// order into a new recording. The parts stay as they are.
-pub async fn api_join_parts(
+/// `POST /api/shows/:id/recording/parts/use` — make the named parts, each with
+/// its edit, the show recording: joined in time order into one new file. The
+/// parts stay as they are. 200 `ready` when that file is there already, else
+/// 202 `joining`; the new file is then picked once it is made.
+pub async fn api_use_parts(
     State(state): State<Arc<AppState>>,
     Path(id): Path<i64>,
     headers: HeaderMap,
-    Json(body): Json<JoinBody>,
+    Json(body): Json<UseBody>,
 ) -> Result<(StatusCode, Json<serde_json::Value>)> {
-    let (_user, show) = require_show_editor(&state, &headers, id).await?;
-    let mut parts = list(&state, &show).await?;
-    parts.retain(|part| body.parts.contains(&part.id));
+    let (_user, mut show) = require_show_editor(&state, &headers, id).await?;
+    // From here on `show` is as if nothing was picked: what was recorded.
+    show.recording_version_id = None;
+    show.recording_source = Some(Source::Show.as_str().to_string());
+    let all = list(&state, &show).await?;
+    let (parts, left): (Vec<_>, Vec<_>) = all
+        .into_iter()
+        .partition(|part| body.parts.contains(&part.id));
     if parts.is_empty() || parts.len() != body.parts.len() {
         return Err(AppError::BadRequest(
-            "Pick the parts to join from the list.".to_string(),
+            "Pick the recordings from the list.".to_string(),
         ));
     }
-    let ids: Vec<&str> = parts.iter().map(|part| part.id.as_str()).collect();
+    if parts
+        .iter()
+        .any(|part| part.edit.edit_status.as_deref() == Some("rendering"))
+    {
+        return Err(AppError::Conflict(
+            "The edit of a recording is not ready yet. Wait until it is done.".to_string(),
+        ));
+    }
+
+    // What was recorded may hold these parts and nothing else already. Only for
+    // the choice the page starts with, so that it shows the same one again.
+    let as_recorded = parts
+        .iter()
+        .all(|part| part.covered && !part.is_short() && part.edit.edited_key.is_none())
+        && !left.iter().any(|part| part.covered || !part.is_short())
+        && recording_edit::upload_source(&state, &show)
+            .await?
+            .is_some_and(|upload| !upload.edited);
+    let joined: Vec<_> = parts
+        .iter()
+        .map(|part| Joined {
+            id: part.id.clone(),
+            file: part.file_key().to_string(),
+        })
+        .collect();
+    let joined = json!(joined).to_string();
+    let made: Option<i64> = sqlx::query_scalar(
+        "SELECT id FROM recording_versions WHERE show_id = ? AND joined_parts = ? \
+             AND status != 'failed' AND archive_key IS NOT NULL ORDER BY id DESC LIMIT 1",
+    )
+    .bind(id)
+    .bind(&joined)
+    .fetch_optional(&state.db)
+    .await?;
+
+    // A failed join has nothing that the parts do not have.
+    sqlx::query(
+        "DELETE FROM recording_versions \
+         WHERE show_id = ? AND joined_parts IS NOT NULL AND status = 'failed'",
+    )
+    .bind(id)
+    .execute(&state.db)
+    .await?;
+    if as_recorded || made.is_some() {
+        sqlx::query(
+            "UPDATE shows SET recording_version_id = ?, recording_source = 'show' WHERE id = ?",
+        )
+        .bind(made.filter(|_| !as_recorded))
+        .bind(id)
+        .execute(&state.db)
+        .await?;
+        return Ok((StatusCode::OK, Json(json!({ "status": "ready" }))));
+    }
+
     let version = Utc::now().format("%Y-%m-%dT%H-%M-%S").to_string();
     let started = sqlx::query(
         "INSERT INTO recording_versions (show_id, version, status, joined_parts) \
          SELECT ?1, ?2, 'joining', ?3 WHERE NOT EXISTS ( \
              SELECT 1 FROM recording_versions WHERE show_id = ?1 \
-                 AND (version = ?2 OR joined_parts IS NOT NULL \
-                      AND status != 'failed' AND archive_key IS NULL))",
+                 AND (version = ?2 OR joined_parts IS NOT NULL AND archive_key IS NULL))",
     )
     .bind(id)
     .bind(&version)
-    .bind(json!(ids).to_string())
+    .bind(&joined)
     .execute(&state.db)
     .await?;
     if started.rows_affected() == 0 {
         return Err(AppError::Conflict(
-            "Parts are being joined; wait until that is done.".to_string(),
+            "The server makes a recording already. Wait until it is done.".to_string(),
         ));
     }
-    tokio::spawn(join_task(state, id, version, parts));
+    sqlx::query("UPDATE shows SET recording_source = 'show' WHERE id = ?")
+        .bind(id)
+        .execute(&state.db)
+        .await?;
+    let files = parts.iter().map(|part| part.file_key().to_string());
+    tokio::spawn(join_task(state, id, version, files.collect()));
     Ok((StatusCode::ACCEPTED, Json(json!({ "status": "joining" }))))
-}
-
-#[derive(Debug, Deserialize)]
-pub struct PickBody {
-    /// A joined recording; `None` picks what was recorded on air.
-    id: Option<i64>,
-}
-
-/// `PUT /api/shows/:id/recording/parts/pick` — which file the show recording
-/// is. Also picks the show recording over an own file.
-pub async fn api_pick_joined(
-    State(state): State<Arc<AppState>>,
-    Path(id): Path<i64>,
-    headers: HeaderMap,
-    Json(body): Json<PickBody>,
-) -> Result<Json<serde_json::Value>> {
-    let (_user, mut show) = require_show_editor(&state, &headers, id).await?;
-    show.recording_version_id = body.id;
-    let exists = match body.id {
-        Some(_) => recording_edit::picked_join(&state, &show).await?.is_some(),
-        None => recording_edit::resolve_file(&state, &show, Source::Show)
-            .await?
-            .is_some(),
-    };
-    if !exists {
-        return Err(AppError::BadRequest(
-            "There is no such recording.".to_string(),
-        ));
-    }
-    sqlx::query(
-        "UPDATE shows SET recording_version_id = ?, recording_source = 'show' WHERE id = ?",
-    )
-    .bind(body.id)
-    .bind(id)
-    .execute(&state.db)
-    .await?;
-    Ok(Json(json!({ "id": body.id })))
 }
 
 // ============================================================================
 // Joining
 // ============================================================================
 
-async fn join_task(state: Arc<AppState>, show_id: i64, version: String, parts: Vec<Part>) {
+/// Join `files` into the version `version` and make it the show recording.
+async fn join_task(state: Arc<AppState>, show_id: i64, version: String, files: Vec<String>) {
     let _busy = crate::metrics::busy(crate::metrics::Work::Finalize);
     let result = async {
         let dir = job_dir("recording_parts_join").await?;
         let joined = dir.join("joined.ts");
         let saved = async {
-            join_parts(&state, &parts, &dir, &joined).await?;
+            join_files(&state, &files, &dir, &joined).await?;
             upload_artifact_and_record(
                 &state,
                 &R2Store(&state),
@@ -595,14 +666,23 @@ async fn join_task(state: Arc<AppState>, show_id: i64, version: String, parts: V
         .await;
         let _ = tokio::fs::remove_dir_all(&dir).await;
         saved?;
-        match db::get_recording_version(&state.db, show_id, &version).await? {
+        let row = match db::get_recording_version(&state.db, show_id, &version).await? {
             // Its own reason is in the row.
-            Some(row) if row.status == "failed" => Ok(None),
-            Some(row) if row.archive_key.is_none() => Err(AppError::Internal(
-                "The joined file could not be saved as mp3.".to_string(),
-            )),
-            row => Ok(row),
-        }
+            Some(row) if row.status == "failed" => return Ok(None),
+            Some(row) if row.archive_key.is_none() => {
+                return Err(AppError::Internal(
+                    "The joined file could not be saved as mp3.".to_string(),
+                ))
+            }
+            Some(row) => row,
+            None => return Ok(None),
+        };
+        sqlx::query("UPDATE shows SET recording_version_id = ? WHERE id = ?")
+            .bind(row.id)
+            .bind(show_id)
+            .execute(&state.db)
+            .await?;
+        Ok(Some(row))
     }
     .await;
     match result {
@@ -610,7 +690,7 @@ async fn join_task(state: Arc<AppState>, show_id: i64, version: String, parts: V
             tracing::info!(
                 show_id,
                 version = version.as_str(),
-                parts = parts.len(),
+                parts = files.len(),
                 duration_ms = row.duration_ms,
                 "Joined the picked recording parts"
             );
@@ -634,18 +714,19 @@ async fn join_task(state: Arc<AppState>, show_id: i64, version: String, parts: V
     }
 }
 
-/// Download `parts` into `dir` and join them into `output`. Nothing is encoded
-/// again, except old WebM recordings.
-async fn join_parts(
+/// Download the files `keys` into `dir` and join them into `output`. Nothing is
+/// encoded again, except edited files and old WebM recordings.
+async fn join_files(
     state: &Arc<AppState>,
-    parts: &[Part],
+    keys: &[impl AsRef<str>],
     dir: &FsPath,
     output: &FsPath,
 ) -> Result<()> {
     let mut files = Vec::new();
-    for (i, part) in parts.iter().enumerate() {
+    for (i, key) in keys.iter().enumerate() {
         let path = dir.join(format!("part_{i:05}"));
-        storage::download_to_file(state, &state.config.r2_bucket_name, &part.key, &path).await?;
+        let bucket = &state.config.r2_bucket_name;
+        storage::download_to_file(state, bucket, key.as_ref(), &path).await?;
         files.push(as_ts(path).await?);
     }
     stream_bridge::join_ts(&files, output)
@@ -653,7 +734,8 @@ async fn join_parts(
         .map_err(|e| AppError::Internal(e.to_string()))
 }
 
-/// `path` in the format the recorder writes. Old recordings are WebM.
+/// `path` in the format the recorder writes. Old recordings are WebM, edited
+/// files are mp3.
 async fn as_ts(path: PathBuf) -> Result<PathBuf> {
     let mut first = [0; 1];
     let mut file = tokio::fs::File::open(&path)

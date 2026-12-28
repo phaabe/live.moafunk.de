@@ -262,6 +262,14 @@ async fn a_page_reload_keeps_both_parts_in_r2() {
     stop(after).await;
 
     assert_eq!(parts(&state, &r2, 41).await, [(0, 35), (4, 45)]);
+    assert_eq!(
+        r2.keys_in(&state.config.r2_bucket_name, "recordings/41/parts/"),
+        [
+            format!("recordings/41/parts/{version}_00000.ts"),
+            format!("recordings/41/parts/{version}_00004.ts")
+        ],
+        "next to each other in one folder"
+    );
     let row = row(&state, 41, &version).await.expect("a recording row");
     assert_eq!(row.status, "raw", "{:?}", row.error_message);
     let ms = row.duration_ms.unwrap();
@@ -276,7 +284,7 @@ async fn a_part_that_r2_refused_keeps_its_segments_until_the_next_boot() {
     let (state, temp, addr, r2, admin) = live_setup(42).await;
     let mut producer = connect_producer(&state, addr, admin, "show_id=42").await;
     let (version, artifact) = session(&state).await;
-    let key = format!("recordings/42/{version}/parts/00000.ts");
+    let key = format!("recordings/42/parts/{version}_00000.ts");
     r2.refuse_writes_to(&state, Some(&key));
     send_audio(&mut producer, SHOW_SECS).await;
     stop(producer).await;
@@ -393,11 +401,11 @@ async fn a_failed_join_keeps_the_segments_and_the_next_boot_publishes_them() {
     .unwrap();
     assert_eq!(note, json!({ "write_failure": null }));
     assert_eq!(
-        r2.keys_in(&state.config.r2_bucket_name, &prefix),
+        r2.keys_in(&state.config.r2_bucket_name, "recordings/32/"),
         [
             format!("{prefix}finalize.json"),
             format!("{prefix}markers.json"),
-            format!("{prefix}parts/00000.ts")
+            format!("recordings/32/parts/{version}_00000.ts")
         ],
         "the part is safe, no raw upload"
     );
@@ -747,7 +755,7 @@ async fn a_failing_merge_marks_the_row_failed_and_keeps_the_recording() {
     tokio::fs::remove_dir_all(session_dir(id)).await.unwrap();
 }
 
-// ── The parts on the episode page: list, play, join, pick ──────────────────
+// ── The parts on the episode page: list, play, edit, use ───────────────────
 
 async fn show(state: &Arc<AppState>, id: i64) -> models::Show {
     sqlx::query_as("SELECT * FROM shows WHERE id = ?")
@@ -770,9 +778,9 @@ async fn get_parts(state: &Arc<AppState>, id: i64, user: i64) -> Value {
     json_body(reply).await
 }
 
-/// Starts a join of `parts` and returns the answer.
-async fn post_join(state: &Arc<AppState>, id: i64, user: i64, parts: &[&str]) -> StatusCode {
-    recording_parts::api_join_parts(
+/// "Use this recording" with `parts`.
+async fn use_parts(state: &Arc<AppState>, id: i64, user: i64, parts: &[&str]) -> StatusCode {
+    recording_parts::api_use_parts(
         State(state.clone()),
         UrlPath(id),
         headers(state, user).await,
@@ -783,35 +791,37 @@ async fn post_join(state: &Arc<AppState>, id: i64, user: i64, parts: &[&str]) ->
     .status()
 }
 
-/// The newest joined recording once its join has ended.
-async fn join_result(state: &Arc<AppState>, id: i64, user: i64) -> Value {
+/// The parts once the join has ended.
+async fn joined(state: &Arc<AppState>, id: i64, user: i64) -> Value {
     for _ in 0..240 {
-        let newest = get_parts(state, id, user).await["joined"][0].clone();
-        if newest["status"] != "joining" {
-            return newest;
+        let view = get_parts(state, id, user).await;
+        if view["join"]["status"] != "joining" {
+            return view;
         }
         tokio::time::sleep(Duration::from_millis(250)).await;
     }
     panic!("the join did not end");
 }
 
-async fn pick(state: &Arc<AppState>, id: i64, user: i64, joined: Value) -> StatusCode {
-    recording_parts::api_pick_joined(
-        State(state.clone()),
-        UrlPath(id),
-        headers(state, user).await,
-        Json(serde_json::from_value(json!({ "id": joined })).unwrap()),
-    )
-    .await
-    .into_response()
-    .status()
+/// Length of what "Upload to SoundCloud" would send.
+async fn upload_seconds(state: &Arc<AppState>, r2: &FakeR2, id: i64) -> f64 {
+    let upload = recording_edit::prepare_upload(state, &show(state, id).await)
+        .await
+        .unwrap()
+        .unwrap();
+    seconds(&r2.object_in(&upload.file.bucket, &upload.file.key).unwrap()).await
+}
+
+fn covered(view: &Value) -> Vec<bool> {
+    let parts = view["parts"].as_array().unwrap();
+    parts.iter().map(|p| p["covered"] == true).collect()
 }
 
 /// The first recording of a show is fine, the join of the second one fails.
-/// The host sees the missing part, joins both parts and picks the result.
-/// Until then nothing may go to SoundCloud by itself.
+/// The host sees that it is missing and uses both. Until then nothing may go to
+/// SoundCloud by itself.
 #[tokio::test]
-async fn the_host_joins_a_missing_part_into_a_new_recording() {
+async fn the_host_uses_both_recordings_after_one_got_lost() {
     let (state, _temp, addr, r2, admin) = live_setup(51).await;
     let mut producer = connect_producer(&state, addr, admin, "show_id=51").await;
     let (first, _) = session(&state).await;
@@ -834,97 +844,65 @@ async fn the_host_joins_a_missing_part_into_a_new_recording() {
 
     let view = get_parts(&state, 51, admin).await;
     let ids = [format!("{first}_00000"), format!("{second}_00000")];
-    assert_eq!(view["joined"], json!([]));
+    assert_eq!(
+        (&view["join"], &view["picked"]),
+        (&Value::Null, &json!(false))
+    );
     let listed: Vec<_> = view["parts"]
         .as_array()
         .unwrap()
         .iter()
         .map(|p| {
             let secs = (p["duration_ms"].as_f64().unwrap() / 1000.0).round();
-            (p["id"].as_str().unwrap(), secs, p["covered"] == true)
+            (p["id"].as_str().unwrap(), secs)
         })
         .collect();
     assert_eq!(
         listed,
         [
-            (ids[0].as_str(), SHOW_SECS as f64, true),
-            (ids[1].as_str(), (SHOW_SECS + 5) as f64, false)
+            (ids[0].as_str(), SHOW_SECS as f64),
+            (ids[1].as_str(), (SHOW_SECS + 5) as f64)
         ]
     );
+    assert_eq!(covered(&view), [true, false]);
     assert!(
         recording_parts::misses_audio(&state, &show(&state, 51).await)
             .await
             .unwrap()
     );
 
-    let part_keys = r2.keys_in(&state.config.r2_bucket_name, "recordings/51/");
-    let before: Vec<_> = part_keys.iter().map(|k| r2.object(&state, k)).collect();
+    let keys = r2.keys_in(&state.config.r2_bucket_name, "recordings/51/");
+    let before: Vec<_> = keys.iter().map(|k| r2.object(&state, k)).collect();
     // The order of the request does not matter, unknown parts do.
+    for bad in [&[ids[0].as_str(), "x_00000"][..], &[]] {
+        assert_eq!(
+            use_parts(&state, 51, admin, bad).await,
+            StatusCode::BAD_REQUEST
+        );
+    }
     assert_eq!(
-        post_join(&state, 51, admin, &[&ids[0], "x_00000"]).await,
-        StatusCode::BAD_REQUEST
-    );
-    assert_eq!(
-        post_join(&state, 51, admin, &[]).await,
-        StatusCode::BAD_REQUEST
-    );
-    assert_eq!(
-        post_join(&state, 51, admin, &[&ids[1], &ids[0]]).await,
+        use_parts(&state, 51, admin, &[&ids[1], &ids[0]]).await,
         StatusCode::ACCEPTED
     );
     assert_eq!(
-        post_join(&state, 51, admin, &[&ids[0]]).await,
+        use_parts(&state, 51, admin, &[&ids[0]]).await,
         StatusCode::CONFLICT,
         "one join at a time"
     );
-    let joined = join_result(&state, 51, admin).await;
 
+    // It is the show recording as soon as it is made.
+    let view = joined(&state, 51, admin).await;
     let total = (2 * SHOW_SECS + 5) as f64;
-    assert_eq!(
-        (&joined["status"], &joined["parts"]),
-        (&json!("ready"), &json!(2)),
-        "{joined}"
-    );
-    assert!(
-        (joined["duration_ms"].as_f64().unwrap() / 1000.0 - total).abs() < 1.5,
-        "{joined}"
-    );
-    let after: Vec<_> = part_keys.iter().map(|k| r2.object(&state, k)).collect();
-    assert!(
-        before == after,
-        "the parts and the first recording are untouched"
-    );
-
-    // Not picked yet: the show recording stays what it was.
-    assert_eq!(joined["picked"], false);
-    let unpicked = show(&state, 51).await;
-    let file = recording_edit::resolve_file(&state, &unpicked, recording_edit::Source::Show);
-    assert_eq!(
-        file.await.unwrap().unwrap().filename,
-        format!("{first}.mp3")
-    );
-
-    assert_eq!(
-        pick(&state, 51, admin, joined["id"].clone()).await,
-        StatusCode::OK
-    );
+    assert_eq!(view["join"]["status"], "ready", "{view}");
+    assert_eq!(view["picked"], true);
+    assert_eq!(covered(&view), [true, true]);
+    assert!((upload_seconds(&state, &r2, 51).await - total).abs() < 1.5);
     let picked = show(&state, 51).await;
-    let upload = recording_edit::prepare_upload(&state, &picked)
-        .await
-        .unwrap()
-        .unwrap();
-    let mp3 = r2.object_in(&upload.file.bucket, &upload.file.key).unwrap();
-    assert!((seconds(&mp3).await - total).abs() < 1.5);
-    let view = get_parts(&state, 51, admin).await;
-    assert_eq!(view["joined"][0]["picked"], true);
-    assert!(view["parts"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .all(|p| p["covered"] == true));
     assert!(!recording_parts::misses_audio(&state, &picked)
         .await
         .unwrap());
+    let after: Vec<_> = keys.iter().map(|k| r2.object(&state, k)).collect();
+    assert!(before == after, "the recordings are untouched");
     let detail = handlers::api::api_show_detail(
         State(state.clone()),
         UrlPath(51),
@@ -933,19 +911,188 @@ async fn the_host_joins_a_missing_part_into_a_new_recording() {
     .await
     .into_response();
     let detail = json_body(detail).await;
-    assert_eq!(detail["latest_recording"]["id"], joined["id"]);
+    assert_eq!(
+        detail["latest_recording"]["id"],
+        json!(picked.recording_version_id)
+    );
     assert_eq!(detail["latest_recording"]["status"], "raw");
 
-    // And back to what was recorded.
+    // Only the first one, and back to both: that file is there already.
+    tokio::time::sleep(Duration::from_millis(1100)).await;
     assert_eq!(
-        pick(&state, 51, admin, json!(9999)).await,
-        StatusCode::BAD_REQUEST
+        use_parts(&state, 51, admin, &[&ids[0]]).await,
+        StatusCode::ACCEPTED
     );
-    assert_eq!(pick(&state, 51, admin, Value::Null).await, StatusCode::OK);
+    assert_eq!(covered(&joined(&state, 51, admin).await), [true, false]);
     assert_eq!(
-        get_parts(&state, 51, admin).await["joined"][0]["picked"],
-        false
+        use_parts(&state, 51, admin, &[&ids[0], &ids[1]]).await,
+        StatusCode::OK
     );
+    assert_eq!(
+        show(&state, 51).await.recording_version_id,
+        picked.recording_version_id
+    );
+}
+
+/// A show with a page reload: one saved recording with both parts in it. Each
+/// part has its own waveform and its own edit, and the full recording takes the
+/// edit.
+#[tokio::test]
+async fn each_recording_of_a_show_has_its_own_edit() {
+    let (state, _temp, _addr, r2, admin) = live_setup(55).await;
+    let admin_headers = headers(&state, admin).await;
+    let ts = tone(61, &["-c:a", "aac", "-b:a", "64k"], "mpegts").await;
+    let ids = [format!("{VERSION}_00000"), format!("{VERSION}_00007")];
+    for (id, first, start) in [(&ids[0], 0, "20:00:00"), (&ids[1], 7, "20:01:30")] {
+        let key = format!("recordings/55/parts/{id}.ts");
+        r2.insert(&state, &key, &ts);
+        sqlx::query(
+            "INSERT INTO recording_parts (show_id, version, first_segment, started_at, \
+                 duration_ms, key, size_bytes) VALUES (55, ?, ?, ?, 61000, ?, 1)",
+        )
+        .bind(VERSION)
+        .bind(first)
+        .bind(format!("2026-06-01T{start}.000Z"))
+        .bind(&key)
+        .execute(&state.db)
+        .await
+        .unwrap();
+    }
+    sqlx::query(
+        "INSERT INTO recording_versions (show_id, version, status, archive_key, duration_ms) \
+         VALUES (55, ?, 'raw', 'shows/55.mp3', 122000)",
+    )
+    .bind(VERSION)
+    .execute(&state.db)
+    .await
+    .unwrap();
+
+    // Both are in the saved recording: there is nothing to make.
+    let both = [ids[0].as_str(), ids[1].as_str()];
+    assert_eq!(use_parts(&state, 55, admin, &both).await, StatusCode::OK);
+    let view = get_parts(&state, 55, admin).await;
+    assert_eq!(
+        (&view["join"], &view["picked"]),
+        (&Value::Null, &json!(false))
+    );
+    assert_eq!(covered(&view), [true, true]);
+
+    // The waveform of the second one. The browser plays its m4a.
+    let query = |part: Option<&str>| {
+        axum::extract::Query(recording_edit::FileQuery {
+            part: part.map(str::to_string),
+        })
+    };
+    let second = || query(Some(&ids[1]));
+    let peaks = loop {
+        let reply = recording_edit::api_get_recording_peaks(
+            State(state.clone()),
+            UrlPath(55),
+            second(),
+            admin_headers.clone(),
+        )
+        .await
+        .into_response();
+        match reply.status() {
+            StatusCode::ACCEPTED => tokio::time::sleep(Duration::from_millis(100)).await,
+            status => {
+                assert_eq!(status, StatusCode::OK);
+                break json_body(reply).await;
+            }
+        }
+    };
+    assert!((peaks["duration"].as_f64().unwrap() - 61.0).abs() < 0.2);
+    let m4a = format!("recordings/55/parts/{}.m4a", ids[1]);
+    assert_eq!(&r2.object(&state, &m4a).unwrap()[4..8], b"ftyp");
+
+    let edit = |query| {
+        let (state, headers) = (state.clone(), admin_headers.clone());
+        async move {
+            let reply =
+                recording_edit::api_get_recording_edit(State(state), UrlPath(55), query, headers)
+                    .await
+                    .into_response();
+            assert_eq!(reply.status(), StatusCode::OK);
+            json_body(reply).await
+        }
+    };
+    let opened = edit(second()).await;
+    assert_eq!(
+        (&opened["recording"], &opened["status"]),
+        (&json!(2), &json!("none"))
+    );
+    assert!(opened["source"]["url"].as_str().unwrap().contains(&m4a));
+
+    // Cut the second one to 30 s.
+    let body = json!({ "start": 10, "end": 40, "gainDb": 0 }).to_string();
+    let saved = recording_edit::api_put_recording_edit(
+        State(state.clone()),
+        UrlPath(55),
+        second(),
+        admin_headers.clone(),
+        body.into(),
+    )
+    .await
+    .into_response();
+    assert_eq!(saved.status(), StatusCode::OK);
+    let applied = recording_edit::api_apply_recording_edit(
+        State(state.clone()),
+        UrlPath(55),
+        second(),
+        admin_headers.clone(),
+    )
+    .await
+    .into_response();
+    assert_eq!(applied.status(), StatusCode::ACCEPTED);
+    let mut tries = 0;
+    let view = loop {
+        let view = get_parts(&state, 55, admin).await;
+        if view["parts"][1]["edit_status"] != "rendering" {
+            break view;
+        }
+        tries += 1;
+        assert!(tries < 240, "the render did not end");
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    };
+    assert_eq!(view["parts"][1]["edit_status"], "done", "{view}");
+    assert_eq!(view["parts"][1]["edit"]["start"], 10.0);
+    assert_eq!(view["parts"][1]["edited_seconds"], 30.0);
+    assert_eq!(view["parts"][0]["edit"], Value::Null);
+    assert_eq!(edit(query(None)).await["status"], "none");
+    let audio = recording_parts::api_get_part_audio(
+        State(state.clone()),
+        UrlPath((55, ids[1].clone())),
+        admin_headers.clone(),
+    )
+    .await
+    .into_response();
+    let audio = json_body(audio).await;
+    assert!(audio["url"].as_str().unwrap().contains("/edited/"));
+    assert!(audio["download_url"]
+        .as_str()
+        .unwrap()
+        .contains("-edited.mp3"));
+
+    // The full recording takes the edit, but not while it is being made.
+    let set_status = |status: &'static str| {
+        sqlx::query("UPDATE recording_edits SET status = ?")
+            .bind(status)
+            .execute(&state.db)
+    };
+    set_status("rendering").await.unwrap();
+    assert_eq!(
+        use_parts(&state, 55, admin, &both).await,
+        StatusCode::CONFLICT
+    );
+    set_status("done").await.unwrap();
+    assert_eq!(
+        use_parts(&state, 55, admin, &both).await,
+        StatusCode::ACCEPTED
+    );
+    let view = joined(&state, 55, admin).await;
+    assert_eq!(view["join"]["status"], "ready", "{view}");
+    let secs = upload_seconds(&state, &r2, 55).await;
+    assert!((secs - 91.0).abs() < 1.0, "{secs}");
 }
 
 /// A recording from before the parts were kept is one part. It is WebM, so it
@@ -982,16 +1129,16 @@ async fn an_old_recording_is_one_part_that_plays_and_joins() {
     assert_eq!(r2.object(&state, &raw_key).unwrap(), raw);
 
     assert_eq!(
-        post_join(&state, 52, admin, &[&part]).await,
+        use_parts(&state, 52, admin, &[&part]).await,
         StatusCode::ACCEPTED
     );
-    let joined = join_result(&state, 52, admin).await;
-    assert_eq!(joined["status"], "ready", "{joined}");
-    assert!((joined["duration_ms"].as_f64().unwrap() / 1000.0 - SHOW_SECS as f64).abs() < 0.5);
+    let view = joined(&state, 52, admin).await;
+    assert_eq!(view["join"]["status"], "ready", "{view}");
+    assert!((upload_seconds(&state, &r2, 52).await - SHOW_SECS as f64).abs() < 0.5);
 }
 
 /// A join that fails says why and leaves the show recording alone. A join
-/// that a restart cut off counts as failed, so the host can join again.
+/// that a restart cut off counts as failed, so the host can try again.
 #[tokio::test]
 async fn a_failed_or_interrupted_join_can_be_started_again() {
     let (state, _temp, _addr, _r2, admin) = live_setup(53).await;
@@ -1000,37 +1147,35 @@ async fn a_failed_or_interrupted_join_can_be_started_again() {
         .await
         .unwrap();
     let part = format!("{VERSION}_00000");
+    let error = |view: &Value| view["join"]["error"].as_str().unwrap().to_string();
 
     assert_eq!(
-        post_join(&state, 53, admin, &[&part]).await,
+        use_parts(&state, 53, admin, &[&part]).await,
         StatusCode::ACCEPTED
     );
-    let failed = join_result(&state, 53, admin).await;
-    assert_eq!(failed["status"], "failed");
-    assert!(
-        failed["error"].as_str().unwrap().contains("download"),
-        "{failed}"
-    );
-    assert_eq!(
-        pick(&state, 53, admin, failed["id"].clone()).await,
-        StatusCode::BAD_REQUEST
-    );
+    let view = joined(&state, 53, admin).await;
+    assert_eq!(view["join"]["status"], "failed");
+    assert_eq!(view["picked"], false);
+    assert!(error(&view).contains("download"), "{view}");
 
-    sqlx::query("UPDATE recording_versions SET status = 'joining' WHERE id = ?")
-        .bind(failed["id"].as_i64())
+    sqlx::query("UPDATE recording_versions SET status = 'joining' WHERE joined_parts NOT NULL")
         .execute(&state.db)
         .await
         .unwrap();
     db::run_migrations(&state.db).await.unwrap();
     let view = get_parts(&state, 53, admin).await;
-    assert_eq!(view["joined"][0]["status"], "failed");
-    assert!(view["joined"][0]["error"]
-        .as_str()
-        .unwrap()
-        .contains("restarted"));
+    assert_eq!(view["join"]["status"], "failed");
+    assert!(error(&view).contains("restarted"), "{view}");
+
+    // Versions are named by the second.
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    assert_eq!(
+        use_parts(&state, 53, admin, &[&part]).await,
+        StatusCode::ACCEPTED
+    );
 }
 
-/// Only who may edit the episode sees, plays, joins and picks its parts.
+/// Only who may edit the episode sees, plays, edits and uses its parts.
 #[tokio::test]
 async fn the_parts_are_only_for_the_hosts_of_the_show_and_admins() {
     let (state, _temp, _addr, _r2, _admin) = live_setup(54).await;
@@ -1083,21 +1228,24 @@ async fn the_parts_are_only_for_the_hosts_of_the_show_and_admins() {
                 change
             }
         );
-        let join = recording_parts::api_join_parts(
-            s(),
-            UrlPath(54),
-            user.clone(),
-            Json(serde_json::from_value(json!({ "parts": ["nope"] })).unwrap()),
-        )
-        .await;
-        assert_eq!(join.into_response().status(), change);
-        let pick = recording_parts::api_pick_joined(
+        let query = || {
+            axum::extract::Query(recording_edit::FileQuery {
+                part: Some("nope".to_string()),
+            })
+        };
+        let edit =
+            recording_edit::api_get_recording_edit(s(), UrlPath(54), query(), user.clone()).await;
+        assert_eq!(edit.into_response().status(), audio);
+        let peaks =
+            recording_edit::api_get_recording_peaks(s(), UrlPath(54), query(), user.clone()).await;
+        assert_eq!(peaks.into_response().status(), audio);
+        let used = recording_parts::api_use_parts(
             s(),
             UrlPath(54),
             user,
-            Json(serde_json::from_value(json!({ "id": 1 })).unwrap()),
+            Json(serde_json::from_value(json!({ "parts": ["nope"] })).unwrap()),
         )
         .await;
-        assert_eq!(pick.into_response().status(), change);
+        assert_eq!(used.into_response().status(), change);
     }
 }

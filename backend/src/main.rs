@@ -907,12 +907,8 @@ async fn main() -> anyhow::Result<()> {
             get(recording_parts::api_get_parts),
         )
         .route(
-            "/api/shows/:id/recording/parts/join",
-            post(recording_parts::api_join_parts),
-        )
-        .route(
-            "/api/shows/:id/recording/parts/pick",
-            axum::routing::put(recording_parts::api_pick_joined),
+            "/api/shows/:id/recording/parts/use",
+            post(recording_parts::api_use_parts),
         )
         .route(
             "/api/shows/:id/recording/parts/:part/audio",

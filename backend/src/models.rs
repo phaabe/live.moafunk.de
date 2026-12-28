@@ -298,8 +298,8 @@ pub struct RecordingVersion {
     /// (`r2_shows_bucket_name`), set on stream-end. Downloadable without a manual
     /// finalize; lives in a different bucket than `final_key`/`raw_key`.
     pub archive_key: Option<String>,
-    /// Ids (JSON array) of the parts the host joined into this version. NULL for
-    /// a recording made on air.
+    /// JSON array of the parts the host joined into this version, see
+    /// `recording_parts`. NULL for a recording made on air.
     pub joined_parts: Option<String>,
     /// Error message if finalize failed
     pub error_message: Option<String>,
