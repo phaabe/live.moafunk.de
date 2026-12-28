@@ -1206,4 +1206,6 @@ main() {
   esac
 }
 
-main "$@"
+# backend/deploy/azuracast.sh sources this file for the station setup. Piped
+# into "bash -s" (export-db) there is no BASH_SOURCE, and main must run.
+[[ "${BASH_SOURCE[0]:-$0}" != "$0" ]] || main "$@"

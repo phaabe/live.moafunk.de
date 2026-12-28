@@ -117,6 +117,26 @@ ssh root@178.104.160.103 'rm -f /tmp/restore-drill.db'
 
 The staging box has no key for production, and the staging key has no access to production.
 
+## Playlists
+
+AzuraCast plays the playlists when no show is live. It is the service `azuracast` in `backend/docker-compose.prod.yml`. Only the API and Liquidsoap reach it. A production deploy does not touch it. The music files are only in its volume, not in the nightly backup.
+
+It runs on production since 28 December 2026. To set it up again, for example on a new box: nothing may be on air at step 3, also no replay, because the stream stops for some seconds.
+
+```bash
+# 1. The files, from the repository root
+ssh root@178.104.160.103 mkdir -p /opt/unheard-backend/azuracast
+scp backend/deploy/azuracast.sh backend/staging/staging.sh backend/docker-compose.prod.yml docs/stream-rework/prod/moafunk.liq root@178.104.160.103:/opt/unheard-backend/azuracast/
+# 2. The secrets, from Bitwarden to the box
+export BW_SESSION="$(bw unlock --raw)"
+backend/deploy/push-azuracast-secrets.sh root@178.104.160.103
+# 3. Start it, then connect it
+ssh root@178.104.160.103 /opt/unheard-backend/azuracast/azuracast.sh start
+ssh root@178.104.160.103 /opt/unheard-backend/azuracast/azuracast.sh connect
+```
+
+**Rollback:** `azuracast.sh disconnect`. The stream then plays the live show or silence, and the admin hides the playlists. AzuraCast keeps its music.
+
 ## Not set up yet
 
 These need a repository admin (phaabe), see https://github.com/phaabe/live.moafunk.de/issues/890:
