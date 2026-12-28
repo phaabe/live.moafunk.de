@@ -4739,8 +4739,8 @@
       "who": "host",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/shows/42",
-      "hash": "b301fdbc",
-      "notesHash": "dc94eebc",
+      "hash": "be7c9678",
+      "notesHash": "3e3222b4",
       "elements": [
         {
           "k": "h2",
@@ -4763,6 +4763,12 @@
           "text": "Own file",
           "to": "episode-recording-own",
           "primary": false
+        },
+        {
+          "k": "row",
+          "text": "Show recording",
+          "meta": "14:00:05–16:00:05 · 1:47:40 · Edited",
+          "to": null
         },
         {
           "k": "button",
@@ -4790,7 +4796,164 @@
         },
         {
           "k": "button",
-          "text": "Continue",
+          "text": "Use this recording",
+          "to": "episode-recording",
+          "primary": true
+        },
+        {
+          "k": "row",
+          "text": "SoundCloud",
+          "meta": "",
+          "to": null
+        },
+        {
+          "k": "row",
+          "text": "Instagram",
+          "meta": "",
+          "to": null
+        }
+      ]
+    },
+    {
+      "id": "episode-recording-parts",
+      "title": "Recording tab · File · Several recordings",
+      "who": "host",
+      "lane": "showday",
+      "path": "admin.live.moafunk.de/#/shows/42",
+      "hash": "d9ee412e",
+      "notesHash": "48eb08b9",
+      "elements": [
+        {
+          "k": "h2",
+          "text": "Recording"
+        },
+        {
+          "k": "row",
+          "text": "File",
+          "meta": "",
+          "to": null
+        },
+        {
+          "k": "button",
+          "text": "Show recording",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Own file",
+          "to": "episode-recording-own",
+          "primary": false
+        },
+        {
+          "k": "text",
+          "text": "Full recording | 1:46:30"
+        },
+        {
+          "k": "check",
+          "text": "1",
+          "meta": "36:52",
+          "on": true
+        },
+        {
+          "k": "check",
+          "text": "2",
+          "meta": "1:09:38",
+          "on": true
+        },
+        {
+          "k": "check",
+          "text": "3",
+          "meta": "0:29",
+          "on": false
+        },
+        {
+          "k": "text",
+          "text": "Click a recording to add it or take it out."
+        },
+        {
+          "k": "row",
+          "text": "Recording 1",
+          "meta": "14:00:05–14:36:57 · 36:52",
+          "to": null
+        },
+        {
+          "k": "button",
+          "text": "Edit recording",
+          "to": "edit-recording",
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Download",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Play",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "text",
+          "text": "Gap 1:24 · nothing was recorded"
+        },
+        {
+          "k": "row",
+          "text": "Recording 2",
+          "meta": "14:38:21–15:52:26 · 1:09:38 · Edited",
+          "to": null
+        },
+        {
+          "k": "button",
+          "text": "Edit recording",
+          "to": "edit-recording",
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Download",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Play",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "text",
+          "text": "Gap 0:14 · nothing was recorded"
+        },
+        {
+          "k": "row",
+          "text": "Recording 3",
+          "meta": "15:52:40–15:53:09 · 0:29 · Not in the full recording",
+          "to": null
+        },
+        {
+          "k": "button",
+          "text": "Edit recording",
+          "to": "edit-recording",
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Download",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Play",
+          "to": null,
+          "primary": false
+        },
+        {
+          "k": "button",
+          "text": "Use this recording",
           "to": "episode-recording",
           "primary": true
         },
@@ -4814,8 +4977,8 @@
       "who": "host",
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/shows/42",
-      "hash": "945d54ab",
-      "notesHash": "0dd8f6e4",
+      "hash": "97560364",
+      "notesHash": "e52a14da",
       "elements": [
         {
           "k": "h2",
@@ -4851,7 +5014,7 @@
         },
         {
           "k": "button",
-          "text": "Continue",
+          "text": "Use this recording",
           "to": "episode-recording",
           "primary": true
         },
@@ -5526,7 +5689,7 @@
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/shows/42/edit-recording",
       "hash": "db656db2",
-      "notesHash": "50b139f1",
+      "notesHash": "6ab6c9d4",
       "elements": [
         {
           "k": "back",
@@ -5629,7 +5792,7 @@
       "lane": "showday",
       "path": "admin.live.moafunk.de/#/shows/42/edit-recording",
       "hash": "08f8a85f",
-      "notesHash": "eda1adbe",
+      "notesHash": "d15fa6bd",
       "elements": [
         {
           "k": "back",

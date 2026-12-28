@@ -19,6 +19,7 @@ mod playlists;
 mod recording;
 mod recording_edit;
 mod recording_finalizer;
+mod recording_parts;
 mod recovery;
 mod recovery_mail;
 mod reruns;
@@ -900,6 +901,18 @@ async fn main() -> anyhow::Result<()> {
         .route(
             "/api/shows/:id/recording/source",
             axum::routing::put(recording_edit::api_put_recording_source),
+        )
+        .route(
+            "/api/shows/:id/recording/parts",
+            get(recording_parts::api_get_parts),
+        )
+        .route(
+            "/api/shows/:id/recording/parts/use",
+            post(recording_parts::api_use_parts),
+        )
+        .route(
+            "/api/shows/:id/recording/parts/:part/audio",
+            get(recording_parts::api_get_part_audio),
         )
         .route(
             "/api/shows/:id/instagram",

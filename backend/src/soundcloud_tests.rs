@@ -2019,6 +2019,45 @@ async fn auto_upload_waits_while_the_show_is_on_air_again() {
     assert!(fake.routes().contains(&"POST /tracks".to_string()));
 }
 
+/// A show with a break: all of it is in the show recording, but the host picks
+/// first. A recording that an admin finalized goes up like before.
+#[tokio::test]
+async fn auto_upload_waits_for_the_pick_after_a_break() {
+    let (state, _temp, fake, r2) = setup(json!({ "soundcloud_auto_upload": true })).await;
+    let id = show_with_take(&state, &r2).await;
+    for (first, start) in [(0, "14:00:00"), (12, "14:02:00")] {
+        sqlx::query(
+            "INSERT INTO recording_parts (show_id, version, first_segment, started_at, \
+                 duration_ms, key, size_bytes) VALUES (?, 'v1', ?, ?, 61000, ?, 1)",
+        )
+        .bind(id)
+        .bind(first)
+        .bind(format!("2026-06-01T{start}.000Z"))
+        .bind(format!("recordings/{id}/parts/v1_{first:05}.ts"))
+        .execute(&state.db)
+        .await
+        .unwrap();
+    }
+    let status = |sql: &'static str| sqlx::query(sql).bind(id).execute(&state.db);
+    status(
+        "UPDATE recording_versions SET status = 'raw', archive_key = 'v1.mp3', \
+         final_key = NULL, duration_ms = 122000 WHERE show_id = ?",
+    )
+    .await
+    .unwrap();
+    auto_upload_on_finalize(&state, id).await;
+    assert!(fake.routes().is_empty(), "{:?}", fake.routes());
+
+    status(
+        "UPDATE recording_versions SET status = 'finalized', final_key = 'final/v1.mp3' \
+         WHERE show_id = ?",
+    )
+    .await
+    .unwrap();
+    auto_upload_on_finalize(&state, id).await;
+    assert!(fake.routes().contains(&"POST /tracks".to_string()));
+}
+
 /// SoundCloud turned off by an admin: uploads and privacy changes are refused,
 /// auto-upload is skipped, and nothing reaches SoundCloud.
 #[tokio::test]

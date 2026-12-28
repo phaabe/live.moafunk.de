@@ -293,6 +293,72 @@ pub async fn get_duration<P: AsRef<Path>>(path: P) -> Result<u64> {
     }
 }
 
+/// Size of an MPEG-TS packet.
+pub const TS_PACKET: usize = 188;
+/// First byte of each MPEG-TS packet.
+pub const TS_SYNC: u8 = 0x47;
+
+/// Length of the AAC audio in MPEG-TS `data`, counted frame by frame.
+///
+/// Counted here and not by ffmpeg, because it checks what ffmpeg made of the
+/// same data (see [`crate::stream_bridge::join_ts`]).
+pub fn ts_audio_seconds(data: &[u8]) -> f64 {
+    // Collect the audio streams (PES ids 0xC0..=0xDF) by their packet id.
+    let mut streams: std::collections::BTreeMap<u16, Vec<u8>> = Default::default();
+    for packet in data.as_chunks::<TS_PACKET>().0 {
+        if packet[0] != TS_SYNC {
+            continue;
+        }
+        let pid = u16::from_be_bytes([packet[1] & 0x1f, packet[2]]);
+        let mut start = 4;
+        if packet[3] & 0x20 != 0 {
+            start += 1 + packet[4] as usize;
+        }
+        if packet[3] & 0x10 == 0 || start >= TS_PACKET {
+            continue;
+        }
+        let mut payload = &packet[start..];
+        if packet[1] & 0x40 != 0 {
+            match payload {
+                [0, 0, 1, 0xC0..=0xDF, _, _, _, _, header, ..] => {
+                    payload = payload.get(9 + *header as usize..).unwrap_or_default();
+                    streams.entry(pid).or_default().extend(payload);
+                }
+                _ => continue,
+            }
+        } else if let Some(stream) = streams.get_mut(&pid) {
+            stream.extend(payload);
+        }
+    }
+    streams.values().map(|stream| adts_seconds(stream)).sum()
+}
+
+/// Length of the complete ADTS frames (1024 samples each) in `data`.
+fn adts_seconds(data: &[u8]) -> f64 {
+    const RATES: [f64; 13] = [
+        96000.0, 88200.0, 64000.0, 48000.0, 44100.0, 32000.0, 24000.0, 22050.0, 16000.0, 12000.0,
+        11025.0, 8000.0, 7350.0,
+    ];
+    let mut seconds = 0.0;
+    let mut at = 0;
+    while let Some(head) = data.get(at..at + 7) {
+        let length = (head[3] as usize & 3) << 11 | (head[4] as usize) << 3 | head[5] as usize >> 5;
+        let rate = RATES.get((head[2] >> 2 & 0xf) as usize);
+        match rate {
+            Some(rate) if head[0] == 0xff && head[1] & 0xf6 == 0xf0 && length > 7 => {
+                if at + length > data.len() {
+                    break;
+                }
+                seconds += 1024.0 / rate;
+                at += length;
+            }
+            // Not a frame start: look for the next one.
+            _ => at += 1,
+        }
+    }
+    seconds
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -318,5 +384,31 @@ mod tests {
         assert!(is_mp3("track.MP3"));
         assert!(!is_mp3("track.wav"));
         assert!(!is_mp3("track.flac"));
+    }
+
+    /// Needs ffmpeg. The count must match ffmpeg's own length, also for a file
+    /// that was cut off, and must be 0 for data without audio.
+    #[tokio::test]
+    async fn ts_audio_is_counted_frame_by_frame() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("tone.ts");
+        let status = Command::new("ffmpeg")
+            .args(["-hide_banner", "-loglevel", "error", "-f", "lavfi"])
+            .args(["-i", "sine=frequency=440:sample_rate=48000:duration=6"])
+            .args(["-c:a", "aac", "-b:a", "192k", "-ac", "2", "-f", "mpegts"])
+            .arg(&path)
+            .status()
+            .await
+            .expect("spawn ffmpeg");
+        assert!(status.success());
+        let data = std::fs::read(&path).unwrap();
+
+        let whole = ts_audio_seconds(&data);
+        let half = ts_audio_seconds(&data[..data.len() / 2]);
+
+        assert!((whole - 6.0).abs() < 0.1, "{whole} s");
+        assert!((half - 3.0).abs() < 0.3, "{half} s");
+        assert_eq!(ts_audio_seconds(&[0x47; 940]), 0.0);
+        assert_eq!(ts_audio_seconds(b"no audio at all"), 0.0);
     }
 }

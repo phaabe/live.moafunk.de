@@ -476,6 +476,8 @@ pub async fn run_migrations(pool: &SqlitePool) -> Result<(), sqlx::Error> {
     // The file the host picked for SoundCloud: 'show' (recorded on air) or
     // 'own' (`recording_key`). NULL: the own file when there is one, else 'show'.
     add_column_if_missing(pool, "shows", "recording_source", "TEXT").await?;
+    // The joined recording the host picked (recording_versions.id).
+    add_column_if_missing(pool, "shows", "recording_version_id", "INTEGER").await?;
     // What the SoundCloud track was made from: the file, the R2 key that was
     // sent, and whether it was a rendered edit.
     add_column_if_missing(pool, "shows", "soundcloud_source", "TEXT").await?;
@@ -855,6 +857,8 @@ pub async fn run_migrations(pool: &SqlitePool) -> Result<(), sqlx::Error> {
     // (`r2_shows_bucket_name`), set on stream-end for every captured broadcast.
     // Lets the API offer a download immediately, without a manual finalize.
     add_column_if_missing(pool, "recording_versions", "archive_key", "TEXT").await?;
+    // Ids (JSON) of the parts a host joined into this version; NULL: recorded.
+    add_column_if_missing(pool, "recording_versions", "joined_parts", "TEXT").await?;
 
     // Refreshed Instagram tokens, one row per account (`dev` / `prod`), so a
     // staging refresh never touches the prod token.
@@ -1009,6 +1013,7 @@ pub async fn run_migrations(pool: &SqlitePool) -> Result<(), sqlx::Error> {
     .execute(pool)
     .await?;
 
+    crate::recording_parts::migrate(pool).await?;
     crate::recovery::migrate(pool).await?;
     crate::handlers::calendar::migrate(pool).await?;
     crate::playlists::migrate(pool).await?;
@@ -1173,7 +1178,8 @@ pub async fn delete_expired_users(pool: &SqlitePool) -> Result<u64, sqlx::Error>
 
 use crate::models::RecordingVersion;
 
-/// Create a new recording version entry
+/// Create a new recording version entry. A row without a raw file (its parts
+/// could not be joined, see [`fail_recording_join`]) becomes this recording.
 pub async fn create_recording_version(
     pool: &SqlitePool,
     show_id: i64,
@@ -1186,6 +1192,11 @@ pub async fn create_recording_version(
         r#"
         INSERT INTO recording_versions (show_id, version, raw_key, markers_key, marker_count)
         VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT (show_id, version) DO UPDATE SET
+            status = 'raw', error_message = NULL, raw_key = excluded.raw_key,
+            markers_key = excluded.markers_key, marker_count = excluded.marker_count,
+            updated_at = datetime('now')
+        WHERE recording_versions.raw_key IS NULL
         RETURNING *
         "#,
     )
@@ -1196,6 +1207,30 @@ pub async fn create_recording_version(
     .bind(marker_count)
     .fetch_one(pool)
     .await
+}
+
+/// Note that the parts of a recording could not be joined: a `failed` row
+/// without a raw file. Never touches a recording that has one.
+pub async fn fail_recording_join(
+    pool: &SqlitePool,
+    show_id: i64,
+    version: &str,
+    error_message: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO recording_versions (show_id, version, status, error_message) \
+         VALUES (?, ?, 'failed', ?) \
+         ON CONFLICT (show_id, version) DO UPDATE SET \
+             status = 'failed', error_message = excluded.error_message, \
+             updated_at = datetime('now') \
+         WHERE recording_versions.raw_key IS NULL",
+    )
+    .bind(show_id)
+    .bind(version)
+    .bind(error_message)
+    .execute(pool)
+    .await?;
+    Ok(())
 }
 
 /// Get a recording version by show_id and version string
@@ -1226,16 +1261,27 @@ pub async fn list_recording_versions(
     .await
 }
 
-/// Get the most recent recording version for a show (any status), or `None`.
-/// Ordered by `id` DESC so the newest take wins even for versions created within
-/// the same second (`created_at` has 1s resolution).
+/// SQL: which of a show's versions `v` stands for its recording. The newest `id`
+/// (`created_at` has 1s resolution), but a failed one never hides an older usable
+/// one. Usable means the same as in `recording_edit::part_file`.
+const REPORTED_VERSION_ID: &str = "CASE MAX(v.id) \
+     WHEN MAX(v.id) FILTER (WHERE v.status = 'failed') \
+     THEN COALESCE(MAX(v.id) FILTER (WHERE \
+         (v.status = 'finalized' AND v.final_key IS NOT NULL) \
+         OR (v.status != 'failed' AND v.archive_key IS NOT NULL)), MAX(v.id)) \
+     ELSE MAX(v.id) END";
+
+/// Get the most recent recording made on air for a show, or `None`. It is a
+/// `failed` one only when the show has no usable recording.
 pub async fn get_latest_recording_version(
     pool: &SqlitePool,
     show_id: i64,
 ) -> Result<Option<RecordingVersion>, sqlx::Error> {
-    sqlx::query_as::<_, RecordingVersion>(
-        "SELECT * FROM recording_versions WHERE show_id = ? ORDER BY id DESC LIMIT 1",
-    )
+    sqlx::query_as::<_, RecordingVersion>(&format!(
+        "SELECT * FROM recording_versions WHERE id = \
+         (SELECT {REPORTED_VERSION_ID} FROM recording_versions v \
+          WHERE v.show_id = ? AND v.joined_parts IS NULL)"
+    ))
     .bind(show_id)
     .fetch_optional(pool)
     .await
@@ -1251,6 +1297,7 @@ pub async fn get_latest_finalized_recording_version(
     sqlx::query_as::<_, RecordingVersion>(
         "SELECT * FROM recording_versions \
          WHERE show_id = ? AND status = 'finalized' AND final_key IS NOT NULL \
+           AND joined_parts IS NULL \
          ORDER BY id DESC LIMIT 1",
     )
     .bind(show_id)
@@ -1269,6 +1316,7 @@ pub async fn get_latest_archived_recording_version(
     sqlx::query_as::<_, RecordingVersion>(
         "SELECT * FROM recording_versions \
          WHERE show_id = ? AND archive_key IS NOT NULL AND status != 'failed' \
+           AND joined_parts IS NULL \
          ORDER BY id DESC LIMIT 1",
     )
     .bind(show_id)
@@ -1276,16 +1324,18 @@ pub async fn get_latest_archived_recording_version(
     .await
 }
 
-/// Map each show to the `status` of its most recent recording version, in a single
-/// query (avoids an N+1 over the shows list). Shows with no recording are absent
-/// from the map.
+/// Map each show to the `status` of its picked recording version, else of the one
+/// [`get_latest_recording_version`] returns, in a single query (avoids an N+1 over
+/// the shows list). Shows with no recording are absent from the map.
 pub async fn latest_recording_status_by_show(
     pool: &SqlitePool,
 ) -> Result<std::collections::HashMap<i64, String>, sqlx::Error> {
-    let rows: Vec<(i64, String)> = sqlx::query_as(
+    let rows: Vec<(i64, String)> = sqlx::query_as(&format!(
         "SELECT show_id, status FROM recording_versions \
-         WHERE id IN (SELECT MAX(id) FROM recording_versions GROUP BY show_id)",
-    )
+         WHERE id IN (SELECT COALESCE(s.recording_version_id, {REPORTED_VERSION_ID}) \
+                      FROM recording_versions v JOIN shows s ON s.id = v.show_id \
+                      WHERE v.joined_parts IS NULL GROUP BY v.show_id)"
+    ))
     .fetch_all(pool)
     .await?;
     Ok(rows.into_iter().collect())

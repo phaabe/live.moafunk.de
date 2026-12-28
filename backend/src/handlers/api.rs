@@ -2892,7 +2892,20 @@ pub async fn api_show_detail(
     // above): surfaced so the show page can show capture status and a download. The
     // download comes from the finalized mp3 when present, else the auto-published
     // archive mp3 (a different bucket). A load failure must not break the page.
-    let mut latest_recording = match crate::db::get_latest_recording_version(&state.db, id).await {
+    // A recording the host joined from parts and picked comes before it.
+    let picked_join = match crate::recording_edit::picked_join(&state, &show).await {
+        Ok(picked) => picked,
+        Err(e) => {
+            tracing::error!("Failed to load the picked recording for show {id}: {e}");
+            None
+        }
+    };
+    let is_picked_join = picked_join.is_some();
+    let latest = match picked_join {
+        Some(version) => Ok(Some(version)),
+        None => crate::db::get_latest_recording_version(&state.db, id).await,
+    };
+    let mut latest_recording = match latest {
         Ok(Some(v)) => {
             let download_url = match recording_download(&v) {
                 Some((RecordingBucket::Default, key)) => {
@@ -2928,7 +2941,7 @@ pub async fn api_show_detail(
     };
     // Several parts: the show recording is their joined file, so its length
     // and download replace the latest part's.
-    if let Some(info) = latest_recording.as_mut() {
+    if let Some(info) = latest_recording.as_mut().filter(|_| !is_picked_join) {
         match crate::recording_edit::joined_show_file(&state, id).await {
             Ok(Some(joined)) => {
                 info.duration_ms = joined.duration_ms;
@@ -6537,6 +6550,7 @@ mod tests {
             markers_key: None,
             final_key: final_key.map(str::to_string),
             archive_key: archive_key.map(str::to_string),
+            joined_parts: None,
             error_message: None,
             created_at: "2026-07-01T18:32:48".to_string(),
             updated_at: None,

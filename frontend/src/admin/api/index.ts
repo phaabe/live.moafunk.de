@@ -1090,6 +1090,8 @@ export interface RecordingEditState {
   source: { url: string; duration: number | null } | null;
   /** The picked file this edit belongs to, and its name. */
   file?: RecordingFile;
+  /** The number of the one recording it belongs to; null for the picked file. */
+  recording?: number | null;
   filename?: string | null;
   edit: RecordingEdit | null;
   /** The snippets for the post-announcement, in slot order. Saved apart from the edit. */
@@ -1100,27 +1102,79 @@ export interface RecordingEditState {
   rendered_at: string | null;
 }
 
+const partQuery = (part?: string) => (part ? `?part=${encodeURIComponent(part)}` : '');
+
+/** The edit of the picked file, or with `part` of one recording (RecordingPart). */
 export const recordingEditApi = {
-  get: (showId: number) => api.get<RecordingEditState>(`/api/shows/${showId}/recording/edit`),
+  get: (showId: number, part?: string) =>
+    api.get<RecordingEditState>(`/api/shows/${showId}/recording/edit${partQuery(part)}`),
 
   /** 202 `{status: 'processing'}` while the server still computes them. */
-  peaks: (showId: number) =>
-    api.get<RecordingPeaks | { status: 'processing' }>(`/api/shows/${showId}/recording/peaks`),
+  peaks: (showId: number, part?: string) =>
+    api.get<RecordingPeaks | { status: 'processing' }>(
+      `/api/shows/${showId}/recording/peaks${partQuery(part)}`
+    ),
 
-  save: (showId: number, edit: RecordingEdit) =>
-    api.put<RecordingEditState>(`/api/shows/${showId}/recording/edit`, edit),
+  save: (showId: number, edit: RecordingEdit, part?: string) =>
+    api.put<RecordingEditState>(`/api/shows/${showId}/recording/edit${partQuery(part)}`, edit),
 
   /** Saves the picked file's snippets; the edit and its file stay as they are. */
   saveSnippets: (showId: number, snippets: Snippet[]) =>
     api.put<RecordingEditState>(`/api/shows/${showId}/recording/snippets`, { snippets }),
 
   /** Starts the render on the server: 202 `{status: 'rendering'}`. */
-  apply: (showId: number) =>
-    api.post<{ status: RecordingEditStatus }>(`/api/shows/${showId}/recording/edit/apply`),
+  apply: (showId: number, part?: string) =>
+    api.post<{ status: RecordingEditStatus }>(
+      `/api/shows/${showId}/recording/edit/apply${partQuery(part)}`
+    ),
 
   /** Picks the file for SoundCloud and Edit recording (#1082). */
   setSource: (showId: number, source: RecordingFile) =>
     api.put<{ source: RecordingFile }>(`/api/shows/${showId}/recording/source`, { source }),
+};
+
+/** A stretch of the show that the server recorded without a break: "Recording 1". It is never deleted. */
+export interface RecordingPart {
+  id: string;
+  started_at: string;
+  /** Null for an old recording whose length was not stored. */
+  duration_ms: number | null;
+  /** The show recording has this part. */
+  covered: boolean;
+  /** Its applied edit, and how long it is with it. */
+  edit: RecordingEdit | null;
+  edited_seconds: number | null;
+  /** Null without an edit. */
+  edit_status: RecordingEditStatus | null;
+  edit_error: string | null;
+}
+
+export interface RecordingPartsState {
+  /** In time order. */
+  parts: RecordingPart[];
+  /** The host made the show recording from them. */
+  picked: boolean;
+  /** The last time the server put recordings together. */
+  join: { status: 'joining' | 'ready' | 'failed'; error: string | null } | null;
+}
+
+const partsPath = (showId: number) => `/api/shows/${showId}/recording/parts`;
+
+export const recordingPartsApi = {
+  get: (showId: number) => api.get<RecordingPartsState>(partsPath(showId)),
+
+  /** One recording as a file, with its edit. The first call makes it, so it can take some seconds. */
+  audio: (showId: number, part: string) =>
+    api.get<{ url: string; download_url: string }>(
+      `${partsPath(showId)}/${encodeURIComponent(part)}/audio`
+    ),
+
+  /**
+   * Makes the show recording from these, with their edits. `ready`: that file is
+   * there already. 409 while the server makes one or an edit.
+   */
+  use: (showId: number, parts: string[]) =>
+    api.post<{ status: 'joining' | 'ready' }>(`${partsPath(showId)}/use`, { parts }),
 };
 
 /**

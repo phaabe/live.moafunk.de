@@ -884,6 +884,22 @@ pub async fn auto_upload_on_finalize(state: &Arc<AppState>, show_id: i64) {
         );
         return;
     }
+    // The show was interrupted: the host sees its recordings on the episode page
+    // and picks what the whole show is.
+    match crate::recording_parts::waits_for_pick(state, &show).await {
+        Ok(false) => {}
+        Ok(true) => {
+            tracing::warn!(
+                show_id,
+                "Skipping SoundCloud auto-upload (the host picks from several recordings)"
+            );
+            return;
+        }
+        Err(e) => {
+            tracing::error!(show_id, error = %e, "SoundCloud auto-upload: failed to check the parts");
+            return;
+        }
+    }
     tracing::info!(show_id, "Auto-uploading finalized recording to SoundCloud");
     match upload_track(state, show_id).await {
         Ok(result) if result.success => {

@@ -3,9 +3,11 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { BaseButton } from '@shared/components';
 import {
   recordingEditApi,
+  recordingPartsApi,
   showsApi,
   type RecordingEditState,
   type RecordingFile,
+  type RecordingPartsState,
   type ShowDetail,
   type SoundCloudTrackPreview,
 } from '../api';
@@ -13,6 +15,7 @@ import { postTime } from '../promotion';
 import { span } from './recording-editor/edit';
 import RecordingPlayer from './recording-editor/RecordingPlayer.vue';
 import SnippetEditor from './recording-editor/SnippetEditor.vue';
+import ShowRecordings, { isShort, recordedTimes } from './ShowRecordings.vue';
 import EpisodeCard from './episode/EpisodeCard.vue';
 import EpisodeIcon from './episode/EpisodeIcon.vue';
 import ImageCropDialog from './ImageCropDialog.vue';
@@ -22,7 +25,7 @@ import type { RecordingPill } from './episode/useEpisode';
 // Recording & SoundCloud card of the episode page (step 4, the Recording tab).
 // Design option C (#1082): three rows, one open at a time: File (two tabs, the
 // show recording and an own file, each with its waveform; both can be edited;
-// Continue opens SoundCloud), SoundCloud (the track,
+// the show recording also lists its recorded parts; Continue opens SoundCloud), SoundCloud (the track,
 // which file it has, private or public) and Instagram (the post-announcement
 // waits for a public track; the snippets for it, flow `episode-recording-instagram`). A picked own file uploads at once and becomes the
 // file for SoundCloud. Only an admin upload starts SoundCloud on its own. The
@@ -147,14 +150,88 @@ const tabHasFile = computed(() =>
 );
 /** The waveform is the picked file's, so it shows on the picked tab only. */
 const tabPlayer = computed(() => !!fileKey.value && picked.value === fileTab.value);
+/** Until then the show recording may have to show as several recordings. */
+const partsLoading = computed(
+  () => fileTab.value === 'show' && wantsParts.value && !parts.value && !partsFailed.value
+);
+const recordingsShown = computed(() => fileTab.value === 'show' && hasRecordings.value);
+/** When the show recording was made; the own file has no time. */
+const playerTimes = computed(() => {
+  const [part] = parts.value?.parts ?? [];
+  return picked.value === 'show' && part ? recordedTimes(part) : undefined;
+});
 const tabId = (file: RecordingFile) => `${rowId('file')}-tab-${file}`;
 
 /** A click on a tab picks its file once the file is there. */
+let tabClicked = false;
 async function openTab(file: RecordingFile) {
+  tabClicked = true;
   fileTab.value = file;
   if (!tabHasFile.value || file === picked.value) return;
   if (!(await pick(file))) fileTab.value = picked.value;
 }
+
+// ---- The recordings of the show ------------------------------------------------
+
+const parts = ref<RecordingPartsState | null>(null);
+const partsFailed = ref(false);
+const wantsParts = computed(() => post.value && !props.readOnly && !prerecorded.value);
+/** The show has several recordings, or one that is not the show recording yet. */
+const hasRecordings = computed(() => {
+  const list = parts.value?.parts ?? [];
+  return list.length > 1 || list.some((p) => !p.covered);
+});
+/** A recording is long enough to be used as the show recording. */
+const usable = computed(() => !!parts.value?.parts.some((p) => !isShort(p)));
+/** The host has to pick first: the server sends nothing to SoundCloud by itself. */
+const waitsForPick = computed(() => hasRecordings.value && usable.value && !parts.value?.picked);
+const rendering = computed(() => !!parts.value?.parts.some((p) => p.edit_status === 'rendering'));
+async function loadParts() {
+  if (!wantsParts.value) return;
+  try {
+    parts.value = await recordingPartsApi.get(s.value.id);
+    partsFailed.value = false;
+  } catch {
+    partsFailed.value = true;
+    return;
+  }
+  // No show recording, but its recordings are there: they are the next step.
+  if (usable.value && showRec.value === 'failed' && !ownName.value && !tabClicked)
+    fileTab.value = 'show';
+}
+watch(() => [s.value.id, showRec.value, s.value.latest_recording?.id], loadParts, {
+  immediate: true,
+});
+/** The row the host works in stays open, and the poll below waits for the file. */
+function joinStarted() {
+  chosen.value = 'file';
+  if (parts.value) parts.value = { ...parts.value, join: { status: 'joining', error: null } };
+}
+/** The full recording is the show recording now: SoundCloud is next. */
+function recordingUsed() {
+  chosen.value = 'soundcloud';
+  void loadParts();
+  emit('changed');
+}
+
+// While the server joins recordings or makes an edit, look again every 5 s.
+let partsPoll: ReturnType<typeof setInterval> | undefined;
+const joining = computed(() => parts.value?.join?.status === 'joining');
+watch(
+  () => joining.value || rendering.value,
+  (busy) => {
+    clearInterval(partsPoll);
+    if (!busy) return;
+    partsPoll = setInterval(loadParts, 5000);
+    // The host comes back from Edit recording, or loads the page again: File
+    // opens, and stays open when it is done.
+    if (!chosen.value && picked.value === 'show') chosen.value = 'file';
+  }
+);
+watch(joining, (now) => {
+  if (!now && parts.value?.join?.status === 'ready') recordingUsed();
+});
+onBeforeUnmount(() => clearInterval(partsPoll));
 
 /** Why the Show recording tab has no waveform. */
 const showMessage = computed(() => {
@@ -166,7 +243,10 @@ const showMessage = computed(() => {
   if (showRec.value === 'processing')
     return 'Processing the recording. The waveform shows up when it is ready.';
   // Says why, e.g. "No usable recording · Shorter than 1 minute."
-  return `${recordingLine.value.replace(/\.?$/, '.')} Upload your own file under Own file.`;
+  const next = hasRecordings.value
+    ? 'Use the recordings below, or upload your own file under Own file.'
+    : 'Upload your own file under Own file.';
+  return `${recordingLine.value.replace(/\.?$/, '.')} ${next}`;
 });
 
 const editNote = computed(() =>
@@ -429,6 +509,8 @@ const autoOpen = computed<Row | null>(() => {
   if (props.readOnly) return null;
   // After the show without a file, File says why (processing, no usable recording).
   if (!hasFile.value) return post.value ? 'file' : null;
+  // Several recordings: the host picks in File before one goes up.
+  if (waitsForPick.value && picked.value === 'show' && !link.value) return 'file';
   return link.value && isPublic.value ? 'instagram' : 'soundcloud';
 });
 const chosen = ref<Row | 'none' | null>(null);
@@ -632,11 +714,24 @@ function drop(event: DragEvent) {
             role="tabpanel"
             :aria-labelledby="tabId(fileTab)"
           >
+            <template v-if="parts && recordingsShown">
+              <p v-if="showRec !== 'ok'" :class="['rec-why', { calm: showRec === 'processing' }]">
+                {{ showMessage }}
+              </p>
+              <ShowRecordings
+                :show-id="show.id"
+                :state="parts"
+                @joining="joinStarted"
+                @used="recordingUsed"
+              />
+            </template>
             <RecordingPlayer
-              v-if="tabPlayer"
+              v-else-if="tabPlayer && !partsLoading"
+              card
               :show-id="show.id"
               :file-key="fileKey"
               :title="playerTitle"
+              :times="playerTimes"
               :src="appliedEdit ? editedUrl : rawUrl"
               :edit="appliedEdit"
               :downloads="downloads"
@@ -673,9 +768,14 @@ function drop(event: DragEvent) {
                 <p class="rec-help">A finished mix from you. It uploads to our storage first.</p>
               </div>
             </template>
-            <p v-if="tabPlayer && editNote" class="rec-help bad">{{ editNote }}</p>
+            <p v-if="tabPlayer && !recordingsShown && editNote" class="rec-help bad">
+              {{ editNote }}
+            </p>
+            <p v-if="fileTab === 'show' && partsFailed && !hasRecordings" class="rec-help bad">
+              The recordings of the show could not be loaded.
+            </p>
           </div>
-          <div class="rec-foot">
+          <div v-if="!recordingsShown" class="rec-foot">
             <BaseButton
               v-if="fileTab === 'own' && ownName"
               variant="secondary"
@@ -683,7 +783,9 @@ function drop(event: DragEvent) {
               @click="fileInput?.click()"
               >Replace file</BaseButton
             >
-            <BaseButton :disabled="!tabPlayer" @click="chosen = 'soundcloud'">Continue</BaseButton>
+            <BaseButton :disabled="!tabPlayer" @click="chosen = 'soundcloud'"
+              >Use this recording</BaseButton
+            >
           </div>
         </div>
 
@@ -1163,7 +1265,7 @@ function drop(event: DragEvent) {
   color: #f87171;
 }
 
-/* File: tabs, then the tab's waveform or drop field, then its buttons with Continue on the right. */
+/* File: tabs, then the tab's waveform or drop field, then its buttons with Use this recording on the right. */
 .rec-detail.file {
   align-items: stretch;
 }
@@ -1220,6 +1322,10 @@ function drop(event: DragEvent) {
   margin: 0;
   font-size: 15px;
   color: #fcd34d;
+}
+
+.rec-why.calm {
+  color: #e4e4ee;
 }
 
 .rec-drop {
@@ -1505,6 +1611,23 @@ textarea.sc-input {
 @media (max-width: 640px) {
   .rec-detail {
     padding-left: 10px;
+  }
+
+  /* The waveforms need the width. */
+  .rec-detail.file {
+    padding-right: 0;
+    padding-left: 0;
+  }
+
+  .rec-tabs {
+    align-self: stretch;
+  }
+
+  .rec-tabs > * {
+    flex: 1;
+    justify-content: center;
+    padding: 0 8px;
+    white-space: nowrap;
   }
 }
 </style>
