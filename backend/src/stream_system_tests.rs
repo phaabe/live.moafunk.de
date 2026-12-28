@@ -142,6 +142,10 @@ async fn listen(url: &str, seconds: u32) -> Heard {
             "-nostats",
             "-t",
             &seconds.to_string(),
+            // Without this, ffmpeg guesses the format. In rare cases it takes
+            // the MP3 for H.266 video and reads forever.
+            "-f",
+            "mp3",
             "-i",
             url,
         ])
