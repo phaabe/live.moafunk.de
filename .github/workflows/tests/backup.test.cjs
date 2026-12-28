@@ -9,7 +9,8 @@ const { test } = require('node:test');
 const frontendRequire = createRequire(path.resolve(__dirname, '../../../frontend/package.json'));
 const yaml = frontendRequire('js-yaml');
 const load = (file) => yaml.load(readFileSync(path.resolve(__dirname, '..', file), 'utf8'));
-const backup = load('backup.yml').jobs.backup;
+const workflow = load('backup.yml');
+const backup = workflow.jobs.backup;
 const monitoring = load('backend.yml').jobs['deploy-monitoring'];
 const prodHostKey = load('deploy-production.yml').jobs.deploy.steps.find((s) => s.name === 'Deploy').env.PROD_HOST_KEY;
 const repo = path.resolve(__dirname, '../../..');
@@ -21,14 +22,14 @@ function bash(script, env) {
   }).toString();
 }
 
-test('a manual run does only the parts whose box is checked', () => {
+test('every night backs up the database, Sunday adds the R2 snapshot, a manual run does the checked parts', () => {
   const step = backup.steps.find((s) => s.id === 'backup-type');
   assert.doesNotMatch(step.run, /\$\{\{/, 'values come from env, not from expressions in the script');
   const dir = mkdtempSync(path.join(tmpdir(), 'backup-type-'));
   const run = (env) => {
     const out = path.join(dir, 'out');
     writeFileSync(out, '');
-    bash(step.run, { GITHUB_OUTPUT: out, IN_DB: '', IN_R2: '', IN_FULL: '', ...env });
+    bash(step.run, { GITHUB_OUTPUT: out, SCHEDULE: '', IN_DB: '', IN_R2: '', IN_FULL: '', ...env });
     return Object.fromEntries(readFileSync(out, 'utf8').trim().split('\n').map((l) => l.split('=')));
   };
   try {
@@ -40,11 +41,18 @@ test('a manual run does only the parts whose box is checked', () => {
       backup_db: 'true', backup_r2: 'false', full_r2: 'true', trigger: 'manual',
     });
     assert.deepEqual(run({ ...manual }), { backup_db: 'true', backup_r2: 'true', full_r2: 'false', trigger: 'manual' });
-    assert.equal(run({ EVENT: 'schedule', IN_DB: 'false' }).backup_db, 'true');
+    assert.deepEqual(
+      workflow.on.schedule.map(({ cron }) => [cron, run({ EVENT: 'schedule', SCHEDULE: cron, IN_DB: 'false' })]),
+      [
+        ['0 3 * * 1-6', { backup_db: 'true', backup_r2: 'false', full_r2: 'false', trigger: 'nightly-cron' }],
+        ['0 3 * * 0', { backup_db: 'true', backup_r2: 'true', full_r2: 'true', trigger: 'weekly-cron' }],
+      ]
+    );
     assert.equal(run({ EVENT: 'repository_dispatch' }).backup_r2, 'false');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+  assert.equal(step.env.SCHEDULE, '${{ github.event.schedule }}');
   assert.equal(step.env.IN_DB, '${{ inputs.backup_db }}');
   assert.equal(step.env.IN_R2, '${{ inputs.backup_r2 }}');
   assert.equal(step.env.IN_FULL, '${{ inputs.full_r2_backup }}');

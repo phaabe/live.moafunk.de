@@ -180,7 +180,8 @@ BUCKET=unheard-artists-prod ./backend/scripts/configure_r2_cors.sh
 
 Backups are triggered:
 - **On artist submission**: Database backup via GitHub Actions dispatch
-- **Weekly (Sunday 3am UTC)**: Full database + R2 backup via cron
+- **Every night (3am UTC)**: Database backup via cron. GitHub often starts it some hours late.
+- **Weekly (Sunday 3am UTC)**: The nightly database backup plus a full R2 snapshot
 - **Manually**: Via GitHub Actions UI or CLI
 
 ### Setup rclone on Lightsail
@@ -263,7 +264,7 @@ cd /opt/unheard-backend
 ### Backup Retention
 
 - **Database**: 28 daily backups (4 weeks)
-- **R2 snapshots**: 2 weekly snapshots
+- **R2 snapshots**: 28 weekly snapshots on production (`BACKUP_RETENTION` applies to both; the script default is 2)
 
 ---
 
