@@ -350,6 +350,40 @@ async fn booking_a_live_slot_creates_one_linked_episode() {
     assert_eq!(count().await, before + 1);
 }
 
+/// The next number follows the highest one, not the episode count: some
+/// numbers have no episode here. Unnumbered episodes are counted.
+#[tokio::test]
+async fn a_booking_takes_the_highest_number_plus_one() {
+    let (state, _temp, _r2) = booking_state().await;
+    let host = add_user(&state, "host", "host").await;
+    let (series_id, slug) = series(&state, host).await;
+    let free = slots(&state, host, &slug).await.unwrap();
+    let old_episode = |title: &'static str| {
+        sqlx::query("INSERT INTO shows (title, date, template_id) VALUES (?, '2020-01-05', ?)")
+            .bind(title)
+            .bind(series_id)
+            .execute(&state.db)
+    };
+    let booked_title = |slot: usize| {
+        let (state, slug, free) = (&state, &slug, &free);
+        async move {
+            let booked = book(state, host, slug, &free[slot], "live", None)
+                .await
+                .unwrap();
+            let id = booked["id"].as_i64().unwrap();
+            episode(state, id).await.unwrap().title
+        }
+    };
+
+    old_episode("Brunchtime with friends").await.unwrap();
+    assert_eq!(booked_title(0).await, "Brunchtime #2");
+    // The first number counts, also after a gap.
+    old_episode("Brunchtime #28 - Gang #76").await.unwrap();
+    old_episode("Brunchtime #9").await.unwrap();
+    assert_eq!(booked_title(1).await, "Brunchtime #29");
+    assert_eq!(booked_title(2).await, "Brunchtime #30");
+}
+
 /// "No fixed rhythm": the host picks any free date and time ahead, live or
 /// pre-recorded.
 #[tokio::test]
