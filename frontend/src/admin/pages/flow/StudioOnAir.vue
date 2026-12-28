@@ -106,8 +106,10 @@ async function pollRecording() {
 const recordingPoll = flow.recordStream.value ? setInterval(pollRecording, 3000) : null;
 if (recordingPoll) void pollRecording();
 
-// ─── The slot: ends in, show progress, the last 5 minutes ───────────────────
-// The slot end only informs: the stream goes on until End Episode.
+// ─── The slot: the last 5 minutes and past its end ──────────────────────────
+// The slot end only informs: the stream goes on until End Episode. No
+// "ends in" and no progress line (flow rev 116): the Episode's On air step
+// shows the show's progress.
 const show = computed(() => flow.show.value);
 const slot = computed(() => slotWindow(show.value, flow.berlinToUtcDate));
 const slotText = computed(() =>
@@ -118,19 +120,6 @@ const slotText = computed(() =>
 const secondsLeft = computed(() => {
   const end = slot.value.end;
   return end ? Math.floor((end.getTime() - now.value) / 1000) : null;
-});
-const leftText = computed(() => {
-  const left = secondsLeft.value;
-  if (left === null) return '';
-  return left > 0 ? `ends in ${formatLeft(left)}` : `over by ${formatLeft(-left)}`;
-});
-/** The last 5 minutes of the slot, or past its end. */
-const endingSoon = computed(() => secondsLeft.value !== null && secondsLeft.value <= ENDING_SOON_S);
-const progress = computed(() => {
-  const { start, end } = slot.value;
-  if (!start || !end || end <= start) return null;
-  const part = (now.value - start.getTime()) / (end.getTime() - start.getTime());
-  return Math.round(Math.max(0, Math.min(1, part)) * 100);
 });
 
 // ─── Audio ──────────────────────────────────────────────────────────────────
@@ -176,9 +165,6 @@ const bar = computed<PanelBar>(() => ({
   screenOn: screenOn.value,
   title: show.value?.title ?? '',
   slot: slotText.value,
-  left: leftText.value,
-  soon: endingSoon.value,
-  progress: progress.value,
   alert: barAlert.value,
 }));
 const audio = computed<PanelAudio>(() => ({

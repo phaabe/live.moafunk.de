@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { ref, onMounted, computed, watch } from 'vue';
-import { usersApi, artistsApi, type AdminUser, type Artist } from '../api';
+import { ref, onMounted, computed } from 'vue';
+import { usersApi, type AdminUser } from '../api';
 import { BaseButton, BaseModal, FormInput } from '@shared/components';
 import { useAuthStore } from '../stores/auth';
 import { useFlash } from '../composables/useFlash';
@@ -36,46 +36,9 @@ const availableRoles = computed(() => {
 
 const showCreateModal = ref(false);
 const creating = ref(false);
-const newUser = ref({
-  username: '',
-  role: 'host',
-  expires_at: '',
-  artist_id: undefined as number | undefined,
-});
+const newUser = ref({ username: '', role: 'host' });
 const createdPassword = ref<string | null>(null);
 const usernameError = ref<string | null>(null);
-const expiresAtError = ref<string | null>(null);
-
-// Unlinked artists for artist linking dropdown
-const unlinkedArtists = ref<Artist[]>([]);
-const loadingArtists = ref(false);
-
-async function loadUnlinkedArtists() {
-  loadingArtists.value = true;
-  try {
-    const response = await artistsApi.list({ unlinked: true });
-    unlinkedArtists.value = response.artists;
-  } catch {
-    unlinkedArtists.value = [];
-  } finally {
-    loadingArtists.value = false;
-  }
-}
-
-// Reload unlinked artists when role changes to host or modal opens
-watch(() => newUser.value.role, (role) => {
-  if (role === 'host') {
-    loadUnlinkedArtists();
-  } else {
-    newUser.value.artist_id = undefined;
-  }
-});
-
-watch(showCreateModal, (open) => {
-  if (open && newUser.value.role === 'host') {
-    loadUnlinkedArtists();
-  }
-});
 
 async function loadUsers() {
   loading.value = true;
@@ -95,7 +58,6 @@ async function createUser() {
   creating.value = true;
   error.value = null;
   usernameError.value = null;
-  expiresAtError.value = null;
 
   // Trim username
   newUser.value.username = newUser.value.username.trim();
@@ -136,41 +98,26 @@ async function createUser() {
     return;
   }
 
-  // Validate host expiration date
-  if (newUser.value.role === 'host') {
-    if (!newUser.value.expires_at) {
-      expiresAtError.value = 'Expiration date is required for host users';
-      creating.value = false;
-      return;
-    }
-
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const expiryDate = new Date(newUser.value.expires_at);
-
-    if (expiryDate < today) {
-      expiresAtError.value = 'Expiration date cannot be in the past';
-      creating.value = false;
-      return;
-    }
-  }
-
   try {
-    const response = await usersApi.create({
-      username: newUser.value.username,
-      role: newUser.value.role,
-      expires_at: newUser.value.expires_at || undefined,
-      artist_id: newUser.value.role === 'host' ? newUser.value.artist_id : undefined,
-    });
+    const response = await usersApi.create(newUser.value);
     createdPassword.value = response.password;
     flash.success(`User "${response.user.username}" created successfully`);
-    newUser.value = { username: '', role: 'host', expires_at: '', artist_id: undefined };
+    newUser.value = { username: '', role: 'host' };
     await loadUsers();
   } catch (e) {
     error.value = e instanceof Error ? e.message : 'Failed to create user';
   } finally {
     creating.value = false;
   }
+}
+
+// The server sends UTC without a zone.
+function lastOnline(at?: string | null): string {
+  if (!at) return 'Never';
+  return new Date(`${at.replace(' ', 'T')}Z`).toLocaleString([], {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  });
 }
 
 // Check if current user can edit target user based on role hierarchy
@@ -197,7 +144,6 @@ function closeCreateModal() {
   showCreateModal.value = false;
   createdPassword.value = null;
   usernameError.value = null;
-  expiresAtError.value = null;
 }
 
 const clearingRecovery = ref<number | null>(null);
@@ -237,6 +183,7 @@ onMounted(loadUsers);
           <tr>
             <th>Username</th>
             <th>Role</th>
+            <th>Last online</th>
             <th>Linked UNHEARD Artist</th>
             <th>Expires</th>
             <th>Created</th>
@@ -255,6 +202,7 @@ onMounted(loadUsers);
                 {{ user.role }}
               </span>
             </td>
+            <td class="text-muted">{{ lastOnline(user.last_online_at) }}</td>
             <td>
               <span v-if="user.linked_artist_id">{{ user.linked_artist_name }}</span>
               <span v-else class="text-muted">—</span>
@@ -313,20 +261,6 @@ onMounted(loadUsers);
                 {{ role.label }}
               </option>
             </select>
-          </div>
-          <div v-if="newUser.role === 'host'" class="form-group">
-            <FormInput v-model="newUser.expires_at" label="Expires At" type="date" required />
-            <p v-if="expiresAtError" class="error-message">{{ expiresAtError }}</p>
-          </div>
-          <div v-if="newUser.role === 'host'" class="form-group">
-            <label class="label">Link to UNHEARD Artist (optional)</label>
-            <select v-model="newUser.artist_id" class="select-input" :disabled="loadingArtists">
-              <option :value="undefined">— None —</option>
-              <option v-for="artist in unlinkedArtists" :key="artist.id" :value="artist.id">
-                {{ artist.name }}
-              </option>
-            </select>
-            <p class="help-text">Link this host to an UNHEARD artist profile so they can manage their show.</p>
           </div>
         </form>
       </template>

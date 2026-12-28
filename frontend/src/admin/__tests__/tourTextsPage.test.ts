@@ -13,6 +13,8 @@ let puts: TourTexts[];
 let welcome: WelcomeText;
 let welcomePuts: WelcomeText[];
 let failGet: boolean;
+/** Tour keys an admin showed again (DELETE /api/settings/tours/seen/:key). */
+let resets: string[];
 
 const ON_AIR = '[data-tour="on-air"]';
 
@@ -22,6 +24,7 @@ beforeEach(() => {
   welcome = { version: 1 };
   welcomePuts = [];
   failGet = false;
+  resets = [];
   root = document.createElement('div');
   document.body.appendChild(root);
   vi.stubGlobal(
@@ -40,6 +43,11 @@ beforeEach(() => {
         welcome = JSON.parse(options!.body as string);
         welcomePuts.push(welcome);
         return Response.json(welcome);
+      }
+      const seen = url.match(/^\/api\/settings\/tours\/seen\/(.+)$/);
+      if (seen && method === 'DELETE') {
+        resets.push(decodeURIComponent(seen[1]));
+        return Response.json({ reset: 3 });
       }
       throw new Error(`Unexpected API request: ${method} ${url}`);
     })
@@ -169,6 +177,23 @@ describe('Help tours page', () => {
     saveButton()!.click();
     await settle();
     expect(welcomePuts[1]).toEqual({ ...saved, title: 'News, {name}!' });
+  });
+
+  it('shows a tour again to everyone, also to the admin; step tours have no button', async () => {
+    const store = await mount();
+    store.seen = ['show-detail:view', 'shows'];
+    const showAgain = (key: string) =>
+      [...tour(key).querySelectorAll('button')].find((b) =>
+        b.textContent?.includes('Show again to everyone')
+      );
+    expect(showAgain('show-detail:soundcheck')).toBeUndefined();
+
+    showAgain('show-detail:view')!.click();
+    await settle();
+    expect(resets).toEqual(['show-detail:view']);
+    expect(store.seen).toEqual(['shows']);
+    // Nothing to save: it is done at once.
+    expect(saveButton()!.disabled).toBe(true);
   });
 
   it('cannot save when the edits did not load, so it never wipes them', async () => {

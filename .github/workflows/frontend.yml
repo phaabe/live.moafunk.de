@@ -100,10 +100,12 @@ jobs:
           #   VITE_STREAM_ICECAST_LIVE_URL = https://admin.live.moafunk.de/live.mp3
           #   VITE_STREAM_STATUS_URL       = https://admin.live.moafunk.de/api/stream/status
           #   VITE_STREAM_ICECAST_TEST_URL = https://admin.live.moafunk.de/test.mp3  (admin preview only)
+          #   VITE_STREAM_HLS_LIVE_URL     = https://admin.live.moafunk.de/hls/index.m3u8  (iPhones, after the device tests)
           # Rollback: clear the Variables and re-run (NMS stays warm).
           VITE_STREAM_ICECAST_LIVE_URL: ${{ vars.VITE_STREAM_ICECAST_LIVE_URL }}
           VITE_STREAM_STATUS_URL: ${{ vars.VITE_STREAM_STATUS_URL }}
           VITE_STREAM_ICECAST_TEST_URL: ${{ vars.VITE_STREAM_ICECAST_TEST_URL }}
+          VITE_STREAM_HLS_LIVE_URL: ${{ vars.VITE_STREAM_HLS_LIVE_URL }}
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3

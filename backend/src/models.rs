@@ -125,6 +125,9 @@ pub struct Show {
     pub prerecorded_started_at: Option<String>,
     /// 'show' | 'own' | NULL, see `recording_edit::picked_source`.
     pub recording_source: Option<String>,
+    /// The joined recording the host picked as the show recording, see
+    /// `recording_edit::picked_join`. NULL: what was recorded on air.
+    pub recording_version_id: Option<i64>,
     /// The file the SoundCloud track was made from: 'show' | 'own'.
     pub soundcloud_source: Option<String>,
     /// The R2 key that was sent to SoundCloud.
@@ -295,6 +298,9 @@ pub struct RecordingVersion {
     /// (`r2_shows_bucket_name`), set on stream-end. Downloadable without a manual
     /// finalize; lives in a different bucket than `final_key`/`raw_key`.
     pub archive_key: Option<String>,
+    /// JSON array of the parts the host joined into this version, see
+    /// `recording_parts`. NULL for a recording made on air.
+    pub joined_parts: Option<String>,
     /// Error message if finalize failed
     pub error_message: Option<String>,
     pub created_at: String,

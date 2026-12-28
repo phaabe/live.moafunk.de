@@ -21,6 +21,8 @@
 //   ended yesterday, its recording edited and private on SoundCloud, for the
 //   Recording tab (/admin/#/shows/1). Picking the file, Private / Public and
 //   the SoundCloud preview (cover at /mock/cover.svg) work.
+// - MOCK_PARTS=1 (with MOCK_EPISODE=after): the show had two breaks, so it has
+//   three recordings, each with its own edit. Use this recording takes 8 s.
 // - Profiles (#1117): /admin/#/profile (the host's own, kept in memory; a
 //   photo upload is served at /mock/photo) and /admin/#/profile/jonas.
 // - MOCK_EPISODE=soon: episode 1 is in 5 days at 19:00, for the Social media
@@ -85,6 +87,8 @@ const botSwitches = { enabled: true, live_chat: true, onair_message: true };
 let tourTexts = {};
 /** Admin edit of the start message (PUT /api/settings/welcome replaces it). */
 let welcomeText = {};
+/** The mock user's seen help tours (POST /api/tours/seen adds to them). */
+let toursSeen = [];
 /** What the host's browser saved for the episode. */
 let studioLog = {};
 
@@ -236,6 +240,10 @@ function after(date) {
   };
 }
 
+const calendar = {
+  feed_url: `http://localhost:${PORT}/api/calendar/feed/local-token.ics`,
+  ask_after_booking: true,
+};
 const routes = {
   'POST /api/auth/login': () => ({ user }),
   'GET /api/auth/me': () => user,
@@ -248,6 +256,13 @@ const routes = {
   'GET /api/settings/services': () => ({ soundcloud: true, instagram: true }),
   'GET /api/settings/tours': () => tourTexts,
   'GET /api/settings/welcome': () => welcomeText,
+  'GET /api/tours/seen': () => toursSeen,
+  // Add to calendar (flow rev 112–115): the private feed link and the after-Book question.
+  'GET /api/calendar': () => calendar,
+  'POST /api/calendar/reset': () => {
+    calendar.feed_url = `http://localhost:${PORT}/api/calendar/feed/${Date.now().toString(36)}.ics`;
+    return calendar;
+  },
   'GET /api/my-show': () =>
     user.id === HOST_ID ? { assigned: true, shows: [show()] } : { assigned: false, shows: [] },
   'GET /api/shows/1/announcements/status': () => announcements.filter((a) => a.state !== 'draft'),
@@ -409,6 +424,86 @@ if (AFTER) {
     .toISOString()
     .replace('T', ' ')
     .slice(0, 19);
+}
+
+// The recordings of a show with two breaks: slices of MOCK_RECORDING. They all
+// play the whole file.
+const partsState = { parts: [], picked: false, join: null };
+if (AFTER && process.env.MOCK_PARTS) {
+  const start = Date.now() - 86_400_000;
+  const part = (id, from, to) => ({
+    id,
+    from,
+    to,
+    started_at: new Date(start + from * 1000).toISOString(),
+    duration_ms: (to - from) * 1000,
+    covered: false,
+    edit: null,
+    edited_seconds: null,
+    edit_status: null,
+    edit_error: null,
+  });
+  partsState.parts = [
+    part('v1_00000', 0, 560),
+    part('v2_00000', 644, 1700),
+    part('v3_00000', 1714, 1743),
+  ];
+  partsState.parts[1].covered = true;
+}
+
+/** `/api/shows/1/recording/…` of a show with several recordings; false: not one of them. */
+function recordingParts(req, res, url) {
+  const send = (status, body) =>
+    res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body));
+  const name = url.pathname.slice('/api/shows/1/recording/'.length);
+  if (name === 'parts') return (send(200, partsState), true);
+  if (/^parts\/\w+\/audio$/.test(name)) {
+    const file = `http://localhost:${PORT}/mock/recording.mp3`;
+    return (send(200, { url: file, download_url: file }), true);
+  }
+  if (name === 'parts/use') {
+    readJson(req, ({ parts }) => {
+      partsState.join = { status: 'joining', error: null };
+      setTimeout(() => {
+        partsState.join = { status: 'ready', error: null };
+        partsState.picked = true;
+        for (const p of partsState.parts) p.covered = parts.includes(p.id);
+      }, 8000);
+      send(202, { status: 'joining' });
+    });
+    return true;
+  }
+  const part = partsState.parts.find((p) => p.id === url.searchParams.get('part'));
+  if (!part) return false;
+  const seconds = part.to - part.from;
+  const state = () => ({
+    ...editState(),
+    source: { url: `http://localhost:${PORT}/mock/recording.mp3`, duration: seconds },
+    file: 'show',
+    recording: partsState.parts.indexOf(part) + 1,
+    edit: part.edit,
+    snippets: [],
+    status: part.edit_status ?? 'none',
+  });
+  if (name === 'peaks') {
+    if (!recording.peaks && !recording.reading) readPeaks();
+    const peaks = recording.peaks?.peaks.slice(part.from * 20, part.to * 20);
+    send(peaks ? 200 : 202, peaks ? { duration: seconds, per_second: 20, peaks } : { status: 'processing' });
+  } else if (name === 'edit' && req.method === 'PUT') {
+    readJson(req, (edit) => {
+      part.draft = edit;
+      send(200, { ...state(), edit });
+    });
+  } else if (name === 'edit/apply') {
+    part.edit_status = 'rendering';
+    setTimeout(() => {
+      part.edit = part.draft;
+      part.edited_seconds = part.edit.end - part.edit.start;
+      part.edit_status = 'done';
+    }, 8000);
+    send(202, { status: 'rendering' });
+  } else send(200, state());
+  return true;
 }
 
 /** Peaks like the backend: 8 kHz mono, loudest sample per 1/20 s, 0..1. */
@@ -653,6 +748,18 @@ const server = createServer((req, res) => {
     serveRecording(req, res);
     return;
   }
+  if (path === '/api/shows/1/recording/parts' && !partsState.parts.length) {
+    // One recording without a break: it is the show recording.
+    const part = { id: 'v1_00000', started_at: new Date(Date.now() - 86_400_000).toISOString() };
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(
+      JSON.stringify({ parts: [{ ...part, duration_ms: 1_800_000, covered: true }], picked: false, join: null })
+    );
+    return;
+  }
+  if (path.startsWith('/api/shows/1/recording/') && partsState.parts.length) {
+    if (recordingParts(req, res, new URL(req.url, 'http://localhost'))) return;
+  }
   if (path === '/api/shows/1/recording/peaks') {
     if (!RECORDING) return res.writeHead(404).end('{"error":"no recording"}');
     if (!recording.peaks && !recording.reading) readPeaks();
@@ -692,6 +799,20 @@ const server = createServer((req, res) => {
       tourTexts = body;
       res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(body));
     });
+    return;
+  }
+  if (req.method === 'POST' && path === '/api/tours/seen') {
+    readJson(req, (keys) => {
+      toursSeen = [...new Set([...toursSeen, ...keys])];
+      res.writeHead(204).end();
+    });
+    return;
+  }
+  if (req.method === 'DELETE' && path.startsWith('/api/settings/tours/seen/')) {
+    const key = decodeURIComponent(path.slice('/api/settings/tours/seen/'.length));
+    const reset = toursSeen.includes(key) ? 1 : 0;
+    toursSeen = toursSeen.filter((k) => k !== key);
+    res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ reset }));
     return;
   }
   if (req.method === 'PUT' && path === '/api/settings/welcome') {
@@ -819,6 +940,13 @@ const server = createServer((req, res) => {
     res.writeHead(200, headers);
     listeners.add(res);
     req.on('close', () => listeners.delete(res));
+    return;
+  }
+  if (req.method === 'PUT' && path === '/api/calendar/ask') {
+    readJson(req, (body) => {
+      calendar.ask_after_booking = body.ask;
+      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(calendar));
+    });
     return;
   }
   if (req.method === 'PUT' && path === '/api/settings/notifications') {

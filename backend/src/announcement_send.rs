@@ -113,6 +113,27 @@ pub async fn unset_unready_bookings(state: &Arc<AppState>, now: DateTime<Utc>) -
     Ok(())
 }
 
+/// An episode got another date or start, so the booked pre- and
+/// post-announcement times no longer fit it. They are unset as in
+/// [`unset_unready_bookings`]: the posts stay, `requested_at` keeps the lost
+/// time, and the host books new times. A sent or claimed post and the on-air
+/// story keep theirs. Returns how many times were unset.
+pub async fn unset_after_move(db: &sqlx::SqlitePool, show_id: i64) -> Result<u64> {
+    let done = sqlx::query(
+        "UPDATE announcements SET requested_at = scheduled_at, scheduled_at = NULL, \
+           anchor_offset_minutes = NULL, send_now = 0, \
+           state = CASE WHEN state = 'draft' THEN 'draft' ELSE 'waiting_soundcloud' END, \
+           updated_at = CURRENT_TIMESTAMP \
+         WHERE show_id = ? AND channel = 'instagram' AND slot IN ('pre', 'post') \
+           AND scheduled_at IS NOT NULL AND send_claimed_at IS NULL \
+           AND state IN ('draft', 'scheduled', 'pending_approval')",
+    )
+    .bind(show_id)
+    .execute(db)
+    .await?;
+    Ok(done.rows_affected())
+}
+
 /// An on-air story still armed this long after the booked start: the episode
 /// never went live (or was cancelled), so a late go-live must not post it.
 const MISSED_STORY: Duration = Duration::hours(12);

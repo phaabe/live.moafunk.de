@@ -5,7 +5,13 @@ import { createMemoryHistory, createRouter, RouterView, type Router } from 'vue-
 import { useAuthStore } from '../stores/auth';
 import NavBar from '@shared/components/NavBar.vue';
 import HostDashboardPage from '../pages/HostDashboardPage.vue';
-import type { HostAccount, PastEpisode, SeriesOverviewItem, UpcomingEpisode } from '../api';
+import type {
+  HostAccount,
+  PastEpisode,
+  PlaylistStatus,
+  SeriesOverviewItem,
+  UpcomingEpisode,
+} from '../api';
 import {
   byEpisodes,
   clockParts,
@@ -103,8 +109,8 @@ let root: HTMLDivElement;
 let streamActive: boolean;
 /** Who sends the stream; unset: the server does not say. */
 let streamUser: string | undefined;
-/** What /api/stream/metrics answers: listeners now, or null when Icecast is offline. */
-let listening: number | null;
+/** The playlists in the stream status; unset: the server has none. */
+let playlist: PlaylistStatus | undefined;
 let upcoming: UpcomingEpisode[];
 let past: PastEpisode[];
 /** What /api/series-overview answers. */
@@ -117,7 +123,7 @@ let failing: string[];
 beforeEach(() => {
   streamActive = false;
   streamUser = undefined;
-  listening = 37;
+  playlist = undefined;
   upcoming = [...UPCOMING];
   past = [...PAST];
   shows = [...SHOWS];
@@ -135,12 +141,11 @@ beforeEach(() => {
         case '/api/hosts?admins=true':
           return Response.json(people);
         case '/api/stream/status':
-          return Response.json({ active: streamActive, user: streamUser, recording: false });
-        case '/api/stream/metrics':
           return Response.json({
-            online: listening !== null,
-            total_listeners: listening ?? 0,
-            mounts: [],
+            active: streamActive,
+            user: streamUser,
+            recording: false,
+            playlist,
           });
         case '/api/upcoming-episodes':
           return Response.json({ episodes: upcoming });
@@ -171,7 +176,7 @@ async function mount(component: Component = HostDashboardPage): Promise<Router> 
       // Named like the app route, so the nav shows its help button (?).
       { path: '/', name: 'dashboard', component },
       { path: '/dashboard', component: stub('Dashboard screen') },
-      { path: '/schedule', component: stub('Schedule screen') },
+      { path: '/timetable', name: 'schedule', component: stub('Timetable screen') },
       { path: '/shows', component: stub('Shows') },
       { path: '/shows/:slug', component: stub('Show page') },
       { path: '/shows/:slug/book', component: stub('Book Slot') },
@@ -393,6 +398,26 @@ describe('Dashboard episodes', () => {
     expect(host.getAttribute('title')).toBe('phil, robi, richard, anton, cara');
   });
 
+  it('puts the rerun line under the hosts, a missed rerun in orange (flow rev 124)', async () => {
+    past = [
+      {
+        ...PAST[0],
+        reruns: [
+          { date: '2026-10-21', start_time: '13:00', state: 'aired', reason: null },
+          { date: '2026-10-23', start_time: '00:00', state: 'missed', reason: 'late' },
+        ],
+      },
+      PAST[1] ?? PAST[0],
+    ];
+    await mount();
+    await vi.waitFor(() => expect(rows().length).toBeGreaterThan(0));
+    const line = card('.episodes .row-reruns');
+    expect(text(line)).toBe('· Aired again Mi 21.10. 13:00 · Fr 23.10. 00:00 missed');
+    expect(text(line.querySelector('.missed'))).toBe('Fr 23.10. 00:00 missed');
+    // No line for an episode without reruns.
+    expect(root.querySelectorAll('.episodes .row-reruns')).toHaveLength(1);
+  });
+
   it('pages through the episodes with the arrows; a tab starts on its first page', async () => {
     past = Array.from({ length: 7 }, (_, i) => ({ ...PAST[0], id: 100 + i }));
     await mount();
@@ -449,7 +474,7 @@ describe('Dashboard on air', () => {
   const dimTiles = () => [...air().querySelectorAll('.air-tile.dim')].map(text);
   const tags = () => [...air().querySelectorAll('.air-tag')].map(text);
 
-  it('shows the show on air with its clock, listeners, progress and Listen live', async () => {
+  it('shows the show on air with its clock, progress and Listen live', async () => {
     streamActive = true;
     upcoming = [DUB_ON_AIR, ...UPCOMING];
     await mount();
@@ -461,7 +486,7 @@ describe('Dashboard on air', () => {
     expect(text(air().querySelector('.air-name'))).toBe('Dub Kitchen · Pre-recorded');
     expect(air().querySelector('.air-name svg')).not.toBeNull();
     expect(text(air().querySelector('.air-hosts'))).toBe('mira');
-    await vi.waitFor(() => expect(tiles()).toEqual(['00Hours', '42Min', '10Sec', '37Listening']));
+    await vi.waitFor(() => expect(tiles()).toEqual(['00Hours', '42Min', '10Sec']));
     expect([...air().querySelectorAll('.air-progress-row > span')].map(text)).toEqual([
       '18:00',
       '20:00',
@@ -474,25 +499,12 @@ describe('Dashboard on air', () => {
     expect(air().textContent).not.toContain('Back to On Air');
   });
 
-  it('leaves the listener tile out while Icecast cannot be read', async () => {
+  it('neither reads nor shows a listener count while on air', async () => {
     streamActive = true;
-    listening = null;
     upcoming = [DUB_ON_AIR, ...UPCOMING];
     await mount();
-    await vi.waitFor(() => expect(air().textContent).toContain('Dub Kitchen'));
-    await vi.waitFor(() =>
-      expect(vi.mocked(fetch).mock.calls.some(([url]) => url === '/api/stream/metrics')).toBe(true)
-    );
-    expect(tiles()).toEqual(['00Hours', '42Min', '10Sec']);
+    await vi.waitFor(() => expect(tiles()).toEqual(['00Hours', '42Min', '10Sec']));
     expect(air().textContent).not.toContain('Listening');
-  });
-
-  it('does not read the listener count while nothing is on air', async () => {
-    await mount();
-    await vi.waitFor(() =>
-      expect(text(air().querySelector('.air-state'))).toBe('Nothing live right now')
-    );
-    expect(air().classList.contains('live')).toBe(false);
     expect(vi.mocked(fetch).mock.calls.some(([url]) => url === '/api/stream/metrics')).toBe(false);
   });
 
@@ -600,6 +612,63 @@ describe('Dashboard on air', () => {
     expect(air().querySelector('a')).toBeNull();
   });
 
+  const NIGHT_BUS: PlaylistStatus = {
+    state: 'ok',
+    title: 'Night Bus',
+    artist: 'Artist A',
+    song_id: 'a',
+    playlist: 'Dub',
+    elapsed: 134,
+    duration: 336,
+    jingle: null,
+    next: { title: 'Slow Tide', artist: 'Artist B' },
+  };
+
+  it('names the playlist track in the header until the next show', async () => {
+    playlist = NIGHT_BUS;
+    await mount();
+    await vi.waitFor(() => expect(air().querySelector('.air-track')).not.toBeNull());
+    await vi.waitFor(() => expect(tags()).toContain('Up next'));
+    const link = air().querySelector('.board-card-head a')!;
+    expect(text(link)).toBe('PlaylistNight Bus');
+    expect(link.getAttribute('aria-label')).toBe('Listen to the playlist: Night Bus');
+    expect(tiles()).toHaveLength(4);
+    expect(air().querySelector('[role="progressbar"]')).toBeNull();
+  });
+
+  it('fills the card with the playlist when nothing is booked', async () => {
+    playlist = NIGHT_BUS;
+    upcoming = [];
+    await mount();
+    await vi.waitFor(() => expect(text(air().querySelector('.air-name'))).toBe('Night Bus'));
+    expect(text(air().querySelector('.air-state'))).toBe('No live show');
+    expect(text(air().querySelector('.air-hosts'))).toBe('Artist A · from Dub');
+    expect(text(air().querySelector('.air-text a'))).toBe('Listen live');
+    const bar = air().querySelector('[role="progressbar"]')!;
+    expect(bar.getAttribute('aria-valuenow')).toBe('40');
+    expect(text(bar.parentElement)).toBe('2:145:36');
+    expect(text(air().querySelector('.air-note'))).toBe(
+      'No show booked yet. Next track: Slow Tide – Artist B'
+    );
+    expect(air().querySelector('.air-last')).toBeNull();
+  });
+
+  it('says in the header that the playlists are down', async () => {
+    playlist = { state: 'down' };
+    await mount();
+    await vi.waitFor(() =>
+      expect(text(air().querySelector('.air-state'))).toBe('Playlists downBackup track plays')
+    );
+    await vi.waitFor(() => expect(tags()).toContain('Up next'));
+  });
+
+  it('shows the card as without playlists while they start', async () => {
+    playlist = { state: 'starting' };
+    await mount();
+    await vi.waitFor(() => expect(tags()).toContain('Up next'));
+    expect(text(air().querySelector('.air-state'))).toBe('Nothing live right now');
+  });
+
   it('offers Listen live while the stream is live outside any episode', async () => {
     streamActive = true;
     await mount();
@@ -607,7 +676,7 @@ describe('Dashboard on air', () => {
     expect(text(air().querySelector('.air-state'))).toBe('Live now');
     expect(tags()).toEqual(['On air now']);
     expect(text(air().querySelector('.air-hosts'))).toBe('Not in the schedule');
-    await vi.waitFor(() => expect(tiles()).toEqual(['37Listening']));
+    expect(air().querySelector('.air-tiles')).toBeNull();
     expect(text(air().querySelector('a'))).toBe('Listen live');
   });
 });
@@ -858,8 +927,106 @@ describe('flow', () => {
     streamActive = true;
     upcoming = [DUB_ON_AIR, ...UPCOMING];
     await mount({ render: () => [h(NavBar), h(HostDashboardPage)] });
+    useAuthStore().user!.playlists = true;
     await vi.waitFor(() => expect(rows()).toHaveLength(3));
     await vi.waitFor(() => expect(root.textContent).toContain('Listen live'));
     await expectFlow('dashboard', root);
+  });
+});
+
+describe('Now playing bar at the bottom (flow screen now-playing)', () => {
+  const bar = () => root.querySelector('.np-bar');
+  const barText = () => text(root.querySelector('.np-text'));
+  const barH = () => document.documentElement.style.getPropertyValue('--now-bar-h');
+  const BRUNCH_ON_AIR = episode([
+    '2026-10-23',
+    '18:00',
+    '20:00',
+    'Brunchtime',
+    'lena',
+    'Live',
+    'Brunchtime #31',
+    50,
+  ]);
+
+  it('names the live show in the bar', async () => {
+    streamActive = true;
+    upcoming = [DUB_ON_AIR, ...UPCOMING];
+    await mount({ render: () => h(NavBar) });
+    await vi.waitFor(() => expect(barText()).toBe('On air Dub Kitchen mira 0:42 on air'));
+    expect(bar()!.tagName).toBe('FOOTER');
+    expect(root.querySelector('nav .np-bar')).toBeNull();
+    expect(bar()!.classList.contains('live')).toBe(true);
+    expect(text(bar()!.querySelector('.sr-only'))).toBe('Now playing');
+    expect(barH()).toBe('52px');
+    // Not clickable: the Listen live icon is its only link, and a show has no next item.
+    expect(bar()!.querySelectorAll('a, button, [role="button"]')).toHaveLength(1);
+    const listen = bar()!.querySelector('a.np-listen');
+    expect(text(listen)).toBe('Listen live');
+    expect(listen?.getAttribute('href')).toBe('https://live.moafunk.de');
+    expect(listen?.getAttribute('target')).toBe('_blank');
+    expect(listen?.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
+    expect(bar()!.querySelector('.np-sep')).toBeNull();
+    // A click opens nothing.
+    (bar() as HTMLElement).click();
+    await nextTick();
+    expect(root.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it('matches the flow', async () => {
+    streamActive = true;
+    upcoming = [BRUNCH_ON_AIR, ...UPCOMING];
+    await mount({ render: () => h(NavBar) });
+    useAuthStore().user!.playlists = true;
+    await vi.waitFor(() => expect(barText()).toContain('Brunchtime'));
+    await expectFlow('now-playing', root);
+  });
+
+  it('shows the playlist track, and off air without Listen', async () => {
+    playlist = {
+      state: 'ok',
+      title: 'Night Drive',
+      artist: 'Kaito Mura',
+      playlist: 'Dub',
+      elapsed: 130,
+      duration: 340,
+      next: { title: 'Lost Signal', artist: 'Ana Rêve' },
+    } as PlaylistStatus;
+    await mount({ render: () => h(NavBar) });
+    await vi.waitFor(() =>
+      expect(barText()).toBe(
+        'Playlist Dub Night Drive Kaito Mura 2:10 / 5:40 Next track: Lost Signal – Ana Rêve'
+      )
+    );
+    expect(bar()!.classList.contains('playlist')).toBe(true);
+    // A divider between the time and the next item, for the eye only.
+    expect(bar()!.querySelector('.np-sep')?.getAttribute('aria-hidden')).toBe('true');
+    expect(bar()!.querySelector('a.np-listen')).not.toBeNull();
+    app!.unmount();
+    expect(barH()).toBe('');
+    playlist = undefined;
+    root.innerHTML = '';
+    await mount({ render: () => h(NavBar) });
+    await vi.waitFor(() =>
+      expect(barText()).toBe('Off air No show and no playlist now. Next: Brunchtime · So 12:00')
+    );
+    expect(bar()!.querySelector('a.np-listen')).toBeNull();
+  });
+
+  it('says Playlists down when only the backup track plays', async () => {
+    playlist = { state: 'down' } as PlaylistStatus;
+    await mount({ render: () => h(NavBar) });
+    await vi.waitFor(() =>
+      expect(barText()).toBe('Backup track The backup track plays. Playlists down')
+    );
+    expect(bar()!.classList.contains('down')).toBe(true);
+  });
+
+  it('is not there for guests', async () => {
+    await mount({ render: () => h(NavBar) });
+    useAuthStore().user = { id: 2, username: 'guest1', role: 'guest' };
+    await nextTick();
+    expect(bar()).toBeNull();
+    expect(barH()).toBe('');
   });
 });

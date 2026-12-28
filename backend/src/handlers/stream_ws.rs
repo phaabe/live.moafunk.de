@@ -102,7 +102,9 @@ pub async fn stream_ws_handler(
         let stream = stream_state.lock().await;
         if stream.is_active() {
             if let Some(ref current_user) = stream.current_user {
+                // A rerun gives way to a live show.
                 if current_user != &username
+                    && current_user != crate::stream_bridge::RERUN_USER
                     && (!query.force || !crate::auth::can_control_stream(&user, Some(current_user)))
                 {
                     return Ok((
@@ -600,13 +602,6 @@ async fn handle_stream_socket(
     if !test && !superseded {
         crate::telegram_notify::notify_stream_stop(&state, &username);
     }
-}
-
-/// Get current stream status.
-pub async fn stream_status(State(stream_state): State<SharedStreamState>) -> impl IntoResponse {
-    let stream = stream_state.lock().await;
-    let status = stream.get_status();
-    axum::Json(status)
 }
 
 /// Stop the current stream (admin endpoint).

@@ -3,6 +3,7 @@ import { computed } from 'vue';
 import { FormInput } from '@shared/components';
 import { hhmm, lengthBetween, parseHhmm } from '../bookSlot';
 import { timeError, type SeriesDraft } from '../seriesDraft';
+import RhythmTiles, { type Every } from './RhythmTiles.vue';
 import TimeSpinners from './TimeSpinners.vue';
 
 // Name and rhythm of a Show, for New Show and the Show form.
@@ -19,13 +20,14 @@ const props = defineProps<{
 const showAbout = computed(() => props.part !== 'rhythm');
 const showRhythm = computed(() => props.part !== 'about');
 
-/** `every`: the show airs every n-th week; the icon fills those of four week rows. */
-const REPEATS = [
-  { value: 'none', label: 'No fixed rhythm', every: 0 },
-  { value: 'fourweekly', label: 'Every 4 weeks', every: 4 },
-  { value: 'biweekly', label: 'Every 2 weeks', every: 2 },
-  { value: 'weekly', label: 'Every week', every: 1 },
-] as const;
+/** The repeat rule of each tile: the show airs every n-th week. */
+type Rule = SeriesDraft['repeatRule'];
+const RULES: Record<Every, Rule> = { 0: 'none', 4: 'fourweekly', 2: 'biweekly', 1: 'weekly' };
+const EVERY: Record<Rule, Every> = { none: 0, fourweekly: 4, biweekly: 2, weekly: 1 };
+const every = computed<Every>({
+  get: () => EVERY[draft.value.repeatRule],
+  set: (e) => pickRepeat(RULES[e]),
+});
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 /** Picking a rhythm starts at 12:00 PM · 2 h. */
 const DEFAULT_START = 12 * 60;
@@ -49,7 +51,7 @@ function setTime(startMinute: number, minutes: number) {
   draft.value.endTime = hhmm(m + minutes);
 }
 
-function pickRepeat(value: SeriesDraft['repeatRule']) {
+function pickRepeat(value: Rule) {
   draft.value.repeatRule = value;
   if (value !== 'none' && parseHhmm(draft.value.startTime) === null) {
     setTime(DEFAULT_START, DEFAULT_LENGTH);
@@ -68,33 +70,7 @@ function pickRepeat(value: SeriesDraft['repeatRule']) {
 
   <div v-if="showRhythm" data-tour="rhythm" class="rhythm">
     <h2 class="section-title">Rhythm</h2>
-    <div class="repeats" role="group" aria-label="Repeats">
-      <button
-        v-for="r in REPEATS"
-        :key="r.value"
-        type="button"
-        class="tile"
-        :class="{ on: draft.repeatRule === r.value, free: !r.every }"
-        :aria-pressed="draft.repeatRule === r.value"
-        @click="pickRepeat(r.value)"
-      >
-        <span class="icon" aria-hidden="true">
-          <svg viewBox="0 0 28 28">
-            <rect
-              v-for="w in 4"
-              :key="w"
-              x="4"
-              :y="(w - 1) * 7 + 1.5"
-              width="20"
-              height="5"
-              rx="2"
-              :class="{ air: r.every && (w - 1) % r.every === 0 }"
-            />
-          </svg>
-        </span>
-        <span class="tile-label">{{ r.label }}</span>
-      </button>
-    </div>
+    <RhythmTiles v-model="every" />
 
     <template v-if="fixedRhythm">
       <h2 class="part-title">Day</h2>
@@ -157,73 +133,10 @@ button:disabled {
   cursor: default;
 }
 
-.tile.on,
 .day.on {
   border-color: var(--color-primary);
   background: rgb(255 236 68 / 10%);
   color: var(--color-primary);
-}
-
-/* ---------- repeat tiles: 2×2, icon left of the label ---------- */
-.repeats {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--spacing-sm);
-}
-
-.tile {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  min-height: 76px;
-  padding: 14px;
-  border-radius: var(--radius-lg);
-  font-size: 1rem;
-  font-weight: 700;
-  text-align: left;
-}
-
-.icon {
-  flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 48px;
-  height: 48px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  background: var(--color-surface);
-}
-
-.tile.on .icon {
-  border-color: var(--color-primary);
-  background: rgb(255 236 68 / 14%);
-}
-
-.icon svg {
-  width: 28px;
-  height: 28px;
-}
-
-.icon rect {
-  fill: currentColor;
-  opacity: 0.22;
-}
-
-.icon rect.air {
-  opacity: 1;
-}
-
-.free .icon rect {
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.5;
-  stroke-dasharray: 3 2;
-  opacity: 0.9;
-}
-
-.tile-label {
-  min-width: 0;
 }
 
 /* ---------- days: the picked one is wider and bigger ---------- */
@@ -275,21 +188,6 @@ button:disabled {
   .day.on {
     padding: 0 8px;
     font-size: 1rem;
-  }
-
-  .tile {
-    gap: 10px;
-    padding: 10px;
-  }
-
-  .icon {
-    width: 36px;
-    height: 36px;
-  }
-
-  .icon svg {
-    width: 22px;
-    height: 22px;
   }
 }
 

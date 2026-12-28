@@ -18,9 +18,10 @@ HOST_PW='Host pw! with #symbols 2026'
 HOST_HASH='$argon2id$v=19$m=19456,t=2,p=1$c2FsdA$aG9zdA'
 E2E_PW=e2ee2ee2ee2ee2ee2ee2ee2eE2E1
 E2E_HASH='$argon2id$v=19$m=19456,t=2,p=1$c2FsdA$ZTJl'
+AZ_KEY=0123456789abcdef:0123456789abcdef0123456789abcdef
 
 mkdir -p "$TMP/bin" "$BOX"
-cp "$HERE/staging.env.example" "$HERE/stream.env.example" "$BOX/"
+cp "$HERE/staging.env.example" "$HERE/stream.env.example" "$HERE/azuracast.env.example" "$BOX/"
 # Stub: a fake argon2 hash that does not contain the password.
 cat >"$TMP/bin/argon2" <<'EOF'
 #!/usr/bin/env bash
@@ -77,6 +78,8 @@ TELEGRAM_ANNOUNCE_CHAT_ID=-1005857809589
 INSTAGRAM_ACCOUNT=dev
 INSTAGRAM_ACCESS_TOKEN_DEV=testtoken
 INSTAGRAM_BUSINESS_ACCOUNT_ID_DEV=17841400000000000
+AZURACAST_URL=http://azuracast
+AZURACAST_API_KEY=$AZ_KEY
 EOF
   cat >"$BOX/stream.env" <<EOF
 HARBOR_PORT=8005
@@ -86,6 +89,12 @@ HARBOR_LIVE_PASSWORD=$LIVE_PW
 ICECAST_SOURCE_PASSWORD=sourcesourcesourcesource1
 ICECAST_ADMIN_PASSWORD=adminadminadminadminadmin1
 ICECAST_RELAY_PASSWORD=relayrelayrelayrelayrelay1
+PLAYLIST_URL=http://127.0.0.1:8100/radio
+EOF
+  cat >"$BOX/azuracast.env" <<EOF
+MYSQL_PASSWORD=mysqlmysqlmysqlmysqlmysql1
+INIT_ADMIN_PASSWORD=azadminazadminazadminaz1
+INIT_ADMIN_API_KEY=$AZ_KEY
 EOF
 }
 
@@ -127,12 +136,18 @@ expect_refused() {
 }
 
 check() {
-  staging check-env "$BOX/.env" "$BOX/stream.env"
+  staging check-env "$BOX/.env" "$BOX/stream.env" "$BOX/azuracast.env"
 }
 
 case_env() { # name message key value
   write_good
   set_key "$BOX/.env" "$3" "$4"
+  expect_refused "$1" "$2" check
+}
+
+case_azuracast() { # name message key value
+  write_good
+  set_key "$BOX/azuracast.env" "$3" "$4"
   expect_refused "$1" "$2" check
 }
 
@@ -188,6 +203,13 @@ case_env "e2e login has no hash" "STAGING_E2E_HOST_PASSWORD_HASH must be an argo
 case_env "e2e login is the people's host login" "STAGING_E2E_HOST_USERNAME must be 'e2e-host' (is 'staging-host')" \
   STAGING_E2E_HOST_USERNAME staging-host
 case_env "unquoted value with a space" "has an unquoted value with a space" SUPERADMIN_USERNAME "Staging Admin"
+case_env "playlists from another host" "AZURACAST_URL must be 'http://azuracast'" AZURACAST_URL https://radio.example.com
+case_env "playlists unset" "AZURACAST_URL must be 'http://azuracast'" AZURACAST_URL -
+case_env "AzuraCast key in the wrong form" "AZURACAST_API_KEY must be <16 hex>:<32 hex>" AZURACAST_API_KEY not-a-key
+case_azuracast "AzuraCast loads another key" "INIT_ADMIN_API_KEY must be AZURACAST_API_KEY from .env" \
+  INIT_ADMIN_API_KEY fedcba9876543210:fedcba9876543210fedcba9876543210
+case_azuracast "short AzuraCast DB password" "MYSQL_PASSWORD must be at least 20 letters and digits" MYSQL_PASSWORD short
+case_azuracast "AzuraCast admin password unset" "INIT_ADMIN_PASSWORD must be at least 20 letters and digits" INIT_ADMIN_PASSWORD -
 case_env "harbor password differs from stream.env" "ICECAST_URL must use HARBOR_LIVE_PASSWORD" ICECAST_URL \
   "icecast://source:otherotherotherotherother1@host.docker.internal:8005/live"
 
@@ -204,9 +226,12 @@ case_stream "wrong Icecast port" "ICECAST_PORT must be 8010" ICECAST_PORT 8020
 case_stream "missing stream password" "ICECAST_RELAY_PASSWORD must be at least 20 letters and digits" ICECAST_RELAY_PASSWORD -
 case_stream "stream password with URL characters" "ICECAST_ADMIN_PASSWORD must be at least 20 letters and digits" \
   ICECAST_ADMIN_PASSWORD "abc@def:ghi/jklmnopqrstuvw"
+case_stream "playlist stream from another host" "PLAYLIST_URL must be http://127.0.0.1:8100/radio" PLAYLIST_URL http://radio.example.com/radio
+case_stream "backup file plays while tests stopped AzuraCast" "PLAYLIST_BACKUP must not be set in staging" PLAYLIST_BACKUP /media/backup.flac
 
 cp "$HERE/staging.env.example" "$BOX/.env"
 cp "$HERE/stream.env.example" "$BOX/stream.env"
+cp "$HERE/azuracast.env.example" "$BOX/azuracast.env"
 expect_refused "the untouched examples are refused" "still has a <placeholder>" check
 
 echo "--- install-env"
@@ -228,6 +253,9 @@ STAGING_SOUNDCLOUD_CLIENT_SECRET=stagingclientsecret
 STAGING_TELEGRAM_BOT_TOKEN=8880403786:AAtest-token_x
 STAGING_INSTAGRAM_ACCESS_TOKEN_DEV=testtoken
 STAGING_INSTAGRAM_BUSINESS_ACCOUNT_ID_DEV=17841400000000000
+STAGING_AZURACAST_API_KEY=$AZ_KEY
+STAGING_AZURACAST_DB_PASSWORD=mysqlmysqlmysqlmysqlmysql1
+STAGING_AZURACAST_ADMIN_PASSWORD=azadminazadminazadminaz1
 EOF
 }
 
@@ -235,19 +263,24 @@ install_env() { # secrets on stdin
   staging install-env
 }
 
-rm -f "$BOX/.env" "$BOX/stream.env"
+rm -f "$BOX/.env" "$BOX/stream.env" "$BOX/azuracast.env"
 expect_ok "install-env writes env files from the secrets" install_env < <(secrets)
 expect_ok "installed env files pass check-env" check
 if grep -q "^SUPERADMIN_PASSWORD_HASH='\$argon2id\\$" "$BOX/.env"; then pass "superadmin hash is single-quoted"; else fail "superadmin hash is single-quoted"; fi
 if grep -rqF -e "$ADMIN_PW" -e "$HOST_PW" -e "$E2E_PW" "$BOX"; then fail "plaintext login passwords were written"; else pass "plaintext login passwords are not stored"; fi
 if grep -q "^STAGING_HOST_PASSWORD_HASH='\$argon2id\\$" "$BOX/.env"; then pass "host login hash (password with spaces and symbols)"; else fail "host login hash (password with spaces and symbols)"; fi
-if [[ "$(ls -l "$BOX/.env" "$BOX/stream.env" | cut -c1-10 | sort -u)" == "-rw-------" ]]; then
+if [[ "$(ls -l "$BOX/.env" "$BOX/stream.env" "$BOX/azuracast.env" | cut -c1-10 | sort -u)" == "-rw-------" ]]; then
   pass "env files are mode 600"
 else
-  fail "env files are mode 600: $(ls -l "$BOX/.env" "$BOX/stream.env")"
+  fail "env files are mode 600: $(ls -l "$BOX/.env" "$BOX/stream.env" "$BOX/azuracast.env")"
+fi
+if grep -qx "INIT_ADMIN_API_KEY=$AZ_KEY" "$BOX/azuracast.env" && grep -qx "AZURACAST_API_KEY=$AZ_KEY" "$BOX/.env"; then
+  pass "AzuraCast loads the key the API uses"
+else
+  fail "AzuraCast loads the key the API uses"
 fi
 
-rm -f "$BOX/.env" "$BOX/stream.env"
+rm -f "$BOX/.env" "$BOX/stream.env" "$BOX/azuracast.env"
 expect_refused "a missing secret writes nothing" "STAGING_R2_SECRET_ACCESS_KEY missing on stdin" install_env \
   < <(secrets | grep -v R2_SECRET)
 if [[ -e "$BOX/.env" || -e "$BOX/stream.env" ]]; then fail "nothing written after a refusal"; else pass "nothing written after a refusal"; fi
@@ -467,14 +500,18 @@ expect_refused "after unhold a CI deploy reaches up" "run staging.sh setup first
 
 echo "--- the chaos test show through the CI key"
 rm -f "$BOX/hold"
+: >"$CALLS"
 expect_ok "e2e-hold holds an idle staging" ci "e2e-hold 42"
+if grep -q "stop azuracast" "$CALLS"; then pass "e2e-hold stops AzuraCast (silence between show parts)"; else fail "e2e-hold stops AzuraCast: $(cat "$CALLS")"; fi
 if [[ "$(cat "$BOX/hold")" == *" | e2e run 42" ]]; then pass "the hold names the run"; else fail "the hold names the run: $(cat "$BOX/hold")"; fi
 expect_refused "unhold by hand refuses a test run's hold" "e2e run 42): unhold refused" staging unhold
 expect_refused "hold by hand refuses to replace a test run's hold" "hold refused" staging hold "R1 release checks"
 if [[ "$(cat "$BOX/hold")" == *" | e2e run 42" ]]; then pass "the test run keeps its hold"; else fail "the test run keeps its hold: $(cat "$BOX/hold")"; fi
 expect_ok "e2e-unhold of another run" ci "e2e-unhold 43"
 if [[ -f "$BOX/hold" ]]; then pass "leaves the run's hold"; else fail "leaves the run's hold"; fi
+: >"$CALLS"
 expect_ok "e2e-unhold removes its own hold" ci "e2e-unhold 42"
+if grep -q "start azuracast" "$CALLS"; then pass "e2e-unhold starts AzuraCast again"; else fail "e2e-unhold starts AzuraCast again: $(cat "$CALLS")"; fi
 if [[ ! -f "$BOX/hold" ]]; then pass "the hold is gone"; else fail "the hold is gone"; fi
 staging hold "R1 release checks" >/dev/null
 if [[ "$(ci "e2e-hold 42")" == "already on hold: "*"R1 release checks" ]]; then pass "e2e-hold keeps a release hold"; else fail "e2e-hold keeps a release hold"; fi
@@ -779,10 +816,15 @@ vault_pw() {
   jq -r --arg n "Moafunk $1" '.[] | select(.name==$n) | .login.password | strings' "$VAULT"
 }
 
-rm -f "$BOX/.env" "$BOX/stream.env"
+rm -f "$BOX/.env" "$BOX/stream.env" "$BOX/azuracast.env"
 r2_items fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210
 expect_ok "push-secrets creates the items and installs the env" push
 expect_ok "pushed env files pass check-env" check
+if [[ "$(vault_pw STAGING_AZURACAST_API_KEY)" =~ ^[0-9a-f]{16}:[0-9a-f]{32}$ ]]; then
+  pass "the AzuraCast key is <16 hex>:<32 hex>"
+else
+  fail "the AzuraCast key is <16 hex>:<32 hex>: '$(vault_pw STAGING_AZURACAST_API_KEY)'"
+fi
 if [[ "$(vault_pw STAGING_HARBOR_LIVE_PASSWORD)" =~ ^[A-Za-z0-9]{48}$ ]]; then
   pass "generated passwords are 48 letters and digits"
 else

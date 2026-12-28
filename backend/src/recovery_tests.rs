@@ -51,6 +51,7 @@ async fn state() -> (
         chat_hub: Arc::new(chat_bridge::ChatHub::new()),
         peaks_jobs: Default::default(),
         last_seen: Default::default(),
+        playlists: Default::default(),
     });
     (state, temp, receiver, server)
 }

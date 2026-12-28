@@ -54,6 +54,7 @@ pub(crate) async fn state_with(overrides: Value) -> (Arc<AppState>, tempfile::Te
         chat_hub: Arc::new(chat_bridge::ChatHub::new()),
         peaks_jobs: Default::default(),
         last_seen: Default::default(),
+        playlists: Default::default(),
     });
     (state, temp)
 }

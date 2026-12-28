@@ -55,9 +55,12 @@ export function welcomeStep(name: string, edit: WelcomeText = {}): TourStep {
   };
 }
 
+/** The "?" in the nav bar: there before the page has loaded. */
+export const HELP_TARGET = at('help');
+
 /** Every tour ends on the "?" itself. */
 const HELP: TourStep = {
-  target: at('help'),
+  target: HELP_TARGET,
   title: 'Help any time',
   text: 'That was this page. Press ? on any page to see its tour again.',
   side: 'bottom',
@@ -207,6 +210,12 @@ export const TOURS: Record<string, Tour> = {
         side: 'right',
       },
       {
+        target: at('live-connection'),
+        title: 'Connection',
+        text: 'Is your internet fast enough? Keep the upload line above the dashed line. Auto lowers the upload quality when the buffer grows.',
+        side: 'right',
+      },
+      {
         target: at('live-chat'),
         title: 'Live chat',
         text: 'Chat with your listeners.',
@@ -337,6 +346,189 @@ export const TOURS: Record<string, Tour> = {
         title: 'New show',
         text: 'Start another show with its own cover, rhythm and hosts.',
         side: 'bottom',
+      },
+      HELP,
+    ],
+  },
+  playlists: {
+    page: 'Playlists',
+    steps: [
+      intro('The music between the shows. One playlist plays at a time, when nobody is live.'),
+      {
+        target: at('pl-card'),
+        title: 'A playlist',
+        text: 'How it plays, what it holds and how much it plays this week. Add tracks puts music in, Book schedule gives it a time in the week. A click on the card opens it.',
+        side: 'right',
+      },
+      {
+        target: at('pl-new'),
+        title: 'New playlist',
+        text: 'Make a playlist and add your tracks. Every host can do this.',
+        side: 'bottom',
+      },
+      HELP,
+    ],
+  },
+  playlist: {
+    page: 'Playlist',
+    steps: [
+      intro('One playlist: its tracks, how they play and when.'),
+      {
+        target: at('pl-tabs'),
+        title: 'Three tabs',
+        text: 'Tracks has the music, When it plays the week, Jingles the clips between the tracks. The small line in each tab sums it up.',
+        side: 'bottom',
+      },
+      {
+        target: at('pl-tracks'),
+        title: 'Tracks',
+        text: 'All tracks of this playlist. A variant is a part of them: pick a tab to see or change it. Linked tracks come from another playlist. ▶ plays one here, only for you. × removes a track.',
+        side: 'right',
+      },
+      {
+        target: at('pl-shuffle'),
+        title: 'Shuffle',
+        text: 'Each tab has its own Shuffle. On: mixed. Off: from top to bottom; in All tracks you drag them into order.',
+        side: 'bottom',
+      },
+      {
+        target: at('pl-add-tracks'),
+        title: 'Add tracks',
+        text: 'Upload files or whole folders, add tracks from the track library, or link another playlist.',
+        side: 'bottom',
+      },
+      HELP,
+    ],
+  },
+  'playlist-jingles': {
+    page: 'Playlist',
+    steps: [
+      intro('The jingles of this playlist: if, how often and which ones play.'),
+      {
+        target: at('pl-jingles-how'),
+        title: 'How jingles play',
+        text: 'Jingles on or off here, how often, and if new jingles get a tick here by themselves. Every change acts at once.',
+        side: 'bottom',
+      },
+      {
+        target: at('pl-jingles-all'),
+        title: 'All jingles',
+        text: 'One list for all playlists. A tick says if a jingle plays here. × deletes it for every playlist.',
+        side: 'top',
+      },
+      {
+        target: at('pl-jingles-add'),
+        title: 'Add jingles',
+        text: 'Pick audio files or drop them on the table. One file is one jingle.',
+        side: 'bottom',
+      },
+      HELP,
+    ],
+  },
+  'playlist-when': {
+    page: 'Playlist',
+    steps: [
+      intro('When this playlist plays. The rest of the station is less bright.'),
+      {
+        target: at('pl-week'),
+        title: 'The week',
+        text: 'Click a free hour to plan this playlist there, or its own time to change or drag it. Another playlist or a show: share its time or find the next free one.',
+        side: 'right',
+      },
+      {
+        target: at('pl-add'),
+        title: 'Plan a time',
+        text: 'Set the time, how long, how often, the days and the variant here. Add time starts at the next free hour.',
+        side: 'left',
+      },
+      HELP,
+    ],
+  },
+  schedule: {
+    page: 'Timetable',
+    steps: [
+      intro(
+        'Everything on air: episodes, replays and playlist times. A live show always goes first.'
+      ),
+      {
+        target: at('schedule-shows'),
+        title: 'Filter',
+        text: 'Switch episodes, replays and playlists on or off. Only mine keeps the episodes of your own Shows.',
+        side: 'bottom',
+      },
+      {
+        target: at('pl-week'),
+        title: 'The week',
+        text: 'Pink is a Show: bright for an episode, dark for a replay. Violet is a playlist. Gray stripes are the standard playlist, if an admin picked one; else the hour is empty and off air. Click a block to see it.',
+        side: 'right',
+      },
+      {
+        target: at('pl-add'),
+        title: 'Add to the week',
+        text: 'Click a free hour in the week. Here you pick a playlist, its days and its time, every week or only once.',
+        side: 'left',
+      },
+      HELP,
+    ],
+  },
+  'admin-playlist-settings': {
+    page: 'Playlist settings',
+    steps: [
+      intro('Playlist settings for the whole station.'),
+      {
+        target: at('pl-set-empty'),
+        title: 'Empty hours',
+        text: 'The standard playlist plays whenever no playlist is planned.',
+        side: 'bottom',
+      },
+      {
+        target: at('pl-set-new'),
+        title: 'New playlists',
+        text: 'How a new playlist starts. Each playlist can change it later.',
+        side: 'bottom',
+      },
+      {
+        target: at('pl-set-jingles'),
+        title: 'Jingles',
+        text: 'Turn jingles on or off for each playlist; the pencil opens its Jingles tab. Below: how new playlists start.',
+        side: 'bottom',
+      },
+      {
+        target: at('pl-tracks'),
+        title: 'All jingles',
+        text: 'One list for all playlists, in the order for playlists with Shuffle off. Hosts add jingles on a playlist.',
+        side: 'top',
+      },
+      {
+        target: at('pl-set-all'),
+        title: 'All playlists',
+        text: 'Fade, loudness and artist spacing count for every playlist.',
+        side: 'top',
+      },
+      HELP,
+    ],
+  },
+  'admin-track-library': {
+    page: 'Track library',
+    steps: [
+      intro('Every audio file of the playlists, stored once.'),
+      {
+        target: at('lib-search'),
+        title: 'Search',
+        text: 'Find a track by title or artist. Not used shows the tracks no playlist has.',
+        side: 'bottom',
+      },
+      {
+        target: at('lib-used'),
+        title: 'Used in',
+        text: 'The playlists that have the track. Removing it from a playlist keeps the file here.',
+        side: 'bottom',
+      },
+      {
+        target: at('lib-delete'),
+        title: 'Delete',
+        text: 'Deleting a track asks first. If playlists still have it, the warning names them.',
+        side: 'top',
       },
       HELP,
     ],
@@ -559,6 +751,12 @@ export const TOURS: Record<string, Tour> = {
         target: at('live-audio'),
         title: 'Audio',
         text: 'Your live level and what listeners hear. If your audio input goes away, pick it again here.',
+        side: 'right',
+      },
+      {
+        target: at('live-connection'),
+        title: 'Connection',
+        text: 'Is your internet fast enough? Keep the upload line above the dashed line. Auto lowers the upload quality when the buffer grows.',
         side: 'right',
       },
       {

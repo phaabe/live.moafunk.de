@@ -14,6 +14,8 @@ export const config = {
     // (iOS + desktop) instead of the legacy NMS HLS/FLV pair below. Empty →
     // the NMS HLS/FLV path stays active, so this is a no-op env flip.
     icecast: import.meta.env.VITE_STREAM_ICECAST_LIVE_URL || '',
+    // HLS of the same stream, only for iPhones and iPads (#372). Empty = MP3 only.
+    hlsLive: import.meta.env.VITE_STREAM_HLS_LIVE_URL || '',
     // Backend on-air endpoint (`GET /api/stream/status` → { active }). The
     // authoritative live signal: the Icecast mount is mksafe-backed and thus
     // always up, so mount presence can't tell "show live" from "dead air".

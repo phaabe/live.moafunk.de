@@ -22,7 +22,7 @@ ADMIN_USER="staging-admin"
 HOST_USER="staging-host"
 GENERATED="STAGING_SECRET_KEY STAGING_SUPERADMIN_PASSWORD STAGING_HOST_PASSWORD STAGING_HARBOR_TEST_PASSWORD
 STAGING_HARBOR_LIVE_PASSWORD STAGING_ICECAST_SOURCE_PASSWORD STAGING_ICECAST_ADMIN_PASSWORD
-STAGING_ICECAST_RELAY_PASSWORD"
+STAGING_ICECAST_RELAY_PASSWORD STAGING_AZURACAST_DB_PASSWORD STAGING_AZURACAST_ADMIN_PASSWORD STAGING_AZURACAST_API_KEY"
 MANUAL="STAGING_R2_ACCESS_KEY_ID STAGING_R2_SECRET_ACCESS_KEY"
 # Secrets Manager key=staging name. Staging shares the station's SoundCloud app
 # (SoundCloud allows one app per account), so its values are not copied. The
@@ -92,10 +92,16 @@ for name in $GENERATED; do
     STAGING_SUPERADMIN_PASSWORD) user="$ADMIN_USER" length=24 ;;
     STAGING_HOST_PASSWORD) user="$HOST_USER" length=24 ;;
   esac
-  bw generate -uln --length "$length" |
+  case "$name" in
+    # AzuraCast API keys are <16 hex>:<32 hex>.
+    STAGING_AZURACAST_API_KEY) secret="$(openssl rand -hex 8):$(openssl rand -hex 16)" ;;
+    *) secret="$(bw generate -uln --length "$length")" ;;
+  esac
+  printf '%s' "$secret" |
     jq -Rs --arg n "$item" --arg f "$folder" --arg u "$user" --argjson t "$template" \
       'rtrimstr("\n") as $p | $t | .type=1 | .name=$n | .folderId=$f | .notes="live.moafunk.de staging (backend/staging)" | .login={username:$u, password:$p}' |
     bw encode | bw create item >/dev/null
+  unset secret
   echo "created Bitwarden item '$item'"
 done
 bw sync >/dev/null

@@ -1,6 +1,6 @@
 {
   "screen": "episode",
-  "hash": "22cbd998",
+  "hash": "f665d89b",
   "status": "drift",
   "leftOut": [
     {
@@ -10,7 +10,6 @@
   ],
   "missing": [
     "h1: So 25.10. · Brunchtime",
-    "pill: Upcoming · Live · 12:00–14:00",
     "button: 1 · Soundcheck",
     "button: Continue to On air",
     "h2: Details",
@@ -20,15 +19,21 @@
     "field: Time",
     "choice: Live",
     "choice: Pre-recorded",
+    "field: Replay 1 · Date",
+    "field: Replay 1 · Start",
+    "button: Remove replay 1",
+    "field: Replay 2 · Date",
+    "field: Replay 2 · Start",
+    "button: Remove replay 2",
+    "button: Add to calendar",
     "button: Save",
-    "button: Cancel booking",
+    "button: Delete episode",
     "row: Hosts | lena, jonas · mira · DJ Lumen (guest)",
     "field: Add host",
     "h2: Recording"
   ],
   "extra": [
     "h1: Brunchtime #31",
-    "pill: Upcoming",
     "button: Instagram",
     "row: Telegram message | Not set up"
   ]

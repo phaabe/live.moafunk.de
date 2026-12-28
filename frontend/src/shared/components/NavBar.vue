@@ -4,6 +4,7 @@ import { useRoute } from 'vue-router';
 import { useAuthStore } from '@admin/stores/auth';
 import { useTourStore } from '@admin/stores/tour';
 import { tourFor } from '@admin/tour/tours';
+import NowPlaying from '@admin/components/NowPlaying.vue';
 
 const route = useRoute();
 const authStore = useAuthStore();
@@ -24,13 +25,26 @@ const navItems: NavItem[] = [
     label: 'Dashboard',
     path: '/dashboard',
     roles: ['admin', 'superadmin', 'host'],
-    category: 'Radio',
+    category: 'Station',
+  },
+  {
+    label: 'Timetable',
+    path: '/timetable',
+    roles: ['admin', 'superadmin', 'host'],
+    category: 'Station',
   },
   {
     label: 'Shows',
     path: '/shows',
     roles: ['admin', 'superadmin', 'host'],
-    category: 'Radio',
+    category: 'Shows',
+  },
+  {
+    // Only where the server has playlists, see visibleNavItems.
+    label: 'Playlists',
+    path: '/playlists',
+    roles: ['admin', 'superadmin', 'host'],
+    category: 'Shows',
   },
   { label: 'Users', path: '/users', roles: ['admin', 'superadmin'], category: 'Configuration' },
   { label: 'Config', path: '/config', roles: ['admin', 'superadmin'], category: 'Configuration' },
@@ -46,14 +60,28 @@ const navItems: NavItem[] = [
     roles: ['admin', 'superadmin'],
     category: 'Configuration',
   },
+  {
+    // Only where the server has playlists, like Playlists.
+    label: 'Playlist settings',
+    path: '/playlist-settings',
+    roles: ['admin', 'superadmin'],
+    category: 'Configuration',
+  },
+  {
+    label: 'Track library',
+    path: '/track-library',
+    roles: ['admin', 'superadmin'],
+    category: 'Configuration',
+  },
 ];
 
-// Preserve category order
-const categoryOrder = ['Radio', 'Configuration'];
+// Preserve category order. A line goes between the groups (flow rev 130):
+// Dashboard Timetable | Shows Playlists | Configuration.
+const categoryOrder = ['Station', 'Shows', 'Configuration'];
 
 // Categories whose items are rendered inline (always visible, side by side)
 // instead of behind a hover dropdown (a section toggle on phones).
-const flatCategories = ['Radio'];
+const flatCategories = ['Station', 'Shows'];
 
 /** Hosts and admins have a profile (#1117); guests do not. */
 const hasProfile = computed(() =>
@@ -62,7 +90,10 @@ const hasProfile = computed(() =>
 
 const visibleNavItems = computed(() =>
   navItems.filter(
-    (item) => !item.roles || (authStore.user && item.roles.includes(authStore.user.role))
+    (item) =>
+      (!item.roles || (authStore.user && item.roles.includes(authStore.user.role))) &&
+      (!['/playlists', '/playlist-settings', '/track-library'].includes(item.path) ||
+        authStore.user?.playlists)
   )
 );
 
@@ -83,15 +114,13 @@ const groupedNavItems = computed(() => {
 });
 
 /** The "?" shows on pages with a help tour; its dot stays until the tour was opened once. */
-const tourKey = computed(() =>
-  tourStore.variant ? `${String(route.name)}:${tourStore.variant}` : route.name
-);
+const tourKey = computed(() => tourStore.keyFor(route.name));
 const tour = computed(() => tourFor(tourKey.value, authStore.user?.role, tourStore.texts));
-const tourSeen = computed(() => tourStore.seen.includes(String(tourKey.value)));
+const tourSeen = computed(() => tourStore.isSeen(tourKey.value));
 
 function toggleTour() {
   if (tourStore.step) tourStore.stop();
-  else if (tour.value) tourStore.start(String(tourKey.value), tour.value);
+  else if (tour.value) tourStore.start(tourKey.value, tour.value);
 }
 
 function isActive(path: string): boolean {
@@ -239,7 +268,8 @@ watch(
         <button class="close-button" @click="closeMobileMenu" aria-label="Close menu">✕</button>
       </div>
       <div class="mobile-menu-links">
-        <template v-for="(items, category) in groupedNavItems" :key="category">
+        <template v-for="(items, category, index) in groupedNavItems" :key="category">
+          <hr v-if="index" class="mobile-nav-divider" />
           <!-- Flat category (Dashboard, Shows): no category toggle. -->
           <template v-if="flatCategories.includes(category as string)">
             <router-link
@@ -304,6 +334,8 @@ watch(
       </div>
     </div>
   </nav>
+  <!-- Hosts and admins: what plays now, a bar at the bottom (flow screen now-playing). -->
+  <NowPlaying v-if="hasProfile" />
 </template>
 
 <style scoped>
@@ -776,6 +808,13 @@ watch(
 .mobile-menu-footer .logout-button {
   width: 100%;
   padding: var(--spacing-sm);
+}
+
+/* The line between two groups of links in the phone menu. */
+.mobile-nav-divider {
+  margin: var(--spacing-xs) var(--spacing-md);
+  border: 0;
+  border-top: 1px solid var(--color-border);
 }
 
 /* Responsive breakpoints */

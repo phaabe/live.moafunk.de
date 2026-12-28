@@ -537,17 +537,6 @@ onUnmounted(() => {
   flex: 1 1 auto;
 }
 
-.listener-chip {
-  font-family: var(--font-ui);
-  font-size: var(--font-size-sm);
-  color: var(--color-text);
-  white-space: nowrap;
-}
-
-.listener-chip.muted {
-  color: var(--color-text-muted);
-}
-
 .clock-group {
   display: inline-flex;
   align-items: baseline;

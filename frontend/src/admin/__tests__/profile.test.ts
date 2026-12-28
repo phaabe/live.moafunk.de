@@ -238,6 +238,7 @@ let overview: SeriesOverviewItem[];
 let past: PastEpisode[];
 /** The Dashboard lists answer with an error. */
 let listsFail: boolean;
+let feed: string;
 
 beforeEach(() => {
   requests = [];
@@ -249,6 +250,7 @@ beforeEach(() => {
   overview = JSON.parse(JSON.stringify(OVERVIEW));
   past = [...PAST];
   listsFail = false;
+  feed = 'https://admin.example/api/calendar/feed/old-token.ics';
   root = document.createElement('div');
   document.body.appendChild(root);
   // jsdom has no object URLs; the photo preview needs one.
@@ -289,9 +291,15 @@ beforeEach(() => {
         enrolled = JSON.parse(options!.body as string);
         return Response.json({ success: true });
       }
+      if (url === '/api/calendar/reset') {
+        feed = 'https://admin.example/api/calendar/feed/new-token.ics';
+        return Response.json({ feed_url: feed, ask_after_booking: true });
+      }
       switch (url) {
         case '/api/auth/recovery':
           return Response.json(recovery);
+        case '/api/calendar':
+          return Response.json({ feed_url: feed, ask_after_booking: true });
         case '/api/profile':
           return Response.json({ profile: lena, platforms: PLATFORMS });
         case '/api/profiles/jonas':
@@ -332,6 +340,9 @@ async function mount(path: string): Promise<Router> {
   await settle();
   return router;
 }
+
+/** Your calendar loads its link again each time the Profile shows after Save. */
+const withoutCalendar = () => requests.filter((r) => r !== 'GET /api/calendar');
 
 async function settle() {
   for (let i = 0; i < 5; i++) {
@@ -386,6 +397,50 @@ describe('Profile', () => {
     await mount('/profile/jonas');
     await expectFlow('profile-view', root);
     expect(root.textContent).not.toContain('Edit profile');
+  });
+
+  it('Your calendar: subscribe links carry the private feed link', async () => {
+    await mount('/profile');
+    const links = [...root.querySelectorAll<HTMLAnchorElement>('#calendar a')];
+    expect(links.map((a) => a.textContent?.trim())).toEqual([
+      'Google Calendar',
+      'Apple Calendar',
+      'Outlook',
+    ]);
+    const [google, apple, outlook] = links;
+    expect(apple.href).toBe('webcal://admin.example/api/calendar/feed/old-token.ics');
+    expect(new URL(google.href).searchParams.get('cid')).toBe(apple.href);
+    expect(new URL(outlook.href).searchParams.get('url')).toBe(feed);
+  });
+
+  it('Your calendar: Copy link puts the feed link on the clipboard', async () => {
+    const writeText = vi.fn(async () => {});
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+    await mount('/profile');
+    await click('Copy link');
+    expect(writeText).toHaveBeenCalledWith(feed);
+    expect(button('Copied')).toBeTruthy();
+  });
+
+  it('Your calendar: Reset link asks first, then shows the new link', async () => {
+    const confirm = vi.fn(() => false);
+    vi.stubGlobal('confirm', confirm);
+    await mount('/profile');
+    await click('Reset link');
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(requests).not.toContain('POST /api/calendar/reset');
+
+    confirm.mockReturnValue(true);
+    await click('Reset link');
+    expect(requests).toContain('POST /api/calendar/reset');
+    const apple = [...root.querySelectorAll<HTMLAnchorElement>('#calendar a')][1];
+    expect(apple.href).toBe('webcal://admin.example/api/calendar/feed/new-token.ics');
+  });
+
+  it("Your calendar: not on another host's profile", async () => {
+    await mount('/profile/jonas');
+    expect(root.querySelector('#calendar')).toBeNull();
+    expect(requests).not.toContain('GET /api/calendar');
   });
 
   it('shows only the links that are set, each opening in a new tab', async () => {
@@ -550,7 +605,7 @@ describe('Profile', () => {
     await settle();
     expect(requests).not.toContain('POST /api/profile/photo');
     await click('Save');
-    expect(requests.slice(-2)).toEqual(['POST /api/profile/photo', 'PUT /api/profile']);
+    expect(withoutCalendar().slice(-2)).toEqual(['POST /api/profile/photo', 'PUT /api/profile']);
     const auth = useAuthStore();
     expect(auth.user?.photo_srcset).toContain('/api/img');
     expect(router.currentRoute.value.path).toBe('/profile');
@@ -591,7 +646,10 @@ describe('Profile', () => {
     type(field('Current password'), 'my-password');
     await click('Save');
     expect(enrolled).toEqual({ email: 'new@example.org', current_password: 'my-password' });
-    expect(requests.slice(-2)).toEqual(['POST /api/auth/recovery-email', 'PUT /api/profile']);
+    expect(withoutCalendar().slice(-2)).toEqual([
+      'POST /api/auth/recovery-email',
+      'PUT /api/profile',
+    ]);
   });
 
   it('Email: a wrong password saves nothing', async () => {

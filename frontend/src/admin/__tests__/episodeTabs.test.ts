@@ -113,12 +113,37 @@ describe('showClock', () => {
     expect(showClock(show(), 'pre', berlin(23, 11), false).clock).toBe('in 2 days');
   });
 
-  it('runs on air and shows the aired length after the show', () => {
+  it('shows the progress on air, no clock (flow rev 116)', () => {
+    // Stream start unknown (a pre-recorded show): from the slot start, 42 of 120 min.
     expect(showClock(show(), 'live', berlin(25, 12, 42), true)).toEqual({
       kind: 'live',
-      clock: '00:42:00',
-      sub: 'of 2:00:00',
+      clock: '',
+      sub: '',
+      progress: { fill: 35, from: '12:00', to: '14:00' },
     });
+    // Live since 12:10: 32 of 110 min to the slot end.
+    expect(showClock(show(), 'live', berlin(25, 12, 42), true, berlin(25, 12, 10))).toEqual({
+      kind: 'live',
+      clock: '',
+      sub: '',
+      progress: { fill: 29, from: '12:10', to: '14:00' },
+    });
+    // Past the slot end, or live only after it: full.
+    expect(showClock(show(), 'live', berlin(25, 14, 5), true).progress?.fill).toBe(100);
+    expect(showClock(show(), 'live', berlin(25, 14, 5), true, berlin(25, 14, 1)).progress).toEqual({
+      fill: 100,
+      from: '14:01',
+      to: '14:00',
+    });
+    // No slot end: no bar.
+    expect(showClock(show({ end_time: undefined }), 'live', berlin(25, 12, 42), true)).toEqual({
+      kind: 'live',
+      clock: '',
+      sub: '',
+    });
+  });
+
+  it('counts the start passed and shows the aired length after the show', () => {
     expect(showClock(show(), 'live', berlin(25, 12, 10), false)).toEqual({
       kind: 'pre',
       clock: '00:10:00',

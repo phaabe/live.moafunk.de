@@ -20,6 +20,8 @@ const props = defineProps<{
   phase: EpisodePhase;
   recording: RecordingPill;
   announcements: SlotReading[];
+  /** When the app plays it again ("None planned"); no row when the server cannot say. */
+  reruns?: string | null;
 }>();
 
 const s = computed(() => props.show);
@@ -48,8 +50,9 @@ const fileKey = computed(() =>
 const editState = ref<RecordingEditState | null>(null);
 const editedUrl = computed(() => s.value.edited_recording_url ?? null);
 const edited = computed(() => s.value.recording_edit_status === 'done' && !!editedUrl.value);
+// One source each: a reload of the episode with the same edit must not load it again.
 watch(
-  () => [fileKey.value, edited.value, s.value.recording_edited_at],
+  [fileKey, edited, () => s.value.recording_edited_at],
   async () => {
     editState.value = null;
     if (!fileKey.value || !edited.value) return;
@@ -121,6 +124,10 @@ const instagram = computed(
     <div>
       <dt>On air</dt>
       <dd>{{ onAir }}</dd>
+    </div>
+    <div v-if="reruns">
+      <dt>Replays</dt>
+      <dd>{{ reruns }}</dd>
     </div>
     <div>
       <dt>SoundCloud</dt>

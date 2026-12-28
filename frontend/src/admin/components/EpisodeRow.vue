@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue';
+import type { RerunBrief } from '../api';
 import { episodeDay, type SoundcloudState } from '../episodeRow';
+import { rerunLine } from '../reruns';
 import BoardIcon from './BoardIcon.vue';
 import ShowCover from './dashboard/ShowCover.vue';
 import EpisodeIcon from './episode/EpisodeIcon.vue';
@@ -13,6 +15,7 @@ import EpisodeIcon from './episode/EpisodeIcon.vue';
 // and open the episode read-only (eye icon). The default slot adds items
 // before that icon. Its styles need an `.episodes-card` ancestor.
 // Row text stays "18.10. · 12:00–14:00 · Live · Brunchtime · Yours · lena | Upcoming".
+// Under the hosts the rerun line (flow rev 124), none without reruns.
 
 const props = defineProps<{
   to: string;
@@ -30,6 +33,7 @@ const props = defineProps<{
   readOnly: boolean;
   /** The viewer hosts it: a Yours tag after the title. */
   yours?: boolean;
+  reruns?: RerunBrief[];
 }>();
 
 /** More hosts than this read "phil, robi, richard +2". */
@@ -48,6 +52,7 @@ const dayMonth = computed(() => episodeDay(props.date).split(' ')[1]);
 const hostNames = computed(() => (props.hosts ?? []).slice(0, HOSTS_SHOWN).join(', '));
 const moreHosts = computed(() => Math.max(0, (props.hosts?.length ?? 0) - HOSTS_SHOWN));
 const soundcloudText = computed(() => SOUNDCLOUD[props.soundcloud]);
+const reruns = computed(() => rerunLine(props.reruns));
 </script>
 
 <template>
@@ -72,6 +77,12 @@ const soundcloudText = computed(() => SOUNDCLOUD[props.soundcloud]);
         <span v-if="hosts?.length" class="row-host" :title="hosts.join(', ')"
           ><span class="sep"> · </span>{{ hostNames
           }}<span v-if="moreHosts" class="more"> +{{ moreHosts }}</span></span
+        >
+        <span v-if="reruns" class="row-reruns"
+          ><span class="sep"> · </span><BoardIcon name="repeat" :size="14" />{{ reruns.lead
+          }}<template v-for="(p, i) in reruns.parts" :key="i"
+            >{{ i ? ' · ' : ' ' }}<span :class="{ missed: p.missed }">{{ p.text }}</span></template
+          ></span
         >
       </span>
     </span>
@@ -205,6 +216,27 @@ const soundcloudText = computed(() => SOUNDCLOUD[props.soundcloud]);
   text-overflow: ellipsis;
 }
 
+.row-reruns {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  overflow: hidden;
+  color: #a0a0b4;
+  font-size: 13px;
+  white-space: pre;
+  text-overflow: ellipsis;
+}
+
+.row-reruns svg {
+  flex: none;
+  width: 18px;
+  margin-right: 10px;
+}
+
+.row-reruns .missed {
+  color: var(--color-warning);
+}
+
 .row-host .more {
   color: #8e8ea4;
 }
@@ -262,10 +294,11 @@ const soundcloudText = computed(() => SOUNDCLOUD[props.soundcloud]);
     --row-h: 72px;
     display: grid;
     grid-template-columns: 60px var(--row-h) 12px 18px 10px auto minmax(0, 1fr) auto;
-    grid-template-rows: auto auto auto;
+    grid-template-rows: auto auto auto auto;
     grid-template-areas:
       'date cover . mode . title title icon'
       'date cover . . . yours host icon'
+      'date cover . . . reruns reruns icon'
       'date cover . . . tags tags icon';
     align-content: center;
     column-gap: 0;
@@ -320,6 +353,15 @@ const soundcloudText = computed(() => SOUNDCLOUD[props.soundcloud]);
     padding-left: 0;
   }
 
+  .row-reruns {
+    grid-area: reruns;
+    font-size: 12px;
+  }
+
+  .row-reruns svg {
+    display: none;
+  }
+
   .host-page .episodes-card .row-tags {
     grid-area: tags;
     align-self: center;
@@ -335,9 +377,10 @@ const soundcloudText = computed(() => SOUNDCLOUD[props.soundcloud]);
 
   /* No hosts line: the name and the SoundCloud state meet in the middle. */
   .host-page .episodes-card .board-row.no-hosts {
-    grid-template-rows: 1fr 1fr;
+    grid-template-rows: 1fr auto 1fr;
     grid-template-areas:
       'date cover . mode . title title icon'
+      'date cover . . . reruns reruns icon'
       'date cover . . . tags tags icon';
   }
 

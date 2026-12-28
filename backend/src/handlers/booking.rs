@@ -1,10 +1,10 @@
 //! Booking API for host episodes: Book Slot, the upload-first pre-recorded
-//! set, Replace file, Cancel booking and Publish.
+//! set, Replace file, Delete episode and Publish.
 //!
 //! Series routes take the slug and allow only the series owner and its
 //! co-hosts: an admin who does not host the Show adds themselves as a co-host
 //! first. Episode routes take the show id and allow its hosts or an admin
-//! (`require_show_editor`). Cancel booking also refuses an episode
+//! (`require_show_editor`). Delete episode also refuses an episode
 //! co-host (`require_show_manager`). Everyone else gets 403.
 
 use std::collections::HashMap;
@@ -25,7 +25,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use super::api::{self, require_show_creator, require_show_editor};
-use super::series::{load_series_by_slug, load_series_for_booker, SeriesRow};
+use super::series::{load_series_by_slug, load_series_for_booker, on_air_show_id, SeriesRow};
 use crate::series as model;
 use crate::{audio, scheduler, storage, AppError, AppState, Result};
 
@@ -461,6 +461,23 @@ async fn finished_upload(
     })
 }
 
+/// The number of a Show's next episode: one more than its highest `#N`. Some
+/// numbers have no episode here (old shows, deleted ones), so a count would
+/// give a number out twice. Without any number, the episodes are counted.
+fn next_number(titles: &[String]) -> usize {
+    let number = |title: &String| {
+        let after = title.split_once('#')?.1;
+        let digits = after.split(|c: char| !c.is_ascii_digit()).next()?;
+        digits.parse::<usize>().ok()
+    };
+    titles
+        .iter()
+        .filter_map(number)
+        .max()
+        .unwrap_or(titles.len())
+        + 1
+}
+
 /// "Start show now" sends the current minute: a start up to this far back
 /// still counts as now.
 const NOW_GRACE_MINUTES: i64 = 5;
@@ -578,11 +595,11 @@ pub async fn api_book_episode(
             slot.start_time
         );
     }
-    let number: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM shows WHERE template_id = ?")
+    let titles: Vec<String> = sqlx::query_scalar("SELECT title FROM shows WHERE template_id = ?")
         .bind(series.id)
-        .fetch_one(&mut *tx)
+        .fetch_all(&mut *tx)
         .await?;
-    let title = format!("{} #{}", series.name, number + 1);
+    let title = format!("{} #{}", series.name, next_number(&titles));
     let stream_mode = if prerecorded { "prerecorded" } else { "live" };
     let confirmed_at = upload.as_ref().map(|_| Utc::now().to_rfc3339());
 
@@ -619,6 +636,7 @@ pub async fn api_book_episode(
             .await?;
     }
     tx.commit().await?;
+    crate::reruns::after_booking(&state.db, id).await;
 
     // Seed the cover like POST /api/shows: the series cover, else the default.
     let cover = match &series.cover_key {
@@ -1032,21 +1050,33 @@ pub async fn api_replace_prerecorded(
     })))
 }
 
-/// DELETE /api/shows/:id/booking — cancel an episode before it starts. The
-/// slot is free again afterwards.
+/// DELETE /api/shows/:id/booking — Delete episode, in every phase, also one
+/// that aired: its recording rows, reruns and booked posts go with it (ON
+/// DELETE CASCADE). The slot is free again afterwards. Refused while the
+/// episode is on air, and while a recording is still being saved.
 pub async fn api_cancel_booking(
     State(state): State<Arc<AppState>>,
     Path(id): Path<i64>,
     headers: HeaderMap,
 ) -> Result<impl IntoResponse> {
-    let (_user, show) = api::require_show_manager(&state, &headers, id).await?;
-    let start = show
-        .start_time
-        .as_deref()
-        .and_then(|t| scheduler::show_start_utc(&show.date, t));
-    if start.is_none_or(|start| Utc::now() >= start) {
-        return Err(AppError::BadRequest(
-            "Only an episode that has not started yet can be cancelled".to_string(),
+    let (_user, _show) = api::require_show_manager(&state, &headers, id).await?;
+    if on_air_show_id(&state).await == Some(id) {
+        return Err(AppError::Conflict(
+            "This episode is on air. End Episode first.".to_string(),
+        ));
+    }
+    // A finalize writes its recording row last: for a deleted episode that
+    // insert fails and its files stay on disk for recovery to retry forever.
+    // shortcut: any running finalize blocks an aired episode, not only its own.
+    let aired: bool = sqlx::query_scalar(
+        "SELECT on_air_at IS NOT NULL OR live_ended_at IS NOT NULL FROM shows WHERE id = ?",
+    )
+    .bind(id)
+    .fetch_one(&state.db)
+    .await?;
+    if aired && crate::metrics::running(crate::metrics::Work::Finalize) > 0 {
+        return Err(AppError::Conflict(
+            "Its recording is still being saved. Try again in a few minutes.".to_string(),
         ));
     }
     let slug: Option<String> = sqlx::query_scalar(

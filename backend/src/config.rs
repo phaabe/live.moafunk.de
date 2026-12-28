@@ -174,9 +174,22 @@ pub struct Config {
     /// test group). Unset = the on-air message is not available.
     pub telegram_announce_chat_id: Option<i64>,
 
+    // Playlists: the AzuraCast that plays them when no show is live
+    // (optional). Without both the app has no playlists.
+    /// For example `http://azuracast`, without `/api`.
+    pub azuracast_url: Option<String>,
+    pub azuracast_api_key: Option<String>,
+    /// AzuraCast's short name of the station.
+    #[serde(default = "default_azuracast_station")]
+    pub azuracast_station: String,
+
     // Admin panel base URL (used in Telegram notifications to link to artist profiles)
     #[serde(default = "default_admin_base_url")]
     pub admin_base_url: String,
+}
+
+fn default_azuracast_station() -> String {
+    "moafunk_playlist".to_string()
 }
 
 fn default_instagram_account() -> String {

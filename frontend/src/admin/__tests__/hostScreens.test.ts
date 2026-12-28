@@ -200,7 +200,7 @@ async function mount(component: Component, role: User['role'], path = '/'): Prom
       { path: '/', name: 'shows', component },
       { path: '/login', component },
       { path: '/dashboard', component: stub('Dashboard screen') },
-      { path: '/schedule', component: stub('Schedule screen') },
+      { path: '/timetable', component: stub('Timetable screen') },
       { path: '/calendar', component: stub('Calendar') },
       { path: '/shows', component: stub('Shows') },
       { path: '/shows/new', component: stub('New Show screen') },
@@ -237,10 +237,11 @@ const links = (selector: string) =>
   ]);
 
 describe('nav', () => {
-  it('gives hosts exactly Dashboard and Shows, on desktop and mobile', async () => {
+  it('gives hosts exactly Dashboard, Timetable and Shows, on desktop and mobile', async () => {
     await mount(NavBar, 'host');
     const expected = [
       ['Dashboard', '/dashboard'],
+      ['Timetable', '/timetable'],
       ['Shows', '/shows'],
     ];
     expect(links('.nav-links')).toEqual(expected);
@@ -261,6 +262,7 @@ describe('nav', () => {
       await mount(NavBar, role);
       const expected = [
         ['Dashboard', '/dashboard'],
+        ['Timetable', '/timetable'],
         ['Shows', '/shows'],
         ['Users', '/users'],
         ['Config', '/config'],
@@ -590,6 +592,7 @@ describe('flow', () => {
   it('My Shows matches the flow', async () => {
     mySeries = [BRUNCHTIME];
     await mount({ render: () => [h(NavBar), h(HostMyShowsPage)] }, 'host');
+    useAuthStore().user!.playlists = true;
     await vi.waitFor(() => expect(root.querySelectorAll('.my-show-card')).toHaveLength(1));
     await vi.waitFor(() => expect(root.querySelectorAll('.show-tiles li')).toHaveLength(2));
     await expectFlow('my-shows', root);

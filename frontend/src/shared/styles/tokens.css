@@ -31,19 +31,21 @@
   --color-waiting: #3478f6;
   --color-waiting-text: #a3c4ff;
   --color-waiting-bg: rgba(52, 120, 246, 0.18);
+  /* A playlist: it plays when no show is live. */
+  --color-playlist: #8b6cf0;
+  --color-playlist-text: #d3c5ff;
+  --color-playlist-bg: rgba(139, 108, 240, 0.2);
+  /* A Show on the Timetable and in the Now playing bar: bright = an episode, dark = a replay. */
+  --color-show: #f472b6;
+  --color-show-text: #1a0010;
+  --color-replay-bg: #38213d;
+  --color-replay-text: #ffe0ef;
 
   /* Typography */
   --font-family: 'Courier New', Courier, monospace;
   /* Sans stack for dense UI surfaces (dashboard body text); mono stays the
      brand accent for clocks, numbers, and headings. */
-  --font-ui:
-    system-ui,
-    -apple-system,
-    'Segoe UI',
-    Roboto,
-    'Helvetica Neue',
-    Arial,
-    sans-serif;
+  --font-ui: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   --font-size-xs: 0.75rem;
   --font-size-sm: 0.875rem;
   --font-size-md: 1rem;

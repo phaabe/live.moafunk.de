@@ -480,8 +480,7 @@ pub async fn upload_track(state: &Arc<AppState>, show_id: i64) -> Result<SoundCl
     // supersede the show's track without piling up duplicates, delete the old track
     // first, then create a fresh one. Tradeoff: the new track gets a new URL and
     // drops the old track's plays/comments — acceptable for auto-archived private
-    // shows. Deleting the old track also removes it from the show playlist, so the
-    // playlist step below just adds the replacement.
+    // shows. The playlist step below swaps the old track for the new one.
     let client = reqwest::Client::new();
     if let Some(old_track_id) = show.soundcloud_track_id.as_deref() {
         match delete_track(&client, &access_token, old_track_id).await {
@@ -563,15 +562,19 @@ pub async fn upload_track(state: &Arc<AppState>, show_id: i64) -> Result<SoundCl
     .execute(&state.db)
     .await?;
 
-    // Group the track under a per-show-title playlist so every recording of a
-    // recurring show lands in the same SoundCloud playlist. Best-effort: a
+    // One playlist per Show, with one track per episode. Best-effort: a
     // failure here must not fail the upload that already succeeded.
-    if let Err(e) =
-        ensure_track_in_show_playlist(&access_token, &show.title, track_numeric_id).await
+    if let Err(e) = add_to_show_playlist(
+        state,
+        &access_token,
+        show_id,
+        track_numeric_id,
+        show.soundcloud_track_id.as_deref(),
+    )
+    .await
     {
         tracing::error!(
             show_id = show_id,
-            playlist = show.title.as_str(),
             error = %e,
             "Uploaded track but failed to add it to the show playlist"
         );
@@ -881,6 +884,22 @@ pub async fn auto_upload_on_finalize(state: &Arc<AppState>, show_id: i64) {
         );
         return;
     }
+    // The show was interrupted: the host sees its recordings on the episode page
+    // and picks what the whole show is.
+    match crate::recording_parts::waits_for_pick(state, &show).await {
+        Ok(false) => {}
+        Ok(true) => {
+            tracing::warn!(
+                show_id,
+                "Skipping SoundCloud auto-upload (the host picks from several recordings)"
+            );
+            return;
+        }
+        Err(e) => {
+            tracing::error!(show_id, error = %e, "SoundCloud auto-upload: failed to check the parts");
+            return;
+        }
+    }
     tracing::info!(show_id, "Auto-uploading finalized recording to SoundCloud");
     match upload_track(state, show_id).await {
         Ok(result) if result.success => {
@@ -906,7 +925,7 @@ pub async fn auto_upload_on_finalize(state: &Arc<AppState>, show_id: i64) {
 }
 
 // ============================================================================
-// Playlists (one per show title)
+// Playlists (one per Show, one track per episode)
 // ============================================================================
 
 /// A SoundCloud object in a playlist response. The API is moving from numeric
@@ -947,19 +966,46 @@ struct PlaylistDetail {
     tracks: Vec<ScRef>,
 }
 
-/// Ensure a playlist named exactly `show_title` exists and contains `track_id`.
+/// Put an episode's track into the playlist of its Show. An episode without a
+/// Show gets no playlist.
+/// shortcut: the playlist is found by name, so a renamed Show starts a new
+/// one; store the playlist URN on the Show when that happens.
+async fn add_to_show_playlist(
+    state: &Arc<AppState>,
+    access_token: &str,
+    episode_id: i64,
+    track_id: i64,
+    replaced_track_id: Option<&str>,
+) -> Result<()> {
+    let show_name: Option<String> = sqlx::query_scalar(
+        "SELECT t.name FROM shows s JOIN show_templates t ON t.id = s.template_id WHERE s.id = ?",
+    )
+    .bind(episode_id)
+    .fetch_optional(&state.db)
+    .await?;
+    let Some(show_name) = show_name else {
+        tracing::info!(episode_id, "Episode has no Show: no SoundCloud playlist");
+        return Ok(());
+    };
+    ensure_track_in_show_playlist(access_token, &show_name, track_id, replaced_track_id).await
+}
+
+/// Ensure a playlist named exactly `show_name` exists and contains `track_id`.
 /// Finds the caller's playlist by title (case-insensitive), otherwise creates a
-/// private one. Adding to an existing playlist re-sends the union of its current
-/// tracks and the new one (SoundCloud replaces the whole track list on update).
+/// private one. Adding to an existing playlist re-sends its current tracks and
+/// the new one (SoundCloud replaces the whole track list on update). The
+/// episode's old track, `replaced_track_id`, is left out: it can still be
+/// there when its delete failed.
 async fn ensure_track_in_show_playlist(
     access_token: &str,
-    show_title: &str,
+    show_name: &str,
     track_id: i64,
+    replaced_track_id: Option<&str>,
 ) -> Result<()> {
     let client = reqwest::Client::new();
     let track_urn = format!("soundcloud:tracks:{track_id}");
 
-    match find_playlist_by_title(&client, access_token, show_title).await? {
+    match find_playlist_by_title(&client, access_token, show_name).await? {
         Some(playlist_urn) => {
             let mut urns = get_playlist_track_ids(&client, access_token, &playlist_urn).await?;
             if urns.contains(&track_urn) {
@@ -969,6 +1015,9 @@ async fn ensure_track_in_show_playlist(
                     "Track already in show playlist"
                 );
                 return Ok(());
+            }
+            if let Some(old) = replaced_track_id {
+                urns.retain(|urn| *urn != format!("soundcloud:tracks:{old}"));
             }
             urns.push(track_urn);
             set_playlist_tracks(&client, access_token, &playlist_urn, &urns).await?;
@@ -980,11 +1029,11 @@ async fn ensure_track_in_show_playlist(
         }
         None => {
             let playlist_urn =
-                create_playlist(&client, access_token, show_title, &track_urn).await?;
+                create_playlist(&client, access_token, show_name, &track_urn).await?;
             tracing::info!(
                 playlist_urn = playlist_urn.as_str(),
                 track_id,
-                playlist = show_title,
+                playlist = show_name,
                 "Created show playlist"
             );
         }

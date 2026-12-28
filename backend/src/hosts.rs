@@ -114,7 +114,8 @@ pub async fn page_access(
 }
 
 /// What `user` may do on `show` as one of its hosts, whatever their role.
-async fn host_access(
+/// Reruns use this: an admin adds themselves as a host to set one.
+pub async fn host_access(
     db: &SqlitePool,
     user: &User,
     show: &Show,

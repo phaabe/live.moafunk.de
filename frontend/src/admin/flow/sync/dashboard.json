@@ -1,6 +1,6 @@
 {
   "screen": "dashboard",
-  "hash": "f1f5f1b2",
+  "hash": "1e52d7e1",
   "status": "drift",
   "leftOut": [
     {
@@ -11,8 +11,7 @@
   "missing": [
     "h2: Chalkboard",
     "field: Note for all hosts",
-    "button: Post",
-    "nav: Schedule"
+    "button: Post"
   ],
   "extra": [
     "h2: Hosts"

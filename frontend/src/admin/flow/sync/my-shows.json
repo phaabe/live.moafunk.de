@@ -1,6 +1,6 @@
 {
   "screen": "my-shows",
-  "hash": "1a3b1baa",
+  "hash": "9ed422f7",
   "status": "drift",
   "leftOut": [
     {
@@ -13,8 +13,7 @@
     }
   ],
   "missing": [
-    "row: Brunchtime | Sundays · 12:00–14:00",
-    "nav: Schedule"
+    "row: Brunchtime | Sundays · 12:00–14:00"
   ],
   "extra": [
     "h2: Brunchtime",

@@ -438,6 +438,25 @@ async fn show_with_recording(state: &Arc<AppState>, r2: &FakeR2) -> i64 {
     id
 }
 
+/// Make `episode` an episode of a new Show called `name`.
+async fn put_in_show(state: &Arc<AppState>, episode: i64, name: &str) {
+    let owner = crate::broadcast_tests::add_user(state, name, "host").await;
+    let show: i64 = sqlx::query_scalar(
+        "INSERT INTO show_templates (owner_user_id, name) VALUES (?, ?) RETURNING id",
+    )
+    .bind(owner)
+    .bind(name)
+    .fetch_one(&state.db)
+    .await
+    .unwrap();
+    sqlx::query("UPDATE shows SET template_id = ? WHERE id = ?")
+        .bind(show)
+        .bind(episode)
+        .execute(&state.db)
+        .await
+        .unwrap();
+}
+
 /// A show with a finalized live take in R2 and no own file.
 async fn show_with_take(state: &Arc<AppState>, r2: &FakeR2) -> i64 {
     let id = add_show(state, "Late Night", Some("Show bio")).await;
@@ -1100,6 +1119,7 @@ async fn description_has_bio_and_artist_links() {
 async fn upload_sends_a_private_track_and_stores_it() {
     let (state, _temp, fake, r2) = setup(json!({})).await;
     let id = show_with_recording(&state, &r2).await;
+    put_in_show(&state, id, "Night Shift").await;
     add_artist(&state, id, "Nova", None, None).await;
     r2.insert(&state, &format!("shows/{id}/cover.png"), b"cover");
 
@@ -1145,19 +1165,19 @@ async fn upload_sends_a_private_track_and_stores_it() {
         (Some("own"), Some("shows/rec.mp3"), Some(false))
     );
 
-    // A new playlist named like the show, holding the track.
+    // A new playlist named like the Show, not the episode, holding the track.
     let create = fake.call("POST /playlists");
     assert_eq!(
         create.body,
         json!({"playlist": {
-            "title": "Late Night",
+            "title": "Night Shift",
             "sharing": "private",
             "tracks": [{"urn": "soundcloud:tracks:555"}]
         }})
     );
     assert_eq!(
         fake.playlists.lock().unwrap().clone(),
-        vec![(900, "Late Night".to_string(), vec![555])]
+        vec![(900, "Night Shift".to_string(), vec![555])]
     );
 }
 
@@ -1423,9 +1443,10 @@ async fn reupload_deletes_the_old_track_first() {
 async fn upload_adds_the_track_to_the_show_playlist() {
     let (state, _temp, fake, r2) = setup(json!({})).await;
     let id = show_with_recording(&state, &r2).await;
+    put_in_show(&state, id, "Night Shift").await;
     fake.playlists.lock().unwrap().extend([
-        (700, "Other".to_string(), vec![1]),
-        (701, " late night ".to_string(), vec![1, 2]),
+        (700, "Late Night".to_string(), vec![1]),
+        (701, " night shift ".to_string(), vec![1, 2]),
     ]);
 
     upload_track(&state, id).await.unwrap();
@@ -1451,6 +1472,37 @@ async fn upload_adds_the_track_to_the_show_playlist() {
     assert!(!routes.contains(&"PUT /playlists/soundcloud:playlists:701".to_string()));
 }
 
+/// A re-upload leaves one track per episode, also when SoundCloud did not
+/// delete the old track.
+#[tokio::test]
+async fn reupload_replaces_the_track_in_the_playlist() {
+    let (state, _temp, fake, r2) = setup(json!({})).await;
+    let id = show_with_recording(&state, &r2).await;
+    put_in_show(&state, id, "Night Shift").await;
+    sqlx::query("UPDATE shows SET soundcloud_track_id = '2' WHERE id = ?")
+        .bind(id)
+        .execute(&state.db)
+        .await
+        .unwrap();
+    fake.playlists
+        .lock()
+        .unwrap()
+        .push((701, "Night Shift".to_string(), vec![1, 2, 3]));
+    fake.fail("DELETE /tracks/2", 500);
+
+    assert!(upload_track(&state, id).await.unwrap().success);
+    assert_eq!(fake.playlists.lock().unwrap()[0].2, vec![1, 3, 555]);
+}
+
+/// Without a Show there is no name for a playlist: the track stands alone.
+#[tokio::test]
+async fn an_episode_without_a_show_gets_no_playlist() {
+    let (state, _temp, fake, r2) = setup(json!({})).await;
+    let id = show_with_recording(&state, &r2).await;
+    assert!(upload_track(&state, id).await.unwrap().success);
+    assert!(!fake.routes().iter().any(|r| r.contains("playlists")));
+}
+
 /// Playlist objects may carry a URN, an id or both. A track with neither
 /// stops the update: re-sending the list without it would drop it.
 #[tokio::test]
@@ -1471,7 +1523,7 @@ async fn playlist_refs_read_urn_or_id() {
         .lock()
         .unwrap()
         .push((5, "Late Night".to_string(), vec![1, -1]));
-    let err = ensure_track_in_show_playlist("t", "Late Night", 555)
+    let err = ensure_track_in_show_playlist("t", "Late Night", 555, None)
         .await
         .unwrap_err()
         .to_string();
@@ -1485,8 +1537,10 @@ async fn playlist_refs_read_urn_or_id() {
 async fn playlist_errors_do_not_fail_the_upload() {
     let (state, _temp, fake, r2) = setup(json!({})).await;
     let id = show_with_recording(&state, &r2).await;
+    put_in_show(&state, id, "Night Shift").await;
     fake.fail("GET /me/playlists", 500);
     assert!(upload_track(&state, id).await.unwrap().success);
+    assert!(fake.routes().contains(&"GET /me/playlists".to_string()));
     assert_eq!(
         show(&state, id).await.soundcloud_track_id.as_deref(),
         Some("555")
@@ -1962,6 +2016,45 @@ async fn auto_upload_waits_while_the_show_is_on_air_again() {
 
     // Another show on air holds nothing back.
     auto_upload_on_finalize(&state, other).await;
+    assert!(fake.routes().contains(&"POST /tracks".to_string()));
+}
+
+/// A show with a break: all of it is in the show recording, but the host picks
+/// first. A recording that an admin finalized goes up like before.
+#[tokio::test]
+async fn auto_upload_waits_for_the_pick_after_a_break() {
+    let (state, _temp, fake, r2) = setup(json!({ "soundcloud_auto_upload": true })).await;
+    let id = show_with_take(&state, &r2).await;
+    for (first, start) in [(0, "14:00:00"), (12, "14:02:00")] {
+        sqlx::query(
+            "INSERT INTO recording_parts (show_id, version, first_segment, started_at, \
+                 duration_ms, key, size_bytes) VALUES (?, 'v1', ?, ?, 61000, ?, 1)",
+        )
+        .bind(id)
+        .bind(first)
+        .bind(format!("2026-06-01T{start}.000Z"))
+        .bind(format!("recordings/{id}/parts/v1_{first:05}.ts"))
+        .execute(&state.db)
+        .await
+        .unwrap();
+    }
+    let status = |sql: &'static str| sqlx::query(sql).bind(id).execute(&state.db);
+    status(
+        "UPDATE recording_versions SET status = 'raw', archive_key = 'v1.mp3', \
+         final_key = NULL, duration_ms = 122000 WHERE show_id = ?",
+    )
+    .await
+    .unwrap();
+    auto_upload_on_finalize(&state, id).await;
+    assert!(fake.routes().is_empty(), "{:?}", fake.routes());
+
+    status(
+        "UPDATE recording_versions SET status = 'finalized', final_key = 'final/v1.mp3' \
+         WHERE show_id = ?",
+    )
+    .await
+    .unwrap();
+    auto_upload_on_finalize(&state, id).await;
     assert!(fake.routes().contains(&"POST /tracks".to_string()));
 }
 

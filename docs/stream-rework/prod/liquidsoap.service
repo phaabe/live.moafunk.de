@@ -18,11 +18,14 @@ EnvironmentFile=/etc/moafunk/stream.env
 # --network host: harbor :8005 is reachable by the backend on localhost, and
 # Liquidsoap reaches Icecast on 127.0.0.1:8010.
 ExecStartPre=-/usr/bin/docker rm -f moafunk-liquidsoap
+# HLS folder for iPhones, writable by the container user (uid 100).
+ExecStartPre=/usr/bin/install -d -o 100 -g 101 -m 755 /var/lib/moafunk-hls
 ExecStart=/usr/bin/docker run --rm --name moafunk-liquidsoap \
   --network host \
   --memory 512m --memory-swap 512m \
   --env-file /etc/moafunk/stream.env \
   -v /etc/moafunk/moafunk.liq:/moafunk.liq:ro \
+  -v /var/lib/moafunk-hls:/hls \
   savonet/liquidsoap:v2.4.4 liquidsoap /moafunk.liq
 ExecStop=/usr/bin/docker stop moafunk-liquidsoap
 Restart=always

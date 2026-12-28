@@ -28,6 +28,11 @@ only — never the public pages. It is **on by default** in all builds, filing i
 (`backend/Dockerfile` → `/static/admin`), so production admin gets it too; the
 public GitHub Pages build is untouched.
 
+The button sits at the bottom left (`data-position="bottom-left"`).
+`frontend/src/admin/feedbackWidget.ts` adds a style to BugDrop's shadow root, so the
+button shows as a small circle and opens to the full "Feedback" button on hover,
+keyboard focus or drag.
+
 ## Configuring it
 
 On by default — nothing to enable. Control it via `VITE_FEEDBACK_WIDGET`:

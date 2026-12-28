@@ -127,6 +127,7 @@ function onKey(event: KeyboardEvent) {
               :soundcloud="soundcloudState(e)"
               :read-only="!mine(e)"
               :yours="mine(e)"
+              :reruns="e.reruns"
             />
           </li>
         </ul>

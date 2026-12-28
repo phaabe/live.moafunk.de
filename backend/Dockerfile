@@ -37,9 +37,11 @@ COPY frontend ./
 ARG VITE_STREAM_ICECAST_LIVE_URL=""
 ARG VITE_STREAM_ICECAST_TEST_URL=""
 ARG VITE_STREAM_STATUS_URL=""
+ARG VITE_STREAM_HLS_LIVE_URL=""
 ENV VITE_STREAM_ICECAST_LIVE_URL=$VITE_STREAM_ICECAST_LIVE_URL \
     VITE_STREAM_ICECAST_TEST_URL=$VITE_STREAM_ICECAST_TEST_URL \
-    VITE_STREAM_STATUS_URL=$VITE_STREAM_STATUS_URL
+    VITE_STREAM_STATUS_URL=$VITE_STREAM_STATUS_URL \
+    VITE_STREAM_HLS_LIVE_URL=$VITE_STREAM_HLS_LIVE_URL
 # The build serves the committed flow check results at /flow-sync.json, so a
 # failing check must stop the image. CI=true: compare results, never write them.
 RUN CI=true npx vitest run
@@ -72,6 +74,9 @@ COPY --from=frontend-builder /app/dist/assets ./static/admin/assets
 COPY --from=frontend-builder /app/dist/moafunk.png ./static/admin/moafunk.png
 COPY --from=frontend-builder /app/dist/Shoika-font ./static/admin/Shoika-font
 COPY --from=frontend-builder /app/dist/icons ./static/admin/icons
+# 4. Public player page at /listen.html: plays this host's /live.mp3, so staging
+#    can be heard like the public site. It only needs the files above.
+COPY --from=frontend-builder /app/dist/index.html ./static/admin/listen.html
 
 # Create data directory
 RUN mkdir -p /app/data

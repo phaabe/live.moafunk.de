@@ -1,6 +1,11 @@
 use std::{collections::BTreeMap, sync::Arc};
 
-use axum::{extract::State, http::HeaderMap, response::IntoResponse, Json};
+use axum::{
+    extract::{Path, State},
+    http::{HeaderMap, StatusCode},
+    response::IntoResponse,
+    Json,
+};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
 use crate::{auth, db, telegram_notify, AppError, AppState, Result};
@@ -268,6 +273,81 @@ pub async fn set_tour_texts(
     tracing::info!(user = %user.username, tours = req.len(), "Tour texts updated");
 
     Ok(Json(load_tour_texts(&state).await))
+}
+
+/// The app's tour keys are short (`show-detail:soundcheck`); these bound what a caller can store.
+const MAX_TOUR_KEY: usize = 100;
+const MAX_SEEN_KEYS: usize = 100;
+
+/// GET /api/tours/seen — the help tours the signed-in user opened once.
+pub async fn get_tours_seen(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+) -> Result<impl IntoResponse> {
+    let token = auth::get_session_from_headers(&headers);
+    let user = auth::get_current_user(&state, token.as_deref())
+        .await
+        .ok_or_else(|| AppError::Unauthorized("Not authenticated".to_string()))?;
+    let keys: Vec<String> =
+        sqlx::query_scalar("SELECT tour_key FROM tour_seen WHERE user_id = ? ORDER BY tour_key")
+            .bind(user.id)
+            .fetch_all(&state.db)
+            .await?;
+    Ok(Json(keys))
+}
+
+/// POST /api/tours/seen — adds tours to the signed-in user's seen list; known keys stay.
+pub async fn mark_tours_seen(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(keys): Json<Vec<String>>,
+) -> Result<StatusCode> {
+    let token = auth::get_session_from_headers(&headers);
+    let user = auth::get_current_user(&state, token.as_deref())
+        .await
+        .ok_or_else(|| AppError::Unauthorized("Not authenticated".to_string()))?;
+    if keys.len() > MAX_SEEN_KEYS
+        || keys
+            .iter()
+            .any(|k| k.is_empty() || k.chars().count() > MAX_TOUR_KEY)
+    {
+        return Err(AppError::BadRequest(format!(
+            "At most {MAX_SEEN_KEYS} tour keys of 1 to {MAX_TOUR_KEY} characters"
+        )));
+    }
+    let mut tx = state.db.begin().await?;
+    for key in &keys {
+        sqlx::query("INSERT OR IGNORE INTO tour_seen (user_id, tour_key) VALUES (?, ?)")
+            .bind(user.id)
+            .bind(key)
+            .execute(&mut *tx)
+            .await?;
+    }
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// DELETE /api/settings/tours/seen/:key — admin only: every user gets the
+/// tour again on their next visit to its page.
+pub async fn reset_tour_seen(
+    State(state): State<Arc<AppState>>,
+    Path(key): Path<String>,
+    headers: HeaderMap,
+) -> Result<impl IntoResponse> {
+    let token = auth::get_session_from_headers(&headers);
+    let user = auth::get_current_user(&state, token.as_deref())
+        .await
+        .ok_or_else(|| AppError::Unauthorized("Not authenticated".to_string()))?;
+    if !user.role_enum().can_access_admin() {
+        return Err(AppError::Forbidden("Admin access required".to_string()));
+    }
+    let reset = sqlx::query("DELETE FROM tour_seen WHERE tour_key = ?")
+        .bind(&key)
+        .execute(&state.db)
+        .await?
+        .rows_affected();
+    tracing::info!(user = %user.username, tour = %key, reset, "Help tour shown again");
+    Ok(Json(serde_json::json!({ "reset": reset })))
 }
 
 /// Admin edit of the start message: the box a host gets on their first

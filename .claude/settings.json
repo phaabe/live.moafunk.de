@@ -175,6 +175,12 @@
             "command": "\"$CLAUDE_PROJECT_DIR/.claude/hooks/scripts/merge-guard.sh\"",
             "timeout": 5,
             "statusMessage": "Merge-guard: PR-only merging..."
+          },
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR/.claude/hooks/scripts/local-server-hook.sh\" pre-merge",
+            "timeout": 15,
+            "statusMessage": "Local server: stop before merge..."
           }
         ]
       }
@@ -232,9 +238,26 @@
           },
           {
             "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR/.claude/hooks/scripts/local-server-hook.sh\" session-start",
+            "timeout": 30,
+            "statusMessage": "Local server: cleaning stale servers..."
+          },
+          {
+            "type": "command",
             "command": "\"$CLAUDE_PROJECT_DIR/.claude/hooks/scripts/gitnexus-session-prep.sh\"",
             "timeout": 5,
             "statusMessage": "GitNexus: ensuring index..."
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR/.claude/hooks/scripts/local-server-hook.sh\" session-end",
+            "timeout": 15
           }
         ]
       }

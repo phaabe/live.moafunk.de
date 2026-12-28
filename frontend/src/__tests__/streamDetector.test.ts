@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { checkStreamStatus, checkBackendLive } from '../streamDetector';
+import { checkStreamStatus, fetchStreamStatus, isIOSDevice } from '../streamDetector';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -8,6 +8,28 @@ afterEach(() => {
 function mockFetch(impl: () => Promise<Partial<Response>> | Partial<Response>) {
   vi.stubGlobal('fetch', vi.fn(impl as unknown as typeof fetch));
 }
+
+describe('isIOSDevice', () => {
+  function device(platform: string, maxTouchPoints: number) {
+    vi.spyOn(navigator, 'platform', 'get').mockReturnValue(platform);
+    Object.defineProperty(navigator, 'maxTouchPoints', {
+      value: maxTouchPoints,
+      configurable: true,
+    });
+  }
+
+  it.each([
+    ['iPhone', 5, true],
+    ['iPad', 5, true],
+    ['MacIntel', 5, true], // iPadOS Safari
+    ['MacIntel', 0, false], // a Mac
+    ['Win32', 10, false],
+    ['Linux armv8l', 5, false],
+  ])('%s with %i touch points is iOS: %s', (platform, touch, ios) => {
+    device(platform, touch);
+    expect(isIOSDevice()).toBe(ios);
+  });
+});
 
 describe('checkStreamStatus (legacy NMS HEAD poll)', () => {
   it('is live on HTTP 200', async () => {
@@ -26,31 +48,22 @@ describe('checkStreamStatus (legacy NMS HEAD poll)', () => {
   });
 });
 
-describe('checkBackendLive (Icecast mode, backend /api/stream/status)', () => {
-  it('is live only when { active: true }', async () => {
+describe('fetchStreamStatus (Icecast mode, backend /api/stream/status)', () => {
+  it('gives the answer of the backend', async () => {
     mockFetch(() => ({ ok: true, json: () => Promise.resolve({ active: true }) }));
-    expect(await checkBackendLive('https://admin/api/stream/status')).toBe(true);
+    expect(await fetchStreamStatus('https://admin/api/stream/status')).toEqual({ active: true });
   });
 
-  it('is offline when { active: false }', async () => {
-    mockFetch(() => ({ ok: true, json: () => Promise.resolve({ active: false }) }));
-    expect(await checkBackendLive('https://admin/api/stream/status')).toBe(false);
-  });
-
-  it('is offline when active is missing', async () => {
-    mockFetch(() => ({ ok: true, json: () => Promise.resolve({ recording: true }) }));
-    expect(await checkBackendLive('https://admin/api/stream/status')).toBe(false);
-  });
-
-  it('is offline on a non-ok response (no JSON parse)', async () => {
+  it('knows nothing on a non-ok response (no JSON parse)', async () => {
     const json = vi.fn();
     mockFetch(() => ({ ok: false, json }));
-    expect(await checkBackendLive('https://admin/api/stream/status')).toBe(false);
+    expect(await fetchStreamStatus('https://admin/api/stream/status')).toBeNull();
     expect(json).not.toHaveBeenCalled();
   });
 
-  it('is offline when fetch rejects', async () => {
+  it('knows nothing when fetch rejects', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
     mockFetch(() => Promise.reject(new Error('network')));
-    expect(await checkBackendLive('https://admin/api/stream/status')).toBe(false);
+    expect(await fetchStreamStatus('https://admin/api/stream/status')).toBeNull();
   });
 });

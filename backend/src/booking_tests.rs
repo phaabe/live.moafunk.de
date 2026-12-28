@@ -350,6 +350,40 @@ async fn booking_a_live_slot_creates_one_linked_episode() {
     assert_eq!(count().await, before + 1);
 }
 
+/// The next number follows the highest one, not the episode count: some
+/// numbers have no episode here. Unnumbered episodes are counted.
+#[tokio::test]
+async fn a_booking_takes_the_highest_number_plus_one() {
+    let (state, _temp, _r2) = booking_state().await;
+    let host = add_user(&state, "host", "host").await;
+    let (series_id, slug) = series(&state, host).await;
+    let free = slots(&state, host, &slug).await.unwrap();
+    let old_episode = |title: &'static str| {
+        sqlx::query("INSERT INTO shows (title, date, template_id) VALUES (?, '2020-01-05', ?)")
+            .bind(title)
+            .bind(series_id)
+            .execute(&state.db)
+    };
+    let booked_title = |slot: usize| {
+        let (state, slug, free) = (&state, &slug, &free);
+        async move {
+            let booked = book(state, host, slug, &free[slot], "live", None)
+                .await
+                .unwrap();
+            let id = booked["id"].as_i64().unwrap();
+            episode(state, id).await.unwrap().title
+        }
+    };
+
+    old_episode("Brunchtime with friends").await.unwrap();
+    assert_eq!(booked_title(0).await, "Brunchtime #2");
+    // The first number counts, also after a gap.
+    old_episode("Brunchtime #28 - Gang #76").await.unwrap();
+    old_episode("Brunchtime #9").await.unwrap();
+    assert_eq!(booked_title(1).await, "Brunchtime #29");
+    assert_eq!(booked_title(2).await, "Brunchtime #30");
+}
+
 /// "No fixed rhythm": the host picks any free date and time ahead, live or
 /// pre-recorded.
 #[tokio::test]
@@ -648,6 +682,13 @@ async fn booked_times_list_times_and_show_names() {
     let mut listed = night.clone();
     listed["take_over"] = json!(false);
     listed["name"] = json!("Bare");
+    listed["title"] = json!("Bare #1");
+    listed["mode"] = json!("live");
+    listed["mode_label"] = json!("Live");
+    listed["mine"] = json!(true);
+    listed["hosts"] = json!(["host"]);
+    listed["id"] = times["times"][0]["id"].clone();
+    assert!(listed["id"].is_i64());
     assert_eq!(times["times"], json!([listed]), "the Show's name");
     let none = booked_times(
         &state,
@@ -1105,7 +1146,7 @@ async fn expired_uploads_are_removed_with_their_files() {
 }
 
 #[tokio::test]
-async fn cancel_frees_the_slot_only_before_the_start() {
+async fn delete_episode_works_in_every_phase_but_not_on_air() {
     let (state, _temp, _r2) = booking_state().await;
     let host = add_user(&state, "host", "host").await;
     let (series_id, slug) = series(&state, host).await;
@@ -1116,16 +1157,62 @@ async fn cancel_frees_the_slot_only_before_the_start() {
         .as_i64()
         .unwrap();
 
+    // Before the start: the slot is free again.
     cancel(&state, host, id).await.unwrap();
     assert!(episode(&state, id).await.is_none());
     assert_eq!(slots(&state, host, &slug).await.unwrap(), free);
 
-    let started = insert_episode(&state, series_id, host, "2020-01-05").await;
+    // After the end, with a recording: the recording rows go with it. No
+    // on-air mark, so a finalize elsewhere in the test run can't block it.
+    let past = insert_episode(&state, series_id, host, "2020-01-05").await;
+    sqlx::query("INSERT INTO recording_versions (show_id, version) VALUES (?, 'v1')")
+        .bind(past)
+        .execute(&state.db)
+        .await
+        .unwrap();
+    cancel(&state, host, past).await.unwrap();
+    assert!(episode(&state, past).await.is_none());
+    let rows: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM recording_versions WHERE show_id = ?")
+        .bind(past)
+        .fetch_one(&state.db)
+        .await
+        .unwrap();
+    assert_eq!(rows, 0);
+
+    // On air: refused.
+    let live = insert_episode(&state, series_id, host, "2020-01-12").await;
+    state
+        .recording_manager
+        .lock()
+        .await
+        .start(live)
+        .await
+        .unwrap();
     assert!(matches!(
-        cancel(&state, host, started).await,
-        Err(AppError::BadRequest(_))
+        cancel(&state, host, live).await,
+        Err(AppError::Conflict(_))
     ));
-    assert!(episode(&state, started).await.is_some());
+    assert!(episode(&state, live).await.is_some());
+}
+
+#[tokio::test]
+async fn an_aired_episode_is_not_deleted_while_a_recording_is_saved() {
+    let (state, _temp, _r2) = booking_state().await;
+    let host = add_user(&state, "host", "host").await;
+    let (series_id, _) = series(&state, host).await;
+    let aired = insert_episode(&state, series_id, host, "2020-01-05").await;
+    sqlx::query("UPDATE shows SET live_ended_at = '2020-01-05T12:40:00+00:00' WHERE id = ?")
+        .bind(aired)
+        .execute(&state.db)
+        .await
+        .unwrap();
+
+    let _saving = crate::metrics::busy(crate::metrics::Work::Finalize);
+    assert!(matches!(
+        cancel(&state, host, aired).await,
+        Err(AppError::Conflict(_))
+    ));
+    assert!(episode(&state, aired).await.is_some());
 }
 
 #[tokio::test]
@@ -1174,7 +1261,7 @@ async fn an_episode_ended_early_is_finished() {
 }
 
 #[tokio::test]
-async fn other_hosts_and_admins_who_do_not_host_get_403() {
+async fn other_hosts_get_403_and_admins_book_every_show() {
     let (state, _temp, _r2) = booking_state().await;
     let alice = add_user(&state, "alice", "host").await;
     let bob = add_user(&state, "bob", "host").await;
@@ -1189,33 +1276,23 @@ async fn other_hosts_and_admins_who_do_not_host_get_403() {
     let upload = upload_set(&state, alice, &slug, "set.wav").await;
 
     let forbidden = |result: Result<()>| matches!(result, Err(AppError::Forbidden(_)));
-    for user in [bob, admin] {
-        assert!(forbidden(slots(&state, user, &slug).await.map(|_| ())));
-        assert!(forbidden(
-            book(&state, user, &slug, &free[1], "live", None)
-                .await
-                .map(|_| ())
-        ));
-        assert!(forbidden(
-            upload_init(&state, user, &slug, "set.wav", 1)
-                .await
-                .map(|_| ())
-        ));
-    }
+    assert!(forbidden(slots(&state, bob, &slug).await.map(|_| ())));
+    assert!(forbidden(
+        book(&state, bob, &slug, &free[1], "live", None)
+            .await
+            .map(|_| ())
+    ));
+    assert!(forbidden(
+        upload_init(&state, bob, &slug, "set.wav", 1)
+            .await
+            .map(|_| ())
+    ));
     assert!(forbidden(cancel(&state, bob, booked).await));
     assert!(forbidden(replace_file(&state, bob, booked, &upload).await));
     assert!(episode(&state, booked).await.is_some());
 
-    // The admin adds themselves as a co-host, then books: Alice hosts, the
-    // admin is the creator.
-    handlers::hosts::api_add_series_host(
-        State(state.clone()),
-        Path(slug.clone()),
-        headers(&state, admin).await,
-        axum::Json(serde_json::from_value(json!({ "user_id": admin })).unwrap()),
-    )
-    .await
-    .unwrap();
+    // An admin plans every Show (Timetable) without hosting it: Alice hosts,
+    // the admin is the creator.
     assert_eq!(
         slots(&state, admin, &slug).await.unwrap().len(),
         free.len() - 1
@@ -1392,6 +1469,90 @@ async fn a_host_moves_an_episode_only_before_it_starts() {
     update(&state, admin, started, json!({ "date": "2099-01-11" }))
         .await
         .unwrap();
+}
+
+async fn post_times(
+    state: &Arc<AppState>,
+    id: i64,
+) -> Vec<(String, String, Option<String>, Option<String>)> {
+    sqlx::query_as(
+        "SELECT slot, state, scheduled_at, requested_at FROM announcements \
+         WHERE show_id = ? ORDER BY slot",
+    )
+    .bind(id)
+    .fetch_all(&state.db)
+    .await
+    .unwrap()
+}
+
+/// A new date or start unsets the booked pre- and post-announcement times;
+/// the posts stay. A sent post, the on-air story and a new end keep theirs.
+#[tokio::test]
+async fn a_moved_episode_loses_its_booked_post_times_and_keeps_the_posts() {
+    let (state, _temp, _r2) = booking_state().await;
+    let host = add_user(&state, "host", "host").await;
+    let (_, slug) = series(&state, host).await;
+    let free = slots(&state, host, &slug).await.unwrap();
+    let id = book(&state, host, &slug, &free[0], "live", None)
+        .await
+        .unwrap()["id"]
+        .as_i64()
+        .unwrap();
+    for (slot, row_state, at) in [
+        ("onair", "armed", "2099-01-04T11:00:00Z"),
+        ("post", "sent", "2099-01-09T11:00:00Z"),
+        ("pre", "scheduled", "2099-01-01T17:00:00Z"),
+    ] {
+        sqlx::query(
+            "INSERT INTO announcements (show_id, slot, state, scheduled_at, anchor_offset_minutes) \
+             VALUES (?, ?, ?, ?, -60)",
+        )
+        .bind(id)
+        .bind(slot)
+        .bind(row_state)
+        .bind(at)
+        .execute(&state.db)
+        .await
+        .unwrap();
+    }
+    let before = post_times(&state, id).await;
+
+    // The same date and a new end leave the times as they are.
+    update(&state, host, id, json!({ "date": free[0]["date"] }))
+        .await
+        .unwrap();
+    update(&state, host, id, json!({ "end_time": free[0]["end_time"] }))
+        .await
+        .unwrap();
+    assert_eq!(post_times(&state, id).await, before);
+
+    update(&state, host, id, json!({ "date": free[1]["date"] }))
+        .await
+        .unwrap();
+    let at = |s: &str| Some(s.to_string());
+    assert_eq!(
+        post_times(&state, id).await,
+        vec![
+            (
+                "onair".into(),
+                "armed".into(),
+                at("2099-01-04T11:00:00Z"),
+                None
+            ),
+            (
+                "post".into(),
+                "sent".into(),
+                at("2099-01-09T11:00:00Z"),
+                None
+            ),
+            (
+                "pre".into(),
+                "waiting_soundcloud".into(),
+                None,
+                at("2099-01-01T17:00:00Z")
+            ),
+        ]
+    );
 }
 
 // ── Proposals ───────────────────────────────────────────────────────────────

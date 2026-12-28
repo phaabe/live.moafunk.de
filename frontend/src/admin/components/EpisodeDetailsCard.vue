@@ -1,23 +1,48 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { BaseButton } from '@shared/components';
-import { seriesApi, showsApi, type SeriesHost, type SeriesSlot, type ShowDetail } from '../api';
+import {
+  announcementsApi,
+  rerunsApi,
+  seriesApi,
+  showsApi,
+  type AnnouncementStatus,
+  type EpisodeReruns,
+  type Rerun,
+  type SeriesHost,
+  type SeriesSlot,
+  type ShowDetail,
+} from '../api';
 import { slotDate, slotTime } from '../episodeRow';
 import { lengthBetween, MAX_LENGTH, MIN_LENGTH, parseHhmm } from '../bookSlot';
 import { berlinToUtcDate } from '../showTime';
+import { moveWarning } from '../promotion';
+import { rerunInfo } from '../reruns';
 import BoardIcon from './BoardIcon.vue';
 import HostsField from './HostsField.vue';
+import AddToCalendar from './calendar/AddToCalendar.vue';
 import EpisodeIcon from './episode/EpisodeIcon.vue';
 
 // Edit mode of the episode's heading box (#1052): Title, Description, Date,
-// Time and Mode, saved with one Save. Date and Time offer Book Slot's free
-// choices. Date, Time and Mode change only before the start (the backend
-// refuses later). The default slot holds the danger zone (Cancel booking).
-// Hosts are added, removed and left at once, apart from Save (#1047).
+// Time, Mode and the reruns (flow rev 141), saved with one Save. Date and Time
+// offer Book Slot's free choices. Date, Time and Mode change only before the
+// start (the backend refuses later). The default slot holds the danger zone
+// (Delete episode). Hosts are added, removed and left at once, apart from Save
+// (#1047). Add to calendar sits in the top bar while the episode is upcoming.
+// During Show time (readOnly) only the danger zone and Leave episode work.
 
-const props = defineProps<{ show: ShowDetail }>();
+const props = defineProps<{
+  show: ShowDetail;
+  readOnly?: boolean;
+  /** The episode's reruns; null: no Reruns field. */
+  reruns?: EpisodeReruns | null;
+  /** Upcoming: the top bar offers Add to calendar. */
+  calendar?: boolean;
+}>();
 const emit = defineEmits<{
   saved: [];
+  /** Part of Save went through before an error: reload, keep the form. */
+  refresh: [];
   cancel: [];
   hosts: [hosts: SeriesHost[]];
   left: [];
@@ -34,6 +59,8 @@ const freeEnd = ref('');
 const slots = ref<SeriesSlot[] | null>(null);
 const saving = ref(false);
 const error = ref<string | null>(null);
+/** The Instagram slots, for the warning when a new date or start unsets their times. */
+const posts = ref<AnnouncementStatus[]>([]);
 
 const current = computed<SeriesSlot | null>(() =>
   props.show.start_time && props.show.end_time
@@ -82,6 +109,14 @@ const slot = computed<SeriesSlot | null>(() => {
   return choices.value.find((s) => s.date === date.value && slotTime(s) === time.value) ?? null;
 });
 
+/** A new date or start unsets the booked post times (flow rev 134); a new end alone does not. */
+const moved = computed(
+  () =>
+    !!slot.value &&
+    (slot.value.date !== props.show.date || slot.value.start_time !== props.show.start_time)
+);
+const warning = computed(() => (moved.value && !started.value ? moveWarning(posts.value) : []));
+
 function reset() {
   const s = props.show;
   title.value = s.title;
@@ -91,6 +126,55 @@ function reset() {
   time.value = current.value ? slotTime(current.value) : '';
   freeStart.value = s.start_time ?? '';
   freeEnd.value = s.end_time ?? '';
+}
+
+/** A rerun row of the form; `rerun` null: added here, it takes the next free time on Save. */
+interface RerunRow {
+  rerun: Rerun | null;
+  date: string;
+  start_time: string;
+}
+const rerunRows = ref<RerunRow[]>([]);
+/** Reruns removed here; removed on Save. */
+const dropped = ref<number[]>([]);
+
+function resetReruns() {
+  rerunRows.value = (props.reruns?.reruns ?? [])
+    .filter((r) => r.state !== 'removed')
+    .map((r) => ({ rerun: r, date: r.date, start_time: r.start_time }));
+  dropped.value = [];
+}
+watch(() => props.reruns, resetReruns, { immediate: true });
+
+/** As on Reruns: only planned reruns change, and only for those who may. */
+const rowEditable = (row: RerunRow) =>
+  !props.readOnly && !!props.reruns?.can_edit && (!row.rerun || row.rerun.state === 'planned');
+/** Fewer than 2 planned or aired, counting the ones added here. */
+const canAddRerun = computed(
+  () =>
+    !props.readOnly &&
+    !!props.reruns?.can_edit &&
+    rerunRows.value.filter((r) => !r.rerun || ['planned', 'aired'].includes(r.rerun.state)).length <
+      2
+);
+function dropRerun(i: number) {
+  const [row] = rerunRows.value.splice(i, 1);
+  if (row?.rerun) dropped.value.push(row.rerun.id);
+}
+const addRerun = () => rerunRows.value.push({ rerun: null, date: '', start_time: '' });
+
+/** The rerun calls Save makes: changes first (a taken time fails before anything else), then removes, then adds. */
+function rerunCalls(): (() => Promise<EpisodeReruns>)[] {
+  if (props.readOnly || !props.reruns?.can_edit) return [];
+  const id = props.show.id;
+  const changes = rerunRows.value.flatMap(({ rerun, date: d, start_time }) =>
+    rerun && d && start_time && (d !== rerun.date || start_time !== rerun.start_time)
+      ? [() => rerunsApi.change(id, rerun.id, { date: d, start_time })]
+      : []
+  );
+  const removes = dropped.value.map((rid) => () => rerunsApi.remove(id, rid));
+  const adds = rerunRows.value.filter((r) => !r.rerun).map(() => () => rerunsApi.add(id));
+  return [...changes, ...removes, ...adds];
 }
 
 async function loadChoices() {
@@ -104,6 +188,11 @@ watch(
   () => {
     reset();
     loadChoices().catch((e) => (error.value = e instanceof Error ? e.message : String(e)));
+    // shortcut: without the list there is no warning; the move itself still works.
+    announcementsApi
+      .status(props.show.id)
+      .then((list) => (posts.value = list))
+      .catch(() => (posts.value = []));
   },
   { immediate: true }
 );
@@ -126,18 +215,28 @@ async function save() {
     }
     if (mode.value !== (s.stream_mode ?? 'live')) changes.stream_mode = mode.value;
   }
+  const calls = [
+    ...(Object.keys(changes).length ? [() => showsApi.update(s.id, changes)] : []),
+    ...rerunCalls(),
+  ];
   // Nothing changed: back to the read-only details.
-  if (!Object.keys(changes).length) {
+  if (!calls.length) {
     emit('cancel');
     return;
   }
   saving.value = true;
   error.value = null;
+  let done = 0;
   try {
-    await showsApi.update(s.id, changes);
+    // One after the other: an add must see the removes.
+    for (const call of calls) {
+      await call();
+      done++;
+    }
     emit('saved');
   } catch (e) {
     error.value = e instanceof Error ? e.message : 'Could not save the episode';
+    if (done) emit('refresh');
   } finally {
     saving.value = false;
   }
@@ -148,8 +247,9 @@ async function save() {
   <form class="ep-edit" @submit.prevent="save">
     <div class="ebar">
       <b><EpisodeIcon name="edit" />Editing episode details</b>
+      <AddToCalendar v-if="calendar" :show="show" subscribe />
       <BaseButton variant="secondary" :disabled="saving" @click="emit('cancel')">Cancel</BaseButton>
-      <BaseButton type="submit" :loading="saving">Save</BaseButton>
+      <BaseButton v-if="!readOnly" type="submit" :loading="saving">Save</BaseButton>
     </div>
     <div class="top">
       <div class="cover ep-edit-cover">
@@ -165,11 +265,11 @@ async function save() {
       <div class="form">
         <label class="field wide">
           <span class="label">Title</span>
-          <input v-model="title" class="input big" type="text" />
+          <input v-model="title" class="input big" type="text" :disabled="readOnly" />
         </label>
         <label class="field wide">
           <span class="label">Description</span>
-          <textarea v-model="description" class="input" rows="2"></textarea>
+          <textarea v-model="description" class="input" rows="2" :disabled="readOnly"></textarea>
         </label>
 
         <template v-if="slots === null">
@@ -239,26 +339,78 @@ async function save() {
           </div>
         </fieldset>
 
+        <fieldset v-if="reruns" class="field wide reruns-field">
+          <legend class="legend">Replays</legend>
+          <p v-if="!rerunRows.length" class="help">None planned.</p>
+          <div
+            v-for="(row, i) in rerunRows"
+            :key="row.rerun?.id ?? `new-${i}`"
+            :class="['rerun-row', { new: !row.rerun }]"
+          >
+            <template v-if="row.rerun">
+              <input
+                v-model="row.date"
+                type="date"
+                class="input"
+                :aria-label="`Replay ${row.rerun.number} · Date`"
+                :disabled="!rowEditable(row)"
+              />
+              <input
+                v-model="row.start_time"
+                type="time"
+                step="900"
+                class="input"
+                :aria-label="`Replay ${row.rerun.number} · Start`"
+                :disabled="!rowEditable(row)"
+              />
+            </template>
+            <span class="rerun-info">{{
+              row.rerun ? rerunInfo(row.rerun) : 'New replay · takes the next free replay time'
+            }}</span>
+            <BaseButton
+              v-if="rowEditable(row)"
+              variant="secondary"
+              size="sm"
+              class="rerun-remove"
+              :aria-label="row.rerun ? `Remove replay ${row.rerun.number}` : 'Remove new replay'"
+              @click="dropRerun(i)"
+              ><BoardIcon name="close" :size="16"
+            /></BaseButton>
+          </div>
+          <BaseButton
+            v-if="canAddRerun"
+            variant="secondary"
+            size="sm"
+            class="rerun-add"
+            @click="addRerun"
+            ><BoardIcon name="plus" :size="16" />Add a replay</BaseButton
+          >
+        </fieldset>
+
         <HostsField
           v-if="show.hosts"
           class="wide"
           :target="{ showId: show.id }"
           :hosts="show.hosts"
-          :manage="!!show.can_manage"
+          :manage="!!show.can_manage && !readOnly"
           @changed="emit('hosts', $event)"
           @left="emit('left')"
         />
 
-        <p class="help wide">
+        <p v-if="readOnly" class="help wide">During Show time the details are read-only.</p>
+        <p v-else class="help wide">
           Date and Time offer the same free choices as Book Slot. Save refuses a time that clashes
           with another show.
         </p>
+        <p v-for="line in warning" :key="line" class="notice wide" role="alert">{{ line }}</p>
       </div>
     </div>
     <p v-if="error" class="field-error edit-error" role="alert">{{ error }}</p>
-    <!-- Cancel booking sits apart from Save. -->
+    <!-- Delete episode sits apart from Save. -->
     <div v-if="$slots.default" class="danger">
-      <p>Cancel booking frees the date. It asks once to confirm, then opens the Show page.</p>
+      <p>
+        Delete episode deletes the whole episode. It asks once to confirm, then opens the Show page.
+      </p>
       <slot />
     </div>
   </form>
@@ -272,6 +424,8 @@ async function save() {
   gap: 10px;
   padding: 12px var(--spacing-md);
   border-bottom: 1px solid #5c5620;
+  /* The heading box no longer clips (the calendar menu hangs out): round it here. */
+  border-radius: calc(var(--radius-xl) - 2px) calc(var(--radius-xl) - 2px) 0 0;
   background: #221f00;
 }
 
@@ -374,6 +528,45 @@ textarea.input {
   white-space: nowrap;
 }
 
+.reruns-field {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.reruns-field .legend {
+  margin-bottom: 6px;
+}
+
+/* Date, Start, its state, × (flow rev 141). */
+.rerun-row {
+  display: grid;
+  grid-template-columns: 170px 120px minmax(0, 1fr) 44px;
+  align-items: center;
+  gap: 6px 12px;
+}
+
+.rerun-info {
+  grid-column: 3;
+  font-size: var(--font-size-sm);
+  color: #a0a0b4;
+}
+
+.rerun-row.new .rerun-info {
+  grid-column: 1 / 4;
+}
+
+.rerun-row .rerun-remove {
+  grid-column: 4;
+  width: 44px;
+  min-height: 44px;
+  padding: 0;
+}
+
+.rerun-add {
+  align-self: flex-start;
+}
+
 .help {
   margin: 0;
   font-size: var(--font-size-sm);
@@ -382,6 +575,16 @@ textarea.input {
 
 .edit-error {
   padding: 0 var(--spacing-lg) var(--spacing-md);
+}
+
+/* Amber, as the notices of the Instagram composer. */
+.notice {
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid #6b5a1e;
+  border-radius: var(--radius-lg);
+  color: #f3d77a;
+  font-size: var(--font-size-sm);
 }
 
 .danger {
@@ -408,6 +611,33 @@ textarea.input {
   .ep-edit-cover {
     width: 88px;
     height: 88px;
+  }
+
+  /* Date and Start on one line (narrower, they clip), the state and × under them. */
+  .rerun-row {
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  }
+
+  /* The state spans the row and leaves room for × at its end. */
+  .rerun-info,
+  .rerun-row.new .rerun-info {
+    grid-column: 1 / 3;
+    grid-row: 2;
+    padding-right: 56px;
+  }
+
+  .rerun-row.new .rerun-info {
+    grid-row: 1;
+  }
+
+  .rerun-row .rerun-remove {
+    grid-column: 2;
+    grid-row: 2;
+    justify-self: end;
+  }
+
+  .rerun-row.new .rerun-remove {
+    grid-row: 1;
   }
 
   .danger {

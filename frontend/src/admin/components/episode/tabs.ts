@@ -6,6 +6,7 @@ import { setLength } from '../../episodeRow';
 import { inSlot, slotState, type SlotReading } from '../../promotion';
 import {
   airedSecs,
+  berlinTime,
   elapsed,
   episodeTimes,
   timeRange,
@@ -171,22 +172,40 @@ export interface TabClock {
   kind: 'pre' | 'live' | 'post';
   clock: string;
   sub: string;
+  /** Live: the show's progress from the stream start to the slot end. */
+  progress?: { fill: number; from: string; to: string };
 }
 
-/** On air: the countdown to the start, the time on air, then the aired length. */
+/**
+ * On air: the countdown to the start, the show's progress while on air, then
+ * the aired length. On air has no clock (flow rev 116): the live panel's clock
+ * is the only one. The progress runs from `since` (when the stream started;
+ * the slot start when unknown, as for a pre-recorded show) to the slot end.
+ */
 export function showClock(
   show: ShowDetail,
   phase: EpisodePhase,
   now: number,
-  onAir: boolean
+  onAir: boolean,
+  since: number | null = null
 ): TabClock {
   if (phase === 'post') {
     const aired = airedSecs(show);
     return { kind: 'post', clock: aired ? setLength(aired) : 'Over', sub: timeRange(show) };
   }
   if (onAir) {
-    const air = elapsed(show, now);
-    return { kind: 'live', clock: air.clock, sub: air.length ? `of ${air.length}` : '' };
+    const { startMs, endMs } = episodeTimes(show);
+    const fromMs = since ?? startMs;
+    if (fromMs === null || endMs === null) return { kind: 'live', clock: '', sub: '' };
+    // Live past the slot end, or started after it: full.
+    const part = endMs > fromMs ? (now - fromMs) / (endMs - fromMs) : 1;
+    const fill = Math.round(Math.min(Math.max(part, 0), 1) * 100);
+    return {
+      kind: 'live',
+      clock: '',
+      sub: '',
+      progress: { fill, from: berlinTime(fromMs), to: berlinTime(endMs) },
+    };
   }
   const { startMs } = episodeTimes(show);
   if (startMs === null) return { kind: 'pre', clock: '', sub: '' };

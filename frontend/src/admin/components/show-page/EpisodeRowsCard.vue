@@ -66,6 +66,7 @@ const soundcloudState = (e: SeriesEpisode): SoundcloudState =>
             :title="e.title"
             :soundcloud="soundcloudState(e)"
             :read-only="!mine"
+            :reruns="e.reruns"
           >
             <PostIcons
               :items="socialItems(e.instagram ?? [], e.soundcloud === 'public')"

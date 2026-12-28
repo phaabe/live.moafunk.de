@@ -49,6 +49,8 @@ pub struct UserResponse {
     welcome_pending: bool,
     /// The profile photo for the nav bar (#1117), see `thumbs::srcset`.
     photo_srcset: Option<String>,
+    /// This server plays playlists when no show is live.
+    playlists: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -99,6 +101,7 @@ pub async fn api_login(
 
     // Create session
     let token = auth::create_session(&state, user.id).await?;
+    super::hosts::mark_seen(&state, user.id).await;
 
     // Look up linked artist and show assignment for the user
     let artist_info: Option<(i64, String)> =
@@ -140,6 +143,7 @@ pub async fn api_login(
     let photo_srcset = super::profile::photo_srcset(&state, user.id).await?;
     let response = LoginResponse {
         user: UserResponse {
+            playlists: crate::playlists::azuracast(&state).is_some(),
             photo_srcset,
             welcome_pending: user.welcome_open(),
             id: user.id,
@@ -179,7 +183,7 @@ pub async fn api_me(
 
     match user {
         Some(u) => {
-            super::hosts::mark_seen(&state, u.id);
+            super::hosts::mark_seen(&state, u.id).await;
             // Look up linked artist and show assignment
             let artist_info: Option<(i64, String)> =
                 sqlx::query_as("SELECT a.id, a.name FROM artists a WHERE a.user_id = ?")
@@ -206,6 +210,7 @@ pub async fn api_me(
             };
 
             Ok(Json(UserResponse {
+                playlists: crate::playlists::azuracast(&state).is_some(),
                 photo_srcset: super::profile::photo_srcset(&state, u.id).await?,
                 welcome_pending: u.welcome_open(),
                 id: u.id,
@@ -2887,7 +2892,20 @@ pub async fn api_show_detail(
     // above): surfaced so the show page can show capture status and a download. The
     // download comes from the finalized mp3 when present, else the auto-published
     // archive mp3 (a different bucket). A load failure must not break the page.
-    let mut latest_recording = match crate::db::get_latest_recording_version(&state.db, id).await {
+    // A recording the host joined from parts and picked comes before it.
+    let picked_join = match crate::recording_edit::picked_join(&state, &show).await {
+        Ok(picked) => picked,
+        Err(e) => {
+            tracing::error!("Failed to load the picked recording for show {id}: {e}");
+            None
+        }
+    };
+    let is_picked_join = picked_join.is_some();
+    let latest = match picked_join {
+        Some(version) => Ok(Some(version)),
+        None => crate::db::get_latest_recording_version(&state.db, id).await,
+    };
+    let mut latest_recording = match latest {
         Ok(Some(v)) => {
             let download_url = match recording_download(&v) {
                 Some((RecordingBucket::Default, key)) => {
@@ -2923,7 +2941,7 @@ pub async fn api_show_detail(
     };
     // Several parts: the show recording is their joined file, so its length
     // and download replace the latest part's.
-    if let Some(info) = latest_recording.as_mut() {
+    if let Some(info) = latest_recording.as_mut().filter(|_| !is_picked_join) {
         match crate::recording_edit::joined_show_file(&state, id).await {
             Ok(Some(joined)) => {
                 info.duration_ms = joined.duration_ms;
@@ -3292,6 +3310,20 @@ pub(crate) async fn ensure_no_show_conflict(
     Ok(())
 }
 
+#[derive(sqlx::FromRow)]
+struct BookedRow {
+    id: i64,
+    date: String,
+    start_time: String,
+    end_time: Option<String>,
+    name: String,
+    title: String,
+    stream_mode: Option<String>,
+    series_id: Option<i64>,
+    owner: Option<String>,
+    host: Option<String>,
+}
+
 #[derive(Debug, Deserialize)]
 pub struct BookedTimesQuery {
     from: String,
@@ -3311,7 +3343,7 @@ pub async fn api_booked_times(
     headers: HeaderMap,
     Query(query): Query<BookedTimesQuery>,
 ) -> Result<impl IntoResponse> {
-    require_show_creator(&state, &headers).await?;
+    let user = require_show_creator(&state, &headers).await?;
     let parse = |v: &str| {
         chrono::NaiveDate::parse_from_str(v, "%Y-%m-%d")
             .map_err(|_| AppError::BadRequest("from and to must be YYYY-MM-DD".to_string()))
@@ -3323,9 +3355,11 @@ pub async fn api_booked_times(
         )));
     }
     let first = from.pred_opt().unwrap_or(from);
-    let rows: Vec<(i64, String, String, Option<String>, String)> = sqlx::query_as(
-        "SELECT s.id, s.date, s.start_time, s.end_time, COALESCE(t.name, s.title) FROM shows s \
-         LEFT JOIN show_templates t ON t.id = s.template_id \
+    let rows: Vec<BookedRow> = sqlx::query_as(
+        "SELECT s.id, s.date, s.start_time, s.end_time, COALESCE(t.name, s.title) AS name, \
+                s.title, s.stream_mode, t.id AS series_id, o.username AS owner, h.username AS host \
+         FROM shows s LEFT JOIN show_templates t ON t.id = s.template_id \
+         LEFT JOIN users o ON o.id = t.owner_user_id LEFT JOIN users h ON h.id = s.host_user_id \
          WHERE s.date BETWEEN ? AND ? AND s.start_time IS NOT NULL ORDER BY s.date, s.start_time",
     )
     .bind(first.format("%Y-%m-%d").to_string())
@@ -3333,12 +3367,21 @@ pub async fn api_booked_times(
     .fetch_all(&state.db)
     .await?;
     let now = chrono::Utc::now();
+    let names = hosts::HostNames::load(&state.db).await?;
     let mut times = Vec::with_capacity(rows.len());
-    for (id, date, start_time, end_time, name) in rows {
-        let take_over = can_take_over(&state, id, &date, &start_time, now).await?;
+    for r in rows {
+        let take_over = can_take_over(&state, r.id, &r.date, &r.start_time, now).await?;
+        let hosts = match (&r.owner, r.series_id) {
+            (Some(owner), Some(series)) => names.of_episode(owner, series, r.id),
+            _ => r.host.iter().cloned().collect(),
+        };
+        let (mode, mode_label) = crate::series::mode_of(r.stream_mode.as_deref());
         times.push(serde_json::json!({
-            "date": date, "start_time": start_time, "end_time": end_time, "name": name,
-            "take_over": take_over,
+            "id": r.id, "date": r.date, "start_time": r.start_time, "end_time": r.end_time,
+            "name": r.name, "take_over": take_over,
+            // For the Schedule: the episode, its mode and hosts, and whether it is the caller's.
+            "title": r.title, "mode": mode, "mode_label": mode_label,
+            "mine": hosts.contains(&user.username), "hosts": hosts,
         }));
     }
     Ok(Json(serde_json::json!({ "times": times })))
@@ -3483,6 +3526,7 @@ pub async fn api_create_show(
     .await?;
 
     let show_id = result.last_insert_rowid();
+    crate::reruns::after_booking(&state.db, show_id).await;
 
     // Seed the cover synchronously so it's ready when the frontend loads: prefer
     // the chosen template's cover, otherwise fall back to the default cover.
@@ -3791,6 +3835,18 @@ pub async fn api_update_show(
     }
     query = query.bind(id);
     query.execute(&state.db).await?;
+    if req.date.is_some() || req.start_time.is_some() || req.end_time.is_some() {
+        crate::reruns::after_move(&state.db, id).await;
+    }
+    // A new date or start: the booked post times no longer fit. A new end keeps them.
+    let start_moved = req.date.as_deref().is_some_and(|d| d != existing.date)
+        || req
+            .start_time
+            .as_deref()
+            .is_some_and(|t| Some(t) != existing.start_time.as_deref());
+    if start_moved {
+        crate::announcement_send::unset_after_move(&state.db, id).await?;
+    }
 
     // Return updated show
     let show: models::Show = sqlx::query_as("SELECT * FROM shows WHERE id = ?")
@@ -4150,6 +4206,8 @@ pub struct UserListItem {
     role: String,
     expires_at: Option<String>,
     created_at: String,
+    /// UTC. `None`: never logged in.
+    last_online_at: Option<String>,
     linked_artist_id: Option<i64>,
     linked_artist_name: Option<String>,
 }
@@ -4166,7 +4224,7 @@ pub async fn api_users_list(
     require_admin(&state, &headers).await?;
 
     let users: Vec<UserListItem> = sqlx::query_as(
-        "SELECT u.id, u.username, u.role, u.expires_at, u.created_at, \
+        "SELECT u.id, u.username, u.role, u.expires_at, u.created_at, u.last_online_at, \
          a.id AS linked_artist_id, a.name AS linked_artist_name \
          FROM users u LEFT JOIN artists a ON a.user_id = u.id \
          ORDER BY u.created_at DESC",
@@ -4181,8 +4239,6 @@ pub async fn api_users_list(
 pub struct CreateUserRequest {
     username: String,
     role: String,
-    expires_at: Option<String>,
-    artist_id: Option<i64>,
 }
 
 #[derive(Debug, Serialize)]
@@ -4205,15 +4261,6 @@ pub async fn api_create_user(
         ));
     }
 
-    // Host users must have an expiration date
-    if req.role == "host" && req.expires_at.is_none() {
-        return Err(AppError::BadRequest(
-            "Expiration date is required for host users".to_string(),
-        ));
-    }
-
-    // Check the name and the artist before writing, so a refused request
-    // leaves no user behind.
     let existing: Option<(i64,)> = sqlx::query_as("SELECT id FROM users WHERE username = ?")
         .bind(&req.username)
         .fetch_optional(&state.db)
@@ -4223,53 +4270,27 @@ pub async fn api_create_user(
             "A user with this username already exists".to_string(),
         ));
     }
-    if let Some(artist_id) = req.artist_id {
-        let linked: Option<(Option<i64>,)> =
-            sqlx::query_as("SELECT user_id FROM artists WHERE id = ?")
-                .bind(artist_id)
-                .fetch_optional(&state.db)
-                .await?;
-        match linked {
-            None => return Err(AppError::NotFound("Artist not found".to_string())),
-            Some((Some(_),)) => {
-                return Err(AppError::BadRequest(
-                    "Artist is already linked to another user".to_string(),
-                ));
-            }
-            Some((None,)) => {}
-        }
-    }
 
     // Generate random password
     let password = auth::generate_session_token()[..16].to_string();
     let password_hash = auth::hash_password(&password)?;
 
     let result = sqlx::query(
-        "INSERT INTO users (username, password_hash, role, expires_at, must_change_password, welcome_pending) \
-         VALUES (?, ?, ?, ?, 1, ?)",
+        "INSERT INTO users (username, password_hash, role, must_change_password, welcome_pending) \
+         VALUES (?, ?, ?, 1, ?)",
     )
     .bind(&req.username)
     .bind(&password_hash)
     .bind(&req.role)
-    .bind(&req.expires_at)
     .bind(matches!(req.role.as_str(), "host" | "admin"))
     .execute(&state.db)
     .await?;
 
     let user_id = result.last_insert_rowid();
 
-    // Link to artist profile if requested (checked above)
-    if let Some(artist_id) = req.artist_id {
-        sqlx::query("UPDATE artists SET user_id = ? WHERE id = ?")
-            .bind(user_id)
-            .bind(artist_id)
-            .execute(&state.db)
-            .await?;
-    }
-
     // Fetch the created user
     let user: UserListItem = sqlx::query_as(
-        "SELECT u.id, u.username, u.role, u.expires_at, u.created_at, \
+        "SELECT u.id, u.username, u.role, u.expires_at, u.created_at, u.last_online_at, \
              a.id AS linked_artist_id, a.name AS linked_artist_name \
              FROM users u LEFT JOIN artists a ON a.user_id = u.id \
              WHERE u.id = ?",
@@ -4466,20 +4487,6 @@ pub async fn api_update_user(
         }
     }
 
-    // Determine final role (either new role or existing)
-    let final_role = req.role.as_ref().unwrap_or(&target.role);
-
-    // Host users must have an expiration date
-    if final_role == "host" {
-        // If changing to host or already host, check expires_at
-        let final_expires_at = req.expires_at.as_ref().or(target.expires_at.as_ref());
-        if final_expires_at.is_none() {
-            return Err(AppError::BadRequest(
-                "Expiration date is required for host users".to_string(),
-            ));
-        }
-    }
-
     // Check a new artist link before writing, so a refused request changes nothing.
     let new_artist_id = req.artist_id.as_ref().and_then(|v| v.as_i64());
     if let Some(artist_id) = new_artist_id {
@@ -4535,7 +4542,7 @@ pub async fn api_update_user(
 
     // Fetch updated user
     let user: UserListItem = sqlx::query_as(
-        "SELECT u.id, u.username, u.role, u.expires_at, u.created_at, \
+        "SELECT u.id, u.username, u.role, u.expires_at, u.created_at, u.last_online_at, \
              a.id AS linked_artist_id, a.name AS linked_artist_name \
              FROM users u LEFT JOIN artists a ON a.user_id = u.id \
              WHERE u.id = ?",
@@ -6543,6 +6550,7 @@ mod tests {
             markers_key: None,
             final_key: final_key.map(str::to_string),
             archive_key: archive_key.map(str::to_string),
+            joined_parts: None,
             error_message: None,
             created_at: "2026-07-01T18:32:48".to_string(),
             updated_at: None,

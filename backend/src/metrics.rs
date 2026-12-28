@@ -112,7 +112,6 @@ impl Busy {
         BusyGuard(count)
     }
 
-    #[cfg(test)]
     pub fn count(&self, work: Work) -> usize {
         self.0[work as usize].load(Ordering::Relaxed)
     }
@@ -149,8 +148,8 @@ pub fn busy(work: Work) -> BusyGuard<'static> {
     BUSY.start(work)
 }
 
-/// Process-wide running count. Tests run in parallel, so only `>= 1` is safe.
-#[cfg(test)]
+/// Process-wide running count. Tests run in parallel, so a test may only
+/// rely on `>= 1`.
 pub fn running(work: Work) -> usize {
     BUSY.count(work)
 }

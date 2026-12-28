@@ -48,6 +48,8 @@ const TICK_STEPS = [1, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1200, 1800];
 const route = useRoute();
 const router = useRouter();
 const id = computed(() => Number(route.params.id));
+/** One recording of a show that has several; without it the picked file. */
+const part = computed(() => (route.query.part ? String(route.query.part) : undefined));
 
 const show = ref<ShowDetail | null>(null);
 const sourceUrl = ref<string | null>(null);
@@ -59,7 +61,7 @@ const perSecond = ref(20);
 const duration = ref(0);
 /** The server's length of the recording, when it knows one. */
 const sourceDuration = ref<number | null>(null);
-/** The picked file this page edits (#1082): "Show recording" or "Own file · set.mp3". */
+/** The file this page edits (#1082): "Show recording", "Own file · set.mp3" or "Recording 2". */
 const fileName = ref<string | null>(null);
 /**
  * Where the set can end at the latest. The server measures the length from the
@@ -91,7 +93,7 @@ const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function loadPeaks(showId: number) {
   for (;;) {
-    const res = await recordingEditApi.peaks(showId);
+    const res = await recordingEditApi.peaks(showId, part.value);
     if (stopped || showId !== id.value) return;
     if ('peaks' in res) {
       peaks.value = Float32Array.from(res.peaks);
@@ -107,12 +109,15 @@ async function loadPeaks(showId: number) {
 }
 
 watch(
-  id,
-  async (showId) => {
+  [id, part],
+  async ([showId]) => {
     loadError.value = null;
     peaks.value = null;
     try {
-      const [s, state] = await Promise.all([showsApi.get(showId), recordingEditApi.get(showId)]);
+      const [s, state] = await Promise.all([
+        showsApi.get(showId),
+        recordingEditApi.get(showId, part.value),
+      ]);
       show.value = s;
       if (!state.source) {
         noRecording.value = true;
@@ -120,12 +125,9 @@ watch(
       }
       sourceUrl.value = state.source.url;
       sourceDuration.value = state.source.duration;
-      fileName.value =
-        state.file === 'own'
-          ? `Own file · ${state.filename ?? ''}`
-          : state.file === 'show'
-            ? 'Show recording'
-            : null;
+      if (state.recording) fileName.value = `Recording ${state.recording}`;
+      else if (state.file === 'own') fileName.value = `Own file · ${state.filename ?? ''}`;
+      else fileName.value = state.file === 'show' ? 'Show recording' : null;
       await loadPeaks(showId);
       if (!peaks.value) return;
       Object.assign(edit, state.edit ?? newEdit(lastEnd.value));
@@ -334,9 +336,9 @@ async function apply() {
   applying.value = true;
   actionError.value = null;
   try {
-    await recordingEditApi.save(id.value, { ...edit });
+    await recordingEditApi.save(id.value, { ...edit }, part.value);
     saved.value = JSON.stringify(edit);
-    await recordingEditApi.apply(id.value);
+    await recordingEditApi.apply(id.value, part.value);
     applied = true;
     player.pause();
     await router.push(`/shows/${id.value}`);

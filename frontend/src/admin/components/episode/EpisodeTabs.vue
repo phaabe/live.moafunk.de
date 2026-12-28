@@ -7,7 +7,8 @@ import { BADGE, type TabClock, type TabItem } from './tabs';
 
 // The tabs of the episode page (#1052; flow rev 73: design proposal B). The
 // three steps of the show (Soundcheck, On air, Recording) are one arrow bar:
-// one icon per item with a badge for its status, On air its clock. The step's
+// one icon per item with a badge for its status, On air its clock (while on
+// air the show's progress instead, flow rev 116). The step's
 // colour is a line under it and its number, not a fill (current yellow, done
 // dim yellow, next none).
 // Instagram is not a step: with `instagram` this renders its box for the
@@ -114,7 +115,21 @@ function onKey(e: KeyboardEvent, i: number) {
           ><span class="sep"> · </span>{{ NAMES[i]
           }}<span v-if="seg.state === 'done'" class="sep"> (done)</span></span
         >
-        <span v-if="i === TAB.onAir" class="tb clock">
+        <span v-if="i === TAB.onAir && clock.progress" class="tb clock prog">
+          <span
+            class="pbar"
+            role="img"
+            :aria-label="`On air · show progress ${clock.progress.fill} percent, ${clock.progress.from} to ${clock.progress.to}`"
+          >
+            <i :style="{ width: `${clock.progress.fill}%` }"></i>
+            <b :style="{ left: `${clock.progress.fill}%` }"></b>
+          </span>
+          <span class="ends"
+            ><span>{{ clock.progress.from }}</span
+            ><span class="sep"> – </span><span>{{ clock.progress.to }}</span></span
+          >
+        </span>
+        <span v-else-if="i === TAB.onAir" class="tb clock">
           <span :class="['n', clock.kind]">
             <span v-if="clock.kind === 'live'" class="dot" role="img" aria-label="On air"></span>
             <span v-else-if="clock.kind === 'post'" class="mark" role="img" aria-label="Aired"
@@ -435,6 +450,47 @@ function onKey(e: KeyboardEvent, i: number) {
   color: #a8a8bc;
 }
 
+/* On air: the show's progress, from the stream start to the slot end. */
+.clock.prog {
+  align-items: stretch;
+  gap: 9px;
+  min-width: 0;
+}
+
+.pbar {
+  position: relative;
+  height: 8px;
+  border-radius: 4px;
+  background: #3d3d64;
+}
+
+.pbar i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 4px;
+  background: #ef4444;
+}
+
+.pbar b {
+  position: absolute;
+  top: 50%;
+  width: 14px;
+  height: 14px;
+  margin: -7px 0 0 -7px;
+  box-sizing: border-box;
+  border: 3px solid #ef4444;
+  border-radius: 50%;
+  background: #fff;
+}
+
+.ends {
+  display: flex;
+  justify-content: space-between;
+  font: 700 12px/1 var(--font-family);
+  color: #c9c9d6;
+  font-variant-numeric: tabular-nums;
+}
+
 .mark {
   display: flex;
   color: #8e8ea4;
@@ -597,6 +653,11 @@ function onKey(e: KeyboardEvent, i: number) {
 
   .clock {
     align-items: flex-end;
+  }
+
+  .clock.prog {
+    align-items: stretch;
+    width: 45%;
   }
 
   .clock .n {

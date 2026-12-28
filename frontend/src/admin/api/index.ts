@@ -11,6 +11,38 @@ interface ApiError {
 
 const LOGIN_ENDPOINT = '/api/auth/login';
 
+/** A failed API call. `body` keeps extra fields of the answer, like `used_by` of a 409. */
+export class ApiCallError extends Error {
+  status: number;
+  body: Record<string, unknown>;
+
+  constructor(message: string, status: number, body: Record<string, unknown>) {
+    super(message);
+    this.status = status;
+    this.body = body;
+  }
+}
+
+/** The names a 409 gives under `key`, or null for any other error. */
+export function conflictNames(e: unknown, key: 'used_by' | 'playlists'): string[] | null {
+  if (!(e instanceof ApiCallError) || e.status !== 409) return null;
+  const names = e.body[key];
+  return Array.isArray(names) ? names.map(String) : null;
+}
+
+/** One use of a variant or playlist that blocks its delete. */
+export interface Use {
+  kind: 'link' | 'time' | 'random' | 'standard';
+  /** The linking playlist, "Week plan Fr 20:00–00:00", or "Standard". */
+  name: string;
+}
+
+/** The `uses` of a 409 for a variant or playlist in use; null for any other error. */
+export function conflictUses(e: unknown): Use[] | null {
+  if (!(e instanceof ApiCallError) || e.status !== 409 || !Array.isArray(e.body.uses)) return null;
+  return e.body.uses as Use[];
+}
+
 let onUnauthorized: (() => void) | null = null;
 
 /** Run `handler` when an API call answers 401: the session has expired. */
@@ -48,7 +80,11 @@ class ApiClient {
       const error: ApiError = await response.json().catch(() => ({
         error: `HTTP ${response.status}: ${response.statusText}`,
       }));
-      throw new Error(error.error || error.details || 'Unknown error');
+      throw new ApiCallError(
+        error.error || error.details || 'Unknown error',
+        response.status,
+        error as unknown as Record<string, unknown>
+      );
     }
 
     // Handle 204 No Content
@@ -97,6 +133,8 @@ export interface User {
   welcome_pending?: boolean;
   /** The profile photo for the nav bar (#1117): a srcset of small copies. */
   photo_srcset?: string | null;
+  /** This server has playlists: the nav shows them. */
+  playlists?: boolean;
 }
 
 export interface LoginResponse {
@@ -1052,6 +1090,8 @@ export interface RecordingEditState {
   source: { url: string; duration: number | null } | null;
   /** The picked file this edit belongs to, and its name. */
   file?: RecordingFile;
+  /** The number of the one recording it belongs to; null for the picked file. */
+  recording?: number | null;
   filename?: string | null;
   edit: RecordingEdit | null;
   /** The snippets for the post-announcement, in slot order. Saved apart from the edit. */
@@ -1062,27 +1102,79 @@ export interface RecordingEditState {
   rendered_at: string | null;
 }
 
+const partQuery = (part?: string) => (part ? `?part=${encodeURIComponent(part)}` : '');
+
+/** The edit of the picked file, or with `part` of one recording (RecordingPart). */
 export const recordingEditApi = {
-  get: (showId: number) => api.get<RecordingEditState>(`/api/shows/${showId}/recording/edit`),
+  get: (showId: number, part?: string) =>
+    api.get<RecordingEditState>(`/api/shows/${showId}/recording/edit${partQuery(part)}`),
 
   /** 202 `{status: 'processing'}` while the server still computes them. */
-  peaks: (showId: number) =>
-    api.get<RecordingPeaks | { status: 'processing' }>(`/api/shows/${showId}/recording/peaks`),
+  peaks: (showId: number, part?: string) =>
+    api.get<RecordingPeaks | { status: 'processing' }>(
+      `/api/shows/${showId}/recording/peaks${partQuery(part)}`
+    ),
 
-  save: (showId: number, edit: RecordingEdit) =>
-    api.put<RecordingEditState>(`/api/shows/${showId}/recording/edit`, edit),
+  save: (showId: number, edit: RecordingEdit, part?: string) =>
+    api.put<RecordingEditState>(`/api/shows/${showId}/recording/edit${partQuery(part)}`, edit),
 
   /** Saves the picked file's snippets; the edit and its file stay as they are. */
   saveSnippets: (showId: number, snippets: Snippet[]) =>
     api.put<RecordingEditState>(`/api/shows/${showId}/recording/snippets`, { snippets }),
 
   /** Starts the render on the server: 202 `{status: 'rendering'}`. */
-  apply: (showId: number) =>
-    api.post<{ status: RecordingEditStatus }>(`/api/shows/${showId}/recording/edit/apply`),
+  apply: (showId: number, part?: string) =>
+    api.post<{ status: RecordingEditStatus }>(
+      `/api/shows/${showId}/recording/edit/apply${partQuery(part)}`
+    ),
 
   /** Picks the file for SoundCloud and Edit recording (#1082). */
   setSource: (showId: number, source: RecordingFile) =>
     api.put<{ source: RecordingFile }>(`/api/shows/${showId}/recording/source`, { source }),
+};
+
+/** A stretch of the show that the server recorded without a break: "Recording 1". It is never deleted. */
+export interface RecordingPart {
+  id: string;
+  started_at: string;
+  /** Null for an old recording whose length was not stored. */
+  duration_ms: number | null;
+  /** The show recording has this part. */
+  covered: boolean;
+  /** Its applied edit, and how long it is with it. */
+  edit: RecordingEdit | null;
+  edited_seconds: number | null;
+  /** Null without an edit. */
+  edit_status: RecordingEditStatus | null;
+  edit_error: string | null;
+}
+
+export interface RecordingPartsState {
+  /** In time order. */
+  parts: RecordingPart[];
+  /** The host made the show recording from them. */
+  picked: boolean;
+  /** The last time the server put recordings together. */
+  join: { status: 'joining' | 'ready' | 'failed'; error: string | null } | null;
+}
+
+const partsPath = (showId: number) => `/api/shows/${showId}/recording/parts`;
+
+export const recordingPartsApi = {
+  get: (showId: number) => api.get<RecordingPartsState>(partsPath(showId)),
+
+  /** One recording as a file, with its edit. The first call makes it, so it can take some seconds. */
+  audio: (showId: number, part: string) =>
+    api.get<{ url: string; download_url: string }>(
+      `${partsPath(showId)}/${encodeURIComponent(part)}/audio`
+    ),
+
+  /**
+   * Makes the show recording from these, with their edits. `ready`: that file is
+   * there already. 409 while the server makes one or an edit.
+   */
+  use: (showId: number, parts: string[]) =>
+    api.post<{ status: 'joining' | 'ready' }>(`${partsPath(showId)}/use`, { parts }),
 };
 
 /**
@@ -1252,6 +1344,8 @@ export interface SeriesEpisode {
   soundcloud?: 'public' | 'private' | null;
   /** Its Instagram posts (no drafts), pre → onair → post. */
   instagram?: Pick<Announcement, 'slot' | 'state' | 'scheduled_at' | 'sent_at'>[];
+  /** Its reruns, not removed ones; left out when it has none. */
+  reruns?: RerunBrief[];
 }
 
 /** A host of a Show or an episode (#1047). */
@@ -1287,6 +1381,8 @@ export interface UpcomingEpisode {
   hosts?: string[];
   mode: 'live' | 'prerecorded';
   mode_label: string;
+  /** Its reruns, not removed ones; left out when it has none. */
+  reruns?: RerunBrief[];
 }
 
 /** A past row of the host Dashboard: an episode of any host whose broadcast is over. */
@@ -1330,6 +1426,8 @@ export interface SeriesSlot {
 
 /** A booked show's date, times and name (Book Slot marks them as taken and lists them). */
 export interface BookedTime {
+  /** The episode, at /shows/<id>. */
+  id?: number;
   date: string;
   start_time: string;
   end_time: string | null;
@@ -1337,6 +1435,116 @@ export interface BookedTime {
   name?: string;
   /** Started 10+ min ago and not on air for 10 min: Book Slot may book over it after a confirm. */
   take_over?: boolean;
+  /** For the Schedule: the episode's own title, its mode, its hosts and whether it is the caller's. */
+  title?: string;
+  mode?: 'live' | 'prerecorded';
+  mode_label?: string;
+  hosts?: string[];
+  mine?: boolean;
+}
+
+/** planned, waits (its file is not ready yet), onair, aired, missed or removed. */
+export type RerunState = 'planned' | 'waits' | 'onair' | 'aired' | 'missed' | 'removed';
+export type RerunKind = 'day' | 'night';
+
+/** A rerun on an episode row: its Berlin date and start. */
+export interface RerunBrief {
+  date: string;
+  start_time: string;
+  state: Exclude<RerunState, 'removed'>;
+  /** Missed: no_file or late. */
+  reason: 'no_file' | 'late' | null;
+}
+
+/** A rerun of an episode: when the app plays it again. */
+export interface Rerun {
+  id: number;
+  /** 1 or 2, then on for added ones. */
+  number: number;
+  starts_at: string;
+  ends_at: string;
+  /** Berlin date, start and end. */
+  date: string;
+  start_time: string;
+  end_time: string;
+  state: RerunState;
+  kind: RerunKind;
+  /** A host set its time; else the app planned it. */
+  set_by_host: boolean;
+  reason: 'no_file' | 'late' | null;
+}
+
+/** A free rerun time the Change box offers. */
+export interface RerunFree {
+  starts_at: string;
+  date: string;
+  start_time: string;
+  kind: RerunKind;
+}
+
+export interface EpisodeReruns {
+  /** The episode's hosts and admins change its reruns. */
+  can_edit: boolean;
+  /** Fewer than 2 are planned or aired. */
+  can_add: boolean;
+  reruns: Rerun[];
+  /** The next free rerun times, soonest first (only with `can_edit`). */
+  free: RerunFree[];
+}
+
+/** A time a host sets for a rerun: Berlin date and start. */
+export interface RerunTime {
+  date: string;
+  start_time: string;
+  /** A premiere after it may end it early. */
+  cut?: boolean;
+}
+
+/** Where a rerun would end at the asked hour; `cut` when a premiere stops it early. */
+export interface RerunFit {
+  end_time: string;
+  cut: boolean;
+}
+
+/** An episode on Timetable · Rerun, for one hour. */
+export interface RerunCandidate {
+  show_id: number;
+  /** The Show's name, else the episode title. */
+  name: string;
+  title: string;
+  /** Berlin date, start and end of the premiere. */
+  date: string;
+  start_time: string;
+  end_time: string;
+  minutes: number;
+  cover_srcset: string | null;
+  /** The premiere ends after the hour: no rerun there. */
+  after: boolean;
+  /** Fewer than 2 are planned or aired. */
+  can_add: boolean;
+  /** A new rerun at the hour; null when it cannot play there. */
+  fit: RerunFit | null;
+  /** Not removed ones; a planned one has `fit` for a move to the hour. */
+  reruns: (Rerun & { fit?: RerunFit | null })[];
+}
+
+/** A rerun on the Schedule, with its episode. */
+export interface WeekRerun extends Rerun {
+  show_id: number;
+  /** Its episode's reruns, not removed ones. */
+  total: number;
+  /** The Show's name, else the episode title. */
+  name: string;
+  title: string;
+  mine: boolean;
+  /** When the episode first aired. */
+  first: {
+    date: string;
+    start_time: string | null;
+    end_time: string | null;
+    mode: 'live' | 'prerecorded';
+    mode_label: string;
+  };
 }
 
 /** A free time Book Slot proposes, with a short tag ("Rhythm", "12:00 taken", "Your usual", "Often on air"). */
@@ -1366,7 +1574,7 @@ const SET_CHUNK_SIZE = 50 * 1024 * 1024;
 
 async function errorOf(resp: Response): Promise<Error> {
   const body = await resp.json().catch(() => null);
-  return new Error(body?.error || `HTTP ${resp.status}`);
+  return new ApiCallError(body?.error || `HTTP ${resp.status}`, resp.status, body ?? {});
 }
 
 const seriesPath = (slug: string) => `/api/series/${encodeURIComponent(slug)}`;
@@ -1584,6 +1792,16 @@ export const settingsApi = {
 
   /** Admins only; replaces the edit. */
   setWelcome: (welcome: WelcomeText) => api.put<WelcomeText>('/api/settings/welcome', welcome),
+
+  /** The help tours the signed-in user opened once. */
+  getToursSeen: () => api.get<string[]>('/api/tours/seen'),
+
+  /** Adds to the signed-in user's seen list. */
+  markToursSeen: (keys: string[]) => api.post<void>('/api/tours/seen', keys),
+
+  /** Admins only: every user gets the tour again on their next visit; answers how many had seen it. */
+  resetTourSeen: (key: string) =>
+    api.delete<{ reset: number }>(`/api/settings/tours/seen/${encodeURIComponent(key)}`),
 };
 
 // Users API
@@ -1593,6 +1811,8 @@ export interface AdminUser {
   role: string;
   expires_at?: string;
   created_at: string;
+  /** UTC, `YYYY-MM-DD HH:MM:SS`. Null: never logged in. */
+  last_online_at?: string | null;
   linked_artist_id?: number;
   linked_artist_name?: string;
 }
@@ -1600,7 +1820,7 @@ export interface AdminUser {
 export const usersApi = {
   list: () => api.get<{ users: AdminUser[] }>('/api/users'),
 
-  create: (data: { username: string; role: string; expires_at?: string; artist_id?: number }) =>
+  create: (data: { username: string; role: string }) =>
     api.post<{ user: AdminUser; password: string }>('/api/users', data),
 
   update: (id: number, data: { role?: string; expires_at?: string; artist_id?: number | null }) =>
@@ -1637,7 +1857,31 @@ export const guestsApi = {
 export interface StreamStatus {
   active: boolean;
   user?: string;
+  /** What plays when no show is live; missing while one is, and without playlists. */
+  playlist?: PlaylistStatus;
 }
+
+/** The track on the stream. While a jingle plays it is the last one. */
+export interface PlaylistTrack {
+  title: string;
+  artist: string;
+  song_id: string;
+  /** The playlist's name. */
+  playlist: string;
+  /** Its id, for the pattern cover; null for a name the server does not know. */
+  playlist_id?: number | null;
+  /** The variants that play, ", "-joined; null = the whole playlist. Admins only. */
+  variant?: string | null;
+  /** The variant was picked at random for this week plan entry. */
+  random?: boolean;
+  elapsed: number;
+  duration: number;
+  jingle: string | null;
+  next: { title: string; artist: string } | null;
+}
+
+/** Down: only the state, listeners hear the backup track. */
+export type PlaylistStatus = { state: 'starting' | 'ok' | 'down' } & Partial<PlaylistTrack>;
 
 /** Per-mount Icecast telemetry (#177). */
 export interface StreamMountMetrics {
@@ -1665,6 +1909,315 @@ export const streamApi = {
   metrics: () => api.get<StreamMetrics>('/api/stream/metrics'),
 
   stop: () => api.post<void>('/api/stream/stop'),
+};
+
+// Playlists API: the music when no show is live
+export interface Playlist {
+  id: number;
+  name: string;
+  created_by: string | null;
+  tracks: number;
+  seconds: number;
+  shuffle: boolean;
+  jingles: boolean;
+  /** One jingle after this many minutes. */
+  jingle_minutes: number;
+  /** The jingles it plays, null = all; empty = none. */
+  jingle_picks: number[] | null;
+  /** A new jingle is ticked here by itself. Always true with all jingles. */
+  jingle_new: boolean;
+  /** Plays when nothing is planned. At most one is; none = off air then. */
+  standard: boolean;
+  /** The last change to its tracks, variants, links or settings: SQLite's "2026-12-15 23:30:00", UTC. */
+  updated_at: string;
+  can_delete: boolean;
+  variants: PlaylistVariant[];
+  /** Other playlists or variants it includes, after its own tracks. */
+  links: PlaylistLink[];
+}
+
+/** A named part of a playlist's All tracks. */
+export interface PlaylistVariant {
+  id: number;
+  name: string;
+  tracks: number;
+  seconds: number;
+  created_by: string | null;
+  /** Every variant has its own Shuffle; All tracks has the playlist's. */
+  shuffle: boolean;
+  /** Rename and delete. */
+  can_edit: boolean;
+}
+
+/** A read-only include of another playlist or one of its variants. */
+export interface PlaylistLink {
+  id: number;
+  source_playlist_id: number;
+  source_variant_id: number | null;
+  /** "House" or "House · Warm-up". */
+  name: string;
+  tracks: number;
+  can_remove: boolean;
+}
+
+/** How the jingles play in one playlist. Without `jingle_new` the playlist keeps it. */
+export type JingleSet = Pick<Playlist, 'jingle_minutes' | 'jingle_picks'> &
+  Partial<Pick<Playlist, 'jingle_new'>>;
+
+/** Playlist settings for the whole station, admins only. */
+export interface PlaylistSettings {
+  /** The playlist for the empty hours; null = nothing plays then, off air. */
+  standard: number | null;
+  /** Variants of the standard that play together; [] = the whole playlist. */
+  standard_variants: number[];
+  /** How a new playlist starts. */
+  shuffle: boolean;
+  jingles: boolean;
+  jingle_minutes: number;
+  /** Seconds one track runs into the next, 0 = off. */
+  fade: number;
+  same_loudness: boolean;
+  /** Minutes until the same artist plays again, 0 = off. */
+  artist_minutes: number;
+}
+
+/** An entry of the week plan. */
+export interface PlaylistSlot {
+  id: number;
+  playlist_id: number;
+  /** 1 = Monday. */
+  days: number[];
+  start: string;
+  /** Before or at `start`: ends on the next day. */
+  end: string;
+  /** 0 = once (in `week`), 1 = every week, 2 or 4 = every 2 or 4 weeks from `week`. */
+  every: 0 | 1 | 2 | 4;
+  /** Monday of the week it plays once, or of the first week of every 2 or 4; null = every week. */
+  week: string | null;
+  /** Starts on time and cuts the current track. */
+  cut: boolean;
+  /** The whole playlist, its variants together, or one random variant each time. */
+  target: 'all' | 'variants' | 'random';
+  /** Variants of the playlist: none for all, 1+ for variants, 2+ for random. */
+  variant_ids: number[];
+  /** Random: the variant picked for the time that starts on this Berlin date, 7 days ahead. */
+  picks?: Record<string, number>;
+}
+
+export interface PlaylistsInfo {
+  state: PlaylistStatus['state'];
+  now: PlaylistTrack | null;
+  /** The show on air; its name is null outside the schedule. */
+  live: { name: string | null } | null;
+  next_show: { name: string; date: string; start_time: string } | null;
+  playlists: Playlist[];
+  slots: PlaylistSlot[];
+  jingles: { tracks: number; seconds: number };
+  /** The variants the standard plays in the empty hours; none = all of it. */
+  standard_variants: number[];
+}
+
+export interface TrackItem {
+  id: number;
+  song_id: string;
+  title: string;
+  artist: string;
+  length: number;
+  added_by: string | null;
+  can_remove: boolean;
+  /** How often it played. */
+  plays: number;
+  /** Jingles only: how often it played per playlist id. */
+  plays_in?: Record<string, number>;
+  /** Playlist tracks only: own, or through a link (read only). */
+  source?: { own: true; added_by: string | null; can_remove: boolean } | TrackLinkSource;
+  /** Playlist tracks only: the ids of its variants that have it. */
+  variants?: number[];
+  /** Playlist tracks only: UTC, "YYYY-MM-DD HH:MM:SS"; null for old tracks. */
+  added_at?: string | null;
+  /** Playlist tracks only: the other playlists that have it. */
+  also_in?: { id: number; name: string }[];
+  /** Playlist tracks only: RFC 3339, null = never played. */
+  last_played_at?: string | null;
+  /** Playlist tracks only: where it played last. */
+  last_playlist?: { id: number; name: string } | null;
+}
+
+export interface TrackLinkSource {
+  link_id: number;
+  /** "House · Warm-up" */
+  from: string;
+}
+
+/** A file of the track library. */
+export interface LibraryTrack {
+  id: number;
+  song_id: string;
+  title: string | null;
+  artist: string | null;
+  length: number;
+  file: string;
+  added_by: string | null;
+  /** The playlists that have it, links included. */
+  playlists: string[];
+  /** Per playlist that has it, the names of its variants with it. */
+  used_in: { playlist_id: number; playlist: string; variants: string[] }[];
+  /** UTC, "YYYY-MM-DD HH:MM:SS". */
+  added_at: string;
+  /** In no playlist since then (UTC); deleted after 30 days. */
+  unused_since: string | null;
+  plays: number;
+  can_delete: boolean;
+}
+
+export interface LibraryPage {
+  tracks: LibraryTrack[];
+  page: number;
+  pages: number;
+  total: number;
+}
+
+/** The last part of an upload: the track is in the playlist. */
+export interface TrackAdded {
+  added: boolean;
+  /** The same file was in the library already: nothing new is stored. */
+  reused?: boolean;
+  track_id?: number;
+}
+
+/** Whose tracks: a playlist's id, or the jingles. */
+export type TrackOwner = number | 'jingles';
+
+const TRACK_PART_SIZE = 2 * 1024 * 1024;
+
+export const playlistsApi = {
+  info: () => api.get<PlaylistsInfo>('/api/playlists'),
+  create: (name: string) => api.post<{ id: number }>('/api/playlists', { name }),
+  update: (
+    id: number,
+    change: { name?: string; shuffle?: boolean; jingles?: boolean; jingle_set?: JingleSet }
+  ) => api.put<void>(`/api/playlists/${id}`, change),
+  remove: (id: number) => api.delete<void>(`/api/playlists/${id}`),
+  /** Start the next track after a few seconds. */
+  skip: () => api.post<void>('/api/playlists/skip'),
+  settings: () => api.get<PlaylistSettings>('/api/playlists/settings'),
+  saveSettings: (settings: PlaylistSettings) => api.put<void>('/api/playlists/settings', settings),
+  /** The file of a track or jingle, for the listen button. */
+  audioUrl: (track: number) => `${API_BASE}/api/playlist-tracks/${track}/audio`,
+
+  tracks: (owner: TrackOwner) =>
+    api.get<{ tracks: TrackItem[] }>(`/api/playlists/${owner}/tracks`).then((r) => r.tracks),
+  /** Without `force` a 409 names the playlists that lose it through links. */
+  removeTrack: (owner: TrackOwner, track: number, force = false) =>
+    api.delete<void>(`/api/playlists/${owner}/tracks/${track}${force ? '?force=true' : ''}`),
+  /** All track ids from top to bottom. */
+  setOrder: (owner: TrackOwner, tracks: number[]) =>
+    api.put<void>(`/api/playlists/${owner}/order`, { tracks }),
+
+  /** Add one file, sent in parts. Resolves when the track is in the playlist. */
+  addTrack: async (
+    owner: TrackOwner,
+    file: File,
+    onProgress?: (percent: number) => void
+  ): Promise<TrackAdded> => {
+    const parts = Math.max(1, Math.ceil(file.size / TRACK_PART_SIZE));
+    const upload = crypto.randomUUID();
+    let answer: TrackAdded = { added: false };
+    for (let part = 1; part <= parts; part++) {
+      const query = new URLSearchParams({
+        upload,
+        filename: file.name,
+        part: String(part),
+        parts: String(parts),
+        size: String(file.size),
+      });
+      const resp = await apiFetch(`/api/playlists/${owner}/tracks?${query}`, {
+        method: 'POST',
+        credentials: 'include',
+        body: file.slice((part - 1) * TRACK_PART_SIZE, part * TRACK_PART_SIZE),
+      });
+      if (!resp.ok) throw await errorOf(resp);
+      answer = await resp.json().catch(() => answer);
+      onProgress?.(Math.round((part / parts) * 100));
+    }
+    return answer;
+  },
+
+  /** The track library, newest first, 50 a page. */
+  library: (q = '', unused = false, page = 1) =>
+    api.get<LibraryPage>(
+      `/api/library/tracks?${new URLSearchParams({ q, in_no_playlist: String(unused), page: String(page) })}`
+    ),
+  /** The library track with these bytes (SHA-256, hex), or null. */
+  libraryBySha: (sha: string) =>
+    api
+      .get<{ track: LibraryTrack | null }>(`/api/library/tracks/by-sha256/${sha}`)
+      .then((r) => r.track),
+  /** Without `force` a 409 names the playlists that still have it. */
+  deleteLibraryTrack: (id: number, force = false) =>
+    api.delete<void>(`/api/library/tracks/${id}${force ? '?force=true' : ''}`),
+  addFromLibrary: (playlist: number, track_ids: number[]) =>
+    api.post<{ added: number[]; skipped: number[] }>(`/api/playlists/${playlist}/library-tracks`, {
+      track_ids,
+    }),
+
+  addLink: (playlist: number, source_playlist_id: number, source_variant_id: number | null) =>
+    api.post<{ id: number }>(`/api/playlists/${playlist}/links`, {
+      source_playlist_id,
+      source_variant_id,
+    }),
+  removeLink: (playlist: number, link: number) =>
+    api.delete<void>(`/api/playlists/${playlist}/links/${link}`),
+
+  addVariant: (playlist: number, name: string) =>
+    api.post<{ id: number }>(`/api/playlists/${playlist}/variants`, { name }),
+  renameVariant: (id: number, name: string) =>
+    api.put<void>(`/api/playlist-variants/${id}`, { name }),
+  /** Shuffle of one variant: how it plays, so every host may set it. */
+  shuffleVariant: (id: number, shuffle: boolean) =>
+    api.put<void>(`/api/playlist-variants/${id}`, { shuffle }),
+  /** A 409 names who uses it (`used_by`). */
+  removeVariant: (id: number) => api.delete<void>(`/api/playlist-variants/${id}`),
+  /** Replaces its tracks. */
+  setVariantTracks: (id: number, track_ids: number[]) =>
+    api.put<void>(`/api/playlist-variants/${id}/tracks`, { track_ids }),
+
+  /** Add an entry to the week plan, or change the one with this id. */
+  saveSlot: ({ id, ...slot }: Omit<PlaylistSlot, 'id' | 'picks'> & { id?: number }) =>
+    id
+      ? api.put<{ id: number }>(`/api/playlist-slots/${id}`, slot)
+      : api.post<{ id: number }>('/api/playlist-slots', slot),
+  removeSlot: (id: number) => api.delete<void>(`/api/playlist-slots/${id}`),
+  /** Share another playlist's time on `day`: it gets `every` from its next date, `playlist_id` the weeks between. */
+  shareSlot: (
+    id: number,
+    share: Pick<PlaylistSlot, 'playlist_id' | 'target' | 'variant_ids' | 'cut'> & {
+      day: number;
+      every: 2 | 4;
+    }
+  ) => api.post<{ id: number }>(`/api/playlist-slots/${id}/share`, share),
+};
+
+const rerunsPath = (id: number) => `/api/shows/${id}/reruns`;
+
+export const rerunsApi = {
+  /** An episode's reruns; every host may read them. */
+  episode: (id: number) => api.get<EpisodeReruns>(rerunsPath(id)),
+  /** A new Berlin date and start for a planned rerun. A taken time is a 409;
+   * with `cut` a premiere after it may end it early. */
+  change: (id: number, rid: number, time: RerunTime) =>
+    api.put<EpisodeReruns>(`${rerunsPath(id)}/${rid}`, time),
+  remove: (id: number, rid: number) => api.delete<EpisodeReruns>(`${rerunsPath(id)}/${rid}`),
+  /** Takes the next free rerun time, or this time (Timetable). */
+  add: (id: number, time?: RerunTime) => api.post<EpisodeReruns>(rerunsPath(id), time ?? {}),
+  /** The episodes the user may set a rerun of at this Berlin hour (Timetable · Rerun). */
+  candidates: (date: string, start_time: string) =>
+    api.get<{ episodes: RerunCandidate[] }>(
+      `/api/reruns/candidates?date=${date}&start_time=${encodeURIComponent(start_time)}`
+    ),
+  /** The reruns that play from `from` to `to` ("YYYY-MM-DD", Berlin). */
+  week: (from: string, to: string) =>
+    api.get<{ reruns: WeekRerun[] }>(`/api/reruns?from=${from}&to=${to}`),
 };
 
 // Recording API
@@ -2067,4 +2620,22 @@ export const profileApi = {
     return resp.json();
   },
   removePhoto: () => api.delete<Profile>('/api/profile/photo'),
+};
+
+/** The own calendar feed (flow rev 112–115). */
+export interface CalendarSettings {
+  /** Subscribe link (https); calendar apps also take it as webcal://. */
+  feed_url: string;
+  /** Show "Save this episode to your calendar?" after Book. */
+  ask_after_booking: boolean;
+}
+
+export const calendarApi = {
+  get: () => api.get<CalendarSettings>('/api/calendar'),
+  /** A new feed link; the old one stops at once. */
+  reset: () => api.post<CalendarSettings>('/api/calendar/reset'),
+  /** Don't ask again after Book (`false`). */
+  setAsk: (ask: boolean) => api.put<CalendarSettings>('/api/calendar/ask', { ask }),
+  /** One episode as an .ics file; the session cookie signs the download in. */
+  fileUrl: (showId: number) => `${API_BASE}/api/shows/${showId}/calendar.ics`,
 };

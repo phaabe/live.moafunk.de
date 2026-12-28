@@ -4,6 +4,7 @@ import {
   seriesApi,
   streamApi,
   type PastEpisode,
+  type PlaylistStatus,
   type SeriesOverviewItem,
   type UpcomingEpisode,
 } from '../api';
@@ -35,7 +36,9 @@ const showsLoaded = ref(false);
 const streamActive = ref(false);
 /** Who sends the stream; unknown when the server does not say. */
 const streamUser = ref<string | undefined>(undefined);
-const listeners = ref<number | null>(null);
+/** What the playlists do, and when their track started (ms since the epoch). */
+const playlist = ref<PlaylistStatus | null>(null);
+const trackStart = ref(0);
 const now = ref(Date.now());
 
 /** Each Show by slug: its cover for the episode cards. */
@@ -106,25 +109,15 @@ async function loadShows() {
   }
 }
 
-/** Listeners now, read only while the stream is live (null: unknown). */
-async function loadListeners() {
-  try {
-    const metrics = await streamApi.metrics();
-    listeners.value = metrics.online ? metrics.total_listeners : null;
-  } catch {
-    listeners.value = null;
-  }
-}
-
 /** A stream that starts or stops moves episodes between the lists: reload them. */
 async function loadStatus() {
   const status = await streamApi.status();
   const active = status.active;
   streamUser.value = status.user;
+  playlist.value = status.playlist ?? null;
+  trackStart.value = Date.now() - (status.playlist?.elapsed ?? 0) * 1000;
   const changed = active !== streamActive.value;
   streamActive.value = active;
-  if (active) await loadListeners();
-  else listeners.value = null;
   if (changed && episodesLoaded.value) await loadEpisodes();
 }
 
@@ -165,8 +158,9 @@ onUnmounted(() => {
             :last-cover-srcset="coverSrcsetOf(past[0] ?? null)"
             :username="username"
             :stream-user="streamUser"
+            :playlist="playlist"
+            :track-start="trackStart"
             :now="now"
-            :listeners="listeners"
           />
           <NextShowCard
             data-tour="next-show"

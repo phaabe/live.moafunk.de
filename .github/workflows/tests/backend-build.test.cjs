@@ -146,19 +146,37 @@ test('build preserves SHA tags and exports the digest, exact image and source SH
   });
 });
 
-test('the image plays the stream mounts of the host that serves it', () => {
-  // Staging and production run the same image. A full URL here made staging's
-  // "What listeners hear" play the production stream
-  // (https://github.com/phaabe/live.moafunk.de/issues/1114).
+function imageBuildArgs() {
   const image = build.steps.find((step) => step.id === 'image');
-  const args = Object.fromEntries(
+  return Object.fromEntries(
     image.with['build-args']
       .trim()
       .split('\n')
       .map((line) => line.trim().split(/=(.*)/s, 2))
   );
+}
+
+test('the image plays the stream mounts of the host that serves it', () => {
+  // Staging and production run the same image. A full URL here made staging's
+  // "What listeners hear" play the production stream
+  // (https://github.com/phaabe/live.moafunk.de/issues/1114).
+  const args = imageBuildArgs();
   assert.equal(args.VITE_STREAM_ICECAST_LIVE_URL, '/live.mp3');
   assert.equal(args.VITE_STREAM_ICECAST_TEST_URL, '/test.mp3');
+});
+
+test('the PR check runs vitest with the stream mounts the image build uses', () => {
+  // The image build runs vitest again with these set. A test that failed only
+  // with a stream URL passed every PR check and blocked the staging deploy.
+  const args = imageBuildArgs();
+  const ci = yaml.load(readFileSync(path.resolve(__dirname, '../epic-ci.yml'), 'utf8'));
+  const vitest = ci.jobs.frontend.steps.find((step) => step.name === 'Run frontend tests');
+  for (const name of ['VITE_STREAM_ICECAST_LIVE_URL', 'VITE_STREAM_ICECAST_TEST_URL']) {
+    assert.equal(vitest.env[name], args[name], name);
+  }
+  const dockerfile = readFileSync(path.resolve(__dirname, '../../../backend/Dockerfile'), 'utf8');
+  assert.match(dockerfile, /^ENV VITE_STREAM_ICECAST_LIVE_URL=\$VITE_STREAM_ICECAST_LIVE_URL \\$/m);
+  assert.match(dockerfile, /^RUN CI=true npx vitest run$/m);
 });
 
 test('image summary records the exact image and source without contacting a host', () => {

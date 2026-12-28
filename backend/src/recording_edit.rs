@@ -17,7 +17,7 @@ use std::time::Duration;
 
 use axum::{
     body::Bytes,
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::{header, HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     Json,
@@ -29,7 +29,7 @@ use tokio::io::AsyncReadExt;
 use tokio::process::Command;
 
 use crate::handlers::api::{require_show_editor, require_show_viewer};
-use crate::{models, storage, AppError, AppState, Result};
+use crate::{models, recording_parts, storage, AppError, AppState, Result};
 
 /// Volume ramp at each edge of a section, in seconds.
 const RAMP: f64 = 0.3;
@@ -56,7 +56,11 @@ const PEAK_BUCKET: usize = 400;
 const PEAKS_PER_SECOND: u32 = PEAK_RATE / PEAK_BUCKET as u32;
 
 /// A 2 h set renders in a few minutes; this only stops a hung ffmpeg.
-const FFMPEG_TIMEOUT: Duration = Duration::from_secs(15 * 60);
+pub(crate) const FFMPEG_TIMEOUT: Duration = Duration::from_secs(15 * 60);
+
+/// One waveform at a time: the page asks for all recordings of a show at once,
+/// and each decode takes a whole core.
+static PEAKS_SLOT: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
 
 /// Peak jobs by peaks key: `None` while one runs, `Some(error)` after it failed.
 pub type PeaksJobs = std::sync::Mutex<HashMap<String, Option<String>>>;
@@ -274,7 +278,8 @@ pub fn picked_source(show: &models::Show) -> Source {
 
 /// One file of the show, `None` when it does not exist:
 ///   - own: the uploaded file (`recording_key`, default bucket),
-///   - show: with two or more parts, their joined file once it is made (see
+///   - show: the recording the host joined and picked ([`picked_join`]); else,
+///     with two or more parts, their joined file once it is made (see
 ///     [`join_parts`]); else the latest *finalized* live recording (final.mp3,
 ///     default bucket), else the latest streamed *archive* MP3 (shows bucket) —
 ///     streamed shows stay `raw` with only an archive_key.
@@ -293,6 +298,9 @@ pub async fn resolve_file(
                 .unwrap_or_else(|| "recording.mp3".to_string()),
             duration_ms: None,
         }));
+    }
+    if let Some(version) = picked_join(state, show).await? {
+        return Ok(part_file(state, &version));
     }
     if let Some(joined) = joined_show_file(state, show.id).await? {
         return Ok(Some(joined));
@@ -346,12 +354,53 @@ fn part_file(state: &AppState, v: &models::RecordingVersion) -> Option<Recording
     })
 }
 
+/// The recording the host joined from parts and picked as the show recording,
+/// see [`crate::recording_parts`].
+pub async fn picked_join(
+    state: &AppState,
+    show: &models::Show,
+) -> Result<Option<models::RecordingVersion>> {
+    let Some(id) = show.recording_version_id else {
+        return Ok(None);
+    };
+    let version: Option<models::RecordingVersion> = sqlx::query_as(
+        "SELECT * FROM recording_versions \
+         WHERE id = ? AND show_id = ? AND joined_parts IS NOT NULL",
+    )
+    .bind(id)
+    .bind(show.id)
+    .fetch_optional(&state.db)
+    .await?;
+    Ok(version.filter(|v| part_file(state, v).is_some()))
+}
+
+/// The usable versions recorded on air, oldest first.
+async fn usable_versions(state: &AppState, show_id: i64) -> Result<Vec<models::RecordingVersion>> {
+    let mut versions = crate::db::list_recording_versions(&state.db, show_id).await?;
+    versions.retain(|v| v.joined_parts.is_none() && part_file(state, v).is_some());
+    versions.sort_by_key(|v| v.id);
+    Ok(versions)
+}
+
+/// The versions whose audio is in the show recording, when no joined one is
+/// picked.
+pub async fn shown_versions(
+    state: &Arc<AppState>,
+    show: &models::Show,
+) -> Result<Vec<models::RecordingVersion>> {
+    let mut versions = usable_versions(state, show.id).await?;
+    if joined_show_file(state, show.id).await?.is_none() {
+        let file = resolve_file(state, show, Source::Show).await?;
+        versions.retain(|v| part_file(state, v) == file);
+    }
+    Ok(versions)
+}
+
 /// The usable parts of the show recording, oldest first. A reconnect after
 /// the finalize grace starts a new part.
 async fn show_parts(state: &AppState, show_id: i64) -> Result<Vec<RecordingSource>> {
-    let mut versions = crate::db::list_recording_versions(&state.db, show_id).await?;
-    versions.sort_by_key(|v| v.id);
-    Ok(versions
+    Ok(usable_versions(state, show_id)
+        .await?
         .iter()
         .filter_map(|v| part_file(state, v))
         .collect())
@@ -431,6 +480,17 @@ pub async fn join_parts(state: &Arc<AppState>, show_id: i64) -> Result<()> {
         if !out.status.success() {
             return Err(AppError::Internal(ffmpeg_error(&out.stderr)));
         }
+        // The concat demuxer skips parts it cannot open and still exits 0.
+        let mut expected = 0;
+        for file in &files {
+            expected += crate::audio::get_duration(file).await?;
+        }
+        let length = crate::audio::get_duration(&output).await?;
+        if length + crate::stream_bridge::JOIN_TOLERANCE_MS < expected {
+            return Err(AppError::Internal(format!(
+                "the joined mp3 is {length} ms long, but its parts hold {expected} ms"
+            )));
+        }
         let body = aws_sdk_s3::primitives::ByteStream::from_path(&output)
             .await
             .map_err(|e| AppError::Internal(format!("Failed to open the joined mp3: {e}")))?;
@@ -484,7 +544,7 @@ pub async fn upload_source(state: &Arc<AppState>, show: &models::Show) -> Result
     let (source, Some(original)) = picked_file(state, show).await? else {
         return Ok(None);
     };
-    let row = load_row(&state.db, show.id, source).await?;
+    let row = load_row(&state.db, show.id, source.as_str()).await?;
     if let Some(key) = row.as_ref().and_then(|r| r.render_of(&original)) {
         let stem = FsPath::new(&original.filename)
             .file_stem()
@@ -512,7 +572,7 @@ pub async fn upload_source(state: &Arc<AppState>, show: &models::Show) -> Result
 /// [`upload_source`] for the upload itself: a picked show recording with
 /// several parts is joined first, so SoundCloud never gets only one part.
 pub async fn prepare_upload(state: &Arc<AppState>, show: &models::Show) -> Result<Option<Upload>> {
-    if picked_source(show) == Source::Show {
+    if picked_source(show) == Source::Show && show.recording_version_id.is_none() {
         join_parts(state, show.id).await?;
     }
     upload_source(state, show).await
@@ -534,6 +594,7 @@ fn peaks_key(source_key: &str) -> String {
 
 #[derive(Debug, sqlx::FromRow)]
 struct EditRow {
+    source: String,
     edit_json: String,
     status: String,
     error_message: Option<String>,
@@ -553,13 +614,50 @@ impl EditRow {
     }
 }
 
+/// The edit of one recording of the show, for the list of them.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct PartEdit {
+    /// The applied edit. `None` while it renders and after it failed: then the
+    /// recording counts without an edit.
+    pub edit: Option<RecordingEdit>,
+    /// Like [`EditView::status`]; `None` without an edit.
+    pub edit_status: Option<String>,
+    edit_error: Option<String>,
+    pub edited_seconds: Option<f64>,
+    /// The file of `edit`.
+    #[serde(skip)]
+    pub edited_key: Option<String>,
+}
+
+/// The edits of the show by `recording_edits.source`.
+pub async fn part_edits(db: &SqlitePool, show_id: i64) -> Result<HashMap<String, PartEdit>> {
+    let rows: Vec<EditRow> = sqlx::query_as("SELECT * FROM recording_edits WHERE show_id = ?")
+        .bind(show_id)
+        .fetch_all(db)
+        .await?;
+    Ok(rows
+        .into_iter()
+        .map(|row| {
+            let done = row.status == "done";
+            let edit = PartEdit {
+                edit: serde_json::from_str(&row.edit_json).ok().filter(|_| done),
+                edit_status: Some(row.status),
+                edit_error: row.error_message,
+                edited_seconds: row.edited_seconds.filter(|_| done),
+                edited_key: row.edited_key.filter(|_| done),
+            };
+            (row.source, edit)
+        })
+        .collect())
+}
+
 /// The snippets of one file, in slot order.
-async fn load_snippets(db: &SqlitePool, show_id: i64, source: Source) -> Result<Vec<Snippet>> {
+async fn load_snippets(db: &SqlitePool, show_id: i64, source: &str) -> Result<Vec<Snippet>> {
     let json: Option<String> = sqlx::query_scalar(
         "SELECT snippets_json FROM recording_snippets WHERE show_id = ? AND source = ?",
     )
     .bind(show_id)
-    .bind(source.as_str())
+    .bind(source)
     .fetch_optional(db)
     .await?;
     let mut snippets: Vec<Snippet> = match json {
@@ -571,21 +669,84 @@ async fn load_snippets(db: &SqlitePool, show_id: i64, source: Source) -> Result<
     Ok(snippets)
 }
 
-async fn load_row(db: &SqlitePool, show_id: i64, source: Source) -> Result<Option<EditRow>> {
+async fn load_row(db: &SqlitePool, show_id: i64, source: &str) -> Result<Option<EditRow>> {
     Ok(
         sqlx::query_as("SELECT * FROM recording_edits WHERE show_id = ? AND source = ?")
             .bind(show_id)
-            .bind(source.as_str())
+            .bind(source)
             .fetch_optional(db)
             .await?,
     )
 }
 
-/// The editor's view of the picked file. Also feeds the show detail.
+/// The file an editor request is about.
+#[derive(Debug, Default, Deserialize)]
+pub struct FileQuery {
+    /// One recording of a show that has several, see [`recording_parts`].
+    /// Without it: the picked file.
+    pub part: Option<String>,
+}
+
+/// A file that has its own edit.
+struct EditFile {
+    /// `recording_edits.source`: `show`, `own` or the id of one recording.
+    name: String,
+    file: Source,
+    source: Option<RecordingSource>,
+    /// The one recording and its number, from 1.
+    part: Option<(usize, recording_parts::Part)>,
+}
+
+async fn edit_file(
+    state: &Arc<AppState>,
+    show: &models::Show,
+    query: &FileQuery,
+) -> Result<EditFile> {
+    let Some(id) = &query.part else {
+        let (file, source) = picked_file(state, show).await?;
+        return Ok(EditFile {
+            name: file.as_str().to_string(),
+            file,
+            source,
+            part: None,
+        });
+    };
+    let (number, part) = recording_parts::find(state, show, id).await?;
+    Ok(EditFile {
+        name: part.id.clone(),
+        file: Source::Show,
+        source: Some(RecordingSource {
+            bucket: state.config.r2_bucket_name.clone(),
+            key: part.playable_key(),
+            filename: format!("{}.m4a", part.id),
+            duration_ms: part.duration_ms,
+        }),
+        part: Some((number, part)),
+    })
+}
+
+/// [`edit_file`] for who may change it. Its audio is ready to play.
+async fn editable_file(
+    state: &Arc<AppState>,
+    headers: &HeaderMap,
+    id: i64,
+    query: &FileQuery,
+) -> Result<EditFile> {
+    let (_user, show) = require_show_editor(state, headers, id).await?;
+    let file = edit_file(state, &show, query).await?;
+    if let Some((_, part)) = &file.part {
+        recording_parts::make_playable(state, part).await?;
+    }
+    Ok(file)
+}
+
+/// The editor's view of one file. Also feeds the show detail.
 #[derive(Debug, Serialize)]
 pub struct EditView {
     /// Which file this is: `show` | `own`.
     file: Source,
+    /// The number of the one recording this is; `None` for the picked file.
+    recording: Option<usize>,
     /// Name of the file, `None` when it does not exist.
     filename: Option<String>,
     source: Option<SourceView>,
@@ -607,11 +768,23 @@ struct SourceView {
     duration: Option<f64>,
 }
 
+/// The view of the picked file.
 pub async fn view(state: &Arc<AppState>, show: &models::Show) -> Result<EditView> {
-    let (file, source) = picked_file(state, show).await?;
+    let file = edit_file(state, show, &FileQuery::default()).await?;
+    view_of(state, show.id, file).await
+}
+
+async fn view_of(state: &Arc<AppState>, show_id: i64, file: EditFile) -> Result<EditView> {
+    let EditFile {
+        name,
+        file,
+        source,
+        part,
+    } = file;
+    let recording = part.map(|(number, _)| number);
     let filename = source.as_ref().map(|s| s.filename.clone());
-    let row = load_row(&state.db, show.id, file).await?;
-    let snippets = load_snippets(&state.db, show.id, file).await?;
+    let row = load_row(&state.db, show_id, &name).await?;
+    let snippets = load_snippets(&state.db, show_id, &name).await?;
     let edit = row
         .as_ref()
         .and_then(|r| serde_json::from_str(&r.edit_json).ok());
@@ -622,6 +795,7 @@ pub async fn view(state: &Arc<AppState>, show: &models::Show) -> Result<EditView
         };
         return Ok(EditView {
             file,
+            recording,
             filename,
             source,
             edit,
@@ -646,6 +820,7 @@ pub async fn view(state: &Arc<AppState>, show: &models::Show) -> Result<EditView
     };
     Ok(EditView {
         file,
+        recording,
         filename,
         source: Some(source_view(state, source).await?),
         edit,
@@ -682,12 +857,17 @@ fn invalid(problems: Vec<String>) -> Response {
 // Handlers
 // ============================================================================
 
-/// `GET /api/shows/:id/recording/edit`
+/// `GET /api/shows/:id/recording/edit[?part=…]`
 pub async fn api_get_recording_edit(
     State(state): State<Arc<AppState>>,
     Path(id): Path<i64>,
+    Query(query): Query<FileQuery>,
     headers: HeaderMap,
 ) -> Result<Json<EditView>> {
+    if query.part.is_some() {
+        let file = editable_file(&state, &headers, id, &query).await?;
+        return Ok(Json(view_of(&state, id, file).await?));
+    }
     // Read-only: another host's episode page plays the edited file too.
     let (_user, show) = require_show_viewer(&state, &headers, id).await?;
     Ok(Json(view(&state, &show).await?))
@@ -723,16 +903,16 @@ pub async fn api_put_recording_source(
     Ok(Json(json!({ "source": body.source })))
 }
 
-/// `PUT /api/shows/:id/recording/edit` — save the edit as a draft.
+/// `PUT /api/shows/:id/recording/edit[?part=…]` — save the edit as a draft.
 pub async fn api_put_recording_edit(
     State(state): State<Arc<AppState>>,
     Path(id): Path<i64>,
+    Query(query): Query<FileQuery>,
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Response> {
-    let (_user, show) = require_show_editor(&state, &headers, id).await?;
-    let (picked, source) = picked_file(&state, &show).await?;
-    let source = source.ok_or_else(no_recording)?;
+    let file = editable_file(&state, &headers, id, &query).await?;
+    let source = file.source.as_ref().ok_or_else(no_recording)?;
     let edit: RecordingEdit = match serde_json::from_slice(&body) {
         Ok(edit) => edit,
         Err(e) => return Ok(invalid(vec![format!("Invalid edit JSON: {e}")])),
@@ -750,7 +930,7 @@ pub async fn api_put_recording_edit(
          WHERE recording_edits.status != 'rendering'",
     )
     .bind(id)
-    .bind(picked.as_str())
+    .bind(&file.name)
     .bind(&edit_json)
     .execute(&state.db)
     .await?;
@@ -759,7 +939,7 @@ pub async fn api_put_recording_edit(
             "The edit is rendering; wait until it is done".to_string(),
         ));
     }
-    Ok(Json(view(&state, &show).await?).into_response())
+    Ok(Json(view_of(&state, id, file).await?).into_response())
 }
 
 #[derive(Debug, Deserialize)]
@@ -801,16 +981,17 @@ pub async fn api_put_recording_snippets(
     Ok(Json(view(&state, &show).await?).into_response())
 }
 
-/// `POST /api/shows/:id/recording/edit/apply` — render the saved edit.
+/// `POST /api/shows/:id/recording/edit/apply[?part=…]` — render the saved edit.
 pub async fn api_apply_recording_edit(
     State(state): State<Arc<AppState>>,
     Path(id): Path<i64>,
+    Query(query): Query<FileQuery>,
     headers: HeaderMap,
 ) -> Result<Response> {
-    let (_user, show) = require_show_editor(&state, &headers, id).await?;
-    let (picked, source) = picked_file(&state, &show).await?;
-    let source = source.ok_or_else(no_recording)?;
-    let row = load_row(&state.db, id, picked)
+    let file = editable_file(&state, &headers, id, &query).await?;
+    let source = file.source.ok_or_else(no_recording)?;
+    let name = file.name;
+    let row = load_row(&state.db, id, &name)
         .await?
         .ok_or_else(|| AppError::BadRequest("Save an edit first".to_string()))?;
     let edit: RecordingEdit = serde_json::from_str(&row.edit_json)
@@ -825,7 +1006,7 @@ pub async fn api_apply_recording_edit(
          WHERE show_id = ? AND source = ? AND status != 'rendering'",
     )
     .bind(id)
-    .bind(picked.as_str())
+    .bind(&name)
     .execute(&state.db)
     .await?;
     if claimed.rows_affected() == 0 {
@@ -833,22 +1014,25 @@ pub async fn api_apply_recording_edit(
             "The edit is already rendering".to_string(),
         ));
     }
-    tokio::spawn(render_task(state.clone(), id, picked, edit, source));
+    tokio::spawn(render_task(state.clone(), id, name, edit, source));
     Ok((StatusCode::ACCEPTED, Json(json!({ "status": "rendering" }))).into_response())
 }
 
-/// `GET /api/shows/:id/recording/peaks` — the waveform, computed once. Any
-/// signed-in user: another host's episode page shows it too.
+/// `GET /api/shows/:id/recording/peaks[?part=…]` — the waveform, computed once.
+/// Any signed-in user: another host's episode page shows it too. One recording
+/// is for its hosts only.
 pub async fn api_get_recording_peaks(
     State(state): State<Arc<AppState>>,
     Path(id): Path<i64>,
+    Query(query): Query<FileQuery>,
     headers: HeaderMap,
 ) -> Result<Response> {
-    let (_user, show) = require_show_viewer(&state, &headers, id).await?;
-    let source = picked_file(&state, &show)
-        .await?
-        .1
-        .ok_or_else(no_recording)?;
+    let (_user, show) = match query.part {
+        Some(_) => require_show_editor(&state, &headers, id).await?,
+        None => require_show_viewer(&state, &headers, id).await?,
+    };
+    let EditFile { source, part, .. } = edit_file(&state, &show, &query).await?;
+    let source = source.ok_or_else(no_recording)?;
     let key = peaks_key(&source.key);
     if let Ok((data, _)) = storage::download_file(&state, &key).await {
         return Ok(([(header::CONTENT_TYPE, "application/json")], data).into_response());
@@ -864,7 +1048,7 @@ pub async fn api_get_recording_peaks(
             Some(None) => {}
             None => {
                 jobs.insert(key.clone(), None);
-                tokio::spawn(peaks_task(state.clone(), id, source, key));
+                tokio::spawn(peaks_task(state.clone(), id, source, part, key));
             }
         }
     }
@@ -880,7 +1064,7 @@ pub async fn api_get_recording_peaks(
 // ============================================================================
 
 /// A fresh temp dir for one job; the caller removes it.
-async fn job_dir(kind: &str) -> Result<PathBuf> {
+pub(crate) async fn job_dir(kind: &str) -> Result<PathBuf> {
     let dir = std::env::temp_dir().join(format!("{kind}_{}", uuid::Uuid::new_v4()));
     tokio::fs::create_dir_all(&dir)
         .await
@@ -903,7 +1087,7 @@ async fn download_source(
     Ok(path)
 }
 
-fn ffmpeg_error(stderr: &[u8]) -> String {
+pub(crate) fn ffmpeg_error(stderr: &[u8]) -> String {
     let stderr = String::from_utf8_lossy(stderr);
     let last = stderr.lines().last().unwrap_or("unknown error");
     format!("ffmpeg failed: {last}")
@@ -912,12 +1096,12 @@ fn ffmpeg_error(stderr: &[u8]) -> String {
 async fn render_task(
     state: Arc<AppState>,
     show_id: i64,
-    picked: Source,
+    name: String,
     edit: RecordingEdit,
     source: RecordingSource,
 ) {
-    let result = render(&state, show_id, picked, &edit, &source).await;
-    let previous = match load_row(&state.db, show_id, picked).await {
+    let result = render(&state, show_id, &name, &edit, &source).await;
+    let previous = match load_row(&state.db, show_id, &name).await {
         Ok(row) => row.and_then(|r| r.edited_key),
         Err(_) => None,
     };
@@ -933,7 +1117,7 @@ async fn render_task(
             .bind(&source.key)
             .bind(edit.end - edit.start)
             .bind(show_id)
-            .bind(picked.as_str())
+            .bind(&name)
             .execute(&state.db)
             .await
         }
@@ -947,7 +1131,7 @@ async fn render_task(
             )
             .bind(e.to_string())
             .bind(show_id)
-            .bind(picked.as_str())
+            .bind(&name)
             .execute(&state.db)
             .await
         }
@@ -976,7 +1160,7 @@ async fn render_task(
 async fn render(
     state: &Arc<AppState>,
     show_id: i64,
-    picked: Source,
+    name: &str,
     edit: &RecordingEdit,
     source: &RecordingSource,
 ) -> Result<String> {
@@ -1007,8 +1191,7 @@ async fn render(
             .await
             .map_err(|e| AppError::Internal(format!("Failed to read the edited mp3: {e}")))?;
         let key = format!(
-            "recordings/{show_id}/edited/{}-{}.mp3",
-            picked.as_str(),
+            "recordings/{show_id}/edited/{name}-{}.mp3",
             chrono::Utc::now().format("%Y%m%d-%H%M%S")
         );
         storage::upload_multipart(
@@ -1059,11 +1242,11 @@ pub async fn post_snippets(
     let (file, Some(source)) = picked_file(state, show).await? else {
         return Ok(None);
     };
-    let snippets = load_snippets(&state.db, show.id, file).await?;
+    let snippets = load_snippets(&state.db, show.id, file.as_str()).await?;
     if snippets.is_empty() {
         return Ok(None);
     }
-    let edit = match load_row(&state.db, show.id, file).await? {
+    let edit = match load_row(&state.db, show.id, file.as_str()).await? {
         Some(row) => Some(
             serde_json::from_str(&row.edit_json)
                 .map_err(|e| AppError::Internal(format!("Stored recording edit is broken: {e}")))?,
@@ -1118,8 +1301,18 @@ pub async fn snippet_clips(
     result
 }
 
-async fn peaks_task(state: Arc<AppState>, show_id: i64, source: RecordingSource, key: String) {
+async fn peaks_task(
+    state: Arc<AppState>,
+    show_id: i64,
+    source: RecordingSource,
+    part: Option<(usize, recording_parts::Part)>,
+    key: String,
+) {
     let result = async {
+        let _slot = PEAKS_SLOT.acquire().await;
+        if let Some((_, part)) = &part {
+            recording_parts::make_playable(&state, part).await?;
+        }
         let dir = job_dir("recording_peaks").await?;
         let peaks = async {
             let input = download_source(&state, &source, &dir).await?;

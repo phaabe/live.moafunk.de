@@ -245,7 +245,8 @@ onMounted(loadUser);
           </p>
         </div>
 
-        <FormInput v-if="editForm.role === 'host'" v-model="editForm.expires_at" label="Expires At" type="date"
+        <!-- Only older hosts have an end date. New ones never expire. -->
+        <FormInput v-if="editForm.role === 'host' && user.expires_at" v-model="editForm.expires_at" label="Expires At" type="date"
           required />
 
         <div v-if="editForm.role === 'host'" class="form-group">

@@ -4,6 +4,8 @@ import { useRoute, useRouter } from 'vue-router';
 import { BaseButton, BaseModal } from '@shared/components';
 import {
   announcementsApi,
+  calendarApi,
+  rerunsApi,
   seriesApi,
   showsApi,
   streamApi,
@@ -11,6 +13,7 @@ import {
   type Announcement,
   type AnnouncementSlot,
   type AnnouncementStatus,
+  type EpisodeReruns,
   type ServiceSettings,
   type ShowDetail,
   type TelegramOnAir,
@@ -18,11 +21,17 @@ import {
 import { useAuthStore } from '../stores/auth';
 import { useTourStore } from '../stores/tour';
 import { STEP_TOURS, tourFor } from '../tour/tours';
-import { liveStreamShowId, useHostFlow, type SoundcheckStep } from '../composables';
+import {
+  liveStreamShowId,
+  studioSoundcheckResult,
+  useHostFlow,
+  type SoundcheckStep,
+} from '../composables';
 import AnnounceComposer from '../components/AnnounceComposer.vue';
 import EpisodeRecordingCard from '../components/EpisodeRecordingCard.vue';
 import PromotionCard from '../components/PromotionCard.vue';
 import BoardIcon from '../components/BoardIcon.vue';
+import CalendarAskDialog from '../components/calendar/CalendarAskDialog.vue';
 import EpisodeHeading from '../components/episode/EpisodeHeading.vue';
 import EpisodeListen from '../components/episode/EpisodeListen.vue';
 import EpisodeTabs from '../components/episode/EpisodeTabs.vue';
@@ -31,6 +40,8 @@ import ShowTimeCard from '../components/episode/ShowTimeCard.vue';
 import SoundcheckCard from '../components/episode/SoundcheckCard.vue';
 import StudioView from '../components/episode/StudioView.vue';
 import EpisodeIcon from '../components/episode/EpisodeIcon.vue';
+import RerunsCard from '../components/episode/RerunsCard.vue';
+import { briefsOf, rerunText } from '../reruns';
 import { episodeTimes, TAB } from '../components/episode/phase';
 import {
   EPISODE_TABS,
@@ -65,7 +76,7 @@ const router = useRouter();
 const auth = useAuthStore();
 const tourStore = useTourStore();
 const hostFlow = useHostFlow();
-const { ended: liveEnded } = useLiveSession();
+const { ended: liveEnded, session: liveSession } = useLiveSession();
 
 const show = ref<ShowDetail | null>(null);
 const error = ref<string | null>(null);
@@ -133,8 +144,7 @@ function openStepHelp(i: number) {
   void tourStore.startWhenShown(STEP_TOURS[i], tour);
 }
 
-/** End Episode on On Air opens the Recording tab, also while the recording
- * is still being saved (the episode can be on air for a moment). */
+/** End Episode on On Air or in the on-air bar opened this page (flow rev 117). */
 function endedOnAir(): boolean {
   const state = router.options.history.state as { episodeEnded?: number } | null;
   return state?.episodeEnded === id.value;
@@ -146,6 +156,24 @@ function bookedNow(): boolean {
 }
 /** The episode ended in this tab: Recording shows and the page waits for the file. */
 const ended = ref(false);
+/** End Episode was sent, the server still has the episode on air: On air stays open (flow rev 117). */
+const stopping = ref(false);
+/** A new key once the stream stopped: the Recording card opens fresh, on its File row. */
+const recordingKey = ref(0);
+
+/** "Save this episode to your calendar?" (flow rev 113): Book on Book Slot opened this episode. */
+const askCalendar = ref(false);
+async function askAfterBooking() {
+  const state = router.options.history.state as { episodeBooked?: number } | null;
+  if (state?.episodeBooked !== id.value || !isMine.value) return;
+  // Once: a reload of the page does not ask again.
+  window.history.replaceState({ ...state, episodeBooked: null }, '');
+  try {
+    askCalendar.value = (await calendarApi.get()).ask_after_booking;
+  } catch {
+    // Without the setting the episode just opens; Add to calendar stays in the heading.
+  }
+}
 
 async function load(reset: boolean) {
   error.value = null;
@@ -153,8 +181,14 @@ async function load(reset: boolean) {
     show.value = await showsApi.get(id.value);
     if (show.value.on_air) await loadOnAirUser();
     if (reset) {
-      ended.value = endedOnAir();
-      picked.value = ended.value ? TAB.recording : bookedNow() ? TAB.soundcheck : null;
+      ended.value = stopping.value = endedOnAir();
+      picked.value = ended.value ? TAB.onAir : bookedNow() ? TAB.soundcheck : null;
+      void askAfterBooking();
+    }
+    if (stopping.value && !show.value.on_air) {
+      stopping.value = false;
+      picked.value = TAB.recording;
+      recordingKey.value++;
     }
     if (isMine.value) await loadPromotion();
     else await loadSlots();
@@ -163,6 +197,19 @@ async function load(reset: boolean) {
   }
   schedulePoll();
 }
+
+/** When the app plays the episode again (flow rev 124); null when the server cannot say. */
+const reruns = ref<EpisodeReruns | null>(null);
+async function loadReruns() {
+  try {
+    reruns.value = await rerunsApi.episode(id.value);
+  } catch (e) {
+    console.error('Failed to load the reruns:', e);
+    reruns.value = null;
+  }
+}
+watch(id, loadReruns, { immediate: true });
+const rerunsLine = computed(() => reruns.value && rerunText(briefsOf(reruns.value.reruns)));
 
 /** Another host's episode: where each slot is; no text, image or error. */
 async function loadSlots() {
@@ -220,7 +267,9 @@ function schedulePoll() {
   if (poll) clearTimeout(poll);
   poll = null;
   const waiting = ended.value || phase.value === 'post';
-  if (waiting && recording.value.state === 'processing') {
+  if (stopping.value) {
+    poll = setTimeout(() => load(false), 1000);
+  } else if (waiting && recording.value.state === 'processing') {
     poll = setTimeout(() => load(false), 10000);
   } else if ((show.value?.on_air || phase.value === 'live') && !liveHere.value) {
     poll = setTimeout(() => load(false), 15000);
@@ -277,6 +326,12 @@ const studioOpenNow = computed(() => {
 /** The Studio opens at once on the Soundcheck tab, also days before the show:
  * the browser then asks for the microphone (flow rev 74). */
 const studioTab = computed(() => studioAllowed.value && tab.value === TAB.soundcheck);
+/** A soundcheck passed in this browser tab counts for every episode: the Studio then
+ * loads behind any tab, so On air has Go Live without a visit to Soundcheck first. */
+const studioWanted = computed(
+  () =>
+    studioTab.value || (studioAllowed.value && !show.value?.on_air && hostFlow.liveTestPassed.value)
+);
 /** Radio first (flow rev 69): Soundcheck leads on to On air until the show ends. */
 const showContinue = computed(
   () => isMine.value && phase.value !== 'post' && tab.value === TAB.soundcheck
@@ -284,6 +339,7 @@ const showContinue = computed(
 /** Instagram is open: the step bar hides and the main card shows only Instagram. */
 const igOpen = computed(() => tab.value === TAB.instagram);
 function openInstagram() {
+  rerunsOpen.value = false;
   if (igOpen.value) return;
   igReturn.value = picked.value;
   picked.value = TAB.instagram;
@@ -294,6 +350,12 @@ function closeInstagram() {
   igReturn.value = null;
 }
 const toggleInstagram = () => (igOpen.value ? closeInstagram() : openInstagram());
+/** Reruns is open like Instagram: no step bar, the main card shows only Reruns. */
+const rerunsOpen = ref(false);
+function toggleReruns() {
+  if (igOpen.value) closeInstagram();
+  rerunsOpen.value = !rerunsOpen.value;
+}
 /** The live panel is the On air page while this browser tab is live. */
 const onAirHere = computed(() => liveHere.value && hostFlow.showId.value === show.value?.id);
 
@@ -312,7 +374,7 @@ const continueInStudio = computed(
   () => studioMounted.value && studioTab.value && !!studio.value && !studio.value.backOnAir
 );
 watch(
-  studioTab,
+  studioWanted,
   async (want) => {
     if (want && !studioMounted.value && (await selectForStudio())) studioMounted.value = true;
   },
@@ -347,7 +409,13 @@ const showGoLive = computed(
 const goLiveWarn = computed(() => {
   if (!showGoLive.value || !studioOpenNow.value) return '';
   if (studio.value?.canGoLive || studio.value?.goingLive) return '';
-  if (!tested.value) return 'No soundcheck in this browser yet. Do it before you go live.';
+  if (!tested.value) {
+    const { problem, canOverride } = studioSoundcheckResult;
+    if (!problem.value) return 'No soundcheck in this browser yet. Do it before you go live.';
+    return canOverride.value
+      ? `${problem.value} Or press “Confirm anyway” in the Soundcheck tab.`
+      : problem.value;
+  }
   if (phase.value === 'live') return 'Your audio input is off. Pick it in the Soundcheck tab.';
   return '';
 });
@@ -356,9 +424,16 @@ const showTimeAlert = computed(() => {
   if (failed) return { chip: 'Go Live failed', text: failed };
   return goLiveWarn.value ? { chip: 'Soundcheck', text: goLiveWarn.value } : null;
 });
+/** When the stream started: this tab's live session, else what the host's tab saved. */
+const liveSince = computed(() => {
+  const session = liveSession.value;
+  if (session && liveHere.value && session.showId === show.value?.id) return session.since;
+  const log = show.value?.studio_log?.on_air;
+  return log && !log.ended ? log.since : null;
+});
 const tabClock = computed(() =>
   show.value
-    ? showClock(show.value, phase.value, now.value, onAirNow.value)
+    ? showClock(show.value, phase.value, now.value, onAirNow.value, liveSince.value)
     : { kind: 'pre' as const, clock: '', sub: '' }
 );
 const tabRecording = computed(() =>
@@ -409,24 +484,31 @@ function wentLive() {
   void load(false);
 }
 
-/** End Episode in the live panel or the on-air bar: Recording, also while the recording is still saved. */
+/** End Episode in the live panel or the on-air bar: On air until the server stopped the stream, then Recording. */
 async function endedHere() {
-  ended.value = true;
-  picked.value = TAB.recording;
+  ended.value = stopping.value = true;
+  picked.value = TAB.onAir;
   await load(false);
 }
 watch(liveEnded, (e) => {
   if (e && e.showId === show.value?.id) void endedHere();
 });
 
-async function cancelBooking() {
-  if (!show.value || !window.confirm('Cancel this booking?')) return;
+/** The question names what goes: the date before the start, else the recording too. */
+function deleteQuestion(): string {
+  if (phase.value === 'pre') return 'Delete this episode? Its date is free again.';
+  if (!show.value?.latest_recording) return 'Delete this episode? It has no recording.';
+  return 'Delete this episode with its recording and replays? Sent Instagram posts and the SoundCloud track stay.';
+}
+
+async function deleteEpisode() {
+  if (!show.value || !window.confirm(deleteQuestion())) return;
   busy.value = true;
   try {
     const result = await seriesApi.cancelBooking(show.value.id);
     await router.push(result.series_slug ? `/shows/${result.series_slug}` : '/shows');
   } catch (e) {
-    error.value = e instanceof Error ? e.message : 'Could not cancel the booking';
+    error.value = e instanceof Error ? e.message : 'Could not delete the episode';
   } finally {
     busy.value = false;
   }
@@ -455,15 +537,31 @@ function replaceFile() {
       :show="show"
       :phase="phase"
       :can-edit="isMine"
-      @saved="load(true)"
+      :reruns="listening ? null : reruns"
+      :reruns-open="rerunsOpen"
+      @saved="
+        load(true);
+        loadReruns();
+      "
+      @refresh="
+        load(true);
+        loadReruns();
+      "
+      @reruns="toggleReruns"
       @hosts="show.hosts = $event"
       @left="router.push('/dashboard')"
     >
-      <!-- Only an episode that has not started can be cancelled (the backend refuses later). -->
-      <template v-if="show.can_manage && phase === 'pre'" #danger>
-        <BaseButton variant="danger" class="quiet-danger" :disabled="busy" @click="cancelBooking">
-          <BoardIcon name="close" :size="16" />Cancel booking
+      <!-- Delete episode in every phase; greyed while on air (the backend refuses too). -->
+      <template v-if="show.can_manage" #danger>
+        <BaseButton
+          variant="danger"
+          class="quiet-danger"
+          :disabled="busy || !!show.on_air"
+          @click="deleteEpisode"
+        >
+          <BoardIcon name="close" :size="16" />Delete episode
         </BaseButton>
+        <p v-if="show.on_air">End Episode first.</p>
       </template>
       <template v-if="!listening" #side>
         <EpisodeTabs instagram v-bind="tabsProps" @select="toggleInstagram" />
@@ -476,16 +574,24 @@ function replaceFile() {
       :phase="phase"
       :recording="recording"
       :announcements="announcements"
+      :reruns="rerunsLine"
     />
     <EpisodeTabs
-      v-else-if="!igOpen"
+      v-else-if="!igOpen && !rerunsOpen"
       v-bind="tabsProps"
       :help="stepHelp.map(Boolean)"
       @select="picked = $event"
       @help="openStepHelp"
     />
+    <div v-if="rerunsOpen && reruns" class="ep-reruns">
+      <RerunsCard :show-id="show.id" :data="reruns" @changed="reruns = $event" />
+      <div class="ep-continue">
+        <BaseButton @click="rerunsOpen = false">Done</BaseButton>
+      </div>
+    </div>
     <div
       v-if="!listening"
+      v-show="!rerunsOpen"
       :id="panelId"
       class="ep-main"
       :role="igOpen ? 'region' : 'tabpanel'"
@@ -525,6 +631,7 @@ function replaceFile() {
       />
       <EpisodeRecordingCard
         v-show="tab === TAB.recording"
+        :key="recordingKey"
         :show="show"
         :phase="phase"
         :state="step(TAB.recording)"
@@ -571,8 +678,20 @@ function replaceFile() {
         :class="['ep-embed', step(TAB.onAir)]"
         aria-label="Live Panel"
       >
-        <OnAirView :show="show" :phase="phase" :now="now" :alert="showTimeAlert">
-          <template v-if="show.on_air && !mineOnAir" #end>
+        <OnAirView
+          :show="show"
+          :phase="phase"
+          :now="now"
+          :alert="showTimeAlert"
+          :shown="tab === TAB.onAir"
+        >
+          <!-- End Episode turns until the server stopped the stream (flow rev 117). -->
+          <template v-if="stopping" #end>
+            <div class="end">
+              <BaseButton variant="danger" class="xl" loading>End Episode</BaseButton>
+            </div>
+          </template>
+          <template v-else-if="show.on_air && !mineOnAir" #end>
             <div class="end">
               <a class="listen" :href="LISTEN" target="_blank" rel="noopener"
                 >Listen live<EpisodeIcon name="external"
@@ -640,6 +759,12 @@ function replaceFile() {
         />
       </div>
     </BaseModal>
+    <!-- Not over a running help tour: on a first visit the tour opens by itself. -->
+    <CalendarAskDialog
+      v-if="askCalendar && !tourStore.step"
+      :show="show"
+      @close="askCalendar = false"
+    />
   </div>
   <p v-else-if="error" class="field-error" role="alert">{{ error }}</p>
 </template>

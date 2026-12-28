@@ -225,11 +225,12 @@ const router = createRouter({
       meta: { requiresAuth: true, roles: ['admin', 'superadmin', 'host'] },
     },
     {
-      // Schedule merged into the Show pages (issue 1051): on air now, next
-      // episodes and free slots are on each Show's page, reached from Shows.
-      path: '/schedule',
+      // The station's week (flow rev 124): premieres, reruns and playlist times.
+      // Called Timetable since flow rev 130; the route name stays for the tour keys.
+      path: '/timetable',
       name: 'schedule',
-      redirect: '/shows',
+      component: () => import('./pages/SchedulePage.vue'),
+      meta: { requiresAuth: true, roles: ['admin', 'superadmin', 'host'] },
     },
     {
       path: '/shows',
@@ -284,6 +285,47 @@ const router = createRouter({
       path: '/shows/:id(\\d+)/edit-recording',
       name: 'show-edit-recording',
       component: HostEditRecordingPage,
+      meta: { requiresAuth: true, roles: ['admin', 'superadmin', 'host'] },
+    },
+    {
+      // The music when no show is live. The nav shows it only where the server has playlists.
+      path: '/playlists',
+      name: 'playlists',
+      component: () => import('./pages/PlaylistsPage.vue'),
+      meta: { requiresAuth: true, roles: ['admin', 'superadmin', 'host'] },
+    },
+    {
+      // Old links: Schedule before rev 130, Week plan before rev 124.
+      path: '/schedule',
+      redirect: '/timetable',
+    },
+    {
+      path: '/playlists/week',
+      redirect: '/timetable',
+    },
+    {
+      // Jingles before rev 132: now on each playlist and on Playlist settings.
+      path: '/playlists/jingles',
+      redirect: '/playlists',
+    },
+    {
+      path: '/playlists/:id(\\d+)',
+      name: 'playlist',
+      component: () => import('./pages/PlaylistPage.vue'),
+      meta: { requiresAuth: true, roles: ['admin', 'superadmin', 'host'] },
+    },
+    {
+      // The second tab of a playlist.
+      path: '/playlists/:id(\\d+)/when',
+      name: 'playlist-when',
+      component: () => import('./pages/PlaylistPage.vue'),
+      meta: { requiresAuth: true, roles: ['admin', 'superadmin', 'host'] },
+    },
+    {
+      // The third tab of a playlist.
+      path: '/playlists/:id(\\d+)/jingles',
+      name: 'playlist-jingles',
+      component: () => import('./pages/PlaylistPage.vue'),
       meta: { requiresAuth: true, roles: ['admin', 'superadmin', 'host'] },
     },
     {
@@ -413,6 +455,20 @@ const router = createRouter({
       path: '/admin/tours',
       name: 'admin-tours',
       component: () => import('./pages/TourTextsPage.vue'),
+      meta: { requiresAuth: true, roles: ['admin', 'superadmin'] },
+    },
+    {
+      // Configuration › Playlist settings: the standard playlist and station-wide playlist settings.
+      path: '/playlist-settings',
+      name: 'admin-playlist-settings',
+      component: () => import('./pages/PlaylistSettingsPage.vue'),
+      meta: { requiresAuth: true, roles: ['admin', 'superadmin'] },
+    },
+    {
+      // Configuration › Track library: every playlist audio file, stored once.
+      path: '/track-library',
+      name: 'admin-track-library',
+      component: () => import('./pages/TrackLibraryPage.vue'),
       meta: { requiresAuth: true, roles: ['admin', 'superadmin'] },
     },
     {

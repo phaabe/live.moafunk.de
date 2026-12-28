@@ -1,6 +1,6 @@
 import { config } from './config';
-import { checkStreamStatus, checkBackendLive } from './streamDetector';
-import { initializePlayer, updateLiveStatus, destroyPlayer, restartPlayer } from './player';
+import { checkStreamStatus, fetchStreamStatus, type StreamStatus } from './streamDetector';
+import { updateLiveStatus, destroyPlayer, restartPlayer } from './player';
 import { startVersionWatcher } from './versionWatcher';
 
 // Pull stale clients onto the latest deploy without a manual refresh, but never
@@ -13,45 +13,39 @@ const isAudioPlaying = (): boolean =>
   });
 startVersionWatcher({ isPlaying: isAudioPlaying });
 
-// Liveness signal: in Icecast mode the mount is always up (mksafe), so ask the
-// backend's authoritative on-air endpoint; otherwise HEAD-poll the NMS HLS mount.
-const isLive = (): Promise<boolean> =>
+// What listeners hear: in Icecast mode the mount is always up (mksafe), so ask
+// the backend's authoritative on-air endpoint; otherwise HEAD-poll the NMS HLS mount.
+const getStatus = async (): Promise<StreamStatus | null> =>
   config.stream.statusUrl
-    ? checkBackendLive(config.stream.statusUrl)
-    : checkStreamStatus(config.stream.hls);
+    ? fetchStreamStatus(config.stream.statusUrl)
+    : { active: await checkStreamStatus(config.stream.hls) };
 
 // Only initialize if we're on a page with a player
 const hasPlayer = document.getElementById('player') || document.getElementById('videoElement');
 
 if (hasPlayer) {
-  let wasLive = false;
+  // A show and the playlist come from the same stream, so the player keeps
+  // running when one follows the other.
+  let wasOn = false;
 
-  // Initial check + player init
-  isLive().then((live) => {
-    wasLive = live;
-    updateLiveStatus(live);
-    if (live) {
-      initializePlayer();
-    }
-  });
+  const apply = (status: StreamStatus) => {
+    const on = !!status.active || !!status.playlist;
+    updateLiveStatus(status);
+    if (on && !wasOn) restartPlayer();
+    if (!on && wasOn) destroyPlayer();
+    wasOn = on;
+  };
 
-  // Poll stream status every 8 seconds to detect live↔offline transitions
+  // No answer, or the server just started: leave the listener's audio alone.
+  const known = (status: StreamStatus | null): status is StreamStatus =>
+    !!status && (!!status.active || status.playlist?.state !== 'starting');
+
+  getStatus().then((status) => apply(known(status) ? status : {}));
+
+  // Poll stream status every 8 seconds to detect on-air and track changes
   setInterval(async () => {
-    const live = await isLive();
-
-    if (live && !wasLive) {
-      // Transition: offline → live
-      console.log('[StreamPoll] Stream went live');
-      updateLiveStatus(true);
-      restartPlayer();
-    } else if (!live && wasLive) {
-      // Transition: live → offline
-      console.log('[StreamPoll] Stream went offline');
-      updateLiveStatus(false);
-      destroyPlayer();
-    }
-
-    wasLive = live;
+    const status = await getStatus();
+    if (known(status)) apply(status);
   }, 8000);
 }
 

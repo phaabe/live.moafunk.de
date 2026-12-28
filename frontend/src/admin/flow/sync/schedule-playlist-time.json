@@ -1,0 +1,14 @@
+{
+  "screen": "schedule-playlist-time",
+  "hash": "c45d85bc",
+  "status": "drift",
+  "leftOut": [],
+  "missing": [
+    "choice: Mo 14.12.",
+    "choice: Di 15.12."
+  ],
+  "extra": [
+    "button: Mo 21.12.",
+    "button: Di 22.12."
+  ]
+}

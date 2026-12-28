@@ -2,6 +2,7 @@
 import { computed, onUnmounted } from 'vue';
 import { useRoute } from 'vue-router';
 import { authApi } from './api';
+import { pageKey } from './pageKey';
 import { useAuthStore } from './stores/auth';
 import { NavBar } from '@shared/components';
 import FlashToast from './components/FlashToast.vue';
@@ -35,7 +36,7 @@ onUnmounted(() => clearInterval(checkIn));
     <main class="main-content">
       <router-view v-slot="{ Component, route }">
         <keep-alive :include="['ShowDetailPage']">
-          <component :is="Component" :key="route.fullPath" />
+          <component :is="Component" :key="pageKey(route)" />
         </keep-alive>
       </router-view>
     </main>
@@ -55,5 +56,7 @@ onUnmounted(() => clearInterval(checkIn));
   max-width: var(--page-lane);
   margin: 0 auto;
   padding: var(--spacing-lg);
+  /* Room for the Now playing bar, so it hides nothing at the end of a page. */
+  padding-bottom: calc(var(--spacing-lg) + var(--now-bar-h, 0px));
 }
 </style>

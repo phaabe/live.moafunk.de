@@ -4,6 +4,7 @@ import App from './App.vue';
 import router from './router';
 import { staticHostRedirectTarget } from './staticHostRedirect';
 import { reloadOnStaleChunk } from './chunkReload';
+import { collapseFeedbackButton } from './feedbackWidget';
 import '@shared/styles/tokens.css';
 import './styles/admin.css';
 import './styles/host.css';
@@ -16,6 +17,7 @@ if (redirect) {
   window.location.replace(redirect);
 } else {
   window.addEventListener('vite:preloadError', () => reloadOnStaleChunk());
+  collapseFeedbackButton();
 
   const app = createApp(App);
 

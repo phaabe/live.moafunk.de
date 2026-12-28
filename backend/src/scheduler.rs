@@ -163,7 +163,11 @@ pub(crate) fn show_start_utc(date: &str, start_time: &str) -> Option<DateTime<Ut
 /// in Europe/Berlin. Handles overnight shows (end ≤ start → next calendar day).
 /// Returns `None` if the date/time can't be parsed or the local time is invalid
 /// (DST gap).
-fn show_end_utc(date: &str, start_time: Option<&str>, end_time: &str) -> Option<DateTime<Utc>> {
+pub(crate) fn show_end_utc(
+    date: &str,
+    start_time: Option<&str>,
+    end_time: &str,
+) -> Option<DateTime<Utc>> {
     let day = NaiveDate::parse_from_str(date, "%Y-%m-%d").ok()?;
     let end = parse_hhmm(end_time)?;
     let mut end_dt = day.and_time(end);
