@@ -336,7 +336,8 @@ PY
 }
 
 export_db() { # prod-db out
-  PROD_DB="$1" bash "$HERE/staging.sh" export-db >"$2"
+  # Piped, as in the restore drill (docs/deployment.md).
+  PROD_DB="$1" bash -s -- export-db <"$HERE/staging.sh" >"$2"
 }
 
 # Facts about a DB copy, one per line.

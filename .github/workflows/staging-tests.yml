@@ -38,3 +38,6 @@ jobs:
 
       - name: Check the show-day check
         run: bash backend/deploy/showday-check.test.sh
+
+      - name: Check azuracast.sh changes production only off air
+        run: bash backend/deploy/azuracast.test.sh
