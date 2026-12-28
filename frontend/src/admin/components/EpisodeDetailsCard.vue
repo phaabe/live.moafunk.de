@@ -13,7 +13,7 @@ import {
   type SeriesSlot,
   type ShowDetail,
 } from '../api';
-import { slotDate, slotTime } from '../episodeRow';
+import { episodeCover, slotDate, slotTime } from '../episodeRow';
 import { lengthBetween, MAX_LENGTH, MIN_LENGTH, parseHhmm } from '../bookSlot';
 import { berlinToUtcDate } from '../showTime';
 import { moveWarning } from '../promotion';
@@ -88,12 +88,7 @@ const started = computed(
       Date.now() >= berlinToUtcDate(props.show.date, props.show.start_time).getTime())
 );
 const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Berlin' }).format(new Date());
-const cover = computed(() => props.show.series_cover_url ?? props.show.cover_url ?? null);
-const coverSrcset = computed(
-  () =>
-    (props.show.series_cover_url ? props.show.series_cover_srcset : props.show.cover_srcset) ??
-    undefined
-);
+const cover = computed(() => episodeCover(props.show));
 
 /** The chosen date and time, or null while the free time is not valid. */
 const slot = computed<SeriesSlot | null>(() => {
@@ -255,8 +250,8 @@ async function save() {
       <div class="cover ep-edit-cover">
         <img
           v-if="cover"
-          :src="cover"
-          :srcset="coverSrcset"
+          :src="cover.src"
+          :srcset="cover.srcset"
           sizes="140px"
           alt="Cover of the show"
         />

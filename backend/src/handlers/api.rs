@@ -2018,6 +2018,8 @@ pub struct ShowDetailResponse {
     cover_url: Option<String>,
     /// Small copies of the cover, see `thumbs::srcset`.
     cover_srcset: Option<String>,
+    /// The cover is the episode's own, not a copy of the Show's or the default one.
+    own_cover: bool,
     collage_url: Option<String>,
     cover_generated_at: Option<String>,
     active_overlay_preset_id: Option<i64>,
@@ -2474,11 +2476,12 @@ pub(crate) async fn copy_default_cover_to_show(
 
     // Update cover_generated_at timestamp
     let now = chrono::Utc::now().to_rfc3339();
-    let _ = sqlx::query("UPDATE shows SET cover_generated_at = ? WHERE id = ?")
-        .bind(&now)
-        .bind(show_id)
-        .execute(&state.db)
-        .await;
+    let _ =
+        sqlx::query("UPDATE shows SET cover_generated_at = ?1, cover_copied_at = ?1 WHERE id = ?2")
+            .bind(&now)
+            .bind(show_id)
+            .execute(&state.db)
+            .await;
 
     tracing::info!("Default cover copied to show {}: {}", show_id, dest_key);
     Some(dest_key)
@@ -2516,14 +2519,57 @@ pub(crate) async fn copy_template_cover_to_show(
     }
 
     let now = chrono::Utc::now().to_rfc3339();
-    let _ = sqlx::query("UPDATE shows SET cover_generated_at = ? WHERE id = ?")
-        .bind(&now)
-        .bind(show_id)
-        .execute(&state.db)
-        .await;
+    let _ =
+        sqlx::query("UPDATE shows SET cover_generated_at = ?1, cover_copied_at = ?1 WHERE id = ?2")
+            .bind(&now)
+            .bind(show_id)
+            .execute(&state.db)
+            .await;
 
     tracing::info!("Template cover copied to show {}: {}", show_id, dest_key);
     Some(dest_key)
+}
+
+/// Marks episode covers that are only a copy of their Show's cover or of the
+/// default one (`cover_copied_at`), for copies made before that column. A copy
+/// has the ETag of its original, so running it again at every start is safe.
+pub async fn mark_copied_covers(state: &Arc<AppState>) -> Result<()> {
+    let covers: Vec<(i64, String, Option<String>)> = sqlx::query_as(
+        "SELECT s.id, s.cover_generated_at, t.cover_key \
+         FROM shows s JOIN show_templates t ON t.id = s.template_id \
+         WHERE s.cover_generated_at IS NOT s.cover_copied_at",
+    )
+    .fetch_all(&state.db)
+    .await?;
+    let bucket = &state.config.r2_bucket_name;
+    let default = storage::object_etag(&state.s3_client, bucket, DEFAULT_COVER_KEY).await;
+    let mut originals = std::collections::HashMap::new();
+    for (id, generated_at, show_cover) in covers {
+        let key = format!("shows/{id}/cover.png");
+        let Some(etag) = storage::object_etag(&state.s3_client, bucket, &key).await else {
+            continue;
+        };
+        let mut copied = default.as_ref() == Some(&etag);
+        if let Some(key) = show_cover {
+            if !originals.contains_key(&key) {
+                let original = storage::object_etag(&state.s3_client, bucket, &key).await;
+                originals.insert(key.clone(), original);
+            }
+            copied |= originals[&key].as_ref() == Some(&etag);
+        }
+        if copied {
+            // The time in the WHERE: a cover uploaded meanwhile stays an own one.
+            sqlx::query(
+                "UPDATE shows SET cover_copied_at = cover_generated_at \
+                 WHERE id = ? AND cover_generated_at = ?",
+            )
+            .bind(id)
+            .bind(&generated_at)
+            .execute(&state.db)
+            .await?;
+        }
+    }
+    Ok(())
 }
 
 /// Actually performs the cover regeneration (called after debounce).
@@ -3004,7 +3050,8 @@ pub async fn api_show_detail(
                 t.cover_key AS series_cover_key, \
                 t.instagram_handles AS series_instagram_handles, \
                 s.prerecorded_duration_secs, s.live_ended_at, \
-                s.live_recorded, s.studio_log \
+                s.live_recorded, s.studio_log, \
+                s.cover_generated_at IS NOT s.cover_copied_at AS own_cover \
          FROM shows s LEFT JOIN show_templates t ON t.id = s.template_id WHERE s.id = ?",
     )
     .bind(id)
@@ -3051,6 +3098,7 @@ pub async fn api_show_detail(
         artists_left,
         cover_url,
         cover_srcset,
+        own_cover: view.own_cover,
         collage_url,
         cover_generated_at: show.cover_generated_at,
         active_overlay_preset_id: show.active_overlay_preset_id,
@@ -3117,6 +3165,7 @@ struct EpisodeViewRow {
     live_ended_at: Option<String>,
     live_recorded: Option<bool>,
     studio_log: Option<String>,
+    own_cover: bool,
 }
 
 /// A show's time window in local (Berlin) wall-clock time. An end at or

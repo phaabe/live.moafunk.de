@@ -483,6 +483,9 @@ pub async fn run_migrations(pool: &SqlitePool) -> Result<(), sqlx::Error> {
     add_column_if_missing(pool, "shows", "soundcloud_source", "TEXT").await?;
     add_column_if_missing(pool, "shows", "soundcloud_source_key", "TEXT").await?;
     add_column_if_missing(pool, "shows", "soundcloud_edited", "INTEGER DEFAULT 0").await?;
+    // The `cover_generated_at` of a cover that is only a copy of the Show's or
+    // the default one. An episode has its own cover when the two differ.
+    add_column_if_missing(pool, "shows", "cover_copied_at", "TEXT").await?;
     // Listener counts the server takes while an episode is on air (unix ms).
     sqlx::query(
         "CREATE TABLE IF NOT EXISTS show_listener_samples (\

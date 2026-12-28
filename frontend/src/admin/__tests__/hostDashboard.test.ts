@@ -807,6 +807,24 @@ describe('Dashboard covers', () => {
     expect(head.getAttribute('sizes')).toBe('84px');
   });
 
+  it("shows an episode's own cover in its row, else the Show's", async () => {
+    past[0] = { ...past[0], cover_url: '/covers/own.png', cover_srcset: '/own-160 160w' };
+    await mount();
+    await vi.waitFor(() => expect(rows()).toHaveLength(3));
+    const covers = [...root.querySelectorAll('.episodes .row-cover')].map((el) => {
+      const img = el.querySelector('img');
+      return [img?.getAttribute('src'), img?.getAttribute('srcset')];
+    });
+    expect(covers).toEqual([
+      ['/covers/own.png', '/own-160 160w'],
+      [
+        '/covers/brunchtime.jpg',
+        '/covers/brunchtime.jpg?w=320 320w, /covers/brunchtime.jpg?w=640 640w',
+      ],
+      [undefined, undefined],
+    ]);
+  });
+
   it('shows the episodes without covers when the Shows cannot load', async () => {
     failing = ['/api/series-overview'];
     await mount();

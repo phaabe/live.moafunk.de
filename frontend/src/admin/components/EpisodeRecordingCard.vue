@@ -11,6 +11,7 @@ import {
   type ShowDetail,
   type SoundCloudTrackPreview,
 } from '../api';
+import { episodeCover } from '../episodeRow';
 import { postTime } from '../promotion';
 import { span } from './recording-editor/edit';
 import RecordingPlayer from './recording-editor/RecordingPlayer.vue';
@@ -487,18 +488,10 @@ async function saveEdit() {
 
 /** The track's cover: a picked new one, SoundCloud's, else the episode image. */
 const art = computed(
-  () =>
-    draftArtUrl.value ??
-    track.value?.artwork_url ??
-    props.show.series_cover_url ??
-    props.show.cover_url ??
-    null
+  () => draftArtUrl.value ?? track.value?.artwork_url ?? episodeCover(props.show)?.src ?? null
 );
 const artSrcset = computed(() =>
-  draftArtUrl.value || track.value?.artwork_url
-    ? undefined
-    : ((props.show.series_cover_url ? props.show.series_cover_srcset : props.show.cover_srcset) ??
-      undefined)
+  draftArtUrl.value || track.value?.artwork_url ? undefined : episodeCover(props.show)?.srcset
 );
 
 // ---- Instagram ------------------------------------------------------------

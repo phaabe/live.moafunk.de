@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue';
 import { BaseButton } from '@shared/components';
 import type { EpisodeReruns, SeriesHost, ShowDetail } from '../../api';
-import { episodeDay } from '../../episodeRow';
+import { episodeCover, episodeDay } from '../../episodeRow';
 import { briefsOf, rerunLine } from '../../reruns';
 import BoardIcon from '../BoardIcon.vue';
 import EpisodeDetailsCard from '../EpisodeDetailsCard.vue';
@@ -56,12 +56,7 @@ const when = computed(() =>
   [episodeDay(props.show.date), timeRange(props.show)].filter(Boolean).join(' · ')
 );
 const description = computed(() => props.show.description);
-const cover = computed(() => props.show.series_cover_url ?? props.show.cover_url ?? null);
-const coverSrcset = computed(
-  () =>
-    (props.show.series_cover_url ? props.show.series_cover_srcset : props.show.cover_srcset) ??
-    undefined
-);
+const cover = computed(() => episodeCover(props.show));
 const showName = computed(() => props.show.series_name ?? props.show.title);
 const mode = computed(() => (props.show.stream_mode === 'prerecorded' ? 'Pre-recorded' : 'Live'));
 
@@ -118,8 +113,8 @@ function saved() {
         <div class="cover ep-cover">
           <img
             v-if="cover"
-            :src="cover"
-            :srcset="coverSrcset"
+            :src="cover.src"
+            :srcset="cover.srcset"
             sizes="140px"
             :alt="`Cover of ${showName}`"
           />

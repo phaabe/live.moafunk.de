@@ -982,6 +982,7 @@ describe('Show page (owner)', () => {
       { slot: 'onair', state: 'failed', scheduled_at: null, sent_at: null },
     ];
     brunchtime.cover_url = '/covers/brunchtime.jpg';
+    brunchtime.episodes[3].cover_url = '/covers/40.png';
     await mount('host', '/shows/brunchtime');
     await showList('Past');
     expect(rows('past')).toEqual([
@@ -994,8 +995,9 @@ describe('Show page (owner)', () => {
         href: '/shows/40',
       },
     ]);
-    // As on the Dashboard: the Show cover, the SoundCloud state, the chevron of a manager.
-    expect(covers('past')).toEqual(['/covers/brunchtime.jpg', '/covers/brunchtime.jpg']);
+    // As on the Dashboard: the episode's own cover, else the Show's, the
+    // SoundCloud state, the chevron of a manager.
+    expect(covers('past')).toEqual(['/covers/brunchtime.jpg', '/covers/40.png']);
     expect(
       [...root.querySelectorAll('.past-episodes .sc-state')].map((el) => el.className)
     ).toEqual(['sc-state sc-none', 'sc-state sc-public']);

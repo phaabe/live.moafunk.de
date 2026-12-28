@@ -472,6 +472,25 @@ struct EpisodeRow {
     has_file: bool,
     on_soundcloud: bool,
     soundcloud_public: bool,
+    own_cover: bool,
+}
+
+/// The episode's own cover in a row: its link and its small copies.
+type RowCover = (String, String);
+
+/// The covers of the episodes `ids`, each `shows/<id>/cover.png`.
+async fn own_covers(
+    state: &Arc<AppState>,
+    ids: impl Iterator<Item = i64>,
+) -> HashMap<i64, RowCover> {
+    let mut covers = HashMap::new();
+    for id in ids {
+        let key = format!("shows/{id}/cover.png");
+        if let Ok(url) = storage::get_presigned_url(state, &key, 3600).await {
+            covers.insert(id, (url, crate::thumbs::srcset(state, &key)));
+        }
+    }
+    covers
 }
 
 #[derive(Debug, Serialize)]
@@ -497,6 +516,11 @@ pub struct EpisodeItem {
     /// Its reruns, not removed ones, by number. Left out when it has none.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     reruns: Vec<crate::reruns::Brief>,
+    /// Its own cover. Left out when it has the Show's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cover_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cover_srcset: Option<String>,
 }
 
 /// One Instagram post of an episode, without text, image or error: what every
@@ -539,7 +563,8 @@ pub async fn api_get_series(
         "SELECT id, title, date, start_time, end_time, stream_mode, \
                 live_ended_at, prerecorded_filename IS NOT NULL AS has_file, \
                 soundcloud_url IS NOT NULL AS on_soundcloud, \
-                COALESCE(soundcloud_public, 0) != 0 AS soundcloud_public \
+                COALESCE(soundcloud_public, 0) != 0 AS soundcloud_public, \
+                cover_generated_at IS NOT cover_copied_at AS own_cover \
          FROM shows WHERE template_id = ? \
          ORDER BY date DESC, start_time DESC, id DESC",
     )
@@ -564,6 +589,7 @@ pub async fn api_get_series(
     let on_air = on_air_show_id(&state).await;
     let now = Utc::now();
     let mut reruns = crate::reruns::briefs(&state.db, now).await?;
+    let mut covers = own_covers(&state, rows.iter().filter(|e| e.own_cover).map(|e| e.id)).await;
     let episodes = rows
         .into_iter()
         .map(|e| {
@@ -580,6 +606,7 @@ pub async fn api_get_series(
                 series::on_air_for_status(on_air == Some(e.id), e.live_ended_at.as_deref());
             let status = series::episode_status(end, on_air, now);
             let (mode, mode_label) = series::mode_of(e.stream_mode.as_deref());
+            let (cover_url, cover_srcset) = covers.remove(&e.id).unzip();
             EpisodeItem {
                 id: e.id,
                 title: e.title,
@@ -594,6 +621,8 @@ pub async fn api_get_series(
                 soundcloud: soundcloud_state(e.on_soundcloud, e.soundcloud_public),
                 instagram: posts.remove(&e.id).unwrap_or_default(),
                 reruns: reruns.remove(&e.id).unwrap_or_default(),
+                cover_url,
+                cover_srcset,
             }
         })
         .collect();
@@ -629,6 +658,7 @@ struct UpcomingRow {
     host_username: String,
     soundcloud_url: Option<String>,
     soundcloud_public: bool,
+    own_cover: bool,
 }
 
 impl UpcomingRow {
@@ -648,7 +678,8 @@ impl UpcomingRow {
         series::episode_status(end, on_air, now)
     }
 
-    fn into_item(self, names: &HostNames) -> UpcomingEpisode {
+    fn into_item(self, names: &HostNames, cover: Option<RowCover>) -> UpcomingEpisode {
+        let (cover_url, cover_srcset) = cover.unzip();
         let (mode, mode_label) = series::mode_of(self.stream_mode.as_deref());
         UpcomingEpisode {
             hosts: names.of_episode(&self.host_username, self.series_id, self.id),
@@ -663,6 +694,8 @@ impl UpcomingRow {
             mode,
             mode_label,
             reruns: Vec::new(),
+            cover_url,
+            cover_srcset,
         }
     }
 }
@@ -675,7 +708,8 @@ const HOST_EPISODES_SQL: &str = "SELECT s.id, s.title, s.date, \
             s.live_ended_at, t.name AS show_name, \
             t.id AS series_id, t.slug AS series_slug, u.username AS host_username, \
             s.soundcloud_url, \
-            COALESCE(s.soundcloud_public, 0) != 0 AS soundcloud_public \
+            COALESCE(s.soundcloud_public, 0) != 0 AS soundcloud_public, \
+            s.cover_generated_at IS NOT s.cover_copied_at AS own_cover \
      FROM shows s \
      JOIN show_templates t ON t.id = s.template_id \
      JOIN users u ON u.id = t.owner_user_id \
@@ -704,6 +738,11 @@ pub struct UpcomingEpisode {
     /// Its reruns, not removed ones, by number. Left out when it has none.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     reruns: Vec<crate::reruns::Brief>,
+    /// Its own cover. Left out when it has the Show's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cover_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cover_srcset: Option<String>,
 }
 
 /// GET /api/upcoming-episodes — the upcoming episodes of all hosts' series,
@@ -725,12 +764,13 @@ pub async fn api_upcoming_episodes(
     let now = Utc::now();
     let names = HostNames::load(&state.db).await?;
     let mut reruns = crate::reruns::briefs(&state.db, now).await?;
+    let mut covers = own_covers(&state, rows.iter().filter(|e| e.own_cover).map(|e| e.id)).await;
     let episodes: Vec<UpcomingEpisode> = rows
         .into_iter()
         .filter(|e| e.status(on_air, now) == EpisodeStatus::Upcoming)
         .map(|e| {
             let id = e.id;
-            let mut item = e.into_item(&names);
+            let mut item = e.into_item(&names, covers.remove(&id));
             item.reruns = reruns.remove(&id).unwrap_or_default();
             item
         })
@@ -788,15 +828,17 @@ pub async fn api_past_episodes(
     require_show_creator(&state, &headers).await?;
     let names = HostNames::load(&state.db).await?;
     let mut reruns = crate::reruns::briefs(&state.db, Utc::now()).await?;
-    let episodes: Vec<PastEpisode> = past_host_episodes(&state)
-        .await?
+    let mut past = past_host_episodes(&state).await?;
+    past.truncate(PAST_EPISODES_LIMIT);
+    let own = past.iter().filter(|(e, _)| e.own_cover).map(|(e, _)| e.id);
+    let mut covers = own_covers(&state, own).await;
+    let episodes: Vec<PastEpisode> = past
         .into_iter()
-        .take(PAST_EPISODES_LIMIT)
         .map(|(mut e, status)| {
             let id = e.id;
             let soundcloud = soundcloud_state(e.soundcloud_url.is_some(), e.soundcloud_public);
             let soundcloud_url = e.soundcloud_url.take();
-            let mut episode = e.into_item(&names);
+            let mut episode = e.into_item(&names, covers.remove(&id));
             episode.reruns = reruns.remove(&id).unwrap_or_default();
             PastEpisode {
                 soundcloud,

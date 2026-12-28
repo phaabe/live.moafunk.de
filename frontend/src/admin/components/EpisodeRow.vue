@@ -8,9 +8,10 @@ import ShowCover from './dashboard/ShowCover.vue';
 import EpisodeIcon from './episode/EpisodeIcon.vue';
 
 // One episode row of the Dashboard's Episodes card and the Show page's Past
-// episodes (flow rev 100): a block with the date and time, the Show cover at
-// full row height, the title with its mode icon in front (Book Slot's icons)
-// and a Yours tag, the hosts under it; on the right the SoundCloud state.
+// episodes (flow rev 100): a block with the date and time, the episode's own
+// cover (else the Show's, flow rev 154) at full row height, the title with its
+// mode icon in front (Book Slot's icons) and a Yours tag, the hosts under it;
+// on the right the SoundCloud state.
 // Rows the viewer may manage are white with a chevron; the others are gray
 // and open the episode read-only (eye icon). The default slot adds items
 // before that icon. Its styles need an `.episodes-card` ancestor.

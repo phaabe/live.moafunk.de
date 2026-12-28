@@ -8,7 +8,7 @@ import PostIcons from './PostIcons.vue';
 import { episodeTime } from './showPage';
 
 // Upcoming or Past episodes of the show detail page, as the Dashboard's
-// Episodes rows (EpisodeRow): the date block, the Show cover, the episode
+// Episodes rows (EpisodeRow): the date block, the cover, the episode
 // title with its mode icon in front, the SoundCloud state and the Instagram
 // posts. No status tag: the card's title says it.
 // Every row opens its episode, also a finished one; rows of a Show the
@@ -21,9 +21,13 @@ const props = defineProps<{
   /** The viewer manages this Show's episodes. */
   mine: boolean;
   empty: string;
+  /** The Show's cover, for episodes without their own. */
   coverUrl?: string | null;
   coverSrcset?: string | null;
 }>();
+
+const cover = (e: SeriesEpisode) =>
+  e.cover_url ? e : { cover_url: props.coverUrl, cover_srcset: props.coverSrcset };
 
 const soundcloudState = (e: SeriesEpisode): SoundcloudState =>
   props.kind === 'upcoming' ? 'upcoming' : (e.soundcloud ?? 'none');
@@ -59,8 +63,8 @@ const soundcloudState = (e: SeriesEpisode): SoundcloudState =>
             :to="`/shows/${e.id}`"
             :date="e.date"
             :time="episodeTime(e)"
-            :cover-url="coverUrl"
-            :cover-srcset="coverSrcset"
+            :cover-url="cover(e).cover_url"
+            :cover-srcset="cover(e).cover_srcset"
             :mode="e.mode"
             :mode-label="e.mode_label"
             :title="e.title"

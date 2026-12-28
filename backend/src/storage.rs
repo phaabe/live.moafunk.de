@@ -166,6 +166,17 @@ pub async fn object_size(
     }
 }
 
+/// The ETag of an object: a CopyObject copy has the one of its original.
+/// `None` when it does not exist or R2 does not answer.
+pub(crate) async fn object_etag(
+    client: &aws_sdk_s3::Client,
+    bucket: &str,
+    key: &str,
+) -> Option<String> {
+    let head = client.head_object().bucket(bucket).key(key).send().await;
+    head.ok()?.e_tag().map(str::to_string)
+}
+
 /// Ensure the bucket has a lifecycle rule that auto-aborts incomplete multipart
 /// uploads after 7 days (R2's default behavior when configured). Best-effort:
 /// logs and continues on failure so startup never blocks on it.
