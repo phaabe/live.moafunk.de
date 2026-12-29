@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Shared GitNexus reindex helper — the single place the "fresh index, clean tree"
-# guarantee lives. Runs ONE synchronous `gitnexus analyze --skip-agents-md`, then
-# self-heals any GitNexus-managed tracked doc it may have dirtied, and maintains a
-# `.stale` marker so a failed reindex is never silent.
+# guarantee lives. Runs ONE synchronous `gitnexus analyze --skip-agents-md
+# --skip-skills`, then self-heals any GitNexus-managed tracked doc it may have
+# dirtied (plus untracked flat skill copies, see below), and maintains a `.stale`
+# marker so a failed reindex is never silent.
 #
 # Usage:   gitnexus-reindex.sh [reason]
 # Env:     GN_WAIT=1   wait for an in-progress reindex to finish, then run anyway
@@ -50,8 +51,13 @@ cd "$REPO_ROOT" || exit 0
 MANAGED="CLAUDE.md AGENTS.md .claude/skills/gitnexus"
 before="$(git status --porcelain -- $MANAGED 2>/dev/null)"
 
-log "reindex ($REASON): analyze --skip-agents-md"
-npx --yes gitnexus analyze --skip-agents-md >>"$LOG_FILE" 2>&1   # never --skills
+# --skip-agents-md: leave the managed block in CLAUDE.md / AGENTS.md alone.
+# --skip-skills:    since 1.6, --skip-agents-md no longer covers skills; without this
+#                   GitNexus writes its bundled skills to .claude/skills/gitnexus-<name>/
+#                   (also set in .gitnexusrc, so manual runs honour it).
+# Never --skills (that generates community skill files).
+log "reindex ($REASON): analyze --skip-agents-md --skip-skills"
+npx --yes gitnexus analyze --skip-agents-md --skip-skills >>"$LOG_FILE" 2>&1
 rc=$?
 log "reindex ($REASON): analyze exited rc=$rc"
 
@@ -61,6 +67,19 @@ for p in $MANAGED; do
   printf '%s\n' "$before" | grep -qF -- "$p" && continue               # was dirty before → leave it
   git restore -- "$p" 2>>"$LOG_FILE" || git checkout -- "$p" 2>>"$LOG_FILE"
   log "reindex ($REASON): self-heal restored $p"
+done
+
+# Self-heal: remove untracked flat copies (.claude/skills/<name>/) of the skills we
+# keep, edited, under .claude/skills/gitnexus/<name>/. GitNexus >= 1.6 installs its
+# bundled versions there; they would show up as duplicate skills and as untracked
+# files. Only exact name matches are removed, and only if nothing in them is tracked
+# (e.g. the project's own .claude/skills/gitnexus-pr-review/ is never touched).
+for d in .claude/skills/gitnexus/*/; do
+  [ -d "$d" ] || continue
+  flat=".claude/skills/$(basename "$d")"
+  [ -d "$flat" ] || continue
+  [ -n "$(git ls-files -- "$flat" 2>/dev/null)" ] && continue          # tracked → leave it
+  rm -rf -- "$flat" && log "reindex ($REASON): self-heal removed untracked $flat/"
 done
 
 # Never silently stale: marker on failure, cleared on success.
